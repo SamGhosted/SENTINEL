@@ -19,4 +19,6 @@ GHOST (`ghost/`, module Go `github.com/SamGhosted/SENTINEL/ghost`) :
 - `internal/policy` : point de décision (Cedar via `github.com/cedar-policy/cedar-go`).
 - Vérifier avant de pousser : `cd ghost && go vet ./... && go test ./...`
 
+Revue de sécurité : skill `security-audit` (Cloudflare, MIT) dans `.claude/skills/security-audit`, en mode « guidance » pour les revues de branche.
+
 Style : code et commentaires en anglais, documentation en français. Une branche par chantier.
