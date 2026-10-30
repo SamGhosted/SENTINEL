@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 )
@@ -31,6 +33,8 @@ var (
 	ErrNotFound          = errors.New("mandate: not found")
 	ErrBadVersion        = errors.New("mandate: version must follow the latest stored version")
 	ErrImmutableField    = errors.New("mandate: ID and organisation cannot change in an amendment")
+	ErrNotCanonical      = errors.New("mandate: not canonically encodable")
+	ErrInvalidRules      = errors.New("mandate: invalid rules of engagement")
 )
 
 // canonical is the signed form of a mandate. It is a dedicated struct, not
@@ -67,7 +71,15 @@ func sortedCopy(in []string) []string {
 // Canonical returns the deterministic byte encoding of every signed field of m.
 // Slice order does not matter (sets are sorted); nil and empty slices encode
 // alike.
-func Canonical(m model.Mandate) []byte {
+//
+// It fails, rather than encode lossily, when a string is not valid UTF-8
+// (encoding/json would replace invalid bytes with U+FFFD, so two different
+// mandates would share one encoding and one signature) or when a time is
+// outside years 1..9999 (not representable in RFC 3339).
+func Canonical(m model.Mandate) ([]byte, error) {
+	if err := checkEncodable(m); err != nil {
+		return nil, err
+	}
 	var c canonical
 	c.ID, c.OrgID = m.ID, m.OrgID
 	c.AssetIDs = sortedCopy(m.AssetIDs)
@@ -82,9 +94,27 @@ func Canonical(m model.Mandate) []byte {
 	c.Version = m.Version
 	b, err := json.Marshal(c)
 	if err != nil {
-		panic("mandate: canonical form is always marshalable: " + err.Error())
+		return nil, fmt.Errorf("%w: %v", ErrNotCanonical, err)
 	}
-	return append([]byte(canonicalPrefix), b...)
+	return append([]byte(canonicalPrefix), b...), nil
+}
+
+func checkEncodable(m model.Mandate) error {
+	strs := []string{m.ID, m.OrgID, m.Rules.SOCContact}
+	strs = append(strs, m.AssetIDs...)
+	strs = append(strs, m.Exclusions...)
+	strs = append(strs, m.Rules.ForbiddenTechniques...)
+	for _, s := range strs {
+		if !utf8.ValidString(s) {
+			return fmt.Errorf("%w: invalid UTF-8 in %q", ErrNotCanonical, s)
+		}
+	}
+	for _, t := range []time.Time{m.NotBefore, m.NotAfter} {
+		if y := t.UTC().Year(); y < 1 || y > 9999 {
+			return fmt.Errorf("%w: year %d out of range", ErrNotCanonical, y)
+		}
+	}
+	return nil
 }
 
 // SignerKey is a public key registered for a signatory of an organisation.
@@ -112,11 +142,15 @@ func Sign(m model.Mandate, signer, keyID string, priv ed25519.PrivateKey, now ti
 	if signer == "" || keyID == "" {
 		return model.Signature{}, fmt.Errorf("%w: signer and key ID", ErrMissingField)
 	}
+	msg, err := Canonical(m)
+	if err != nil {
+		return model.Signature{}, err
+	}
 	return model.Signature{
 		Signer:    signer,
 		KeyID:     keyID,
 		SignedAt:  now.UTC(),
-		Signature: ed25519.Sign(priv, Canonical(m)),
+		Signature: ed25519.Sign(priv, msg),
 	}, nil
 }
 
@@ -143,14 +177,20 @@ func (v *Validator) VerifySignature(ctx context.Context, m model.Mandate, sig mo
 	case len(key.PublicKey) != ed25519.PublicKeySize:
 		return fmt.Errorf("mandate: key %q is malformed", sig.KeyID)
 	}
-	if !ed25519.Verify(key.PublicKey, Canonical(m), sig.Signature) {
+	msg, err := Canonical(m)
+	if err != nil {
+		return err
+	}
+	if !ed25519.Verify(key.PublicKey, msg, sig.Signature) {
 		return fmt.Errorf("mandate: signature by %q does not verify", sig.Signer)
 	}
 	return nil
 }
 
 // Validate checks that m is well formed and validly signed at time now:
-//   - ID, organisation and at least one asset are set, Version >= 1;
+//   - ID, organisation and at least one asset are set, no asset ID is empty,
+//     Version >= 1, the mandate is canonically encodable;
+//   - MaxRequestsPerSecond is not negative;
 //   - MaxLevel is L1..L5;
 //   - NotBefore < NotAfter and the mandate has not expired (NotAfter > now);
 //     a mandate whose window has not started yet is valid;
@@ -168,8 +208,12 @@ func (v *Validator) Validate(ctx context.Context, m model.Mandate, now time.Time
 		return fmt.Errorf("%w: organisation", ErrMissingField)
 	case len(m.AssetIDs) == 0:
 		return fmt.Errorf("%w: assets", ErrMissingField)
+	case slices.Contains(m.AssetIDs, ""):
+		return fmt.Errorf("%w: empty asset ID", ErrMissingField)
 	case m.Version < 1:
 		return fmt.Errorf("%w: version", ErrMissingField)
+	case m.Rules.MaxRequestsPerSecond < 0:
+		return fmt.Errorf("%w: negative rate", ErrInvalidRules)
 	case !m.MaxLevel.Valid():
 		return fmt.Errorf("%w: %v", ErrInvalidLevel, m.MaxLevel)
 	case m.NotBefore.IsZero() || m.NotAfter.IsZero() || !m.NotBefore.Before(m.NotAfter):
@@ -178,6 +222,9 @@ func (v *Validator) Validate(ctx context.Context, m model.Mandate, now time.Time
 		return ErrExpired
 	case m.MaxLevel >= model.L3 && strings.TrimSpace(m.Rules.SOCContact) == "":
 		return ErrSOCContactMissing
+	}
+	if err := checkEncodable(m); err != nil {
+		return err
 	}
 	var reasons []string
 	for _, sig := range m.Signatories {

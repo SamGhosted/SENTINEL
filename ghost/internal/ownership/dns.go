@@ -3,7 +3,6 @@ package ownership
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
@@ -19,7 +18,10 @@ type Resolver interface {
 }
 
 // DNSVerifier proves ownership of a domain by a TXT record at
-// _ghost-verification.<domain> containing the token.
+// _ghost-verification.<domain> whose value is the token, optionally prefixed
+// by TokenPrefix. The character-strings of one TXT record are joined by the
+// resolver (*net.Resolver does), so a token split inside one record matches;
+// a token split across several records does not.
 type DNSVerifier struct {
 	Resolver Resolver      // required
 	Validity time.Duration // validity of a successful proof; DefaultValidity if zero
@@ -54,7 +56,7 @@ func (v *DNSVerifier) Verify(ctx context.Context, asset model.Asset, token strin
 		return failed(asset, method, token, fmt.Errorf("ownership: TXT lookup for %s: %w", domain, err))
 	}
 	for _, r := range records {
-		if strings.Contains(r, token) {
+		if matchToken(r, token) {
 			return succeeded(asset, method, token, clock(v.Now), v.Validity), nil
 		}
 	}

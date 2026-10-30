@@ -2,10 +2,13 @@ package ownership
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -18,21 +21,59 @@ const (
 	WellKnownPath = "/.well-known/ghost-verification"
 
 	defaultMaxBody   = 4096
+	maxHeaderBytes   = 16 << 10
 	maxRedirectHops  = 3
 	defaultHTTPLimit = 10 * time.Second
 )
 
 // WellKnownVerifier proves ownership of a website by a token served over HTTPS
-// at https://<host>/.well-known/ghost-verification.
+// at https://<host>/.well-known/ghost-verification. The body must consist of
+// lines (at most MaxBytes in total), one of which is the token, optionally
+// prefixed by TokenPrefix.
 //
-// Only HTTPS is accepted, the response size is capped, and redirects are
-// followed only within the same host (and port) over HTTPS.
+// The verifier builds its own HTTP transport for every verification, so that
+// no caller can weaken it:
+//   - HTTPS only, certificate verified (TLS 1.2 minimum), never a proxy;
+//   - every connection, including after a redirect, is checked against the
+//     address actually connected to (dialControl): private, loopback,
+//     link-local, multicast, reserved and cloud metadata addresses are
+//     refused, which also defeats DNS rebinding;
+//   - redirects are followed only to the same scheme, host and port;
+//   - the whole exchange, body included, is bounded in time and size.
 type WellKnownVerifier struct {
-	Client   *http.Client  // injectable (tests); a plain client with Timeout if nil. It is copied, never mutated.
-	Validity time.Duration // DefaultValidity if zero
-	Timeout  time.Duration // whole-request timeout; 10s if zero
-	MaxBytes int64         // maximum response body size; 4096 if zero
+	RootCAs  *x509.CertPool // trusted roots; the system pool if nil
+	Validity time.Duration  // DefaultValidity if zero
+	Timeout  time.Duration  // whole-request timeout, body included; 10s if zero
+	MaxBytes int64          // maximum response body size; 4096 if zero
 	Now      func() time.Time
+
+	// Test hooks. allowAddr replaces publicAddr; dialAddr, if set, is the
+	// address dialled instead of the URL's host (TLS still checks the URL's
+	// host name). Neither is reachable from outside the package.
+	allowAddr func(netip.Addr) bool
+	dialAddr  string
+}
+
+func (v *WellKnownVerifier) transport(timeout time.Duration) *http.Transport {
+	dialer := &net.Dialer{
+		Timeout: timeout,
+		Control: dialControl(v.allowAddr),
+	}
+	return &http.Transport{
+		Proxy: nil, // a proxy would connect on our behalf, bypassing dialControl
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if v.dialAddr != "" {
+				addr = v.dialAddr
+			}
+			return dialer.DialContext(ctx, network, addr)
+		},
+		TLSClientConfig:        &tls.Config{RootCAs: v.RootCAs, MinVersion: tls.VersionTLS12},
+		TLSHandshakeTimeout:    timeout,
+		ResponseHeaderTimeout:  timeout,
+		MaxResponseHeaderBytes: maxHeaderBytes,
+		DisableKeepAlives:      true,
+		DisableCompression:     true,
+	}
 }
 
 func (v *WellKnownVerifier) Verify(ctx context.Context, asset model.Asset, token string) (model.OwnershipProof, error) {
@@ -56,22 +97,23 @@ func (v *WellKnownVerifier) Verify(ctx context.Context, asset model.Asset, token
 	if maxBytes <= 0 {
 		maxBytes = defaultMaxBody
 	}
-	var client http.Client
-	if v.Client != nil {
-		client = *v.Client
-	}
-	client.Timeout = timeout
-	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) > maxRedirectHops {
-			return ErrTooManyRedirects
-		}
-		if req.URL.Scheme != "https" {
-			return ErrInsecureScheme
-		}
-		if !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
-			return ErrCrossHostRedirect
-		}
-		return nil
+	tr := v.transport(timeout)
+	defer tr.CloseIdleConnections()
+	client := &http.Client{
+		Transport: tr,
+		Timeout:   timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) > maxRedirectHops {
+				return ErrTooManyRedirects
+			}
+			if req.URL.Scheme != "https" {
+				return ErrInsecureScheme
+			}
+			if !sameOrigin(req.URL, via[0].URL) {
+				return ErrCrossHostRedirect
+			}
+			return nil
+		},
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -98,10 +140,39 @@ func (v *WellKnownVerifier) Verify(ctx context.Context, asset model.Asset, token
 	if int64(len(body)) > maxBytes {
 		return failed(asset, method, token, ErrResponseTooLarge)
 	}
-	if !strings.Contains(string(body), token) {
+	if !bodyHasToken(body, token) {
 		return failed(asset, method, token, ErrTokenNotFound)
 	}
 	return succeeded(asset, method, token, clock(v.Now), v.Validity), nil
+}
+
+// bodyHasToken reports whether one line of body matches the token (see
+// matchToken). Every line is compared, so the time taken does not depend on
+// where, or whether, the token appears.
+func bodyHasToken(body []byte, token string) bool {
+	found := 0
+	for _, line := range strings.Split(string(body), "\n") {
+		if matchToken(line, token) {
+			found = 1
+		}
+	}
+	return found == 1
+}
+
+// sameOrigin reports whether a and b have the same scheme, host and effective
+// port. Hosts are compared case-insensitively, ignoring a trailing dot.
+func sameOrigin(a, b *url.URL) bool {
+	host := func(u *url.URL) string { return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".") }
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		if u.Scheme == "https" {
+			return "443"
+		}
+		return ""
+	}
+	return a.Scheme == b.Scheme && host(a) == host(b) && port(a) == port(b)
 }
 
 // wellKnownURL builds the verification URL from an asset identifier given as a

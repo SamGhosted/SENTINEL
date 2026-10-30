@@ -2,10 +2,12 @@ package ownership
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -119,12 +121,14 @@ func site(s *httptest.Server) model.Asset {
 	return model.Asset{ID: "w1", Kind: model.AssetWebsite, Identifier: "example.com:" + port}
 }
 
-func cl(s *httptest.Server) *http.Client {
-	tr := s.Client().Transport.(*http.Transport).Clone()
-	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, s.Listener.Addr().String())
-	}
-	return &http.Client{Transport: tr}
+// withServer points v at s: s's certificate is trusted, loopback is allowed
+// and every connection goes to s whatever the host name.
+func withServer(v *WellKnownVerifier, s *httptest.Server) *WellKnownVerifier {
+	v.RootCAs = x509.NewCertPool()
+	v.RootCAs.AddCert(s.Certificate())
+	v.allowAddr = func(a netip.Addr) bool { return a.IsLoopback() }
+	v.dialAddr = s.Listener.Addr().String()
+	return v
 }
 
 func tokenHandler(tok string) http.Handler {
@@ -140,7 +144,7 @@ func tokenHandler(tok string) http.Handler {
 func TestWellKnownVerifier(t *testing.T) {
 	tok := mustToken(t)
 	s := tlsServer(t, tokenHandler(tok))
-	v := &WellKnownVerifier{Client: cl(s), Validity: time.Hour, Now: fixedNow}
+	v := withServer(&WellKnownVerifier{Validity: time.Hour, Now: fixedNow}, s)
 
 	p, err := v.Verify(context.Background(), site(s), tok)
 	if err != nil {
@@ -162,7 +166,7 @@ func TestWellKnownRefusesPlainHTTP(t *testing.T) {
 		w.Write([]byte(tok))
 	}))
 	defer plain.Close()
-	v := &WellKnownVerifier{Client: plain.Client()}
+	v := &WellKnownVerifier{}
 	_, err := v.Verify(context.Background(), model.Asset{Kind: model.AssetWebsite, Identifier: plain.URL}, tok)
 	if !errors.Is(err, ErrInsecureScheme) {
 		t.Fatalf("want ErrInsecureScheme, got %v", err)
@@ -178,9 +182,9 @@ func TestWellKnownRefusesRedirectToOtherHost(t *testing.T) {
 	redirector := tlsServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target.URL+WellKnownPath, http.StatusFound)
 	}))
-	// The redirector's client must trust both certificates; both servers use
-	// the same httptest certificate, so cl(redirector) trusts target too.
-	v := &WellKnownVerifier{Client: cl(redirector)}
+	// Both servers use the same httptest certificate, so trusting the
+	// redirector's trusts the target's too.
+	v := withServer(&WellKnownVerifier{}, redirector)
 	p, err := v.Verify(context.Background(), site(redirector), tok)
 	if !errors.Is(err, ErrCrossHostRedirect) || p.Valid {
 		t.Fatalf("want ErrCrossHostRedirect, got %+v %v", p, err)
@@ -194,7 +198,7 @@ func TestWellKnownRefusesRedirectToHTTP(t *testing.T) {
 	s := tlsServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, plain.URL+WellKnownPath, http.StatusFound)
 	}))
-	v := &WellKnownVerifier{Client: cl(s)}
+	v := withServer(&WellKnownVerifier{}, s)
 	if _, err := v.Verify(context.Background(), site(s), tok); !errors.Is(err, ErrInsecureScheme) {
 		t.Fatalf("want ErrInsecureScheme, got %v", err)
 	}
@@ -209,7 +213,7 @@ func TestWellKnownFollowsSameHostRedirect(t *testing.T) {
 		}
 		w.Write([]byte(tok))
 	}))
-	v := &WellKnownVerifier{Client: cl(s)}
+	v := withServer(&WellKnownVerifier{}, s)
 	if _, err := v.Verify(context.Background(), site(s), tok); err != nil {
 		t.Fatalf("same-host redirect must be followed: %v", err)
 	}
@@ -219,7 +223,7 @@ func TestWellKnownRefusesRedirectLoop(t *testing.T) {
 	s := tlsServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, WellKnownPath, http.StatusFound)
 	}))
-	v := &WellKnownVerifier{Client: cl(s)}
+	v := withServer(&WellKnownVerifier{}, s)
 	if _, err := v.Verify(context.Background(), site(s), mustToken(t)); !errors.Is(err, ErrTooManyRedirects) {
 		t.Fatalf("want ErrTooManyRedirects, got %v", err)
 	}
@@ -234,7 +238,7 @@ func TestWellKnownRefusesOversizedResponse(t *testing.T) {
 		f.Flush()
 		w.Write([]byte(strings.Repeat("a", 1<<20)))
 	}))
-	v := &WellKnownVerifier{Client: cl(s), MaxBytes: 1024}
+	v := withServer(&WellKnownVerifier{MaxBytes: 1024}, s)
 	p, err := v.Verify(context.Background(), site(s), tok)
 	if !errors.Is(err, ErrResponseTooLarge) || p.Valid {
 		t.Fatalf("want ErrResponseTooLarge, got %+v %v", p, err)
@@ -243,7 +247,7 @@ func TestWellKnownRefusesOversizedResponse(t *testing.T) {
 	s2 := tlsServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(tok + strings.Repeat("a", 4096)))
 	}))
-	v = &WellKnownVerifier{Client: cl(s2), MaxBytes: 1024}
+	v = withServer(&WellKnownVerifier{MaxBytes: 1024}, s2)
 	if _, err := v.Verify(context.Background(), site(s2), tok); !errors.Is(err, ErrResponseTooLarge) {
 		t.Fatalf("want ErrResponseTooLarge, got %v", err)
 	}
@@ -259,7 +263,7 @@ func TestWellKnownTimeoutAndStatus(t *testing.T) {
 		}
 	}))
 	defer close(release)
-	v := &WellKnownVerifier{Client: cl(slow), Timeout: 50 * time.Millisecond}
+	v := withServer(&WellKnownVerifier{Timeout: 50 * time.Millisecond}, slow)
 	start := time.Now()
 	if _, err := v.Verify(context.Background(), site(slow), tok); err == nil {
 		t.Fatal("slow server must time out")
@@ -269,19 +273,9 @@ func TestWellKnownTimeoutAndStatus(t *testing.T) {
 	}
 
 	nf := tlsServer(t, http.NotFoundHandler())
-	v = &WellKnownVerifier{Client: cl(nf)}
+	v = withServer(&WellKnownVerifier{}, nf)
 	if _, err := v.Verify(context.Background(), site(nf), tok); !errors.Is(err, ErrUnexpectedStatus) {
 		t.Fatalf("want ErrUnexpectedStatus, got %v", err)
-	}
-}
-
-func TestWellKnownDoesNotMutateInjectedClient(t *testing.T) {
-	s := tlsServer(t, tokenHandler("x"))
-	c := cl(s)
-	v := &WellKnownVerifier{Client: c}
-	v.Verify(context.Background(), site(s), mustToken(t))
-	if c.CheckRedirect != nil || c.Timeout != 0 {
-		t.Fatal("injected client was modified")
 	}
 }
 

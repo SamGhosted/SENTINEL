@@ -49,6 +49,15 @@ func (s signer) sign(t *testing.T, m model.Mandate) model.Signature {
 	return sig
 }
 
+func mustCanonical(t *testing.T, m model.Mandate) []byte {
+	t.Helper()
+	b, err := Canonical(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 func baseMandate() model.Mandate {
 	return model.Mandate{
 		ID: "m1", OrgID: "org-a",
@@ -96,18 +105,18 @@ func TestCanonicalIgnoresOrderSignaturesAndSuspension(t *testing.T) {
 	b.Signatories = []model.Signature{{Signer: "x"}}
 	b.Suspended = true
 	b.NotBefore = b.NotBefore.In(time.FixedZone("x", 3600))
-	if string(Canonical(a)) != string(Canonical(b)) {
+	if string(mustCanonical(t, a)) != string(mustCanonical(t, b)) {
 		t.Fatal("canonical form must ignore ordering, signatories, suspension and time zone")
 	}
 	b.Exclusions = nil
 	a.Exclusions = []string{}
-	if string(Canonical(a)) != string(Canonical(b)) {
+	if string(mustCanonical(t, a)) != string(mustCanonical(t, b)) {
 		t.Fatal("nil and empty slices must encode alike")
 	}
 }
 
 func TestCanonicalCoversEveryField(t *testing.T) {
-	base := string(Canonical(baseMandate()))
+	base := string(mustCanonical(t, baseMandate()))
 	changes := map[string]func(*model.Mandate){
 		"id":        func(m *model.Mandate) { m.ID = "m2" },
 		"org":       func(m *model.Mandate) { m.OrgID = "org-b" },
@@ -126,7 +135,7 @@ func TestCanonicalCoversEveryField(t *testing.T) {
 	for name, change := range changes {
 		m := baseMandate()
 		change(&m)
-		if string(Canonical(m)) == base {
+		if string(mustCanonical(t, m)) == base {
 			t.Errorf("changing %s does not change the canonical form", name)
 		}
 	}

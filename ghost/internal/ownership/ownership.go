@@ -6,12 +6,14 @@ package ownership
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 )
@@ -22,6 +24,9 @@ const (
 	DefaultValidity = 24 * time.Hour
 
 	tokenBytes = 32
+
+	// TokenPrefix may precede the token in a TXT record or .well-known line.
+	TokenPrefix = "ghost-verification="
 )
 
 var (
@@ -62,6 +67,17 @@ func checkToken(token string) error {
 	return nil
 }
 
+// matchToken reports whether value is exactly the token, optionally preceded
+// by TokenPrefix and surrounded by whitespace. A record or line that merely
+// contains the token among other data does not match, so neither a truncated
+// token nor one embedded in unrelated content counts as a proof. The
+// comparison runs in constant time.
+func matchToken(value, token string) bool {
+	v := strings.TrimSpace(value)
+	v = strings.TrimPrefix(v, TokenPrefix)
+	return subtle.ConstantTimeCompare([]byte(v), []byte(token)) == 1
+}
+
 func failed(asset model.Asset, method model.ProofMethod, token string, err error) (model.OwnershipProof, error) {
 	return model.OwnershipProof{AssetID: asset.ID, Method: method, ExpectedValue: token}, err
 }
@@ -89,13 +105,30 @@ func clock(f func() time.Time) time.Time {
 }
 
 // normalizeHostname lower-cases a DNS name, strips a trailing dot and checks
-// that it is a plain hostname (no wildcard, no IP literal, valid labels).
+// that it is a plain ASCII hostname (no wildcard, no IP literal, valid labels).
+// Internationalised names must be given in A-label form (xn--…). Non-ASCII
+// input is refused before lower-casing: strings.ToLower maps some non-ASCII
+// runes to ASCII (U+212A KELVIN SIGN → "k"), which would verify a name other
+// than the one stored on the asset.
 func normalizeHostname(s string) (string, error) {
-	s = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".")
+	s = strings.TrimSpace(s)
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return "", ErrInvalidIdentity
+		}
+	}
+	s = strings.TrimSuffix(strings.ToLower(s), ".")
 	if s == "" || len(s) > 253 || net.ParseIP(s) != nil {
 		return "", ErrInvalidIdentity
 	}
-	for _, label := range strings.Split(s, ".") {
+	labels := strings.Split(s, ".")
+	// The last label must start with a letter: no TLD is numeric, and this
+	// refuses names that some resolvers (inet_aton) read as IPv4 addresses,
+	// such as "2130706433" or "0x7f.1".
+	if tld := labels[len(labels)-1]; tld == "" || tld[0] < 'a' || tld[0] > 'z' {
+		return "", ErrInvalidIdentity
+	}
+	for _, label := range labels {
 		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return "", ErrInvalidIdentity
 		}

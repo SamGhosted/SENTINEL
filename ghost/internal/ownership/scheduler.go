@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 )
 
 // Record pairs an asset with its current ownership proof. The proof's
-// ExpectedValue is the verification token.
+// ExpectedValue is the verification token. A token must be issued for one
+// asset only: never reuse a token across assets or organisations.
 type Record struct {
 	Asset model.Asset
 	Proof model.OwnershipProof
@@ -55,6 +57,10 @@ type Scheduler struct {
 	Verifiers map[model.ProofMethod]Verifier
 	Interval  time.Duration
 	Report    func(Event) // optional
+
+	// mu serialises runs: two overlapping runs could otherwise let a slow,
+	// stale success overwrite a newer invalidation.
+	mu sync.Mutex
 }
 
 func (s *Scheduler) report(e Event) {
@@ -63,9 +69,15 @@ func (s *Scheduler) report(e Event) {
 	}
 }
 
+// ErrProofMismatch means a stored proof or a verifier's result does not
+// belong to the asset or method it is recorded for.
+var ErrProofMismatch = errors.New("ownership: proof does not match its asset")
+
 // RunOnce re-verifies every stored proof. It keeps going after individual
-// failures and returns them joined.
+// failures and returns them joined. Concurrent calls are serialised.
 func (s *Scheduler) RunOnce(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	records, err := s.Proofs.ListProofs(ctx)
 	if err != nil {
 		return fmt.Errorf("ownership: listing proofs: %w", err)
@@ -89,7 +101,18 @@ func (s *Scheduler) recheck(ctx context.Context, rec Record) error {
 		s.report(Event{Kind: EventSkipped, AssetID: rec.Asset.ID})
 		return nil
 	}
-	proof, verr := v.Verify(ctx, rec.Asset, rec.Proof.ExpectedValue)
+	var proof model.OwnershipProof
+	var verr error
+	if rec.Proof.AssetID != rec.Asset.ID {
+		// A proof recorded for another asset is never re-verified on this
+		// one: fail closed.
+		verr = fmt.Errorf("%w: proof for %q stored on %q", ErrProofMismatch, rec.Proof.AssetID, rec.Asset.ID)
+	} else {
+		proof, verr = v.Verify(ctx, rec.Asset, rec.Proof.ExpectedValue)
+		if verr == nil && (proof.AssetID != rec.Asset.ID || proof.Method != rec.Proof.Method || proof.ExpectedValue != rec.Proof.ExpectedValue) {
+			verr = fmt.Errorf("%w: verifier returned a proof for %q/%s", ErrProofMismatch, proof.AssetID, proof.Method)
+		}
+	}
 	if verr == nil && proof.Valid {
 		if err := s.Proofs.SaveProof(ctx, proof); err != nil {
 			return fmt.Errorf("ownership: saving proof for %s: %w", rec.Asset.ID, err)
