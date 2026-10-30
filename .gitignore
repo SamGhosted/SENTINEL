@@ -24,3 +24,6 @@ dist/
 .idea/
 .vscode/
 *.swp
+
+# GHOST développement : clé de signature et registre locaux (D11, D12)
+.ghost-dev/

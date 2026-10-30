@@ -38,3 +38,12 @@ Avec `-dump` et `-prove`, le verdict et les avertissements vont sur la sortie d'
 - Garanti : aucune entrée couverte par un checkpoint signé n'a été modifiée, supprimée, insérée ou réordonnée. Chacun de vos ancrages figure tel quel dans le registre.
 - Non garanti : les entrées postérieures au dernier checkpoint (signalées par un avertissement) ne sont couvertes par aucune signature. Leur suppression n'est détectable qu'au checkpoint suivant, une fois ancré.
 - Un registre vide est « valide » : seul un ancrage permet de savoir qu'il ne devrait pas l'être.
+
+## Parcours de bout en bout en développement (`ghostd`)
+
+`go run ./cmd/ghostd` assemble le point de décision (`policy.Engine`) sur le `FileLedger` réel, soumet cinq demandes de démonstration (2 autorisées, 3 refusées), signe un point de contrôle final puis vérifie le registre.
+
+- Répertoire de données : `-data` ou `$GHOST_DATA_DIR` (défaut `.ghost-dev/`, ignoré par Git).
+- Clé de signature de développement (Ed25519, logicielle, cf. D11) : `-key` ou `$GHOST_SIGNING_KEY`, défaut `.ghost-dev/dev-signing.key`, créée au premier lancement en mode 0600 ; refusée si lisible par d'autres. `-ephemeral-key` : clé en mémoire, rien d'écrit. La clé privée ne doit jamais entrer dans Git (D12).
+- Clé publique exportée dans `DATA/ledger-pub.pem` ; vérification indépendante : `ghost-verify -key DATA/ledger-pub.pem DATA/ledger`.
+- Les magasins (mandats, actifs) sont ceux, en mémoire, de la démonstration ; ils ne remplacent pas la persistance prévue.
