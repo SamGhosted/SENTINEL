@@ -329,6 +329,16 @@ Avant de développer notre propre protocole, évaluer les projets open source ex
 
 Les résultats décident de l'ambition affichée aux utilisateurs.
 
+### 10.1 Simulateur logiciel
+
+Les téléphones ne s'émulent pas de façon réaliste pour le maillé, et le développement se fait sans Mac ([D10](../DECISIONS.md#d10--simulateur-logiciel-du-réseau-maillé)). Le cœur Rust sépare donc la logique (chiffrement, acheminement, alertes, paquets) du transport radio, derrière une interface commune. Un **simulateur** branche un transport virtuel à la place de la radio et fait tourner des centaines de téléphones virtuels :
+
+- portée, perte de paquets, déplacements, appareils qui s'éteignent ;
+- attaquants : fausses alertes, messages modifiés, inondation, rejeu ;
+- mesures : taux de livraison, délai, nombre de copies en circulation, résistance aux attaques.
+
+Le simulateur valide l'essentiel du système sans matériel. Les mesures radio (portée réelle, arrière-plan, batterie) se font ensuite sur de vrais téléphones.
+
 ---
 
 ## 11. Modèle de menace

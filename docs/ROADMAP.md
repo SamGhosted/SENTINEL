@@ -1,0 +1,44 @@
+# Feuille de route
+
+Base : feuille de route du cahier des charges (§15), ajustée par les [décisions](DECISIONS.md) du 30 octobre 2026.
+
+## Phases
+
+| Phase | Contenu | Objectif | Ajustements |
+|---|---|---|---|
+| **1 – Cadrage** | vision, MVP, budget, indicateurs, étude juridique multi-pays | projet pilotable | + architecture (fait), + **prototype du réseau maillé** et simulateur (D8, D10), + cérémonie de clé racine en coffre logiciel (D11) |
+| **2 – MVP SENTINEL** | comptes, ACADEMY, plan familial, hors ligne, alertes | premiers utilisateurs | + alertes signées dès le départ (D6), cœur Rust avec stockage chiffré et paquets pays signés |
+| **3 – Pilote terrain** | tests réels, exercices, communication dégradée | preuve d'usage | + mesures réelles de livraison en mode dégradé |
+| **4 – Communication** | réseau maillé renforcé, chiffrement audité, option LoRa | autonomie | messagerie E2E complète, groupes MLS, **audit cryptographique externe** avant ouverture au public |
+| **5 – Intelligence** | EYE agrégateur, IA connectée puis locale | valeur ajoutée | + vue avancée EYE avec le fork de gods-eye-view (D7), IA en deux niveaux |
+| **6 – GHOST initial** | Discovery, Mapping, Vulnerability, conformité | revenus pro | + qualité des résultats, inventaire crypto et post-quantique (D4). Le **noyau GHOST v0** démarre dès la phase 1, en parallèle (D14) |
+| **7 – GHOST avancé** | pentest encadré, SOC, forensics, remédiation | montée en gamme | + conduite des tests actifs avant L3, vérification de la détection, graphe des identités (D4) |
+| **8 – Mondialisation** | paquets pays, langues, audits, passage à l'échelle | déploiement mondial | inchangée |
+
+## Premiers chantiers
+
+Démarrage en attente du feu vert du porteur de projet (D14) :
+
+1. **Cœur Rust SENTINEL** : identité et clés, messages chiffrés et authentifiés, alertes signées, acheminement maillé, stockage chiffré, tests automatisés.
+2. **Simulateur du réseau maillé** : centaines de téléphones virtuels, portée, déplacements, pannes, attaquants (fausses alertes, inondation). Mesures : taux de livraison, délai, résistance aux attaques.
+3. **Noyau GHOST v0** (Go) : mandats, preuves de propriété, point de décision (Cedar), registre d'audit chaîné et signé, outil de vérification client, coupe-circuit.
+
+## Estimations
+
+Ordres de grandeur en temps calendaire, avec un développement assisté par IA et plusieurs chantiers en parallèle. Le code n'est pas le facteur limitant : ce sont les tests sur matériel réel, les audits, la validation des contenus, le juridique et les tests terrain.
+
+| Étape | Durée estimée | Facteur limitant |
+|---|---|---|
+| Prototype et simulateur du maillé | 4–8 semaines | tests sur vrais téléphones pour la couche radio |
+| MVP SENTINEL | 3–5 mois | rédaction et validation des contenus |
+| Noyau GHOST v0 | 1–2 mois, en parallèle | conception, tests |
+| Pilote terrain | 2–3 mois | testeurs, mesures réelles |
+| Messagerie E2E complète + maillé + audit | 4–6 mois | audit externe (4–8 semaines) et corrections |
+| GHOST initial | 2–3 mois | lab de test, modèle de mandat validé |
+| GHOST avancé | 4–6 mois | tests en conditions réelles, qualification |
+
+**Total** : environ 5–7 mois pour un MVP SENTINEL crédible avec le noyau GHOST, 18–24 mois pour l'ensemble du cahier des charges.
+
+## Repoussé volontairement à la fin
+
+Voir [Besoins externes](BESOINS-EXTERNES.md) : hébergement, comptes Apple et Google Play, cartes LoRa, coffre matériel, audit cryptographique, validation médicale, juridique, tests terrain.

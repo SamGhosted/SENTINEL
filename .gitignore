@@ -1,0 +1,26 @@
+# Secrets : jamais dans le dépôt (décision D12)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+softhsm/
+
+# Rust
+target/
+
+# Go
+/bin/
+*.test
+*.out
+
+# Node (fork gods-eye-view)
+node_modules/
+dist/
+
+# Systèmes et éditeurs
+.DS_Store
+.idea/
+.vscode/
+*.swp
