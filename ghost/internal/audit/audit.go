@@ -1,0 +1,51 @@
+// Package audit is GHOST's tamper-evident, append-only audit ledger.
+// See docs/ghost/ARCHITECTURE.md §6.
+package audit
+
+import (
+	"context"
+	"time"
+)
+
+// Event is one audited fact. Sensitive data never goes here: store it in the
+// evidence store and record only its digest (§6.1).
+type Event struct {
+	Time      time.Time
+	Actor     string // human, service or engine identity
+	Kind      string // e.g. "decision", "approval", "execution.start"
+	MandateID string
+	RequestID string
+	Data      map[string]string
+}
+
+// Entry is an Event once chained into the ledger.
+type Entry struct {
+	Seq      uint64
+	PrevHash [32]byte
+	Event    Event
+	Hash     [32]byte
+}
+
+// Checkpoint is a signed Merkle root over a batch of entries, meant to be
+// anchored outside GHOST (§6.2).
+type Checkpoint struct {
+	FirstSeq  uint64
+	LastSeq   uint64
+	Root      [32]byte
+	KeyID     string
+	Signature []byte
+}
+
+// Ledger is append-only by design: there is deliberately no update or delete.
+// Callers must treat an Append error as "do not proceed" (fail closed, §5).
+type Ledger interface {
+	Append(ctx context.Context, e Event) (Entry, error)
+	Checkpoint(ctx context.Context) (Checkpoint, error)
+}
+
+// Signer signs checkpoints. Development uses a software key or SoftHSM; a
+// hardware module plugs in behind the same interface (decision D11).
+type Signer interface {
+	KeyID() string
+	Sign(digest []byte) ([]byte, error)
+}

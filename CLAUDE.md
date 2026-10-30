@@ -1,0 +1,22 @@
+# SENTINEL – notes pour les sessions de développement
+
+Résilience numérique pour particuliers et familles (SENTINEL) + centre de cybersécurité professionnel autorisé (GHOST, indépendant). Phase : début du développement.
+
+À lire selon la tâche, pas tout :
+- décisions et questions ouvertes : `docs/DECISIONS.md`
+- GHOST : `docs/ghost/ARCHITECTURE.md` (les numéros de section sont cités dans le code)
+- SENTINEL : `docs/sentinel/ARCHITECTURE.md`
+- règles non négociables : `CONTRIBUTING.md`
+
+Règles à ne jamais enfreindre :
+- aucune cryptographie maison : bibliothèque standard Go (`crypto/ed25519`, `crypto/sha256`…) ou bibliothèques auditées ;
+- aucun secret dans Git ;
+- GHOST : tout passe par le point de décision, tout est journalisé avant exécution (fail closed), pas d'effacement de traces, pas d'extension de périmètre.
+
+GHOST (`ghost/`, module Go `github.com/SamGhosted/SENTINEL/ghost`) :
+- `internal/model` : types partagés. Ne pas modifier sans nécessité ; si besoin, le signaler dans la PR.
+- `internal/audit` : registre d'audit infalsifiable.
+- `internal/policy` : point de décision (Cedar via `github.com/cedar-policy/cedar-go`).
+- Vérifier avant de pousser : `cd ghost && go vet ./... && go test ./...`
+
+Style : code et commentaires en anglais, documentation en français. Une branche par chantier.
