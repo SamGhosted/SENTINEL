@@ -30,8 +30,9 @@ func putString(h hash.Hash, s string) {
 
 func putEvent(h hash.Hash, e Event) {
 	t := e.Time.UTC()
-	putU64(h, uint64(t.Unix()))
-	putU64(h, uint64(t.Nanosecond()))
+	// Two's-complement reinterpretation: injective, so no two times collide.
+	putU64(h, uint64(t.Unix()))       // #nosec G115 -- bijective cast
+	putU64(h, uint64(t.Nanosecond())) // #nosec G115 -- 0..999999999
 	putString(h, e.Actor)
 	putString(h, e.Kind)
 	putString(h, e.MandateID)

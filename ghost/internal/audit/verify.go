@@ -2,9 +2,7 @@ package audit
 
 import (
 	"bufio"
-	"bytes"
 	"crypto/ed25519"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -47,6 +45,9 @@ type Report struct {
 	// UnanchoredEntries are entries after the last checkpoint. Nothing signed
 	// covers them: truncating them is undetectable (see package tests).
 	UnanchoredEntries uint64
+	// Anchors is the number of externally kept checkpoints found identical
+	// in the ledger (VerifyAnchored).
+	Anchors int
 }
 
 // state is what a full scan of a ledger directory yields.
@@ -61,12 +62,16 @@ type state struct {
 
 type keyring map[string]ed25519.PublicKey
 
-func newKeyring(keys []ed25519.PublicKey) keyring {
+func newKeyring(keys []ed25519.PublicKey) (keyring, error) {
 	r := keyring{}
 	for _, k := range keys {
+		// ed25519.Verify panics on a key of the wrong length.
+		if len(k) != ed25519.PublicKeySize {
+			return nil, errors.New("audit: invalid ed25519 public key")
+		}
 		r[KeyIDOf(k)] = k
 	}
-	return r
+	return r, nil
 }
 
 // Verify independently checks a ledger directory: hash chain, entry hashes,
@@ -75,14 +80,35 @@ func newKeyring(keys []ed25519.PublicKey) keyring {
 // ErrInvalid means the ledger is not trustworthy; any other error is an I/O
 // problem and says nothing about validity.
 func Verify(dir string, keys []ed25519.PublicKey) (Report, error) {
+	return VerifyAnchored(dir, keys, nil)
+}
+
+// VerifyAnchored is Verify plus a comparison with checkpoints kept outside
+// GHOST (§6.2: client copy, RFC 3161 timestamp, transparency log). Each
+// anchor must carry a valid signature and appear in the ledger with the same
+// range, root and key. This is what detects an operator who truncates or
+// rewrites the ledger and drops the checkpoints that would betray it.
+func VerifyAnchored(dir string, keys []ed25519.PublicKey, anchors []Checkpoint) (Report, error) {
 	if len(keys) == 0 {
 		return Report{}, errors.New("audit: at least one public key is required")
 	}
-	st, err := verifyDir(dir, newKeyring(keys), nil)
+	ring, err := newKeyring(keys)
 	if err != nil {
 		return Report{}, err
 	}
-	r := Report{Entries: st.count, Checkpoints: len(st.checkpoints)}
+	st, err := verifyDir(dir, ring, nil)
+	if err != nil {
+		return Report{}, err
+	}
+	for i, a := range anchors {
+		if err := checkSignature(a, ring); err != nil {
+			return Report{}, invalidf("anchor %d: %v", i+1, err)
+		}
+		if !hasCheckpoint(st.checkpoints, a) {
+			return Report{}, invalidf("anchor %d (seq %d..%d) is not in the ledger (history truncated or rewritten)", i+1, a.FirstSeq, a.LastSeq)
+		}
+	}
+	r := Report{Entries: st.count, Checkpoints: len(st.checkpoints), Anchors: len(anchors)}
 	if n := len(st.checkpoints); n > 0 {
 		r.CheckpointedThrough = st.checkpoints[n-1].LastSeq
 	}
@@ -90,16 +116,33 @@ func Verify(dir string, keys []ed25519.PublicKey) (Report, error) {
 	return r, nil
 }
 
+// hasCheckpoint compares what the signature binds; the signature bytes
+// themselves may legitimately differ for a non-deterministic signer.
+func hasCheckpoint(cps []Checkpoint, a Checkpoint) bool {
+	for _, c := range cps {
+		if c.FirstSeq == a.FirstSeq && c.LastSeq == a.LastSeq && c.Root == a.Root && c.KeyID == a.KeyID {
+			return true
+		}
+	}
+	return false
+}
+
 // verifyDir scans dir. ring may be nil to skip signature checks (used when
 // reopening a ledger without keys; structure and roots are still checked).
+//
+// Checkpoints are read before segments: the writer appends an entry before
+// any checkpoint covering it, so a scan concurrent with a live writer never
+// sees a checkpoint beyond the entries it reads.
 func verifyDir(dir string, ring keyring, onEntry func(Entry)) (*state, error) {
+	cps, err := readCheckpoints(dir)
+	if err != nil {
+		return nil, err
+	}
 	st, err := scanSegments(dir, onEntry)
 	if err != nil {
 		return nil, err
 	}
-	if st.checkpoints, err = readCheckpoints(dir); err != nil {
-		return nil, err
-	}
+	st.checkpoints = cps
 	next := uint64(1)
 	for i, cp := range st.checkpoints {
 		if cp.FirstSeq != next {
@@ -162,17 +205,31 @@ func listSegments(dir string) ([]segmentFile, error) {
 }
 
 // readLines streams newline-terminated lines; a final line without newline is
-// a torn write and reported as invalid.
+// a torn write and reported as invalid, as is a line over MaxLineSize or a
+// file that is not a regular file (symbolic links are not followed).
 func readLines(path string, fn func(line []byte) error) (int, error) {
-	f, err := os.Open(path)
+	if fi, err := os.Lstat(path); err != nil {
+		return 0, err
+	} else if !fi.Mode().IsRegular() {
+		return 0, invalidf("%s is not a regular file", filepath.Base(path))
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|noFollow, 0) // #nosec G304 -- fixed names in the ledger dir
 	if err != nil {
 		return 0, err
 	}
-	defer f.Close()
-	rd := bufio.NewReaderSize(f, 1<<16)
+	defer func() { _ = f.Close() }()
+	if fi, err := f.Stat(); err != nil {
+		return 0, err
+	} else if !fi.Mode().IsRegular() {
+		return 0, invalidf("%s is not a regular file", filepath.Base(path))
+	}
+	rd := bufio.NewReaderSize(f, MaxLineSize)
 	n := 0
 	for {
-		line, err := rd.ReadBytes('\n')
+		line, err := rd.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			return n, invalidf("%s: line %d longer than %d bytes", filepath.Base(path), n+1, MaxLineSize)
+		}
 		if err == io.EOF {
 			if len(line) > 0 {
 				return n, invalidf("%s: incomplete last line", filepath.Base(path))
@@ -187,21 +244,6 @@ func readLines(path string, fn func(line []byte) error) (int, error) {
 		}
 		n++
 	}
-}
-
-// decodeStrict decodes one JSON line into v and requires the line to be
-// byte-identical to what we would write, so the on-disk format is canonical.
-func decodeStrict(line []byte, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(line))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return err
-	}
-	again, err := json.Marshal(v)
-	if err != nil || !bytes.Equal(again, line) {
-		return errors.New("non-canonical encoding")
-	}
-	return nil
 }
 
 func scanSegments(dir string, onEntry func(Entry)) (*state, error) {
@@ -220,6 +262,9 @@ func scanSegments(dir string, onEntry func(Entry)) (*state, error) {
 				return invalidf("%s: entry after seq %d: %v", seg.name, st.count, err)
 			}
 			e := w.entry()
+			if err := checkStoredEvent(e.Event); err != nil {
+				return invalidf("%s: seq %d: %v", seg.name, e.Seq, err)
+			}
 			switch {
 			case e.Seq != st.count+1:
 				return invalidf("%s: seq %d where %d expected (entry removed or reordered)", seg.name, e.Seq, st.count+1)
@@ -248,7 +293,7 @@ func scanSegments(dir string, onEntry func(Entry)) (*state, error) {
 
 func readCheckpoints(dir string) ([]Checkpoint, error) {
 	path := filepath.Join(dir, checkpointsFile)
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	var cps []Checkpoint
@@ -281,11 +326,13 @@ func Prove(dir string, seq uint64) (InclusionProof, error) {
 	}
 	for _, cp := range st.checkpoints {
 		if seq >= cp.FirstSeq && seq <= cp.LastSeq {
+			// verifyDir bounds cp.LastSeq by the number of entries in memory,
+			// so these conversions cannot overflow int.
 			batch := st.leaves[cp.FirstSeq-1 : cp.LastSeq]
 			return InclusionProof{
 				Entry:      target,
 				Checkpoint: cp,
-				Path:       merklePath(int(seq-cp.FirstSeq), batch),
+				Path:       merklePath(int(seq-cp.FirstSeq), batch), // #nosec G115 -- < len(batch)
 			}, nil
 		}
 	}
@@ -303,7 +350,14 @@ func VerifyInclusion(p InclusionProof, keys []ed25519.PublicKey) error {
 	if e.Seq < cp.FirstSeq || e.Seq > cp.LastSeq || cp.LastSeq < cp.FirstSeq {
 		return invalidf("entry seq %d is outside checkpoint range %d..%d", e.Seq, cp.FirstSeq, cp.LastSeq)
 	}
-	if err := checkSignature(cp, newKeyring(keys)); err != nil {
+	ring, err := newKeyring(keys)
+	if err != nil {
+		return err
+	}
+	if err := checkStoredEvent(e.Event); err != nil {
+		return invalidf("entry: %v", err)
+	}
+	if err := checkSignature(cp, ring); err != nil {
 		return invalidf("checkpoint: %v", err)
 	}
 	root, ok := rootFromPath(e.Seq-cp.FirstSeq, cp.LastSeq-cp.FirstSeq+1, e.Hash, p.Path)

@@ -87,8 +87,50 @@ func TestProofMode(t *testing.T) {
 	if c, _ := do("-key", other, "-proof", pf); c != 1 {
 		t.Fatalf("wrong key: exit %d", c)
 	}
-	os.WriteFile(pf, []byte("{"), 0o600)
+	if _, out := do("-key", key, "-proof", pf); !strings.Contains(out, `EVENT: {"time"`) {
+		t.Fatalf("verified event not shown: %s", out)
+	}
+	// Ambiguous JSON: a reader keeping the first "actor" would see "a" while
+	// the verifier would hash the last one.
+	dup := bytes.Replace(b, []byte(`"actor":"a"`), []byte(`"actor":"a","actor":"a"`), 1)
+	for name, body := range map[string][]byte{"garbage": []byte("{"), "duplicate key": dup} {
+		os.WriteFile(pf, body, 0o600)
+		if c, _ := do("-key", key, "-proof", pf); c != 1 {
+			t.Fatalf("%s proof: exit %d, want 1", name, c)
+		}
+	}
+	os.WriteFile(pf, bytes.Repeat([]byte(" "), maxInput+1), 0o600)
 	if c, _ := do("-key", key, "-proof", pf); c != 2 {
-		t.Fatalf("garbage proof: exit %d", c)
+		t.Fatalf("oversized proof: exit %d, want 2", c)
+	}
+}
+
+func TestAnchorMode(t *testing.T) {
+	ledger, key, _ := setup(t)
+	cps, err := os.ReadFile(filepath.Join(ledger, "checkpoints.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	anchor := filepath.Join(t.TempDir(), "anchors.jsonl")
+	os.WriteFile(anchor, cps, 0o600)
+	if c, out := do("-key", key, "-anchor", anchor, ledger); c != 0 || !strings.Contains(out, "1 external anchors matched") {
+		t.Fatalf("%d %s", c, out)
+	}
+	// The operator erases everything: without an anchor the empty ledger
+	// "verifies"; with one it does not.
+	os.RemoveAll(ledger)
+	os.MkdirAll(ledger, 0o700)
+	if c, out := do("-key", key, ledger); c != 0 || !strings.Contains(out, "ledger is empty") {
+		t.Fatalf("%d %s", c, out)
+	}
+	if c, out := do("-key", key, "-anchor", anchor, ledger); c != 1 {
+		t.Fatalf("erased ledger with anchor: %d %s", c, out)
+	}
+	os.WriteFile(anchor, []byte("{}\n"), 0o600)
+	if c, _ := do("-key", key, "-anchor", anchor, ledger); c != 1 {
+		t.Fatalf("malformed anchor: exit %d", c)
+	}
+	if c, _ := do("-key", key, "-anchor", anchor, "-proof", anchor); c != 2 {
+		t.Fatalf("-anchor with -proof: exit %d", c)
 	}
 }

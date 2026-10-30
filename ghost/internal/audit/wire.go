@@ -1,12 +1,41 @@
 package audit
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
 // On-disk and proof formats. Hashes are lowercase hex, signatures base64.
+
+// MaxLineSize bounds one encoded entry or checkpoint line (newline included).
+// Append refuses larger events and readers refuse larger lines, so a hostile
+// ledger cannot exhaust a verifier's memory with one giant line.
+const MaxLineSize = 1 << 20
+
+// maxProofSize bounds an encoded inclusion proof: one entry, one checkpoint
+// and at most 64 path hashes.
+const maxProofSize = MaxLineSize + 16<<10
+
+// decodeStrict decodes one JSON value into v and requires data to be
+// byte-identical to what we would write. This rejects every ambiguous form
+// encoding/json would otherwise accept: duplicate or case-folded keys,
+// unknown fields, alternative escapes, invalid UTF-8, trailing data. Without
+// it two parsers could disagree on what a signed entry says.
+func decodeStrict(data []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	again, err := json.Marshal(v)
+	if err != nil || !bytes.Equal(again, data) {
+		return errors.New("non-canonical encoding")
+	}
+	return nil
+}
 
 type hexHash [32]byte
 
@@ -76,16 +105,48 @@ func (p InclusionProof) MarshalJSON() ([]byte, error) {
 	return json.Marshal(w)
 }
 
-// UnmarshalJSON implements json.Unmarshaler.
+// UnmarshalJSON implements json.Unmarshaler. Insignificant whitespace is
+// accepted; anything else must be exactly the canonical encoding, so that a
+// human reading the proof with another JSON parser sees the very event that
+// was verified. Errors wrap ErrInvalid.
 func (p *InclusionProof) UnmarshalJSON(b []byte) error {
+	if len(b) > maxProofSize {
+		return invalidf("proof larger than %d bytes", maxProofSize)
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, b); err != nil {
+		return invalidf("proof: %v", err)
+	}
 	var w proofWire
-	if err := json.Unmarshal(b, &w); err != nil {
-		return err
+	if err := decodeStrict(compact.Bytes(), &w); err != nil {
+		return invalidf("proof: %v", err)
+	}
+	if err := checkStoredEvent(w.Entry.Event); err != nil {
+		return invalidf("proof: %v", err)
 	}
 	p.Entry, p.Checkpoint = w.Entry.entry(), w.Checkpoint.checkpoint()
 	p.Path = make([][32]byte, len(w.Path))
 	for i, h := range w.Path {
 		p.Path[i] = h
 	}
+	return nil
+}
+
+// MarshalJSON implements json.Marshaler with the on-disk checkpoint format,
+// which is also the format of anchored copies (see VerifyAnchored).
+func (c Checkpoint) MarshalJSON() ([]byte, error) { return json.Marshal(c.wire()) }
+
+// UnmarshalJSON implements json.Unmarshaler; it only accepts the canonical
+// encoding (whitespace aside). Errors wrap ErrInvalid.
+func (c *Checkpoint) UnmarshalJSON(b []byte) error {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, b); err != nil {
+		return invalidf("checkpoint: %v", err)
+	}
+	var w checkpointWire
+	if err := decodeStrict(compact.Bytes(), &w); err != nil {
+		return invalidf("checkpoint: %v", err)
+	}
+	*c = w.checkpoint()
 	return nil
 }

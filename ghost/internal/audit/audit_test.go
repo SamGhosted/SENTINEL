@@ -17,7 +17,7 @@ import (
 
 var ctx = context.Background()
 
-func newKey(t *testing.T) *Ed25519Signer {
+func newKey(t testing.TB) *Ed25519Signer {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -47,7 +47,7 @@ func ev(i int) Event {
 
 // build writes n entries with a checkpoint every `every` entries (and a final
 // one if final is true), using small segments to exercise rotation.
-func build(t *testing.T, n, every int, final bool) (string, *Ed25519Signer) {
+func build(t testing.TB, n, every int, final bool) (string, *Ed25519Signer) {
 	t.Helper()
 	dir := t.TempDir()
 	s := newKey(t)
@@ -77,7 +77,7 @@ func mustInvalid(t *testing.T, dir string, ks []ed25519.PublicKey) {
 	}
 }
 
-func readFileLines(t *testing.T, path string) []string {
+func readFileLines(t testing.TB, path string) []string {
 	t.Helper()
 	b, err := os.ReadFile(path)
 	if err != nil {

@@ -26,10 +26,20 @@ type Options struct {
 	Signer Signer
 	// SegmentSize is the maximum entries per segment file (default 10000).
 	SegmentSize int
-	// VerifyKeys, when set, makes Open also verify checkpoint signatures.
-	// Without them Open still checks chain, hashes and Merkle roots.
+	// VerifyKeys are the keys whose checkpoint signatures Open accepts, e.g.
+	// the keys used before a rotation. The Signer's own key is added when the
+	// Signer exposes it (Public() ed25519.PublicKey).
+	//
+	// With a Signer, Open requires at least one key and refuses a Signer whose
+	// key is not among them: otherwise a ledger whose checkpoints were forged
+	// with another key would be reopened, and the real key would then endorse
+	// the forged history through the hash chain. Without a Signer and without
+	// keys, Open checks chain, hashes and Merkle roots but not signatures.
 	VerifyKeys []ed25519.PublicKey
 }
+
+// publicKeyer is implemented by signers that can reveal their public key.
+type publicKeyer interface{ Public() ed25519.PublicKey }
 
 // FileLedger is an append-only Ledger stored as JSON Lines segments
 // (segment-<firstSeq>.jsonl) plus a separate checkpoints.jsonl.
@@ -40,6 +50,7 @@ type FileLedger struct {
 	mu      sync.Mutex
 	dir     string
 	signer  Signer
+	ring    keyring // verification keys; non-nil whenever signer is set
 	segSize int
 	unlock  func()
 
@@ -65,9 +76,10 @@ func OpenFileLedger(dir string, opts Options) (*FileLedger, error) {
 	if err != nil {
 		return nil, err
 	}
-	var ring keyring
-	if len(opts.VerifyKeys) > 0 {
-		ring = newKeyring(opts.VerifyKeys)
+	ring, err := openKeyring(opts)
+	if err != nil {
+		unlock()
+		return nil, err
 	}
 	st, err := verifyDir(dir, ring, nil)
 	if err != nil {
@@ -75,7 +87,7 @@ func OpenFileLedger(dir string, opts Options) (*FileLedger, error) {
 		return nil, fmt.Errorf("audit: refusing to open ledger: %w", err)
 	}
 	l := &FileLedger{
-		dir: dir, signer: opts.Signer, segSize: opts.SegmentSize, unlock: unlock,
+		dir: dir, signer: opts.Signer, ring: ring, segSize: opts.SegmentSize, unlock: unlock,
 		segN: st.lastSegN, seq: st.count, prev: st.lastHash, nextCP: 1,
 	}
 	if l.segSize <= 0 {
@@ -86,7 +98,7 @@ func OpenFileLedger(dir string, opts Options) (*FileLedger, error) {
 	}
 	l.pending = append(l.pending, st.leaves[l.nextCP-1:]...)
 	if st.lastSegment != "" {
-		f, err := os.OpenFile(filepath.Join(dir, st.lastSegment), os.O_WRONLY|os.O_APPEND, 0)
+		f, err := os.OpenFile(filepath.Join(dir, st.lastSegment), os.O_WRONLY|os.O_APPEND|noFollow, 0) // #nosec G304 -- validated segment name
 		if err != nil {
 			unlock()
 			return nil, err
@@ -96,9 +108,38 @@ func OpenFileLedger(dir string, opts Options) (*FileLedger, error) {
 	return l, nil
 }
 
-func validateEvent(e Event) error {
+func openKeyring(opts Options) (keyring, error) {
+	keys := append([]ed25519.PublicKey(nil), opts.VerifyKeys...)
+	if pk, ok := opts.Signer.(publicKeyer); ok {
+		keys = append(keys, pk.Public())
+	}
+	if len(keys) == 0 {
+		if opts.Signer != nil {
+			return nil, errors.New("audit: a Signer requires VerifyKeys (its public key at least)")
+		}
+		return nil, nil
+	}
+	ring, err := newKeyring(keys)
+	if err != nil {
+		return nil, err
+	}
+	if opts.Signer != nil {
+		if _, ok := ring[opts.Signer.KeyID()]; !ok {
+			return nil, fmt.Errorf("audit: signer key %q is not among the verification keys", opts.Signer.KeyID())
+		}
+	}
+	return ring, nil
+}
+
+// checkStoredEvent checks what the JSON encoding cannot represent or could
+// represent in several ways: years outside 0..9999, a non-UTC offset (same
+// instant, different bytes) and invalid UTF-8.
+func checkStoredEvent(e Event) error {
 	if y := e.Time.Year(); y < 0 || y > 9999 {
 		return errors.New("audit: event time out of range")
+	}
+	if _, off := e.Time.Zone(); off != 0 {
+		return errors.New("audit: event time is not UTC")
 	}
 	ok := utf8.ValidString(e.Actor) && utf8.ValidString(e.Kind) &&
 		utf8.ValidString(e.MandateID) && utf8.ValidString(e.RequestID)
@@ -132,7 +173,7 @@ func appendDurable(f *os.File, line []byte) (fatal bool, err error) {
 }
 
 func syncDir(dir string) error {
-	d, err := os.Open(dir)
+	d, err := os.Open(dir) // #nosec G304 -- the ledger directory itself
 	if err != nil {
 		return err
 	}
@@ -151,7 +192,7 @@ func (l *FileLedger) Append(ctx context.Context, e Event) (Entry, error) {
 		e.Time = time.Now()
 	}
 	e.Time = e.Time.UTC()
-	if err := validateEvent(e); err != nil {
+	if err := checkStoredEvent(e); err != nil {
 		return Entry{}, err
 	}
 	if e.Data != nil { // do not alias the caller's map
@@ -178,6 +219,9 @@ func (l *FileLedger) Append(ctx context.Context, e Event) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
+	if len(line)+1 > MaxLineSize {
+		return Entry{}, fmt.Errorf("audit: event too large (%d bytes encoded, max %d)", len(line)+1, MaxLineSize)
+	}
 	if fatal, err := appendDurable(l.seg, append(line, '\n')); err != nil {
 		if fatal {
 			l.broken = fmt.Errorf("audit: ledger disabled after unrecoverable write error: %w", err)
@@ -197,16 +241,16 @@ func (l *FileLedger) usable() error {
 }
 
 func (l *FileLedger) rotate(first uint64) error {
-	f, err := os.OpenFile(filepath.Join(l.dir, segmentName(first)), os.O_WRONLY|os.O_APPEND|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(filepath.Join(l.dir, segmentName(first)), os.O_WRONLY|os.O_APPEND|os.O_CREATE|os.O_EXCL|noFollow, 0o600)
 	if err != nil {
 		return fmt.Errorf("audit: new segment: %w", err)
 	}
 	if err := syncDir(l.dir); err != nil {
-		f.Close()
+		_ = f.Close()
 		return fmt.Errorf("audit: sync directory: %w", err)
 	}
 	if l.seg != nil {
-		l.seg.Close() // already fsynced after each append
+		_ = l.seg.Close() // already fsynced after each append
 	}
 	l.seg, l.segN = f, 0
 	return nil
@@ -248,6 +292,11 @@ func (l *FileLedger) Checkpoint(ctx context.Context) (Checkpoint, error) {
 		return Checkpoint{}, fmt.Errorf("audit: sign checkpoint: %w", err)
 	}
 	cp.Signature = sig
+	// A faulty signer (HSM glitch, wrong key) must not write a checkpoint
+	// that would make the whole ledger unverifiable.
+	if err := checkSignature(cp, l.ring); err != nil {
+		return Checkpoint{}, fmt.Errorf("audit: signer produced an unverifiable checkpoint: %w", err)
+	}
 	line, err := json.Marshal(cp.wire())
 	if err != nil {
 		return Checkpoint{}, err
@@ -255,11 +304,11 @@ func (l *FileLedger) Checkpoint(ctx context.Context) (Checkpoint, error) {
 
 	path := filepath.Join(l.dir, checkpointsFile)
 	_, statErr := os.Stat(path)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|noFollow, 0o600) // #nosec G304 -- fixed name
 	if err != nil {
 		return Checkpoint{}, fmt.Errorf("audit: checkpoint file: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // fsynced by appendDurable
 	if fatal, err := appendDurable(f, append(line, '\n')); err != nil {
 		if fatal {
 			l.broken = fmt.Errorf("audit: ledger disabled after unrecoverable checkpoint write error: %w", err)
