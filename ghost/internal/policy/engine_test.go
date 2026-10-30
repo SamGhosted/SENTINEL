@@ -73,7 +73,7 @@ func newFixture(t *testing.T) *fixture {
 		resolver: StaticResolver{"example.org": {"198.51.100.7"}, "192.0.2.0/24": {"192.0.2.0/24"}, "plc.example.org": {"198.51.100.9"}},
 	}
 	f.mandate = model.Mandate{
-		ID: "m1", OrgID: "org1", AssetIDs: []string{"a-dom", "a-net", "a-plc", "a-excl"},
+		ID: "m1", OrgID: "org1", AssetIDs: []string{"a-dom", "a-net", "a-plc", "a-excl", "a-web"},
 		Exclusions: []string{"excl.example.org"}, MaxLevel: model.L5,
 		NotBefore: t0.Add(-time.Hour), NotAfter: t0.Add(24 * time.Hour),
 		Rules: model.RulesOfEngagement{MaxRequestsPerSecond: 10, SOCContact: "soc@client.example", ForbiddenTechniques: []string{"exploit.x"}},
@@ -85,11 +85,18 @@ func newFixture(t *testing.T) *fixture {
 		{ID: "a-plc", OrgID: "org1", Kind: model.AssetHost, Identifier: "plc.example.org", Fragile: true},
 		{ID: "a-excl", OrgID: "org1", Kind: model.AssetHost, Identifier: "excl.example.org"},
 		{ID: "a-out", OrgID: "org1", Kind: model.AssetDomain, Identifier: "other.example.org"},
+		// The range example.org is hosted in: from L2 a name must resolve
+		// inside a proven range of the mandate.
+		{ID: "a-web", OrgID: "org1", Kind: model.AssetIPRange, Identifier: "198.51.100.0/24"},
 	} {
 		f.store.PutAsset(a)
 		f.store.PutProof(model.OwnershipProof{AssetID: a.ID, Method: model.ProofDNSTXT, VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(time.Hour), Valid: true})
 	}
 	f.store.AddOperator("m1", "alice")
+	f.store.AddApprover("m1", "bob", ProviderApprover)
+	f.store.AddApprover("m1", "carol", ProviderApprover)
+	f.store.AddApprover("m1", "alice", ProviderApprover)
+	f.store.AddApprover("m1", "dave", ClientApprover)
 	for name, info := range map[string]TechniqueInfo{
 		"passive":   {MinLevel: model.L1, FragileSafe: true},
 		"scan":      {MinLevel: model.L2, DefaultPorts: []int{80, 443}},
@@ -107,8 +114,8 @@ func newFixture(t *testing.T) *fixture {
 // build (re)creates the engine; call it after changing the clock or ledger.
 func (f *fixture) build() {
 	e, err := New(Config{
-		Mandates: f.store, Assets: f.store, Approvals: f.store, Operators: f.store,
-		Techniques: f.store, Deconfliction: f.store, Candidates: f.store, KillSwitch: f.store,
+		Mandates: f.store, Assets: f.store, Approvals: f.store, Approvers: f.store, Operators: f.store,
+		Techniques: f.store, Deconfliction: f.store, Candidates: f.store, KillSwitch: f.store, Issuances: f.store,
 		Resolver: f.resolver, Clock: f.clock, Ledger: f.ledger, SigningKey: f.priv,
 	})
 	if err != nil {
@@ -279,8 +286,8 @@ func TestFirstRefusalListedFirst(t *testing.T) {
 	r.RequestedBy = "mallory"
 	r.Targets = []string{"unknown.example"}
 	d := f.decide(r)
-	if len(d.Reasons) < 3 || !strings.HasPrefix(d.Reasons[0], "kill_switch:") ||
-		!strings.HasPrefix(d.Reasons[1], "operator_not_authorised:") || !strings.HasPrefix(d.Reasons[2], "target_out_of_scope:") {
+	if len(d.Reasons) != 2 || !strings.HasPrefix(d.Reasons[0], "kill_switch:") ||
+		!strings.HasPrefix(d.Reasons[1], "operator_not_authorised:") {
 		t.Fatalf("reasons not in §4.2 order: %v", d.Reasons)
 	}
 }

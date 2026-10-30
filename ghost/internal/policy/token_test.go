@@ -100,13 +100,16 @@ func TestVerifyTokenRejects(t *testing.T) {
 func TestTokenTTLConfigurableAndClippedToMandate(t *testing.T) {
 	f := newFixture(t)
 	f.engine.cfg.TokenTTL = time.Minute
-	tok, err := f.issue(f.req())
+	r := f.req()
+	r.Params = map[string]string{"rate_rps": "5"}
+	tok, err := f.issue(r)
 	if err != nil || tok.ExpiresAt != t0.Add(time.Minute) {
 		t.Fatalf("tok=%+v err=%v", tok, err)
 	}
-	f.engine.cfg.TokenTTL = time.Hour
+	f.engine.cfg.TokenTTL = MaxTokenTTL
 	f.setMandate(func(m *model.Mandate) { m.NotAfter = t0.Add(10 * time.Minute) })
-	tok, err = f.issue(f.req())
+	r.ID = "r2"
+	tok, err = f.issue(r)
 	if err != nil || tok.ExpiresAt != t0.Add(10*time.Minute) {
 		t.Fatalf("tok=%+v err=%v", tok, err)
 	}
@@ -190,9 +193,12 @@ func TestDNSRebindingRefused(t *testing.T) {
 		target string
 		got    []string
 	}{
-		"range resolves outside":                  {"192.0.2.0/24", []string{"203.0.113.5"}},
-		"range resolves to wider block":           {"192.0.2.0/24", []string{"192.0.0.0/16"}},
-		"range resolves partly outside":           {"192.0.2.0/24", []string{"192.0.2.10", "198.51.100.1"}},
+		"domain resolves outside the mandate":     {"example.org", []string{"203.0.113.5"}},
+		"domain resolves partly outside":          {"example.org", []string{"198.51.100.7", "203.0.113.5"}},
+		"domain resolves to a private address":    {"example.org", []string{"10.0.0.1"}},
+		"domain resolves to ipv6 loopback":        {"example.org", []string{"::1"}},
+		"domain resolves to a zoned address":      {"example.org", []string{"fe80::1%eth0"}},
+		"domain resolves to an excluded address":  {"example.org", []string{"198.51.100.200"}},
 		"domain resolves to loopback":             {"example.org", []string{"127.0.0.1"}},
 		"domain resolves to metadata":             {"example.org", []string{"169.254.169.254"}},
 		"domain resolves to ipv4-mapped loopback": {"example.org", []string{"::ffff:127.0.0.1"}},
@@ -203,6 +209,7 @@ func TestDNSRebindingRefused(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
+			f.setMandate(func(m *model.Mandate) { m.Exclusions = append(m.Exclusions, "198.51.100.128/25") })
 			f.resolver[c.target] = c.got
 			r := f.req()
 			r.Targets = []string{c.target}

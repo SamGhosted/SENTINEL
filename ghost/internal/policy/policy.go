@@ -24,6 +24,7 @@ type MandateStore interface {
 }
 
 type AssetStore interface {
+	Asset(ctx context.Context, id string) (model.Asset, error)
 	AssetByIdentifier(ctx context.Context, orgID, identifier string) (model.Asset, error)
 	Proofs(ctx context.Context, assetID string) ([]model.OwnershipProof, error)
 }
@@ -33,6 +34,8 @@ type ApprovalStore interface {
 }
 
 // KillSwitch reports whether all actions for an organisation are halted (§7).
+// The decision point also queries GlobalKillSwitch, which halts every
+// organisation of the instance.
 type KillSwitch interface {
 	Engaged(ctx context.Context, orgID string) (bool, error)
 }

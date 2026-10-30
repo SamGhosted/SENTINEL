@@ -20,6 +20,9 @@ type MemStore struct {
 	techniques map[string]TechniqueInfo   // engine + "\x00" + technique
 	notified   map[string]bool
 	killed     map[string]bool
+	approvers  map[string]map[string]ApproverRole // mandate -> subject
+	issued     map[[32]byte]bool
+	reserved   map[string][]Reservation // mandate -> reservations
 	candidates []Candidate
 }
 
@@ -33,6 +36,9 @@ func NewMemStore() *MemStore {
 		techniques: map[string]TechniqueInfo{},
 		notified:   map[string]bool{},
 		killed:     map[string]bool{},
+		approvers:  map[string]map[string]ApproverRole{},
+		issued:     map[[32]byte]bool{},
+		reserved:   map[string][]Reservation{},
 	}
 }
 
@@ -45,7 +51,27 @@ func (s *MemStore) PutMandate(m model.Mandate) {
 func (s *MemStore) PutAsset(a model.Asset) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.assets[a.OrgID+"\x00"+canonical(a.Identifier)] = a
+	s.assets[a.OrgID+"\x00"+storeKey(a.Identifier)] = a
+}
+
+// storeKey indexes by normalized identifier; an invalid one is kept under a
+// key that no lookup can produce.
+func storeKey(identifier string) string {
+	if n, err := NormalizeTarget(identifier); err == nil {
+		return n
+	}
+	return "\x00invalid\x00" + identifier
+}
+
+// AddApprover registers subject as an approver of the mandate.
+func (s *MemStore) AddApprover(mandateID, subject string, role ApproverRole) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.approvers[mandateID] == nil {
+		s.approvers[mandateID] = map[string]ApproverRole{}
+	}
+	n, _ := normalizeSubject(subject)
+	s.approvers[mandateID][n] = role
 }
 
 func (s *MemStore) PutProof(p model.OwnershipProof) {
@@ -66,7 +92,8 @@ func (s *MemStore) AddOperator(mandateID, subject string) {
 	if s.operators[mandateID] == nil {
 		s.operators[mandateID] = map[string]bool{}
 	}
-	s.operators[mandateID][subject] = true
+	n, _ := normalizeSubject(subject)
+	s.operators[mandateID][n] = true
 }
 
 func (s *MemStore) PutTechnique(engine, technique string, info TechniqueInfo) {
@@ -107,11 +134,57 @@ func (s *MemStore) Mandate(_ context.Context, id string) (model.Mandate, error) 
 func (s *MemStore) AssetByIdentifier(_ context.Context, orgID, identifier string) (model.Asset, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	a, ok := s.assets[orgID+"\x00"+canonical(identifier)]
+	a, ok := s.assets[orgID+"\x00"+storeKey(identifier)]
 	if !ok {
 		return model.Asset{}, ErrNotFound
 	}
 	return a, nil
+}
+
+func (s *MemStore) Asset(_ context.Context, id string) (model.Asset, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, a := range s.assets {
+		if a.ID == id {
+			return a, nil
+		}
+	}
+	return model.Asset{}, ErrNotFound
+}
+
+func (s *MemStore) Role(_ context.Context, mandateID, subject string) (ApproverRole, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	n, ok := normalizeSubject(subject)
+	if !ok {
+		return NotApprover, nil
+	}
+	return s.approvers[mandateID][n], nil
+}
+
+// Reserve implements IssuanceStore under the store lock, which makes the
+// check and the reservation one atomic step.
+func (s *MemStore) Reserve(_ context.Context, r Reservation, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.issued[r.RequestDigest] {
+		return ErrAlreadyIssued
+	}
+	used := 0
+	live := s.reserved[r.MandateID][:0:0]
+	for _, x := range s.reserved[r.MandateID] {
+		if now.Before(x.Until) {
+			live = append(live, x)
+			used += x.Rate
+		}
+	}
+	s.reserved[r.MandateID] = live
+	if r.Rate <= 0 || r.Rate > r.Budget-used {
+		return ErrRateBudgetExhausted
+	}
+	s.issued[r.RequestDigest] = true
+	s.reserved[r.MandateID] = append(live, r)
+	return nil
 }
 
 func (s *MemStore) Proofs(_ context.Context, assetID string) ([]model.OwnershipProof, error) {
@@ -129,7 +202,8 @@ func (s *MemStore) Approvals(_ context.Context, digest [32]byte) ([]model.Approv
 func (s *MemStore) IsOperator(_ context.Context, mandateID, subject string) (bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.operators[mandateID][subject], nil
+	n, ok := normalizeSubject(subject)
+	return ok && s.operators[mandateID][n], nil
 }
 
 func (s *MemStore) Technique(_ context.Context, engine, technique string) (TechniqueInfo, error) {
@@ -165,7 +239,7 @@ func (s *MemStore) Candidate(_ context.Context, c Candidate) error {
 type StaticResolver map[string][]string
 
 func (r StaticResolver) Resolve(_ context.Context, identifier string) ([]string, error) {
-	a, ok := r[canonical(identifier)]
+	a, ok := r[storeKey(identifier)]
 	if !ok {
 		return nil, ErrNotFound
 	}

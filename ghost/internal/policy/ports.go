@@ -60,3 +60,50 @@ const (
 type DeconflictionStore interface {
 	Notified(ctx context.Context, mandateID, campaignID string, kind NotificationKind) (bool, error)
 }
+
+// GlobalKillSwitch is the KillSwitch key that halts every organisation (§4.2
+// step 1). It is not a valid organisation identifier.
+const GlobalKillSwitch = "*"
+
+// ApproverRole says on whose behalf a subject approves (§4.1, §7).
+type ApproverRole int
+
+const (
+	NotApprover ApproverRole = iota
+	ProviderApprover
+	ClientApprover
+)
+
+// ApproverDirectory tells who may approve requests on a mandate, and on
+// which side. The client-side role comes from here, never from the approval
+// record itself, so an approval cannot promote itself to client side.
+type ApproverDirectory interface {
+	Role(ctx context.Context, mandateID, subject string) (ApproverRole, error)
+}
+
+// Reservation is what an issued token holds until it expires: the request it
+// was issued for and its share of the mandate rate budget (§4.2 step 8).
+type Reservation struct {
+	MandateID     string
+	RequestDigest [32]byte
+	Rate          int
+	Budget        int
+	Until         time.Time
+}
+
+var (
+	// ErrAlreadyIssued: a token was already issued for this request digest.
+	ErrAlreadyIssued = errors.New("policy: a token was already issued for this request")
+	// ErrRateBudgetExhausted: tokens still valid on the mandate already use
+	// the budget.
+	ErrRateBudgetExhausted = errors.New("policy: mandate rate budget exhausted by tokens still valid")
+)
+
+// IssuanceStore records token issuance. Reserve must be atomic: it fails with
+// ErrAlreadyIssued if the digest already has a token (one request, one
+// token), and with ErrRateBudgetExhausted if the rates of the mandate's
+// unexpired reservations plus r.Rate exceed r.Budget. Concurrent calls must
+// never both succeed past either limit.
+type IssuanceStore interface {
+	Reserve(ctx context.Context, r Reservation, now time.Time) error
+}
