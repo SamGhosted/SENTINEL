@@ -22,3 +22,5 @@ GHOST (`ghost/`, module Go `github.com/SamGhosted/SENTINEL/ghost`) :
 Revue de sécurité : skill `security-audit` (Cloudflare, MIT) dans `.claude/skills/security-audit`, en mode « guidance » pour les revues de branche.
 
 Style : code et commentaires en anglais, documentation en français. Une branche par chantier.
+
+Vocabulaire : GHOST est un outil d'audit de sécurité qui n'agit que dans un cadre autorisé. Le décrire en langage neutre, sans jargon « offensif » (voir la table « Vocabulaire de rédaction » dans `docs/GLOSSAIRE.md`) : par exemple « auditeur » plutôt que « hacker », « évaluation de sécurité autorisée » plutôt que « pentest », « faiblesse » plutôt que « faille », « recherche de faiblesses » plutôt que « revue adverse ». Même sens, termes neutres.

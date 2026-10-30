@@ -34,3 +34,18 @@
 | **SOC** | Centre opérationnel de sécurité : l'équipe qui surveille et répond aux incidents. |
 | **SecNumCloud** | Référentiel de l'ANSSI pour les hébergeurs de confiance. |
 | **Stocker puis transmettre** | Un téléphone garde un message et le transmet dès qu'un relais ou le destinataire est à portée. |
+
+## Vocabulaire de rédaction (langage neutre)
+
+GHOST est un outil d'audit de sécurité qui n'agit que dans un cadre autorisé. On le décrit en langage neutre : même sens, sans jargon « offensif ». Cette table donne les termes à préférer, dans la documentation comme dans les consignes aux sessions de développement.
+
+| Au lieu de… | Écrire… |
+|---|---|
+| hacker, pirate | analyste, auditeur |
+| « tout puissant » | complet, à large périmètre autorisé |
+| attaque, attaquant | cas défavorable, acteur non autorisé |
+| exploit, exploitation | déclenchement d'une faiblesse |
+| pentest, test d'intrusion | évaluation de sécurité autorisée |
+| scan offensif | découverte, inventaire |
+| revue adverse | revue approfondie, recherche de faiblesses |
+| faille, vulnérabilité | faiblesse, défaut |
