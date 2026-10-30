@@ -21,6 +21,7 @@ type ledger struct {
 	events []audit.Event
 	log    *[]string
 	fail   bool
+	after  func() // called after a successful append
 }
 
 func (l *ledger) Append(_ context.Context, e audit.Event) (audit.Entry, error) {
@@ -30,11 +31,23 @@ func (l *ledger) Append(_ context.Context, e audit.Event) (audit.Entry, error) {
 		return audit.Entry{}, errors.New("ledger down")
 	}
 	l.events = append(l.events, e)
-	*l.log = append(*l.log, "journal:"+e.Kind)
+	record(l.log, "journal:"+e.Kind)
+	if l.after != nil {
+		l.after()
+	}
 	return audit.Entry{Seq: uint64(len(l.events)), Event: e}, nil
 }
 func (l *ledger) Checkpoint(context.Context) (audit.Checkpoint, error) {
 	return audit.Checkpoint{}, nil
+}
+
+// logMu guards the shared effect logs: stores may be called concurrently.
+var logMu sync.Mutex
+
+func record(log *[]string, s string) {
+	logMu.Lock()
+	defer logMu.Unlock()
+	*log = append(*log, s)
 }
 
 // orderedStore wraps MemStore and logs each effect.
@@ -44,19 +57,31 @@ type orderedStore struct {
 }
 
 func (o orderedStore) Add(ctx context.Context, a model.Approval, n time.Time) error {
-	*o.log = append(*o.log, "effect:add")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	record(o.log, "effect:add")
 	return o.MemStore.Add(ctx, a, n)
 }
 func (o orderedStore) Revoke(ctx context.Context, d [32]byte, a string, n time.Time) error {
-	*o.log = append(*o.log, "effect:revoke")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	record(o.log, "effect:revoke")
 	return o.MemStore.Revoke(ctx, d, a, n)
 }
 func (o orderedStore) Refuse(ctx context.Context, d [32]byte, a string, n time.Time) error {
-	*o.log = append(*o.log, "effect:refuse")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	record(o.log, "effect:refuse")
 	return o.MemStore.Refuse(ctx, d, a, n)
 }
 func (o orderedStore) Engage(ctx context.Context, org string) error {
-	*o.log = append(*o.log, "effect:kill-org")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	record(o.log, "effect:kill-org")
 	return o.MemStore.Engage(ctx, org)
 }
 
@@ -67,7 +92,10 @@ type suspender struct {
 }
 
 func (s suspender) Suspend(ctx context.Context, id string) error {
-	*s.log = append(*s.log, "effect:kill-mandate")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	record(s.log, "effect:kill-mandate")
 	m, err := s.ps.Mandate(ctx, id)
 	if err != nil {
 		return err
@@ -128,7 +156,7 @@ func (f *fx) build() {
 
 func req(level model.Level) model.ActionRequest {
 	return model.ActionRequest{ID: "r1", MandateID: "m1", Engine: "net", Technique: "remediate", RequestedBy: "alice",
-		Targets: []string{"example.org"}, Params: map[string]string{"k": "v"}, Level: level, Justification: "j", CreatedAt: t0}
+		Targets: []string{"example.org"}, Params: map[string]string{"k": "v", ParamRollback: "restore the previous configuration"}, Level: level, Justification: "j", CreatedAt: t0}
 }
 
 func (f *fx) approve(r model.ActionRequest, who string) error {
@@ -227,7 +255,7 @@ func TestRefusals(t *testing.T) {
 		{"self approval", func(f *fx) error { return f.approve(r, "alice") }, ErrSelfApproval},
 		{"self approval other spelling", func(f *fx) error { return f.approve(r, "  ALICE ") }, ErrSelfApproval},
 		{"not an approver", func(f *fx) error { return f.approve(r, "mallory") }, ErrNotApprover},
-		{"invisible char identity", func(f *fx) error { return f.approve(r, "bob​") }, ErrInvalidIdentity},
+		{"invisible char identity", func(f *fx) error { return f.approve(r, "bob\u200b") }, ErrInvalidIdentity},
 		{"empty identity", func(f *fx) error { return f.approve(r, "") }, ErrInvalidIdentity},
 		{"double count", func(f *fx) error {
 			_ = f.approve(r, "bob")
@@ -441,7 +469,7 @@ func TestKillSwitch(t *testing.T) {
 		if err := f.svc.EngageMandate(ctx, "nope", "dave"); !errors.Is(err, ErrUnknownMandate) {
 			t.Fatal(err)
 		}
-		if err := f.svc.EngageOrganisation(ctx, "org1", "d​ave"); !errors.Is(err, ErrInvalidIdentity) {
+		if err := f.svc.EngageOrganisation(ctx, "org1", "d\u200bave"); !errors.Is(err, ErrInvalidIdentity) {
 			t.Fatal(err)
 		}
 	})

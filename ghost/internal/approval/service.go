@@ -3,9 +3,11 @@ package approval
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -17,11 +19,24 @@ import (
 
 // Audit event kinds.
 const (
-	KindGranted  = "approval.granted"
-	KindRefused  = "approval.refused"
-	KindRevoked  = "approval.revoked"
-	KindKill     = "killswitch.engaged"
-	maxReasonLen = 1024
+	KindGranted = "approval.granted"
+	KindRefused = "approval.refused"
+	KindRevoked = "approval.revoked"
+	KindKill    = "killswitch.engaged"
+)
+
+// Request parameters shown to approvers (§7). An L5 request must carry a
+// rollback plan (§4.1); it is part of the digest like every parameter.
+const (
+	ParamRollback = "rollback_plan"
+	ParamImpact   = "impact"
+)
+
+const (
+	maxReasonLen    = 1024
+	maxIDLen        = 256  // organisation identifiers, key identifiers
+	maxSignatureLen = 8192 // FIDO2 assertions with authenticator data fit easily
+	maxJournalLen   = 256  // attacker-supplied request strings in the ledger
 )
 
 var (
@@ -32,6 +47,7 @@ var (
 	ErrNotApprover     = errors.New("approval: not a registered approver of this mandate")
 	ErrUnknownMandate  = errors.New("approval: unknown mandate")
 	ErrHalted          = errors.New("approval: mandate inactive or a kill switch is engaged")
+	ErrOutOfMandate    = errors.New("approval: the request exceeds the mandate level")
 	ErrBadSignature    = errors.New("approval: signature verification failed")
 	ErrStarted         = errors.New("approval: the action has already started")
 	ErrForbidden       = errors.New("approval: not allowed to engage this kill switch")
@@ -55,8 +71,10 @@ type Config struct {
 	TTL map[model.Level]time.Duration
 }
 
-// Service is the approval service and kill switch. Mutations are serialised
-// inside one process; Store.Add enforces uniqueness across processes.
+// Service is the approval service and kill switch. Approval mutations are
+// serialised inside one process; Store.Add enforces uniqueness across
+// processes. Kill switch engagements never wait for that lock (§7: the kill
+// switch takes priority over everything).
 type Service struct {
 	cfg Config
 	mu  sync.Mutex
@@ -87,53 +105,71 @@ func Required(l model.Level) (total, client int, ok bool) {
 	return 0, 0, false
 }
 
-// Lifetime is how long an approval for level l stays valid.
-func (s *Service) lifetime(l model.Level) time.Duration {
-	max := policy.MaxApprovalAgeL3L4
+// maxAge is the oldest approval the decision point accepts for level l.
+func maxAge(l model.Level) time.Duration {
 	if l >= model.L5 {
-		max = policy.MaxApprovalAgeL5
+		return policy.MaxApprovalAgeL5
 	}
-	if d, ok := s.cfg.TTL[l]; ok && d > 0 && d < max {
-		return d
-	}
-	return max
+	return policy.MaxApprovalAgeL3L4
 }
 
-// Status is the approval state of a request.
+// lifetime is how long an approval for level l stays valid.
+func (s *Service) lifetime(l model.Level) time.Duration {
+	limit := maxAge(l)
+	if d, ok := s.cfg.TTL[l]; ok && d > 0 && d < limit {
+		return d
+	}
+	return limit
+}
+
+// Status is the approval state of a request. Satisfied means the request has
+// the approvals it needs and nothing currently halts it; the decision point
+// still makes the final decision.
 type Status struct {
 	Digest                 [32]byte
 	RequiredTotal          int
 	RequiredClient         int
 	Granted, GrantedClient int
 	Refused, Satisfied     bool
-	ApprovedBy             []string
+	// Halted: the mandate is inactive or suspended, or a kill switch is on.
+	Halted     bool
+	ApprovedBy []string
 }
 
 // Approve records an approval of req by approver. sig is passed to the
-// SignatureVerifier. The approval is bound to req.Digest().
+// SignatureVerifier; if it names a signer, that signer must be the approver.
+// The approval is bound to req.Digest().
 func (s *Service) Approve(ctx context.Context, req model.ActionRequest, approver string, sig model.Signature) (model.Approval, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	requester, who, err := s.parties(req, approver)
+	requester, err := validRequest(req)
 	if err != nil {
 		return model.Approval{}, err
 	}
+	who, ok := policy.NormalizeSubject(approver)
+	if !ok {
+		return model.Approval{}, ErrInvalidIdentity
+	}
 	if who == requester {
 		return model.Approval{}, ErrSelfApproval
+	}
+	if req.Level == model.L5 && strings.TrimSpace(req.Params[ParamRollback]) == "" {
+		return model.Approval{}, fmt.Errorf("%w: an L5 request needs a rollback plan (%s)", ErrInvalidRequest, ParamRollback)
+	}
+	if err := checkSignature(sig, who); err != nil {
+		return model.Approval{}, err
 	}
 	now := s.cfg.Clock.Now()
 	m, err := s.loadMandate(ctx, req.MandateID)
 	if err != nil {
 		return model.Approval{}, err
 	}
-	if m.OrgID == "" || m.OrgID == policy.GlobalKillSwitch || !m.ActiveAt(now) {
-		return model.Approval{}, ErrHalted
-	}
-	if halted, err := s.halted(ctx, m.OrgID); err != nil {
+	if err := s.gate(ctx, m, now); err != nil {
 		return model.Approval{}, err
-	} else if halted {
-		return model.Approval{}, ErrHalted
+	}
+	if req.Level > m.MaxLevel {
+		return model.Approval{}, ErrOutOfMandate
 	}
 	role, err := s.cfg.Approvers.Role(ctx, m.ID, who)
 	if err != nil {
@@ -158,6 +194,7 @@ func (s *Service) Approve(ctx context.Context, req model.ActionRequest, approver
 		}
 	}
 
+	sig.Signature = append([]byte(nil), sig.Signature...)
 	a := model.Approval{
 		RequestDigest: digest, Approver: who, ClientSide: role == policy.ClientApprover,
 		ApprovedAt: now, ExpiresAt: now.Add(s.lifetime(req.Level)), Signature: sig,
@@ -165,29 +202,50 @@ func (s *Service) Approve(ctx context.Context, req model.ActionRequest, approver
 	if err := s.cfg.Verifier.VerifyApproval(ctx, a, req); err != nil {
 		return model.Approval{}, fmt.Errorf("%w: %v", ErrBadSignature, err)
 	}
-	if err := s.journal(ctx, who, KindGranted, req, map[string]string{
-		"digest": hex.EncodeToString(digest[:]), "approver": who, "level": req.Level.String(),
-		"client_side": strconv.FormatBool(a.ClientSide), "expires_at": a.ExpiresAt.UTC().Format(time.RFC3339),
-		"sig_signer": sig.Signer, "sig_key_id": sig.KeyID,
-	}); err != nil {
+	// Verification may take long (hardware key, network): a kill switch
+	// engaged meanwhile must stop this approval.
+	if m, err = s.loadMandate(ctx, req.MandateID); err != nil {
 		return model.Approval{}, err
 	}
-	if err := s.cfg.Store.Add(ctx, a, now); err != nil {
+	if err := s.gate(ctx, m, now); err != nil {
+		return model.Approval{}, err
+	}
+	targets, _ := json.Marshal(truncateAll(req.Targets))
+	data := map[string]string{
+		"digest": hex.EncodeToString(digest[:]), "approver": who, "level": req.Level.String(),
+		"client_side": strconv.FormatBool(a.ClientSide), "expires_at": a.ExpiresAt.UTC().Format(time.RFC3339),
+		"engine": truncate(req.Engine), "technique": truncate(req.Technique), "targets": string(targets),
+		"requested_by": requester,
+		"sig_signer":   sig.Signer, "sig_key_id": sig.KeyID, "sig": hex.EncodeToString(sig.Signature),
+	}
+	if !sig.SignedAt.IsZero() {
+		data["sig_signed_at"] = sig.SignedAt.UTC().Format(time.RFC3339Nano)
+	}
+	if err := s.journal(ctx, who, KindGranted, req, data); err != nil {
+		return model.Approval{}, err
+	}
+	// Journaled: the effect must not depend on the caller still waiting.
+	if err := s.cfg.Store.Add(context.WithoutCancel(ctx), a, now); err != nil {
 		return model.Approval{}, err
 	}
 	return a, nil
 }
 
 // Refuse records that approver refuses req. The request is withdrawn: every
-// approval given for it is revoked and no later one is accepted.
+// approval given for it is revoked and no later one is accepted. Registered
+// approvers of the mandate and the requester (withdrawing their own request)
+// may refuse.
 func (s *Service) Refuse(ctx context.Context, req model.ActionRequest, approver, reason string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// The requester may withdraw their own request.
-	_, who, err := s.parties(req, approver)
+	requester, err := validRequest(req)
 	if err != nil {
 		return err
+	}
+	who, ok := policy.NormalizeSubject(approver)
+	if !ok {
+		return ErrInvalidIdentity
 	}
 	if len(reason) > maxReasonLen || !utf8.ValidString(reason) {
 		return fmt.Errorf("%w: reason", ErrInvalidRequest)
@@ -196,20 +254,23 @@ func (s *Service) Refuse(ctx context.Context, req model.ActionRequest, approver,
 	if err != nil {
 		return err
 	}
-	role, err := s.cfg.Approvers.Role(ctx, m.ID, who)
-	if err != nil {
-		return fmt.Errorf("approval: approver directory: %w", err)
-	}
-	if role != policy.ProviderApprover && role != policy.ClientApprover {
-		return ErrNotApprover
+	if who != requester {
+		role, err := s.cfg.Approvers.Role(ctx, m.ID, who)
+		if err != nil {
+			return fmt.Errorf("approval: approver directory: %w", err)
+		}
+		if role != policy.ProviderApprover && role != policy.ClientApprover {
+			return ErrNotApprover
+		}
 	}
 	digest := req.Digest()
 	if err := s.journal(ctx, who, KindRefused, req, map[string]string{
 		"digest": hex.EncodeToString(digest[:]), "approver": who, "level": req.Level.String(), "reason": reason,
+		"withdrawn_by_requester": strconv.FormatBool(who == requester),
 	}); err != nil {
 		return err
 	}
-	return s.cfg.Store.Refuse(ctx, digest, who, s.cfg.Clock.Now())
+	return s.cfg.Store.Refuse(context.WithoutCancel(ctx), digest, who, s.cfg.Clock.Now())
 }
 
 // Revoke withdraws approver's approval of req, as long as the action has not
@@ -218,9 +279,12 @@ func (s *Service) Revoke(ctx context.Context, req model.ActionRequest, approver 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	_, who, err := s.parties(req, approver)
-	if err != nil {
+	if _, err := validRequest(req); err != nil {
 		return err
+	}
+	who, ok := policy.NormalizeSubject(approver)
+	if !ok {
+		return ErrInvalidIdentity
 	}
 	digest := req.Digest()
 	started, err := s.cfg.Execution.Started(ctx, digest)
@@ -247,13 +311,14 @@ func (s *Service) Revoke(ctx context.Context, req model.ActionRequest, approver 
 	}); err != nil {
 		return err
 	}
-	return s.cfg.Store.Revoke(ctx, digest, who, now)
+	return s.cfg.Store.Revoke(context.WithoutCancel(ctx), digest, who, now)
 }
 
 // Status reports how many live approvals req has against what its level
-// requires. Client-side counts come from the approver directory.
+// requires, counted the way the decision point counts them. Client-side
+// counts come from the approver directory.
 func (s *Service) Status(ctx context.Context, req model.ActionRequest) (Status, error) {
-	requester, _, err := s.parties(req, "x")
+	requester, err := validRequest(req)
 	if err != nil {
 		return Status{}, err
 	}
@@ -261,9 +326,16 @@ func (s *Service) Status(ctx context.Context, req model.ActionRequest) (Status, 
 	if err != nil {
 		return Status{}, err
 	}
+	now := s.cfg.Clock.Now()
 	digest := req.Digest()
 	st := Status{Digest: digest}
 	st.RequiredTotal, st.RequiredClient, _ = Required(req.Level)
+	switch err := s.gate(ctx, m, now); {
+	case errors.Is(err, ErrHalted):
+		st.Halted = true
+	case err != nil:
+		return Status{}, err
+	}
 	if st.Refused, err = s.cfg.Store.Refused(ctx, digest); err != nil {
 		return Status{}, fmt.Errorf("approval: store: %w", err)
 	}
@@ -271,11 +343,11 @@ func (s *Service) Status(ctx context.Context, req model.ActionRequest) (Status, 
 	if err != nil {
 		return Status{}, fmt.Errorf("approval: store: %w", err)
 	}
-	now := s.cfg.Clock.Now()
 	seen := map[string]bool{}
 	for _, a := range list {
 		who, ok := policy.NormalizeSubject(a.Approver)
-		if !ok || who == requester || seen[who] || !live(a, now) || a.RequestDigest != digest {
+		if !ok || who == requester || seen[who] || !live(a, now) || a.RequestDigest != digest ||
+			now.Sub(a.ApprovedAt) >= maxAge(req.Level) {
 			continue
 		}
 		role, err := s.cfg.Approvers.Role(ctx, m.ID, who)
@@ -292,17 +364,74 @@ func (s *Service) Status(ctx context.Context, req model.ActionRequest) (Status, 
 			st.GrantedClient++
 		}
 	}
-	st.Satisfied = !st.Refused && st.RequiredTotal > 0 &&
+	st.Satisfied = !st.Refused && !st.Halted && req.Level <= m.MaxLevel && st.RequiredTotal > 0 &&
 		st.Granted >= st.RequiredTotal && st.GrantedClient >= st.RequiredClient
 	return st, nil
 }
 
-// EngageOrganisation stops every action of the organisation.
+// Presentation is what an approver is shown before deciding (§7): the
+// targets, the technique, the expected impact, the rollback plan (L5) and the
+// risk level, with the digest the approval will be bound to. Its slices and
+// map are copies.
+type Presentation struct {
+	Digest         [32]byte
+	RequestID      string
+	MandateID      string
+	OrgID          string
+	Engine         string
+	Technique      string
+	Targets        []string
+	Level          model.Level
+	Risk           string
+	Impact         string // Params[ParamImpact]
+	Rollback       string // Params[ParamRollback]
+	Justification  string
+	RequestedBy    string // normalized
+	Params         map[string]string
+	RequiredTotal  int
+	RequiredClient int
+}
+
+// risk describes each level for approvers (§4.1).
+var risk = map[model.Level]string{
+	model.L3: "L3 controlled penetration test: active vulnerability testing within the rules of engagement",
+	model.L4: "L4 in-depth investigation: forensics, threat hunting and evidence collection on the organisation's systems",
+	model.L5: "L5 approved remediation: configuration change, patch, revocation or blocking on the organisation's systems",
+}
+
+// Present returns what an approver must see before approving req.
+func (s *Service) Present(ctx context.Context, req model.ActionRequest) (Presentation, error) {
+	requester, err := validRequest(req)
+	if err != nil {
+		return Presentation{}, err
+	}
+	m, err := s.loadMandate(ctx, req.MandateID)
+	if err != nil {
+		return Presentation{}, err
+	}
+	p := Presentation{
+		Digest: req.Digest(), RequestID: req.ID, MandateID: m.ID, OrgID: m.OrgID, Engine: req.Engine,
+		Technique: req.Technique, Targets: append([]string(nil), req.Targets...), Level: req.Level,
+		Risk: risk[req.Level], Impact: req.Params[ParamImpact], Rollback: req.Params[ParamRollback],
+		Justification: req.Justification, RequestedBy: requester, Params: make(map[string]string, len(req.Params)),
+	}
+	for k, v := range req.Params {
+		p.Params[k] = v
+	}
+	p.RequiredTotal, p.RequiredClient, _ = Required(req.Level)
+	return p, nil
+}
+
+// EngageOrganisation stops every action of the organisation. orgID must be
+// the exact identifier the decision point reads (no normalization: a
+// different spelling would engage a key nobody checks).
 func (s *Service) EngageOrganisation(ctx context.Context, orgID, subject string) error {
-	if orgID == "" || orgID == policy.GlobalKillSwitch || !utf8.ValidString(orgID) {
+	if !validID(orgID) || orgID == policy.GlobalKillSwitch {
 		return fmt.Errorf("%w: organisation", ErrInvalidRequest)
 	}
-	return s.engage(ctx, ScopeOrganisation, orgID, "", subject, func() error { return s.cfg.Kill.Engage(ctx, orgID) })
+	return s.engage(ctx, ScopeOrganisation, orgID, "", subject, func(ctx context.Context) error {
+		return s.cfg.Kill.Engage(ctx, orgID)
+	})
 }
 
 // EngageMandate stops every action of one mandate.
@@ -311,10 +440,14 @@ func (s *Service) EngageMandate(ctx context.Context, mandateID, subject string) 
 	if err != nil {
 		return err
 	}
-	return s.engage(ctx, ScopeMandate, m.ID, m.ID, subject, func() error { return s.cfg.Suspender.Suspend(ctx, m.ID) })
+	return s.engage(ctx, ScopeMandate, m.ID, m.ID, subject, func(ctx context.Context) error {
+		return s.cfg.Suspender.Suspend(ctx, m.ID)
+	})
 }
 
-func (s *Service) engage(ctx context.Context, scope KillScope, id, mandateID, subject string, apply func() error) error {
+// engage does not take s.mu: it must never wait behind an approval. The
+// stores are atomic and engaging is idempotent.
+func (s *Service) engage(ctx context.Context, scope KillScope, id, mandateID, subject string, apply func(context.Context) error) error {
 	who, ok := policy.NormalizeSubject(subject)
 	if !ok {
 		return ErrInvalidIdentity
@@ -326,8 +459,6 @@ func (s *Service) engage(ctx context.Context, scope KillScope, id, mandateID, su
 	if !allowed {
 		return ErrForbidden
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	ev := audit.Event{
 		Time: s.cfg.Clock.Now().UTC(), Actor: who, Kind: KindKill, MandateID: mandateID,
 		Data: map[string]string{"scope": string(scope), "id": id},
@@ -335,29 +466,44 @@ func (s *Service) engage(ctx context.Context, scope KillScope, id, mandateID, su
 	if _, err := s.cfg.Ledger.Append(ctx, ev); err != nil {
 		return fmt.Errorf("approval: audit ledger: %w", err)
 	}
-	return apply()
+	return apply(context.WithoutCancel(ctx))
 }
 
-// parties validates req and the approver identity, returning the normalized
-// requester and approver.
-func (s *Service) parties(req model.ActionRequest, approver string) (requester, who string, err error) {
+// validRequest checks req and returns its normalized requester.
+func validRequest(req model.ActionRequest) (requester string, err error) {
 	if _, _, needs := Required(req.Level); !needs {
 		if req.Level.Valid() {
-			return "", "", ErrNoApprovalNeed
+			return "", ErrNoApprovalNeed
 		}
-		return "", "", fmt.Errorf("%w: level", ErrInvalidRequest)
+		return "", fmt.Errorf("%w: level", ErrInvalidRequest)
 	}
 	if req.ID == "" || req.MandateID == "" || !validUTF8(req) {
-		return "", "", ErrInvalidRequest
+		return "", ErrInvalidRequest
 	}
-	var ok bool
-	if requester, ok = policy.NormalizeSubject(req.RequestedBy); !ok {
-		return "", "", fmt.Errorf("%w: requester", ErrInvalidRequest)
+	requester, ok := policy.NormalizeSubject(req.RequestedBy)
+	if !ok {
+		return "", fmt.Errorf("%w: requester", ErrInvalidRequest)
 	}
-	if who, ok = policy.NormalizeSubject(approver); !ok {
-		return "", "", ErrInvalidIdentity
+	return requester, nil
+}
+
+// checkSignature refuses a signature that names someone other than the
+// approver, or one that carries key material without naming its signer.
+// Whether the signature is genuine is the SignatureVerifier's job.
+func checkSignature(sig model.Signature, who string) error {
+	if len(sig.Signature) > maxSignatureLen || len(sig.KeyID) > maxIDLen || !utf8.ValidString(sig.KeyID) {
+		return fmt.Errorf("%w: malformed signature", ErrBadSignature)
 	}
-	return requester, who, nil
+	if sig.Signer == "" {
+		if len(sig.Signature) > 0 || sig.KeyID != "" || !sig.SignedAt.IsZero() {
+			return fmt.Errorf("%w: signature without signer", ErrBadSignature)
+		}
+		return nil
+	}
+	if signer, ok := policy.NormalizeSubject(sig.Signer); !ok || signer != who {
+		return fmt.Errorf("%w: signer is not the approver", ErrBadSignature)
+	}
+	return nil
 }
 
 func (s *Service) loadMandate(ctx context.Context, id string) (model.Mandate, error) {
@@ -373,18 +519,22 @@ func (s *Service) loadMandate(ctx context.Context, id string) (model.Mandate, er
 	return m, nil
 }
 
-// halted reports whether the global or the organisation kill switch is on.
-func (s *Service) halted(ctx context.Context, orgID string) (bool, error) {
-	for _, k := range []string{policy.GlobalKillSwitch, orgID} {
+// gate returns ErrHalted if m is not active at now (window, suspension) or
+// if the global or organisation kill switch is on.
+func (s *Service) gate(ctx context.Context, m model.Mandate, now time.Time) error {
+	if m.OrgID == "" || m.OrgID == policy.GlobalKillSwitch || !m.ActiveAt(now) {
+		return ErrHalted
+	}
+	for _, k := range []string{policy.GlobalKillSwitch, m.OrgID} {
 		on, err := s.cfg.Kill.Engaged(ctx, k)
 		if err != nil {
-			return false, fmt.Errorf("approval: kill switch state: %w", err)
+			return fmt.Errorf("approval: kill switch state: %w", err)
 		}
 		if on {
-			return true, nil
+			return ErrHalted
 		}
 	}
-	return false, nil
+	return nil
 }
 
 // journal appends the event; the caller applies the effect only on success.
@@ -407,6 +557,41 @@ func live(a model.Approval, now time.Time) bool {
 func sameIdentity(stored, normalized string) bool {
 	n, ok := policy.NormalizeSubject(stored)
 	return ok && n == normalized
+}
+
+// validID accepts identifiers made of printable ASCII without spaces, so
+// that no invisible or surrounding character can make two spellings of one
+// identifier.
+func validID(s string) bool {
+	if s == "" || len(s) > maxIDLen {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x21 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// truncate bounds request strings in the ledger, cutting on a rune boundary.
+func truncate(s string) string {
+	if len(s) <= maxJournalLen {
+		return s
+	}
+	i := maxJournalLen
+	for i > 0 && !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return s[:i] + "…"
+}
+
+func truncateAll(ss []string) []string {
+	out := make([]string, 0, len(ss))
+	for _, s := range ss {
+		out = append(out, truncate(s))
+	}
+	return out
 }
 
 // validUTF8 mirrors the decision point's check: encoding/json replaces

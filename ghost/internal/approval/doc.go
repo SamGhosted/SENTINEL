@@ -20,8 +20,18 @@
 // the caller. An approval expires after the maximum age the decision point
 // accepts (24 h for L3/L4, 4 h for L5), or sooner if configured.
 // A refusal withdraws the request: it revokes every approval given for the
-// digest and blocks any later one. Revocation is refused once the action has
-// started (ExecutionState).
+// digest and blocks any later one. Registered approvers and the requester
+// (withdrawing their own request) may refuse. Revocation is refused once the
+// action has started (ExecutionState).
+//
+// An approval is refused when the mandate is inactive or suspended, a kill
+// switch is on, or the level exceeds the mandate's. The check is repeated
+// after signature verification, which may take long, so a kill switch
+// engaged meanwhile stops the approval. An L5 request must carry a rollback
+// plan (Params[ParamRollback], §4.1). Present returns what the approver must
+// see (§7: targets, technique, impact, rollback plan, risk level, digest).
+// Status counts approvals the way the decision point does and reports
+// whether the request is halted.
 //
 // # Kill switch
 //
@@ -30,13 +40,21 @@
 // switch through model.Mandate.Suspended (MandateSuspender). Who may engage
 // is decided by KillAuthority (§7: any client-side signatory of the mandate).
 // There is deliberately no release operation here: lifting a kill switch is
-// a separate, privileged flow.
+// a separate, privileged flow. Engaging never waits for the lock that
+// serialises approvals (§7: the kill switch takes priority over everything),
+// and organisation identifiers are taken verbatim: one with spaces or
+// non-printable characters is refused rather than engaged on a key the
+// decision point never reads.
 //
 // # Audit and failure
 //
 // Every approval, refusal, revocation and kill switch engagement is appended
 // to the audit ledger before it takes effect; if the append fails, nothing
-// happens (fail closed). If the store fails after the append, the event is
+// happens (fail closed). This includes the kill switch: with the ledger down
+// it cannot be engaged, but the decision point then denies every request
+// since it cannot journal its decisions. Once the event is journaled, the
+// effect is applied even if the caller's context is cancelled. If the store
+// fails after the append, the event is
 // in the ledger without effect and the error is returned: the caller can
 // retry. For approvals that is the safe direction (less is allowed than
 // recorded); for revocations and kill switches the operation is idempotent
@@ -48,7 +66,9 @@
 // established by the authentication layer (OIDC, §16). Signing approvals with
 // a hardware key (FIDO2/passkey, §7) is NOT done here. SignatureVerifier is
 // the plug-in point: it receives the approval, its signature and the request,
-// and must reject anything it cannot verify. Until a real verifier exists,
+// and must reject anything it cannot verify. Before calling it, the service
+// refuses a signature naming a signer other than the approver, or carrying
+// key material without a signer; the signature itself is journaled. Until a real verifier exists,
 // AcceptUnsigned must be chosen explicitly and is for development only: with
 // it, L4/L5 approvals are not strongly authenticated. No cryptography lives
 // in this package.
