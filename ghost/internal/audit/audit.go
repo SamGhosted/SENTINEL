@@ -10,12 +10,12 @@ import (
 // Event is one audited fact. Sensitive data never goes here: store it in the
 // evidence store and record only its digest (§6.1).
 type Event struct {
-	Time      time.Time
-	Actor     string // human, service or engine identity
-	Kind      string // e.g. "decision", "approval", "execution.start"
-	MandateID string
-	RequestID string
-	Data      map[string]string
+	Time      time.Time         `json:"time"`
+	Actor     string            `json:"actor"` // human, service or engine identity
+	Kind      string            `json:"kind"`  // e.g. "decision", "approval", "execution.start"
+	MandateID string            `json:"mandate_id"`
+	RequestID string            `json:"request_id"`
+	Data      map[string]string `json:"data,omitempty"`
 }
 
 // Entry is an Event once chained into the ledger.
