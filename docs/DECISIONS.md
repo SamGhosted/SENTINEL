@@ -98,7 +98,7 @@ Le développement est assuré par le porteur de projet avec Claude (assistant de
 ### D16 – Le code écrit par Sonnet est vérifié par Opus avant fusion
 *30 octobre 2026 – Décidé*
 
-Pour aller vite et économiser, les sessions de développement en parallèle utilisent le modèle Sonnet. Chaque travail terminé passe ensuite par une revue faite avec le modèle Opus : conformité au cahier des charges et à l'architecture, éléments manquants, sécurité, qualité des tests. Les manques sont corrigés pendant la revue. Rien n'est fusionné dans `main` sans revue favorable et tests réussis. Un bilan d'avancement est transmis au porteur de projet à chaque étape.
+Pour aller vite et économiser, les sessions de développement en parallèle utilisent le modèle Sonnet. Chaque travail terminé passe ensuite par une revue faite avec le modèle Opus : conformité au cahier des charges et à l'architecture, éléments manquants, sécurité, qualité des tests. La revue ne se limite pas à vérifier : Opus complète ce qui manque, ajoute les fonctions utiles et améliore la robustesse, dans le périmètre du composant et conformément à l'architecture. Elle inclut une revue adverse (recherche active de faiblesses) appuyée sur la méthode `security-audit` de Cloudflare (licence MIT, dans `.claude/skills/security-audit`) et des outils d'analyse automatiques. Rien n'est fusionné dans `main` sans revue favorable et tests réussis. Un bilan d'avancement est transmis au porteur de projet à chaque étape.
 
 ---
 
