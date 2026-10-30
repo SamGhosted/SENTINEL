@@ -172,8 +172,10 @@ type Approval struct {
 type ExecutionToken struct {
 	RequestID     string
 	RequestDigest [32]byte
+	MandateID     string   // lets the egress controller apply the mandate kill switch
 	Addresses     []string // resolved by the decision point, never by the engine
 	Ports         []int
+	Protocols     []string // "tcp", "udp", "icmp"
 	MaxRate       int
 	IssuedAt      time.Time
 	ExpiresAt     time.Time
