@@ -95,6 +95,11 @@ Ces trois chantiers ne dépendent pas du choix natif / Flutter (P2).
 
 Le développement est assuré par le porteur de projet avec Claude (assistant de développement) et plusieurs sessions de développement en parallèle, une par chantier, chacune sur sa propre branche, intégrées par pull request après relecture.
 
+### D16 – Le code écrit par Sonnet est vérifié par Opus avant fusion
+*30 octobre 2026 – Décidé*
+
+Pour aller vite et économiser, les sessions de développement en parallèle utilisent le modèle Sonnet. Chaque travail terminé passe ensuite par une revue faite avec le modèle Opus : conformité au cahier des charges et à l'architecture, éléments manquants, sécurité, qualité des tests. Les manques sont corrigés pendant la revue. Rien n'est fusionné dans `main` sans revue favorable et tests réussis. Un bilan d'avancement est transmis au porteur de projet à chaque étape.
+
 ---
 
 ## Propositions en attente de validation
