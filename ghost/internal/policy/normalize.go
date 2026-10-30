@@ -165,3 +165,9 @@ func validUTF8Request(ss ...string) bool {
 	}
 	return true
 }
+
+// NormalizeSubject is the exported form of the identity canonicalisation the
+// decision point applies to requesters and approvers. Components that record
+// or count identities (e.g. the approval service) must use it, so that the
+// identity they store is the one the decision point compares.
+func NormalizeSubject(s string) (string, bool) { return normalizeSubject(s) }
