@@ -123,6 +123,12 @@ func (s *Scheduler) recheck(ctx context.Context, rec Record) error {
 	if verr == nil {
 		verr = errors.New("verifier returned an invalid proof without error")
 	}
+	if ctx.Err() != nil {
+		// The run itself was cancelled (shutdown, deadline): the failure says
+		// nothing about the proof. Leave it untouched rather than suspend
+		// every mandate on each restart; it still expires at ExpiresAt.
+		return fmt.Errorf("ownership: re-verification of %s interrupted: %w", rec.Asset.ID, ctx.Err())
+	}
 
 	// Invalidate first so the decision point denies even if suspension fails.
 	proof.AssetID, proof.Method, proof.ExpectedValue = rec.Asset.ID, rec.Proof.Method, rec.Proof.ExpectedValue

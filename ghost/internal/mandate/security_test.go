@@ -2,6 +2,7 @@ package mandate
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
@@ -186,4 +187,65 @@ func FuzzCanonical(f *testing.F) {
 			t.Fatal("encoding is not deterministic")
 		}
 	})
+}
+
+type failingKeys struct{}
+
+func (failingKeys) SignerKey(context.Context, string, string) (SignerKey, error) {
+	return SignerKey{}, errors.New("key store unavailable")
+}
+
+// An unavailable key store fails closed.
+func TestValidateKeyStoreError(t *testing.T) {
+	f := newFixture(t)
+	m := baseMandate()
+	m.Signatories = []model.Signature{f.alice.sign(t, m)}
+	v := &Validator{Keys: failingKeys{}}
+	if err := v.Validate(ctx, m, now); !errors.Is(err, ErrNoValidSignature) {
+		t.Fatalf("want ErrNoValidSignature, got %v", err)
+	}
+	reg := &Registry{Store: &MemoryStore{}, Validator: v}
+	if err := reg.Publish(ctx, m, now); err == nil {
+		t.Fatal("nothing may be published without verified signatures")
+	}
+	if _, err := reg.Store.Latest(ctx, m.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("store must stay empty")
+	}
+}
+
+func TestHistory(t *testing.T) {
+	f := newFixture(t)
+	s := &MemoryStore{}
+	reg := &Registry{Store: s, Validator: f.v}
+	if _, err := s.History(ctx, "m1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("empty history: %v", err)
+	}
+	v1 := baseMandate()
+	v1.Signatories = []model.Signature{f.alice.sign(t, v1)}
+	if err := reg.Publish(ctx, v1, now); err != nil {
+		t.Fatal(err)
+	}
+	v2, err := Amend(v1, func(m *model.Mandate) { m.MaxLevel = model.L1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2.Signatories = []model.Signature{f.alice.sign(t, v2)}
+	if err := reg.Publish(ctx, v2, now); err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.History(ctx, "m1")
+	if err != nil || len(h) != 2 || h[0].Version != 1 || h[1].Version != 2 || h[0].MaxLevel != model.L2 || h[1].MaxLevel != model.L1 {
+		t.Fatalf("history: %+v %v", h, err)
+	}
+	for _, m := range h {
+		if err := f.v.Validate(ctx, m, now); err != nil {
+			t.Fatalf("version %d no longer verifies: %v", m.Version, err)
+		}
+	}
+	// Returned versions are copies.
+	h[0].AssetIDs[0] = "tampered"
+	again, _ := s.History(ctx, "m1")
+	if again[0].AssetIDs[0] == "tampered" {
+		t.Fatal("history aliases stored data")
+	}
 }

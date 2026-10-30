@@ -1,6 +1,3 @@
-// Package mandate implements GHOST mandates' canonical encoding, Ed25519
-// signatures by the client organisation's signatories, validation and
-// append-only amendment (architecture §3.1, §4.1).
 package mandate
 
 import (

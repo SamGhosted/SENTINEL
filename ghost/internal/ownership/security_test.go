@@ -403,3 +403,33 @@ func TestSchedulerRunsDoNotOverlap(t *testing.T) {
 		t.Fatalf("want 4 verifications, got %d", sv.calls.Load())
 	}
 }
+
+// Cancelling a run (shutdown) must not be mistaken for a failed proof: that
+// would invalidate proofs and suspend every mandate on each restart.
+func TestSchedulerCancelledRunLeavesProofsUntouched(t *testing.T) {
+	tok := mustToken(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	sv := &stubVerifier{result: func(a model.Asset, tok string) (model.OwnershipProof, error) {
+		cancel() // shutdown arrives while the verification is in flight
+		return failed(a, model.ProofDNSTXT, tok, context.Canceled)
+	}}
+	rec := func(id string) Record {
+		return Record{
+			Asset: model.Asset{ID: id, Kind: model.AssetDomain, Identifier: id + ".example"},
+			Proof: model.OwnershipProof{AssetID: id, Method: model.ProofDNSTXT, ExpectedValue: tok, Valid: true, VerifiedAt: t0, ExpiresAt: t0.Add(time.Hour)},
+		}
+	}
+	store := &memProofs{records: []Record{rec("a"), rec("b")}}
+	susp := &memSuspender{}
+	s := &Scheduler{Proofs: store, Suspender: susp, Verifiers: map[model.ProofMethod]Verifier{model.ProofDNSTXT: sv}}
+	err := s.RunOnce(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("want context.Canceled, got %v", err)
+	}
+	if len(store.saved) != 0 || len(susp.calls) != 0 {
+		t.Fatalf("cancelled run changed state: saved %+v, suspended %v", store.saved, susp.calls)
+	}
+	if sv.calls.Load() != 1 {
+		t.Fatalf("run must stop after cancellation, verified %d", sv.calls.Load())
+	}
+}

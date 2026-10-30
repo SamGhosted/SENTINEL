@@ -1,6 +1,3 @@
-// Package ownership implements GHOST's proofs of ownership (architecture
-// §3.2): verification tokens, DNS TXT and .well-known verifiers, and the
-// periodic re-verification that suspends mandates when a proof disappears.
 package ownership
 
 import (

@@ -11,12 +11,14 @@ import (
 )
 
 // VersionStore keeps every version of every mandate. Append must fail with
-// ErrVersionExists rather than overwrite, and Get/Latest return ErrNotFound
-// when nothing matches.
+// ErrVersionExists rather than overwrite, and Get/Latest/History return
+// ErrNotFound when nothing matches. History returns every version, oldest
+// first.
 type VersionStore interface {
 	Append(ctx context.Context, m model.Mandate) error
 	Get(ctx context.Context, id string, version int) (model.Mandate, error)
 	Latest(ctx context.Context, id string) (model.Mandate, error)
+	History(ctx context.Context, id string) ([]model.Mandate, error)
 }
 
 // Clone deep-copies a mandate.
@@ -122,4 +124,18 @@ func (s *MemoryStore) Latest(_ context.Context, id string) (model.Mandate, error
 		return model.Mandate{}, ErrNotFound
 	}
 	return Clone(vs[len(vs)-1]), nil
+}
+
+func (s *MemoryStore) History(_ context.Context, id string) ([]model.Mandate, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	vs := s.versions[id]
+	if len(vs) == 0 {
+		return nil, ErrNotFound
+	}
+	out := make([]model.Mandate, len(vs))
+	for i, m := range vs {
+		out[i] = Clone(m)
+	}
+	return out, nil
 }
