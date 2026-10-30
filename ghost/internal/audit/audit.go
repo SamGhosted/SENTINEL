@@ -1,5 +1,3 @@
-// Package audit is GHOST's tamper-evident, append-only audit ledger.
-// See docs/ghost/ARCHITECTURE.md §6.
 package audit
 
 import (

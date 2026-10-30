@@ -255,7 +255,7 @@ func TestVerifyNeedsAKey(t *testing.T) {
 func rewriteChain(t *testing.T, dir string, mutate func([]Entry) []Entry) {
 	t.Helper()
 	var all []Entry
-	if _, err := scanSegments(dir, func(e Entry) { all = append(all, e) }); err != nil {
+	if _, err := scanSegments(dir, func(e Entry) error { all = append(all, e); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	all = mutate(all)
@@ -362,10 +362,10 @@ func TestAppendFailsClosedOnReadOnlyDir(t *testing.T) {
 func TestAppendRejectsUnstorableEvents(t *testing.T) {
 	l, _ := OpenFileLedger(t.TempDir(), Options{})
 	defer l.Close()
-	if _, err := l.Append(ctx, Event{Actor: "bad\xff"}); err == nil {
+	if _, err := l.Append(ctx, Event{Actor: "bad\xff", Kind: "k"}); err == nil {
 		t.Fatal("invalid UTF-8 accepted")
 	}
-	if _, err := l.Append(ctx, Event{Time: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}); err == nil {
+	if _, err := l.Append(ctx, Event{Time: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), Actor: "a", Kind: "k"}); err == nil {
 		t.Fatal("out-of-range time accepted")
 	}
 }

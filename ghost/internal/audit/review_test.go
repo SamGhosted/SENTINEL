@@ -41,7 +41,7 @@ func TestAppendRejectsOversizedEvent(t *testing.T) {
 	dir := t.TempDir()
 	l, _ := OpenFileLedger(dir, Options{})
 	defer l.Close()
-	if _, err := l.Append(ctx, Event{Actor: strings.Repeat("a", MaxLineSize)}); err == nil {
+	if _, err := l.Append(ctx, Event{Actor: strings.Repeat("a", MaxLineSize), Kind: "k"}); err == nil {
 		t.Fatal("oversized event accepted")
 	}
 	if _, err := l.Append(ctx, ev(1)); err != nil {

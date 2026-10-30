@@ -134,3 +134,64 @@ func TestAnchorMode(t *testing.T) {
 		t.Fatalf("-anchor with -proof: exit %d", c)
 	}
 }
+
+func TestDumpAndProveModes(t *testing.T) {
+	ledger, key, other := setup(t)
+	var out, errb bytes.Buffer
+	if c := run([]string{"-key", key, "-dump", ledger}, &out, &errb); c != 0 {
+		t.Fatalf("%d %s", c, errb.String())
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 5 || !strings.Contains(errb.String(), "VALID") {
+		t.Fatalf("stdout %q stderr %q", out.String(), errb.String())
+	}
+	var e audit.Entry
+	if err := json.Unmarshal([]byte(lines[2]), &e); err != nil || e.Seq != 3 {
+		t.Fatalf("%v %+v", err, e)
+	}
+
+	out.Reset()
+	if c := run([]string{"-key", key, "-dump", "-mandate", "none", ledger}, &out, &errb); c != 0 || out.Len() != 0 {
+		t.Fatalf("mandate filter: %d %q", c, out.String())
+	}
+
+	out.Reset()
+	if c := run([]string{"-key", key, "-prove", "4", ledger}, &out, &errb); c != 0 {
+		t.Fatalf("%d %s", c, errb.String())
+	}
+	var p audit.InclusionProof
+	if err := json.Unmarshal(out.Bytes(), &p); err != nil || audit.VerifyInclusion(p, mustKeys(t, key)) != nil {
+		t.Fatalf("exported proof does not verify: %v", err)
+	}
+
+	// Nothing reaches stdout from a ledger that does not verify.
+	for _, mode := range [][]string{{"-dump"}, {"-prove", "1"}} {
+		out.Reset()
+		args := append(append([]string{"-key", other}, mode...), ledger)
+		if c := run(args, &out, &errb); c != 1 || out.Len() != 0 {
+			t.Fatalf("%v: exit %d, stdout %q", mode, c, out.String())
+		}
+	}
+	if c, _ := do("-key", key, "-prove", "99", ledger); c != 2 {
+		t.Fatalf("missing entry: exit %d", c)
+	}
+	for _, args := range [][]string{
+		{"-key", key, "-dump", "-prove", "1", ledger},
+		{"-key", key, "-mandate", "m", ledger},
+		{"-key", key, "-proof", "p.json", "-dump"},
+	} {
+		if c, _ := do(args...); c != 2 {
+			t.Fatalf("%v: exit %d, want 2", args, c)
+		}
+	}
+}
+
+func mustKeys(t *testing.T, path string) []ed25519.PublicKey {
+	t.Helper()
+	b, _ := os.ReadFile(path)
+	k, err := audit.ParsePublicKeysPEM(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}

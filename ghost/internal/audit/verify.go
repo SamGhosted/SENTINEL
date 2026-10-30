@@ -89,23 +89,28 @@ func Verify(dir string, keys []ed25519.PublicKey) (Report, error) {
 // range, root and key. This is what detects an operator who truncates or
 // rewrites the ledger and drops the checkpoints that would betray it.
 func VerifyAnchored(dir string, keys []ed25519.PublicKey, anchors []Checkpoint) (Report, error) {
+	r, _, err := verifyAnchored(dir, keys, anchors)
+	return r, err
+}
+
+func verifyAnchored(dir string, keys []ed25519.PublicKey, anchors []Checkpoint) (Report, *state, error) {
 	if len(keys) == 0 {
-		return Report{}, errors.New("audit: at least one public key is required")
+		return Report{}, nil, errors.New("audit: at least one public key is required")
 	}
 	ring, err := newKeyring(keys)
 	if err != nil {
-		return Report{}, err
+		return Report{}, nil, err
 	}
 	st, err := verifyDir(dir, ring, nil)
 	if err != nil {
-		return Report{}, err
+		return Report{}, nil, err
 	}
 	for i, a := range anchors {
 		if err := checkSignature(a, ring); err != nil {
-			return Report{}, invalidf("anchor %d: %v", i+1, err)
+			return Report{}, nil, invalidf("anchor %d: %v", i+1, err)
 		}
 		if !hasCheckpoint(st.checkpoints, a) {
-			return Report{}, invalidf("anchor %d (seq %d..%d) is not in the ledger (history truncated or rewritten)", i+1, a.FirstSeq, a.LastSeq)
+			return Report{}, nil, invalidf("anchor %d (seq %d..%d) is not in the ledger (history truncated or rewritten)", i+1, a.FirstSeq, a.LastSeq)
 		}
 	}
 	r := Report{Entries: st.count, Checkpoints: len(st.checkpoints), Anchors: len(anchors)}
@@ -113,7 +118,54 @@ func VerifyAnchored(dir string, keys []ed25519.PublicKey, anchors []Checkpoint) 
 		r.CheckpointedThrough = st.checkpoints[n-1].LastSeq
 	}
 	r.UnanchoredEntries = st.count - r.CheckpointedThrough
-	return r, nil
+	return r, st, nil
+}
+
+// errStopRead ends the second pass of ReadVerified at the verified length.
+var errStopRead = errors.New("stop")
+
+// ReadVerified gives read access to the events (§6.3). It first verifies dir
+// like VerifyAnchored, then calls fn for each entry in order. The second pass
+// matches every entry against the hashes the verification established and
+// stops at the verified length, so fn never sees content that was not
+// verified, even if the directory changes in between (a concurrent writer,
+// or tampering after the first pass). An error from fn stops the read and
+// is returned as is.
+//
+// Entries after Report.CheckpointedThrough are chain-checked but covered by
+// no signature yet; callers may want to label them as such.
+func ReadVerified(dir string, keys []ed25519.PublicKey, anchors []Checkpoint, fn func(Entry) error) (Report, error) {
+	r, st, err := verifyAnchored(dir, keys, anchors)
+	if err != nil {
+		return Report{}, err
+	}
+	if st.count == 0 {
+		return r, nil
+	}
+	var fnErr error
+	_, err = scanSegments(dir, func(e Entry) error {
+		if e.Hash != st.leaves[e.Seq-1] {
+			return invalidf("seq %d changed after verification", e.Seq)
+		}
+		if fnErr = fn(e); fnErr != nil {
+			return fnErr
+		}
+		if e.Seq == st.count {
+			return errStopRead
+		}
+		return nil
+	})
+	switch {
+	case fnErr != nil:
+		return Report{}, fnErr
+	case errors.Is(err, errStopRead):
+		return r, nil
+	case err == nil:
+		// The scan ended before the verified length: entries vanished.
+		return Report{}, invalidf("ledger shrank after verification")
+	default:
+		return Report{}, err
+	}
 }
 
 // hasCheckpoint compares what the signature binds; the signature bytes
@@ -133,7 +185,7 @@ func hasCheckpoint(cps []Checkpoint, a Checkpoint) bool {
 // Checkpoints are read before segments: the writer appends an entry before
 // any checkpoint covering it, so a scan concurrent with a live writer never
 // sees a checkpoint beyond the entries it reads.
-func verifyDir(dir string, ring keyring, onEntry func(Entry)) (*state, error) {
+func verifyDir(dir string, ring keyring, onEntry func(Entry) error) (*state, error) {
 	cps, err := readCheckpoints(dir)
 	if err != nil {
 		return nil, err
@@ -246,7 +298,7 @@ func readLines(path string, fn func(line []byte) error) (int, error) {
 	}
 }
 
-func scanSegments(dir string, onEntry func(Entry)) (*state, error) {
+func scanSegments(dir string, onEntry func(Entry) error) (*state, error) {
 	segs, err := listSegments(dir)
 	if err != nil {
 		return nil, err
@@ -276,7 +328,7 @@ func scanSegments(dir string, onEntry func(Entry)) (*state, error) {
 			st.count, st.lastHash = e.Seq, e.Hash
 			st.leaves = append(st.leaves, e.Hash)
 			if onEntry != nil {
-				onEntry(e)
+				return onEntry(e)
 			}
 			return nil
 		})
@@ -313,10 +365,11 @@ func readCheckpoints(dir string) ([]Checkpoint, error) {
 // first; signatures are the verifier's job (VerifyInclusion).
 func Prove(dir string, seq uint64) (InclusionProof, error) {
 	var target Entry
-	st, err := verifyDir(dir, nil, func(e Entry) {
+	st, err := verifyDir(dir, nil, func(e Entry) error {
 		if e.Seq == seq {
 			target = e
 		}
+		return nil
 	})
 	if err != nil {
 		return InclusionProof{}, err

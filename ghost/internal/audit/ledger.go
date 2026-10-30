@@ -172,7 +172,10 @@ func appendDurable(f *os.File, line []byte) (fatal bool, err error) {
 	return false, nil
 }
 
-func syncDir(dir string) error {
+// syncDir is a variable so tests can simulate a failing directory fsync.
+var syncDir = syncDirectory
+
+func syncDirectory(dir string) error {
 	d, err := os.Open(dir) // #nosec G304 -- the ledger directory itself
 	if err != nil {
 		return err
@@ -192,6 +195,9 @@ func (l *FileLedger) Append(ctx context.Context, e Event) (Entry, error) {
 		e.Time = time.Now()
 	}
 	e.Time = e.Time.UTC()
+	if e.Actor == "" || e.Kind == "" {
+		return Entry{}, errors.New("audit: event needs an actor and a kind (§6.1)")
+	}
 	if err := checkStoredEvent(e); err != nil {
 		return Entry{}, err
 	}
@@ -246,8 +252,12 @@ func (l *FileLedger) rotate(first uint64) error {
 		return fmt.Errorf("audit: new segment: %w", err)
 	}
 	if err := syncDir(l.dir); err != nil {
+		// The new segment exists but may not survive a crash, and O_EXCL
+		// would refuse to recreate it: stop here instead of failing on every
+		// later call with a misleading "file exists".
 		_ = f.Close()
-		return fmt.Errorf("audit: sync directory: %w", err)
+		l.broken = fmt.Errorf("audit: ledger disabled: new segment %s not durable: %w", segmentName(first), err)
+		return l.broken
 	}
 	if l.seg != nil {
 		_ = l.seg.Close() // already fsynced after each append

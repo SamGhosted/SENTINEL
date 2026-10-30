@@ -36,6 +36,27 @@ func FuzzDecodeEntry(f *testing.F) {
 	})
 }
 
+func FuzzEntryJSON(f *testing.F) {
+	dir, _ := seedLedger(f)
+	for _, l := range readFileLines(f, seg(dir, 1)) {
+		f.Add([]byte(l))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var e Entry
+		if json.Unmarshal(data, &e) != nil {
+			return
+		}
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, data); err != nil {
+			t.Fatal(err)
+		}
+		again, err := json.Marshal(e)
+		if err != nil || !bytes.Equal(again, compact.Bytes()) {
+			t.Fatalf("accepted a non-canonical entry: %q", data)
+		}
+	})
+}
+
 func FuzzDecodeCheckpoint(f *testing.F) {
 	dir, s := seedLedger(f)
 	for _, l := range readFileLines(f, filepath.Join(dir, checkpointsFile)) {

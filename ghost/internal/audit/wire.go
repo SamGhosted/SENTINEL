@@ -150,3 +150,25 @@ func (c *Checkpoint) UnmarshalJSON(b []byte) error {
 	*c = w.checkpoint()
 	return nil
 }
+
+// MarshalJSON implements json.Marshaler with the on-disk entry format.
+func (e Entry) MarshalJSON() ([]byte, error) { return json.Marshal(e.wire()) }
+
+// UnmarshalJSON implements json.Unmarshaler; it only accepts the canonical
+// encoding (whitespace aside) and does not check the hash: use VerifyInclusion
+// or Verify for that. Errors wrap ErrInvalid.
+func (e *Entry) UnmarshalJSON(b []byte) error {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, b); err != nil {
+		return invalidf("entry: %v", err)
+	}
+	var w entryWire
+	if err := decodeStrict(compact.Bytes(), &w); err != nil {
+		return invalidf("entry: %v", err)
+	}
+	if err := checkStoredEvent(w.Event); err != nil {
+		return invalidf("entry: %v", err)
+	}
+	*e = w.entry()
+	return nil
+}

@@ -5,7 +5,15 @@
 // Usage:
 //
 //	ghost-verify -key pub.pem [-anchor anchors.jsonl] LEDGER_DIR
+//	ghost-verify -key pub.pem [-anchor anchors.jsonl] -dump [-mandate ID] LEDGER_DIR
+//	ghost-verify -key pub.pem [-anchor anchors.jsonl] -prove SEQ LEDGER_DIR
 //	ghost-verify -key pub.pem -proof proof.json
+//
+// -dump writes the verified entries (JSON Lines) to standard output, only
+// those of one mandate with -mandate; -prove writes an inclusion proof for
+// entry SEQ, checked before it is written. In both modes the verdict and the
+// warnings go to standard error, and nothing is written to standard output
+// unless the whole ledger verified.
 //
 // -anchor names a file of checkpoints kept outside GHOST (one JSON object per
 // line, as returned by the ledger). Each must be present, unchanged, in the
@@ -61,14 +69,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 	keyPath := fs.String("key", "", "PEM file with one or more Ed25519 public keys (required)")
 	proofPath := fs.String("proof", "", "verify this inclusion proof (JSON) instead of a ledger directory")
 	anchorPath := fs.String("anchor", "", "file of externally anchored checkpoints (JSON Lines) the ledger must contain")
+	dump := fs.Bool("dump", false, "write the verified entries as JSON Lines to standard output")
+	mandate := fs.String("mandate", "", "with -dump, only the entries of this mandate")
+	prove := fs.Uint64("prove", 0, "write an inclusion proof for entry `SEQ` to standard output")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: ghost-verify -key pub.pem [-anchor anchors.jsonl] LEDGER_DIR\n       ghost-verify -key pub.pem -proof proof.json")
+		fmt.Fprintln(stderr, "usage: ghost-verify -key pub.pem [-anchor anchors.jsonl] [-dump [-mandate ID] | -prove SEQ] LEDGER_DIR\n       ghost-verify -key pub.pem -proof proof.json")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
-	if *keyPath == "" || (*proofPath == "") == (fs.NArg() != 1) || (*proofPath != "" && *anchorPath != "") {
+	dirMode := *proofPath == ""
+	if *keyPath == "" || dirMode == (fs.NArg() != 1) ||
+		(!dirMode && (*anchorPath != "" || *dump || *prove != 0)) ||
+		(*dump && *prove != 0) || (*mandate != "" && !*dump) {
 		fs.Usage()
 		return exitUsage
 	}
@@ -97,10 +111,68 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(err, stdout, stderr)
 		}
 	}
-	rep, err := audit.VerifyAnchored(fs.Arg(0), keys, anchors)
-	if err != nil {
-		return fail(err, stdout, stderr)
+	// In the data modes standard output carries only data.
+	out := stdout
+	if *dump || *prove != 0 {
+		out = stderr
 	}
+	dir := fs.Arg(0)
+	var rep audit.Report
+	if *dump {
+		w := bufio.NewWriter(stdout)
+		rep, err = audit.ReadVerified(dir, keys, anchors, func(e audit.Entry) error {
+			if *mandate != "" && e.Event.MandateID != *mandate {
+				return nil
+			}
+			b, err := json.Marshal(e)
+			if err != nil {
+				return err
+			}
+			_, err = w.Write(append(b, '\n'))
+			return err
+		})
+		if ferr := w.Flush(); err == nil && ferr != nil {
+			err = ferr
+		}
+	} else {
+		rep, err = audit.VerifyAnchored(dir, keys, anchors)
+	}
+	if err != nil {
+		return fail(err, out, stderr)
+	}
+	if *prove != 0 {
+		if code := writeProof(dir, *prove, keys, stdout, stderr); code != exitValid {
+			return code
+		}
+	}
+	report(rep, out)
+	return exitValid
+}
+
+// writeProof builds the proof for seq from an already verified ledger and
+// checks it once more, so a directory changed in between cannot yield a
+// proof that would not verify.
+func writeProof(dir string, seq uint64, keys []ed25519.PublicKey, stdout, stderr io.Writer) int {
+	p, err := audit.Prove(dir, seq)
+	if err == nil {
+		err = audit.VerifyInclusion(p, keys)
+	}
+	if err != nil {
+		return fail(err, stderr, stderr)
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return exitUsage
+	}
+	if _, err := fmt.Fprintf(stdout, "%s\n", b); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return exitUsage
+	}
+	return exitValid
+}
+
+func report(rep audit.Report, stdout io.Writer) {
 	fmt.Fprintf(stdout, "VALID: %d entries, %d signed checkpoints verified, %d external anchors matched\n",
 		rep.Entries, rep.Checkpoints, rep.Anchors)
 	if rep.Entries == 0 {
@@ -115,7 +187,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 			"         their removal would be undetectable. Compare with your externally anchored copy.\n",
 			rep.UnanchoredEntries, rep.CheckpointedThrough+1, rep.Entries)
 	}
-	return exitValid
 }
 
 func verifyProof(path string, keys []ed25519.PublicKey, stdout, stderr io.Writer) int {
