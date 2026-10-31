@@ -85,6 +85,7 @@ type itEnv struct {
 	// m1 is the main mandate (org1, up to L3); m2 belongs to another
 	// organisation.
 	priv ed25519.PrivateKey
+	keys *gatedKeys
 }
 
 func (e *itEnv) signed(m model.Mandate) model.Mandate {
@@ -116,11 +117,11 @@ func newITEnv(t *testing.T) *itEnv {
 	st.PutTechnique("net", "probe-L2", policy.TechniqueInfo{MinLevel: model.L2, DefaultPorts: []int{80}})
 	st.PutTechnique("net", "probe-L3", policy.TechniqueInfo{MinLevel: model.L3, DefaultPorts: []int{80}})
 
-	env := &itEnv{t: t, priv: priv}
+	env := &itEnv{t: t, priv: priv, keys: &gatedKeys{keys: keys}}
 	env.eng = &itEngine{opened: make(chan *egress.Session, 4)}
 	dir := t.TempDir()
 	a, err := New(Config{
-		DataDir: dir, KeyPath: filepath.Join(dir, "k", "dev.key"), Stores: st, MandateKeys: keys,
+		DataDir: dir, KeyPath: filepath.Join(dir, "k", "dev.key"), Stores: st, MandateKeys: env.keys,
 		Dialer:         net.Dialer{Timeout: 200 * time.Millisecond},
 		InstanceAdmins: []string{"erin"},
 		Engines: []EngineFactory{func(eg *egress.Controller) orchestrator.Engine {

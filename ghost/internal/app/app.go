@@ -50,9 +50,10 @@ type Config struct {
 	// InstanceAdmins may engage the instance-wide kill switch. None by
 	// default: nobody can.
 	InstanceAdmins []string
-	// Verifier checks approval signatures. Nil selects approval.AcceptUnsigned
-	// (development only: no strong verifier exists yet; App.UnsignedApprovals
-	// reports it).
+	// Verifier checks approval signatures. Nil selects the development
+	// verifier: unsigned approvals up to L3, none for L4 and L5, which need a
+	// strong signature (§7); no strong verifier exists yet.
+	// App.UnsignedApprovals reports it.
 	Verifier approval.SignatureVerifier
 	// Dialer is the base dialer of the egress controller.
 	Dialer net.Dialer
@@ -171,20 +172,24 @@ func New(cfg Config) (*App, error) {
 	}
 	verifier := cfg.Verifier
 	if verifier == nil {
-		verifier = approval.AcceptUnsigned{}
+		verifier = unsignedUpToL3{}
 	}
 	data := approval.NewMemStore()
+	// Kill switches are engaged through the approval service, in data. The
+	// decision data store has its own (policy.MemStore.SetKillSwitch): every
+	// reader honours both, so neither can be set and silently ignored.
+	kill := anyKillSwitch{data, stores}
 
 	eng, err := policy.New(policy.Config{
 		Mandates: book, Assets: stores, Approvals: data, Approvers: stores, Operators: stores,
-		Techniques: stores, Deconfliction: stores, Candidates: stores, KillSwitch: data, Issuances: stores,
+		Techniques: stores, Deconfliction: stores, Candidates: stores, KillSwitch: kill, Issuances: stores,
 		Resolver: resolver, Clock: clock, Ledger: ledger, SigningKey: tokenKey,
 	})
 	if err != nil {
 		return fail(fmt.Errorf("app: build decision point: %w", err))
 	}
 	svc, err := approval.New(approval.Config{
-		Mandates: book, Approvers: stores, Store: data, Kill: data, Suspender: book,
+		Mandates: book, Approvers: stores, Store: data, Kill: killStore{kill, data}, Suspender: book,
 		Authority: killAuthority{approvers: stores, mandates: book, admins: adminSet},
 		Execution: data, Verifier: verifier, Clock: clock, Ledger: ledger,
 	})
@@ -197,7 +202,7 @@ func New(cfg Config) (*App, error) {
 			_, err := ledger.Append(ctx, ev)
 			return err
 		},
-		KillSwitch: data, Mandates: book,
+		KillSwitch: kill, Mandates: book,
 	})
 	if err != nil {
 		return fail(fmt.Errorf("app: build egress controller: %w", err))
@@ -213,7 +218,7 @@ func New(cfg Config) (*App, error) {
 	// token is retired from the egress controller at the end of the
 	// execution and its start is recorded for the approval service.
 	orch, err := orchestrator.New(orchestrator.Config{
-		PDP: eng, Ledger: ledger, Mandate: book, Kill: data, Clock: clock, TokenKey: tokenPub,
+		PDP: eng, Ledger: ledger, Mandate: book, Kill: kill, Clock: clock, TokenKey: tokenPub,
 		Egress: ctl, Started: data, RequireGuards: true,
 	}, engines...)
 	if err != nil {
@@ -225,6 +230,40 @@ func New(cfg Config) (*App, error) {
 		UnsignedApprovals: cfg.Verifier == nil,
 	}, nil
 }
+
+// unsignedUpToL3 is the development approval verifier: approval.AcceptUnsigned
+// up to L3, a refusal for L4 and L5 (fail closed until a FIDO2 / passkey
+// verifier exists).
+type unsignedUpToL3 struct{}
+
+func (unsignedUpToL3) VerifyApproval(ctx context.Context, a model.Approval, req model.ActionRequest) error {
+	if req.Level >= model.L4 {
+		return errors.New("app: L4 and L5 approvals need a strong signature verifier")
+	}
+	return approval.AcceptUnsigned{}.VerifyApproval(ctx, a, req)
+}
+
+// anyKillSwitch is engaged when any of its stores is; a read error fails
+// closed (every reader refuses on error).
+type anyKillSwitch []policy.KillSwitch
+
+func (ks anyKillSwitch) Engaged(ctx context.Context, orgID string) (bool, error) {
+	for _, k := range ks {
+		if on, err := k.Engaged(ctx, orgID); err != nil || on {
+			return on, err
+		}
+	}
+	return false, nil
+}
+
+// killStore engages in the approval store and reads like every other
+// component (anyKillSwitch).
+type killStore struct {
+	anyKillSwitch
+	to *approval.MemStore
+}
+
+func (k killStore) Engage(ctx context.Context, orgID string) error { return k.to.Engage(ctx, orgID) }
 
 // Decide submits req to the decision point; the decision is journaled before
 // it is returned.
