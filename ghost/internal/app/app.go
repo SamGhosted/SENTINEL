@@ -6,12 +6,17 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/approval"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/mandate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
 
@@ -30,8 +35,28 @@ type Config struct {
 	// KeyPath is the ledger signing key file; created on first use. Empty
 	// means an ephemeral in-memory key.
 	KeyPath string
-	// Stores are the decision data. Nil selects NewDemoStore.
+	// Stores are the decision data other than mandates, approvals and kill
+	// switches, which the assembly owns (see App). Nil selects NewDemoStore.
 	Stores *policy.MemStore
+	// Mandates is the mandate book. Nil builds one verifying signatures with
+	// MandateKeys; when neither Stores, Mandates nor MandateKeys is given, it
+	// holds the signed demo mandate.
+	Mandates *MandateBook
+	// MandateKeys are the registered signatory keys (default: the demo key).
+	MandateKeys mandate.KeyStore
+	// Engines build the engines, each given the egress controller it must
+	// use for all its traffic.
+	Engines []EngineFactory
+	// InstanceAdmins may engage the instance-wide kill switch. None by
+	// default: nobody can.
+	InstanceAdmins []string
+	// Verifier checks approval signatures. Nil selects the development
+	// verifier: unsigned approvals up to L3, none for L4 and L5, which need a
+	// strong signature (§7); no strong verifier exists yet.
+	// App.UnsignedApprovals reports it.
+	Verifier approval.SignatureVerifier
+	// Dialer is the base dialer of the egress controller.
+	Dialer net.Dialer
 	// Resolver and Clock default to the demo resolver and the system clock.
 	Resolver policy.Resolver
 	Clock    policy.Clock
@@ -40,13 +65,28 @@ type Config struct {
 	SegmentSize int
 }
 
-// App is the assembled decision point and its ledger.
+// EngineFactory builds an engine bound to the egress controller.
+type EngineFactory func(*egress.Controller) orchestrator.Engine
+
+// App is the assembled GHOST core. Every component shares the same stores:
+// the mandate book (read by the decision point, orchestrator, egress
+// controller and approval service), the approval store (approvals, refusals,
+// kill switches, execution starts) and the one ledger. Nothing here holds a
+// second copy of any of them.
 type App struct {
-	Engine  *policy.Engine
-	Ledger  *audit.FileLedger
-	Stores  *policy.MemStore
-	PubPath string // public key PEM for ghost-verify
-	Dir     string // ledger directory
+	Engine       *policy.Engine
+	Orchestrator *orchestrator.Orchestrator
+	Approvals    *approval.Service
+	Egress       *egress.Controller
+	Ledger       *audit.FileLedger
+	Stores       *policy.MemStore // assets, proofs, operators, techniques, issuances
+	Mandates     *MandateBook
+	ApprovalData *approval.MemStore // approvals, kill switches, execution state
+	PubPath      string             // public key PEM for ghost-verify
+	Dir          string             // ledger directory
+	// UnsignedApprovals is true when approvals are not strongly
+	// authenticated (no Verifier configured).
+	UnsignedApprovals bool
 }
 
 type systemClock struct{}
@@ -98,27 +138,143 @@ func New(cfg Config) (*App, error) {
 	if stores == nil {
 		stores = NewDemoStore(clock.Now())
 	}
-	_, tokenKey, err := ed25519.GenerateKey(rand.Reader)
+	tokenPub, tokenKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		_ = ledger.Close()
 		return nil, err
 	}
+	fail := func(err error) (*App, error) {
+		_ = ledger.Close()
+		return nil, err
+	}
+
+	book := cfg.Mandates
+	if book == nil {
+		switch {
+		case cfg.MandateKeys != nil:
+			book, err = NewMandateBook(cfg.MandateKeys)
+		case cfg.Stores == nil:
+			book, err = newDemoBook(context.Background(), clock.Now())
+		default:
+			return fail(errors.New("app: Mandates or MandateKeys is required with custom Stores"))
+		}
+		if err != nil {
+			return fail(fmt.Errorf("app: mandate book: %w", err))
+		}
+	}
+	adminSet := map[string]bool{}
+	for _, a := range cfg.InstanceAdmins {
+		n, ok := policy.NormalizeSubject(a)
+		if !ok {
+			return fail(errors.New("app: invalid instance administrator identity"))
+		}
+		adminSet[n] = true
+	}
+	verifier := cfg.Verifier
+	if verifier == nil {
+		verifier = unsignedUpToL3{}
+	}
+	data := approval.NewMemStore()
+	// Kill switches are engaged through the approval service, in data. The
+	// decision data store has its own (policy.MemStore.SetKillSwitch): every
+	// reader honours both, so neither can be set and silently ignored.
+	kill := anyKillSwitch{data, stores}
+
 	eng, err := policy.New(policy.Config{
-		Mandates: stores, Assets: stores, Approvals: stores, Approvers: stores, Operators: stores,
-		Techniques: stores, Deconfliction: stores, Candidates: stores, KillSwitch: stores, Issuances: stores,
+		Mandates: book, Assets: stores, Approvals: data, Approvers: stores, Operators: stores,
+		Techniques: stores, Deconfliction: stores, Candidates: stores, KillSwitch: kill, Issuances: stores,
 		Resolver: resolver, Clock: clock, Ledger: ledger, SigningKey: tokenKey,
 	})
 	if err != nil {
-		_ = ledger.Close()
-		return nil, fmt.Errorf("app: build decision point: %w", err)
+		return fail(fmt.Errorf("app: build decision point: %w", err))
 	}
-	return &App{Engine: eng, Ledger: ledger, Stores: stores, PubPath: pubPath, Dir: dir}, nil
+	svc, err := approval.New(approval.Config{
+		Mandates: book, Approvers: stores, Store: data, Kill: killStore{kill, data}, Suspender: book,
+		Authority: killAuthority{approvers: stores, mandates: book, admins: adminSet},
+		Execution: data, Verifier: verifier, Clock: clock, Ledger: ledger,
+	})
+	if err != nil {
+		return fail(fmt.Errorf("app: build approval service: %w", err))
+	}
+	ctl, err := egress.New(egress.Config{
+		PublicKey: tokenPub, Clock: clock, Dialer: cfg.Dialer,
+		Journal: func(ctx context.Context, ev audit.Event) error {
+			_, err := ledger.Append(ctx, ev)
+			return err
+		},
+		KillSwitch: kill, Mandates: book,
+	})
+	if err != nil {
+		return fail(fmt.Errorf("app: build egress controller: %w", err))
+	}
+	engines := make([]orchestrator.Engine, 0, len(cfg.Engines))
+	for _, f := range cfg.Engines {
+		if f == nil {
+			return fail(errors.New("app: nil engine factory"))
+		}
+		engines = append(engines, f(ctl))
+	}
+	// Egress and Started are mandatory: an engine cannot run unless its
+	// token is retired from the egress controller at the end of the
+	// execution and its start is recorded for the approval service.
+	orch, err := orchestrator.New(orchestrator.Config{
+		PDP: eng, Ledger: ledger, Mandate: book, Kill: kill, Clock: clock, TokenKey: tokenPub,
+		Egress: ctl, Started: data, RequireGuards: true,
+	}, engines...)
+	if err != nil {
+		return fail(fmt.Errorf("app: build orchestrator: %w", err))
+	}
+	return &App{
+		Engine: eng, Orchestrator: orch, Approvals: svc, Egress: ctl, Ledger: ledger, Stores: stores,
+		Mandates: book, ApprovalData: data, PubPath: pubPath, Dir: dir,
+		UnsignedApprovals: cfg.Verifier == nil,
+	}, nil
 }
+
+// unsignedUpToL3 is the development approval verifier: approval.AcceptUnsigned
+// up to L3, a refusal for L4 and L5 (fail closed until a FIDO2 / passkey
+// verifier exists).
+type unsignedUpToL3 struct{}
+
+func (unsignedUpToL3) VerifyApproval(ctx context.Context, a model.Approval, req model.ActionRequest) error {
+	if req.Level >= model.L4 {
+		return errors.New("app: L4 and L5 approvals need a strong signature verifier")
+	}
+	return approval.AcceptUnsigned{}.VerifyApproval(ctx, a, req)
+}
+
+// anyKillSwitch is engaged when any of its stores is; a read error fails
+// closed (every reader refuses on error).
+type anyKillSwitch []policy.KillSwitch
+
+func (ks anyKillSwitch) Engaged(ctx context.Context, orgID string) (bool, error) {
+	for _, k := range ks {
+		if on, err := k.Engaged(ctx, orgID); err != nil || on {
+			return on, err
+		}
+	}
+	return false, nil
+}
+
+// killStore engages in the approval store and reads like every other
+// component (anyKillSwitch).
+type killStore struct {
+	anyKillSwitch
+	to *approval.MemStore
+}
+
+func (k killStore) Engage(ctx context.Context, orgID string) error { return k.to.Engage(ctx, orgID) }
 
 // Decide submits req to the decision point; the decision is journaled before
 // it is returned.
 func (a *App) Decide(ctx context.Context, req model.ActionRequest) (model.Decision, error) {
 	return a.Engine.Decide(ctx, req)
+}
+
+// Submit takes a request through the whole path: orchestrator, decision
+// point, journal, approval check, token, egress controller, execution.
+func (a *App) Submit(ctx context.Context, req model.ActionRequest) (orchestrator.Outcome, error) {
+	return a.Orchestrator.Submit(ctx, req)
 }
 
 // IssueToken turns an allow decision into an execution token; the issuance
@@ -136,6 +292,7 @@ func (a *App) Checkpoint(ctx context.Context) (audit.Checkpoint, error) {
 // Close signs a final checkpoint over the pending entries, then releases the
 // ledger. Having nothing new to sign is not an error.
 func (a *App) Close(ctx context.Context) error {
+	a.Egress.Halt() // no traffic outlives the ledger
 	_, cpErr := a.Ledger.Checkpoint(ctx)
 	if errors.Is(cpErr, audit.ErrNothingToCheckpoint) {
 		cpErr = nil

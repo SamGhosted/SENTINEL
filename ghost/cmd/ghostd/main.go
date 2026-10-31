@@ -1,6 +1,8 @@
-// Command ghostd wires the GHOST decision point to the real file-backed audit
-// ledger and runs a short demo: a few requests go through Decide, each
-// decision is journaled, the ledger is closed and then verified.
+// Command ghostd assembles the whole GHOST core on the real file-backed audit
+// ledger (decision point, approval service, orchestrator, egress controller,
+// one set of shared stores) and runs a short demo: a few requests go through
+// the full path, each step is journaled before the next, the ledger is closed
+// and then verified.
 //
 // Development key (decisions D11, D12): the ledger signing key is read from
 // -key (or $GHOST_SIGNING_KEY_FILE, a path, never the key itself) and created
@@ -66,19 +68,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	ctx := context.Background()
-	a, err := app.New(app.Config{DataDir: *data, KeyPath: keyPath})
+	a, err := app.New(app.Config{DataDir: *data, KeyPath: keyPath, Engines: []app.EngineFactory{app.DemoEngine}})
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
+	if a.UnsignedApprovals {
+		fmt.Fprintln(stderr, "warning: approvals are not strongly authenticated (development)")
+	}
 	for _, req := range app.DemoRequests(time.Now().UTC()) {
-		d, err := a.Decide(ctx, req)
+		out, err := a.Submit(ctx, req)
 		if err != nil {
 			fmt.Fprintf(stderr, "error: %s: %v\n", req.ID, err)
 			_ = a.Close(ctx)
 			return 1
 		}
-		fmt.Fprintf(stdout, "%-20s %-14s %v\n", req.ID, d.Outcome, d.Reasons)
+		fmt.Fprintf(stdout, "%-20s %-10s %v\n", req.ID, out.Status, out.Decision.Reasons)
 	}
 	cp, err := a.Checkpoint(ctx)
 	if err == nil && *anchors != "" {

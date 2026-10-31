@@ -205,3 +205,38 @@ Une passe ne suffit jamais à épuiser une cible : les limites ci-dessus et le c
 | `gosec ./...` | 0 problème (41 fichiers, 14 `#nosec` justifiés, déjà présents) |
 | `govulncheck ./...` | aucun défaut connu atteignable (base Go) |
 | Fuzzing (15 s par cible, sur le code final) | 18 cibles, aucun échec (`audit-noyau-v0/fuzz-final.txt`). Une première passe, lancée pendant que les sources étaient encore modifiées, avait signalé un échec de `FuzzRequestDigestAgreement` sans entrée fautive enregistrée ; il ne s'est pas reproduit en 20 s puis 60 s, ni dans la passe finale ; nouvelles : `FuzzRequestDigestAgreement` (accord PDP / approbation sur le digest), `FuzzClean` (assainissement de la sortie) |
+
+## Annexe C – Suite : assemblage de production (`ghost/integration-ghostd`)
+
+Conditions de sortie de la section 6 levées par l'assemblage de `internal/app` et `cmd/ghostd` :
+
+| Condition | État |
+|---|---|
+| 1. Câblage sur les mêmes magasins, `Egress` et `Started` obligatoires, `KillAuthority` à trois portées | **levée** : `app.New` construit tous les composants sur le même `MandateBook`, le même magasin d'approbations (approbations, coupe-circuits, état d'exécution) et le même registre ; `orchestrator.Config.RequireGuards` fait échouer `New` sans les deux crochets ; `killAuthority` traite organisation, mandat et instance (les autres portées sont refusées) |
+| 4. Registre des mandats relié au magasin lu par le point de décision | **levée** : `MandateBook` est à la fois le registre signé (écriture) et le `MandateStore` lu par le point de décision, l'orchestrateur, le contrôleur de sortie et le service d'approbation ; la suspension y est tenue sous le même verrou que `Publish` (limite 14) |
+
+Restent ouvertes : conditions 2 (vérificateur de signatures d'approbation), 3 (isolation réseau des moteurs), 5 à 8 de la section 6. Les tests de bout en bout sont dans `internal/app/integration_test.go`.
+
+### C.1 – Revue Opus de l'assemblage (règle D16)
+
+Recherche de faiblesses aux interfaces de l'assemblage. Chaque faiblesse est reproduite par un test de `internal/app/assembly_review_test.go`, qui échouait avant la correction.
+
+| Id | Gravité | Constat | Correction |
+|---|---|---|---|
+| ASM-01 | Moyenne | `MandateBook.Publish` gardait le verrou du registre pendant la consultation de l'annuaire des clés de signataires. Un annuaire lent ou bloqué retardait tous les lecteurs (point de décision, orchestrateur, surveillance du contrôleur de sortie) et le coupe-circuit lui-même (`killAuthority` liste le registre, la portée mandat le lit) : coupe-circuit d'organisation bloqué plus d'une seconde (`TestSlowKeyDirectoryDoesNotDelayKillSwitch`). | Les clés sont lues **hors du verrou** (instantané), le verrou ne couvre plus que du travail en mémoire. |
+| ASM-02 | Moyenne | Les signatures d'un mandat n'étaient vérifiées qu'à la publication : la révocation ultérieure de la clé du signataire laissait le mandat en vigueur, y compris pour une exécution en cours et sa sortie (`TestRevokedSignatoryKeyStopsMandate`). | Chaque lecture du `MandateBook` revérifie les signatures contre l'annuaire actuel, avec un délai borné (200 ms) ; signature invalide, clé révoquée ou annuaire muet = refus (`mandate.ErrNoValidSignature` ou erreur de délai). Le point de décision, l'orchestrateur, le contrôleur de sortie et le service d'approbation en bénéficient tous (limite 3 levée pour l'assemblage). |
+| ASM-03 | Moyenne | Sans `Verifier`, l'assemblage prenait `approval.AcceptUnsigned` à tous les niveaux : des approbations L4 et L5 non signées étaient acceptées, alors que §7 exige une signature forte (`TestUnsignedApprovalsStopAtL3`). | Vérificateur de développement `unsignedUpToL3` : non signé accepté jusqu'à L3, refus pour L4 et L5 tant qu'aucun vérificateur FIDO2 n'existe (fail closed). |
+| ASM-04 | Faible | `App.Stores` (un `policy.MemStore`) possède son propre coupe-circuit (`SetKillSwitch`), que l'assemblage ne lisait pas : un coupe-circuit posé là était ignoré sans erreur, seconde vérité divergente qui laissait passer (`TestStoresKillSwitchIsHonoured`). | `anyKillSwitch` : le point de décision, l'orchestrateur, le contrôleur de sortie et le service d'approbation lisent les deux magasins ; engagé si l'un l'est, erreur = refus. L'engagement journalisé reste celui du service d'approbation. |
+
+Vérifié sans constat : magasins réellement partagés (un seul `MandateBook`, un seul `approval.MemStore` pour approbations, coupe-circuits et état d'exécution, un seul registre) ; `RequireGuards` rend `Egress` et `Started` obligatoires ; coupe-circuit des trois portées effectif de bout en bout sur un moteur qui ignore l'annulation ; ordre de journalisation avant exécution ; aucune clé ni secret suivi par Git (`.gitignore` couvre `*.key`, `*.pem`, `.ghost-dev/`).
+
+Outils : `go vet`, `go test -race ./...` (12 paquets), `staticcheck`, `gosec`, `govulncheck` : verts. Fuzzing, 18 cibles × 10 s : vertes ; `FuzzApproveIdentity` (paquet non modifié) a signalé une fois un échec sans entrée fautive enregistrée, non reproduit sur 5 passes ultérieures (115 s au total), même symptôme que celui décrit à l'annexe B.
+
+Limites restantes :
+
+- condition 2 (vérificateur FIDO2) et condition 3 (isolation réseau des moteurs, qui restent des greffons en processus) : ouvertes ;
+- le point de décision compte les approbations du magasin sans revérifier leur signature : le magasin d'approbations reste de confiance ;
+- pendant une panne de l'annuaire des clés, les mandats sont refusés partout (donc arrêtés) et le coupe-circuit de **mandat** ne peut pas être engagé ; celui de l'organisation et celui de l'instance restent disponibles ;
+- un annuaire qui ignore le délai laisse une goroutine en attente par lecture ; un annuaire distant doit respecter son contexte ;
+- `App.Mandates.Suspend` et `App.Stores.SetKillSwitch` agissent sans journalisation (effet restrictif seulement) ; le seul chemin journalisé est le service d'approbation ;
+- `Publish` reçoit l'heure de l'appelant pour le contrôle d'expiration (sans effet sur la sécurité : le point de décision contrôle la fenêtre à chaque décision).
