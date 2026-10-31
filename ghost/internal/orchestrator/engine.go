@@ -49,6 +49,10 @@ type Engine interface {
 	Plan(ctx context.Context, obj Objective) ([]model.ActionRequest, error)
 	// Execute runs one authorized request within the limits of tok. It is
 	// only called by the orchestrator, after an Allow decision and with the
-	// token issued for that very request.
+	// token issued for that very request. ctx is cancelled when the kill
+	// switch engages, the mandate stops being active or the token expires:
+	// Execute must then return promptly. An engine that does not is
+	// abandoned and the interruption journaled; the egress controller still
+	// cuts its traffic (§4.3).
 	Execute(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (Result, error)
 }

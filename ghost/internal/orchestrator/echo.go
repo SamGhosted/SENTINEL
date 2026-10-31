@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 )
@@ -17,7 +18,7 @@ type EchoEngine struct {
 	Fail error
 
 	// Executed counts Execute calls. Tests use it to assert that nothing ran.
-	Executed int
+	Executed atomic.Int64
 }
 
 // EchoTechnique is the only technique of EchoEngine.
@@ -46,7 +47,7 @@ func (e *EchoEngine) Plan(_ context.Context, obj Objective) ([]model.ActionReque
 }
 
 func (e *EchoEngine) Execute(_ context.Context, tok model.ExecutionToken, req model.ActionRequest) (Result, error) {
-	e.Executed++
+	e.Executed.Add(1)
 	if e.Fail != nil {
 		return Result{}, e.Fail
 	}
