@@ -87,6 +87,26 @@ type Config struct {
 	// KillPoll is the period of the checks made while an engine runs
 	// (default DefaultKillPoll, at most MaxKillPoll).
 	KillPoll time.Duration
+	// Egress, when set, is told when each execution ends, however it ends:
+	// the egress controller then cuts the execution's sessions and refuses
+	// its token, so no traffic follows the journaled end (§4.3).
+	Egress EgressRetirer
+	// Started, when set, records that the action of a request digest is
+	// starting, before the engine runs: the approval service then refuses to
+	// revoke approvals the action already relies on (§7). A recording error
+	// stops the request.
+	Started StartRecorder
+}
+
+// EgressRetirer ends the egress of an execution (egress.Controller).
+type EgressRetirer interface {
+	Retire(digest [32]byte, until time.Time)
+}
+
+// StartRecorder records the start of an action (the approval service's
+// execution state).
+type StartRecorder interface {
+	RecordStart(ctx context.Context, digest [32]byte) error
 }
 
 // Orchestrator runs action requests. It is safe for concurrent use if its
@@ -141,11 +161,16 @@ func (o *Orchestrator) Submit(ctx context.Context, in model.ActionRequest) (Outc
 	// The orchestrator works on its own copy: a caller that keeps the Params
 	// map or the Targets slice cannot change the request after the decision.
 	req := cloneRequest(in)
-	digest := req.Digest()
+	digest, err := req.CheckedDigest()
+	if err != nil {
+		// No canonical digest, nothing can be bound to the request: refuse
+		// it, journaled, rather than panic in a later Digest call.
+		return Outcome{}, o.reject(ctx, req, fmt.Errorf("orchestrator: request has no canonical digest: %w", err))
+	}
 
 	// 1. Receipt, journaled before anything else.
 	if err := o.journal(ctx, req, "request.received", map[string]string{
-		"engine": req.Engine, "technique": req.Technique, "level": req.Level.String(),
+		"engine": truncate(req.Engine), "technique": truncate(req.Technique), "level": req.Level.String(),
 		"request_digest": hex.EncodeToString(digest[:]),
 	}); err != nil {
 		return Outcome{}, err
@@ -181,6 +206,16 @@ func (o *Orchestrator) Submit(ctx context.Context, in model.ActionRequest) (Outc
 		return Outcome{Decision: d}, o.reject(ctx, req, fmt.Errorf("orchestrator: unknown decision outcome %q", d.Outcome))
 	}
 
+	// The start is recorded before the token is issued: from here on the
+	// approvals cannot be revoked, and IssueToken re-counts them, so an
+	// action never runs on an approval journaled as revoked. If the request
+	// then does not run, its approvers can still refuse it.
+	if o.cfg.Started != nil {
+		if err := o.cfg.Started.RecordStart(ctx, digest); err != nil {
+			return Outcome{Decision: d}, o.reject(ctx, req, fmt.Errorf("orchestrator: recording the start: %w", err))
+		}
+	}
+
 	// 3. Token. The decision point re-evaluates and journals the issuance.
 	tok, err := o.cfg.PDP.IssueToken(ctx, cloneRequest(req), d)
 	if err != nil {
@@ -199,10 +234,20 @@ func (o *Orchestrator) Submit(ctx context.Context, in model.ActionRequest) (Outc
 	if err := o.claim(tok); err != nil {
 		return Outcome{Decision: d}, o.reject(ctx, req, err)
 	}
+	// The token is claimed: whatever follows, it is retired from the egress
+	// controller, before the end of the execution is journaled (below) or at
+	// the latest when Submit returns. Retire is idempotent.
+	retire := func() {
+		if o.cfg.Egress != nil {
+			o.cfg.Egress.Retire(tok.RequestDigest, tok.ExpiresAt)
+		}
+	}
+	defer retire()
 
 	// 5. Journal the start, then run. No start entry, no execution.
 	if err := o.journal(ctx, req, "execution.start", map[string]string{
-		"engine": req.Engine, "technique": req.Technique,
+		"engine": truncate(req.Engine), "technique": truncate(req.Technique),
+		"request_digest":   hex.EncodeToString(digest[:]),
 		"token_key_id":     tok.KeyID,
 		"token_sig_sha256": sha256Hex(tok.Signature),
 		"token_expires_at": tok.ExpiresAt.UTC().Format(time.RFC3339Nano),
@@ -215,6 +260,7 @@ func (o *Orchestrator) Submit(ctx context.Context, in model.ActionRequest) (Outc
 	// the caller does with ctx, so a cancellation cannot erase it.
 	jctx := context.WithoutCancel(ctx)
 	res, execErr, stopped := o.run(ctx, eng, tok, req)
+	retire() // no traffic after the journaled end
 	if stopped != nil {
 		data := map[string]string{"reason": truncate(stopped.Error())}
 		kind := "execution.interrupted"
@@ -389,9 +435,12 @@ func (o *Orchestrator) reject(ctx context.Context, req model.ActionRequest, caus
 }
 
 func (o *Orchestrator) journal(ctx context.Context, req model.ActionRequest, kind string, data map[string]string) error {
+	// Request fields come from the engine or the caller: made valid and
+	// bounded, so that the ledger never refuses the record of a request it
+	// is about to stop (the request digest identifies it exactly).
 	if _, err := o.cfg.Ledger.Append(ctx, audit.Event{
 		Time: o.cfg.Clock.Now(), Actor: actor, Kind: kind,
-		MandateID: req.MandateID, RequestID: req.ID, Data: data,
+		MandateID: truncate(req.MandateID), RequestID: truncate(req.ID), Data: data,
 	}); err != nil {
 		return fmt.Errorf("orchestrator: journaling %s: %w", kind, err)
 	}

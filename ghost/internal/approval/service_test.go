@@ -3,6 +3,7 @@ package approval
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -483,7 +484,9 @@ func TestKillSwitch(t *testing.T) {
 }
 
 // Every effect must be preceded by its journal entry, and a ledger failure
-// must stop the effect.
+// must stop the effect, except for the kill switches: they only stop actions
+// and take priority over everything (§7), so they apply anyway and report
+// the missing entry.
 func TestJournaledBeforeEffect(t *testing.T) {
 	ctx := context.Background()
 	ops := map[string]struct {
@@ -520,8 +523,15 @@ func TestJournaledBeforeEffect(t *testing.T) {
 			}
 			f.log = f.log[:0]
 			f.ledger.fail = true
-			if err := op.do(f); err == nil {
+			err := op.do(f)
+			if err == nil {
 				t.Fatal("operation succeeded with the ledger down")
+			}
+			if strings.HasPrefix(name, "kill") {
+				if !errors.Is(err, ErrKillNotJournaled) || len(f.log) != 1 || f.log[0] != op.wantFx {
+					t.Fatalf("kill switch with the ledger down: %v, effects %v", err, f.log)
+				}
+				return
 			}
 			if len(f.log) != 0 {
 				t.Fatalf("effect ran without journal: %v", f.log)

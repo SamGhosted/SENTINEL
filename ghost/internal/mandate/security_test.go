@@ -249,3 +249,32 @@ func TestHistory(t *testing.T) {
 		t.Fatal("history aliases stored data")
 	}
 }
+
+// A suspension (kill switch, failed ownership proof) is not covered by the
+// signatures, so a signed next version must never lift it: lifting is a
+// separate human decision. A version drafted and signed before the
+// suspension, or built without Amend, would otherwise put a stopped mandate
+// back in force when published.
+func TestPublishNeverLiftsSuspension(t *testing.T) {
+	f := newFixture(t)
+	reg := &Registry{Store: &MemoryStore{}, Validator: f.v}
+	v1 := baseMandate()
+	v1.Signatories = []model.Signature{f.alice.sign(t, v1)}
+	v1.Suspended = true // engaged after signing: the signature still verifies
+	if err := reg.Publish(ctx, v1, now); err != nil {
+		t.Fatal(err)
+	}
+	v2 := Clone(v1)
+	v2.Version, v2.Suspended, v2.Signatories = 2, false, nil
+	v2.Signatories = []model.Signature{f.alice.sign(t, v2)}
+	if err := reg.Publish(ctx, v2, now); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := reg.Store.Latest(ctx, v1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !latest.Suspended {
+		t.Fatal("publishing a signed amendment lifted the suspension")
+	}
+}

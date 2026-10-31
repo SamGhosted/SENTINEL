@@ -61,7 +61,10 @@ type Registry struct {
 
 // Publish validates m and appends it as the next version. Version 1 must be
 // first, then each version must be exactly latest+1; earlier versions are
-// never touched.
+// never touched. A suspended mandate stays suspended: the signatures do not
+// cover Suspended, so a signed version (drafted before the suspension, or
+// built without Amend) must not lift it; lifting is a separate human
+// decision.
 func (r *Registry) Publish(ctx context.Context, m model.Mandate, now time.Time) error {
 	if err := r.Validator.Validate(ctx, m, now); err != nil {
 		return err
@@ -80,7 +83,9 @@ func (r *Registry) Publish(ctx context.Context, m model.Mandate, now time.Time) 
 	if m.Version != want {
 		return fmt.Errorf("%w: got %d, want %d", ErrBadVersion, m.Version, want)
 	}
-	return r.Store.Append(ctx, Clone(m))
+	next := Clone(m)
+	next.Suspended = next.Suspended || (err == nil && latest.Suspended)
+	return r.Store.Append(ctx, next)
 }
 
 // MemoryStore is an in-memory VersionStore, mainly for tests.

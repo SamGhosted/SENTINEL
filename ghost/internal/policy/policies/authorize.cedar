@@ -30,7 +30,8 @@ when {
   context.rateBudget > 0 &&
   !context.rateInvalid &&
   context.requestedRate <= context.rateBudget &&
-  (context.level < 3 || (context.contactSet && context.deconflicted))
+  (context.level < 3 || (context.contactSet && context.deconflicted)) &&
+  (context.level < 5 || context.rollbackPlanSet)
 };
 
 @id("kill_switch")
@@ -122,3 +123,8 @@ when { context.level >= 3 && !context.contactSet };
 @reason("L3 campaign start requires a recorded SOC (or client officer, if blind) notification")
 forbid (principal, action == Action::"execute", resource)
 when { context.level >= 3 && !context.deconflicted };
+
+@id("l5_rollback_missing")
+@reason("L5 requires a rollback plan (rollback_plan parameter)")
+forbid (principal, action == Action::"execute", resource)
+when { context.level >= 5 && !context.rollbackPlanSet };

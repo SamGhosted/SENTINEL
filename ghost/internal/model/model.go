@@ -131,13 +131,26 @@ type ActionRequest struct {
 // Digest is the canonical hash of the request. Approvals are bound to it, so
 // changing any field invalidates them (architecture §7).
 func (r ActionRequest) Digest() [32]byte {
+	d, err := r.CheckedDigest()
+	if err != nil {
+		panic("model: ActionRequest is always marshalable: " + err.Error())
+	}
+	return d
+}
+
+// CheckedDigest is Digest without the panic: it fails when the request has
+// no canonical encoding, which happens when CreatedAt lies outside years
+// 0..9999 (encoding/json refuses such times). Components that receive
+// requests from engines or callers use it before anything else, so that a
+// malformed request is refused and journaled instead of crashing the process.
+func (r ActionRequest) CheckedDigest() ([32]byte, error) {
 	// encoding/json emits struct fields in declaration order and sorts map
 	// keys, which makes the encoding canonical for this type.
 	b, err := json.Marshal(r)
 	if err != nil {
-		panic("model: ActionRequest is always marshalable: " + err.Error())
+		return [32]byte{}, err
 	}
-	return sha256.Sum256(b)
+	return sha256.Sum256(b), nil
 }
 
 type Outcome string

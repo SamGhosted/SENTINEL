@@ -1,0 +1,35 @@
+--- FAIL: TestLifecycleJournalAndDigest (0.21s)
+    crosscheck_test.go:43: journal = [request.received decision token.issued execution.start egress.session.opened egress.connect execution.finish]
+        want      [request.received decision token.issued execution.start egress.session.opened egress.connect execution.finish egress.session.closed]
+--- FAIL: TestKillSwitchReachesEgress (2.41s)
+    --- FAIL: TestKillSwitchReachesEgress/organisation (1.21s)
+        crosscheck_test.go:124: egress let the engine connect 1.20159977s after the kill switch: dial tcp 192.0.2.10:80: i/o timeout
+    --- FAIL: TestKillSwitchReachesEgress/mandate (1.21s)
+        crosscheck_test.go:124: egress let the engine connect 1.200958985s after the kill switch: dial tcp 192.0.2.10:80: i/o timeout
+--- FAIL: TestKillSwitchBlocksNewEgressSession (0.00s)
+    crosscheck_test.go:163: egress opened a session for an organisation whose kill switch is engaged
+--- FAIL: TestKillSwitchEngagesWithLedgerDown (0.00s)
+    crosscheck_test.go:179: kill switch refused because the ledger is down: approval: audit ledger: ledger unavailable
+--- FAIL: TestUnencodableRequestDoesNotPanic (0.00s)
+    crosscheck_test.go:357: orchestrator panicked: model: ActionRequest is always marshalable: json: error calling MarshalJSON for type time.Time: Time.MarshalJSON: year outside of range [0,9999]
+--- FAIL: TestEgressRefusalAlwaysJournaled (0.52s)
+    crosscheck_test.go:255: 1 refusals journaled, want 4
+--- FAIL: TestEgressEndsWithExecution (0.21s)
+    crosscheck_test.go:272: session kept after the end of the execution: dial tcp 192.0.2.10:80: i/o timeout
+--- FAIL: TestNoRevocationAfterStart (0.00s)
+    crosscheck_test.go:303: revocation after start: <nil>
+--- FAIL: TestL5NeedsRollbackPlanAtDecisionPoint (0.00s)
+    crosscheck_test.go:325: L5 without rollback plan: allow [allow: every rule is satisfied]
+--- FAIL: TestInstanceKillSwitch (0.00s)
+    crosscheck_test.go:339: approval: not allowed to engage this kill switch
+FAIL
+FAIL	github.com/SamGhosted/SENTINEL/ghost/internal/crosscheck	3.374s
+FAIL
+--- FAIL: TestPublishNeverLiftsSuspension (0.00s)
+    security_test.go:278: publishing a signed amendment lifted the suspension
+FAIL
+FAIL	github.com/SamGhosted/SENTINEL/ghost/internal/mandate	0.004s
+FAIL
+FAIL
+FAIL	github.com/SamGhosted/SENTINEL/ghost/internal/crosscheck	0.007s
+FAIL

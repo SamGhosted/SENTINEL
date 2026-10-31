@@ -147,8 +147,9 @@ func (e *Engine) Decide(ctx context.Context, req model.ActionRequest) (model.Dec
 }
 
 func refusal(req model.ActionRequest, version string, at time.Time, reasons ...string) model.Decision {
+	digest, _ := req.CheckedDigest() // zero for a request without one
 	return model.Decision{
-		RequestID: req.ID, RequestDigest: req.Digest(), Outcome: model.Deny,
+		RequestID: req.ID, RequestDigest: digest, Outcome: model.Deny,
 		Reasons: reasons, PolicyVersion: version, DecidedAt: at,
 	}
 }
@@ -279,7 +280,7 @@ type facts struct {
 	active, forbidden, known, fragileSafe, fragileAllowed       bool
 	techniqueMinLevel                                           int
 	rateBudget, requestedRate                                   int
-	rateInvalid, contactSet, deconflicted                       bool
+	rateInvalid, contactSet, deconflicted, rollbackPlanSet      bool
 	approvals, clientApprovals                                  int
 }
 
@@ -307,6 +308,7 @@ func (f facts) record() cedar.Record {
 		"rateInvalid":          cedar.Boolean(f.rateInvalid),
 		"contactSet":           cedar.Boolean(f.contactSet),
 		"deconflicted":         cedar.Boolean(f.deconflicted),
+		"rollbackPlanSet":      cedar.Boolean(f.rollbackPlanSet),
 		"approvals":            cedar.Long(f.approvals),
 		"clientApprovals":      cedar.Long(f.clientApprovals),
 	})
@@ -323,8 +325,12 @@ func (f facts) record() cedar.Record {
 // record candidates.
 func (e *Engine) evaluate(ctx context.Context, req model.ActionRequest) (ev evaluation) {
 	now := e.cfg.Clock.Now()
+	// A request without a canonical digest (CreatedAt outside years
+	// 0..9999) cannot be bound to anything: it is malformed, refused with a
+	// zero digest, never a panic.
+	digest, digestErr := req.CheckedDigest()
 	ev.decision = model.Decision{
-		RequestID: req.ID, RequestDigest: req.Digest(), Outcome: model.Deny,
+		RequestID: req.ID, RequestDigest: digest, Outcome: model.Deny,
 		PolicyVersion: e.pols.version, DecidedAt: now,
 	}
 	fail := func(reason string, err error) evaluation {
@@ -337,6 +343,7 @@ func (e *Engine) evaluate(ctx context.Context, req model.ActionRequest) (ev eval
 	}
 
 	targets, requester, reqOK := checkRequest(req)
+	reqOK = reqOK && digestErr == nil
 	ev.targets, ev.requester = targets, requester
 
 	m, err := e.cfg.Mandates.Mandate(ctx, req.MandateID)
@@ -369,7 +376,8 @@ func (e *Engine) evaluate(ctx context.Context, req model.ActionRequest) (ev eval
 		requestValid: reqOK, mandateValid: mandateOK, killSwitch: killed, suspended: m.Suspended, operator: isOp,
 		level: int(req.Level), maxLevel: int(m.MaxLevel), active: m.ActiveAt(now),
 		fragileAllowed: m.Rules.FragileAllowed, rateBudget: m.Rules.MaxRequestsPerSecond,
-		contactSet: strings.TrimSpace(m.Rules.SOCContact) != "",
+		contactSet:      strings.TrimSpace(m.Rules.SOCContact) != "",
+		rollbackPlanSet: strings.TrimSpace(req.Params[ParamRollbackPlan]) != "",
 		// Neutral values for facts not gathered when the gate below is closed.
 		known: true, fragileSafe: true, deconflicted: true,
 	}

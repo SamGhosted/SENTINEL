@@ -35,9 +35,10 @@
 //
 // # Kill switch
 //
-// EngageOrganisation and EngageMandate stop everything: the decision point
-// reads the organisation switch through policy.KillSwitch and the mandate
-// switch through model.Mandate.Suspended (MandateSuspender). Who may engage
+// EngageInstance, EngageOrganisation and EngageMandate stop everything: the
+// decision point, the orchestrator and the egress controller read the global
+// and organisation switches through policy.KillSwitch and the mandate switch
+// through model.Mandate.Suspended (MandateSuspender). Who may engage
 // is decided by KillAuthority (§7: any client-side signatory of the mandate).
 // There is deliberately no release operation here: lifting a kill switch is
 // a separate, privileged flow. Engaging never waits for the lock that
@@ -50,9 +51,12 @@
 //
 // Every approval, refusal, revocation and kill switch engagement is appended
 // to the audit ledger before it takes effect; if the append fails, nothing
-// happens (fail closed). This includes the kill switch: with the ledger down
-// it cannot be engaged, but the decision point then denies every request
-// since it cannot journal its decisions. Once the event is journaled, the
+// happens (fail closed). The kill switch is the exception: it only stops
+// actions, so with the ledger down it is applied all the same and
+// ErrKillNotJournaled is returned. Refusing it would let executions already
+// running go on (the decision point denies new requests, but an engine that
+// started keeps its open connections) precisely when the instance is
+// degraded. Once the event is journaled, the
 // effect is applied even if the caller's context is cancelled. If the store
 // fails after the append, the event is
 // in the ledger without effect and the error is returned: the caller can

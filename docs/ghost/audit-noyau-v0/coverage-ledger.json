@@ -1,0 +1,457 @@
+[
+  {
+    "coverage_id": "ghost%2Finternal%2Fapp%2Fkey.go%23LoadOrCreateKey::ghost%2Finternal%2Fapp%2Fkey.go%23checkKeyPath::ghost%2Finternal%2Fapp::ATTACK-CLASSES.md%23Cryptography%20and%20secrets",
+    "canonical_refs": {
+      "surface": "ghost/internal/app/key.go#LoadOrCreateKey",
+      "boundary": "ghost/internal/app/key.go#checkKeyPath",
+      "subsystem": "ghost/internal/app",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "ghost/internal/app/key.go#LoadOrCreateKey",
+    "boundary": "ghost/internal/app/key.go#checkKeyPath",
+    "subsystem": "ghost/internal/app",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": [
+      "ghost/internal/app",
+      "ghost/cmd/ghostd"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "parent-hunter",
+    "reviewed_paths": [
+      "ghost/internal/app",
+      "ghost/cmd/ghostd"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "parent-hunter",
+        "reviewed_paths": [
+          "ghost/internal/app",
+          "ghost/cmd/ghostd"
+        ],
+        "invariant": "no secret in Git, in the ledger or in output",
+        "method": "source",
+        "result": "keys never journaled; token signature only hashed in the ledger",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ghost%2Finternal%2Fapproval%2Fservice.go%23Service.Approve::ghost%2Finternal%2Fpolicy%2Fengine.go%23Engine.countApprovals::ghost%2Finternal%2Fapproval::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "ghost/internal/approval/service.go#Service.Approve",
+      "boundary": "ghost/internal/policy/engine.go#Engine.countApprovals",
+      "subsystem": "ghost/internal/approval",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "ghost/internal/approval/service.go#Service.Approve",
+    "boundary": "ghost/internal/policy/engine.go#Engine.countApprovals",
+    "subsystem": "ghost/internal/approval",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "ghost/internal/approval",
+      "ghost/internal/policy"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "parent-hunter",
+    "reviewed_paths": [
+      "ghost/internal/approval",
+      "ghost/internal/policy"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "parent-hunter",
+        "reviewed_paths": [
+          "ghost/internal/approval",
+          "ghost/internal/policy"
+        ],
+        "invariant": "approval of A never releases A'",
+        "method": "source",
+        "result": "TestApprovalBindsTheExecutedRequest passes",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ghost%2Finternal%2Fapproval%2Fservice.go%23Service.EngageOrganisation::ghost%2Finternal%2Fapproval%2Fservice.go%23Service.engage::ghost%2Finternal%2Fapproval::ATTACK-CLASSES.md%23Business%20logic",
+    "canonical_refs": {
+      "surface": "ghost/internal/approval/service.go#Service.EngageOrganisation",
+      "boundary": "ghost/internal/approval/service.go#Service.engage",
+      "subsystem": "ghost/internal/approval",
+      "attack_class": "ATTACK-CLASSES.md#Business logic"
+    },
+    "surface": "ghost/internal/approval/service.go#Service.EngageOrganisation",
+    "boundary": "ghost/internal/approval/service.go#Service.engage",
+    "subsystem": "ghost/internal/approval",
+    "attack_class": "Business logic",
+    "starting_paths": [
+      "ghost/internal/approval"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Business logic",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "parent-hunter",
+    "reviewed_paths": [
+      "ghost/internal/approval"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "parent-hunter",
+        "reviewed_paths": [
+          "ghost/internal/approval"
+        ],
+        "invariant": "kill switch is never refused for a journal failure; revocation impossible after start",
+        "method": "local",
+        "result": "reproduced before fix, passes after",
+        "artifact": "agents/parent-hunter/artifacts/repro-before-fix.txt"
+      }
+    ],
+    "result_fingerprints": [
+      "ghost-core:killswitch-refused-when-ledger-down",
+      "ghost-core:no-instance-killswitch-path",
+      "ghost-core:revocation-after-start"
+    ],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ghost%2Finternal%2Faudit%2Fledger.go%23FileLedger.Append::ghost%2Finternal%2Faudit%2Fverify.go%23Verify::ghost%2Finternal%2Faudit::ATTACK-CLASSES.md%23Cryptography%20and%20secrets",
+    "canonical_refs": {
+      "surface": "ghost/internal/audit/ledger.go#FileLedger.Append",
+      "boundary": "ghost/internal/audit/verify.go#Verify",
+      "subsystem": "ghost/internal/audit",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "ghost/internal/audit/ledger.go#FileLedger.Append",
+    "boundary": "ghost/internal/audit/verify.go#Verify",
+    "subsystem": "ghost/internal/audit",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": [
+      "ghost/internal/audit",
+      "ghost/cmd/ghost-verify"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "parent-hunter",
+    "reviewed_paths": [
+      "ghost/internal/audit",
+      "ghost/cmd/ghost-verify"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "parent-hunter",
+        "reviewed_paths": [
+          "ghost/internal/audit",
+          "ghost/cmd/ghost-verify"
+        ],
+        "invariant": "append-only, chained, signed; verified independently",
+        "method": "source",
+        "result": "no new weakness; lifecycle test verifies a real ledger",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ghost%2Finternal%2Fegress%2Fegress.go%23Session.DialContext::ghost%2Finternal%2Fegress%2Fegress.go%23Session.live::ghost%2Finternal%2Fegress::ATTACK-CLASSES.md%23Chained%20vulnerabilities%20and%20trust%20boundaries",
+    "canonical_refs": {
+      "surface": "ghost/internal/egress/egress.go#Session.DialContext",
+      "boundary": "ghost/internal/egress/egress.go#Session.live",
+      "subsystem": "ghost/internal/egress",
+      "attack_class": "ATTACK-CLASSES.md#Chained vulnerabilities and trust boundaries"
+    },
+    "surface": "ghost/internal/egress/egress.go#Session.DialContext",
+    "boundary": "ghost/internal/egress/egress.go#Session.live",
+    "subsystem": "ghost/internal/egress",
+    "attack_class": "Chained vulnerabilities and trust boundaries",
+    "starting_paths": [
+      "ghost/internal/egress",
+      "ghost/internal/approval",
+      "ghost/internal/orchestrator"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Chained vulnerabilities and trust boundaries",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "parent-hunter",
+    "reviewed_paths": [
+      "ghost/internal/egress",
+      "ghost/internal/approval",
+      "ghost/internal/orchestrator"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "parent-hunter",
+        "reviewed_paths": [
+          "ghost/internal/egress",
+          "ghost/internal/approval",
+          "ghost/internal/orchestrator"
+        ],
+        "invariant": "egress obeys every kill switch and ends with the execution",
+        "method": "local",
+        "result": "reproduced before fix, passes after",
+        "artifact": "agents/parent-hunter/artifacts/repro-before-fix.txt"
+      }
+    ],
+    "result_fingerprints": [
+      "ghost-core:killswitch-not-propagated-to-egress",
+      "ghost-core:egress-outlives-execution",
+      "ghost-core:egress-refusal-unjournaled"
+    ],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ghost%2Finternal%2Fmandate%2Famend.go%23Registry.Publish::ghost%2Finternal%2Fmandate%2Fmandate.go%23Validator.Validate::ghost%2Finternal%2Fmandate::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "ghost/internal/mandate/amend.go#Registry.Publish",
+      "boundary": "ghost/internal/mandate/mandate.go#Validator.Validate",
+      "subsystem": "ghost/internal/mandate",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "ghost/internal/mandate/amend.go#Registry.Publish",
+    "boundary": "ghost/internal/mandate/mandate.go#Validator.Validate",
+    "subsystem": "ghost/internal/mandate",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "ghost/internal/mandate"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "parent-hunter",
+    "reviewed_paths": [
+      "ghost/internal/mandate"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "parent-hunter",
+        "reviewed_paths": [
+          "ghost/internal/mandate"
+        ],
+        "invariant": "a suspension is never lifted by publication",
+        "method": "local",
+        "result": "reproduced before fix",
+        "artifact": "agents/parent-hunter/artifacts/repro-before-fix.txt"
+      }
+    ],
+    "result_fingerprints": [
+      "ghost-core:publish-lifts-suspension"
+    ],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ghost%2Finternal%2Forchestrator%2Forchestrator.go%23Orchestrator.Submit::ghost%2Finternal%2Fmodel%2Fmodel.go%23ActionRequest.Digest::ghost%2Finternal%2Fmodel::ATTACK-CLASSES.md%23Business%20logic",
+    "canonical_refs": {
+      "surface": "ghost/internal/orchestrator/orchestrator.go#Orchestrator.Submit",
+      "boundary": "ghost/internal/model/model.go#ActionRequest.Digest",
+      "subsystem": "ghost/internal/model",
+      "attack_class": "ATTACK-CLASSES.md#Business logic"
+    },
+    "surface": "ghost/internal/orchestrator/orchestrator.go#Orchestrator.Submit",
+    "boundary": "ghost/internal/model/model.go#ActionRequest.Digest",
+    "subsystem": "ghost/internal/model",
+    "attack_class": "Business logic",
+    "starting_paths": [
+      "ghost/internal/model",
+      "ghost/internal/orchestrator",
+      "ghost/internal/policy",
+      "ghost/internal/approval"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Business logic",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "parent-hunter",
+    "reviewed_paths": [
+      "ghost/internal/model",
+      "ghost/internal/orchestrator",
+      "ghost/internal/policy",
+      "ghost/internal/approval"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "parent-hunter",
+        "reviewed_paths": [
+          "ghost/internal/model",
+          "ghost/internal/orchestrator",
+          "ghost/internal/policy",
+          "ghost/internal/approval"
+        ],
+        "invariant": "one canonical digest end to end, never a panic",
+        "method": "local",
+        "result": "reproduced before fix; digest agreement fuzzed after",
+        "artifact": "agents/parent-hunter/artifacts/repro-before-fix.txt"
+      }
+    ],
+    "result_fingerprints": [
+      "ghost-core:digest-panic-unencodable-createdat",
+      "ghost-core:orchestrator-journal-raw-request-fields"
+    ],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ghost%2Finternal%2Fownership%2Fscheduler.go%23Scheduler.RunOnce::ghost%2Finternal%2Fownership%2Fscheduler.go%23MandateSuspender::ghost%2Finternal%2Fownership::ATTACK-CLASSES.md%23Chained%20vulnerabilities%20and%20trust%20boundaries",
+    "canonical_refs": {
+      "surface": "ghost/internal/ownership/scheduler.go#Scheduler.RunOnce",
+      "boundary": "ghost/internal/ownership/scheduler.go#MandateSuspender",
+      "subsystem": "ghost/internal/ownership",
+      "attack_class": "ATTACK-CLASSES.md#Chained vulnerabilities and trust boundaries"
+    },
+    "surface": "ghost/internal/ownership/scheduler.go#Scheduler.RunOnce",
+    "boundary": "ghost/internal/ownership/scheduler.go#MandateSuspender",
+    "subsystem": "ghost/internal/ownership",
+    "attack_class": "Chained vulnerabilities and trust boundaries",
+    "starting_paths": [
+      "ghost/internal/ownership"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Chained vulnerabilities and trust boundaries",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "parent-hunter",
+    "reviewed_paths": [
+      "ghost/internal/ownership"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "parent-hunter",
+        "reviewed_paths": [
+          "ghost/internal/ownership"
+        ],
+        "invariant": "a lost proof suspends the mandates, which every component then obeys",
+        "method": "source",
+        "result": "suspension now reaches egress through the mandate store; journaling via optional Report remains a design limit",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ghost%2Finternal%2Fpolicy%2Fengine.go%23Engine.Decide::ghost%2Finternal%2Fpolicy%2Fpolicies%2Fauthorize.cedar%23permit%20execute::ghost%2Finternal%2Fpolicy::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "ghost/internal/policy/engine.go#Engine.Decide",
+      "boundary": "ghost/internal/policy/policies/authorize.cedar#permit execute",
+      "subsystem": "ghost/internal/policy",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "ghost/internal/policy/engine.go#Engine.Decide",
+    "boundary": "ghost/internal/policy/policies/authorize.cedar#permit execute",
+    "subsystem": "ghost/internal/policy",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "ghost/internal/policy"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "parent-hunter",
+    "reviewed_paths": [
+      "ghost/internal/policy"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "parent-hunter",
+        "reviewed_paths": [
+          "ghost/internal/policy"
+        ],
+        "invariant": "every level prerequisite of section 4.1 enforced by the decision point",
+        "method": "local",
+        "result": "reproduced before fix",
+        "artifact": "agents/parent-hunter/artifacts/repro-before-fix.txt"
+      }
+    ],
+    "result_fingerprints": [
+      "ghost-core:pdp-l5-rollback-not-required"
+    ],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ghost%2Finternal%2Fpolicy%2Ftoken.go%23Engine.IssueToken::ghost%2Finternal%2Fpolicy%2Ftoken.go%23VerifyToken::ghost%2Finternal%2Fpolicy::ATTACK-CLASSES.md%23Cryptography%20and%20secrets",
+    "canonical_refs": {
+      "surface": "ghost/internal/policy/token.go#Engine.IssueToken",
+      "boundary": "ghost/internal/policy/token.go#VerifyToken",
+      "subsystem": "ghost/internal/policy",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "ghost/internal/policy/token.go#Engine.IssueToken",
+    "boundary": "ghost/internal/policy/token.go#VerifyToken",
+    "subsystem": "ghost/internal/policy",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": [
+      "ghost/internal/policy",
+      "ghost/internal/orchestrator",
+      "ghost/internal/egress"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "parent-hunter",
+    "reviewed_paths": [
+      "ghost/internal/policy",
+      "ghost/internal/orchestrator",
+      "ghost/internal/egress"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "parent-hunter",
+        "reviewed_paths": [
+          "ghost/internal/policy",
+          "ghost/internal/orchestrator",
+          "ghost/internal/egress"
+        ],
+        "invariant": "token bound to the request digest and verified by orchestrator and egress",
+        "method": "source",
+        "result": "consistent; stdlib Ed25519 only",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": []
+  }
+]

@@ -9,10 +9,12 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
@@ -26,6 +28,16 @@ const actor = "ghost.egress"
 // Refusals beyond it are still refused and are counted in the next refusal
 // event and in the session's closing event.
 const deniedJournalRate = 10
+
+const (
+	// DefaultPoll is how often an open session re-reads the kill switches and
+	// its mandate. §18 asks for a stop within one second.
+	DefaultPoll = 250 * time.Millisecond
+	// MaxPoll bounds the configurable period.
+	MaxPoll = 500 * time.Millisecond
+	// maxJournalField bounds caller-supplied strings in the ledger.
+	maxJournalField = 256
+)
 
 // Errors returned for a refused connection. They are wrapped with details; use
 // errors.Is.
@@ -57,6 +69,18 @@ type Config struct {
 	// Dialer is the base dialer (timeouts, keep-alive, local address). Its
 	// Control and ControlContext are always replaced by the token check.
 	Dialer net.Dialer
+	// KillSwitch and Mandates are the stores the decision point reads
+	// (required). The controller obeys the same kill switches (global and
+	// organisation) and the same mandate state (suspension, window) as the
+	// decision point and the orchestrator: a session is refused while one of
+	// them stops the mandate, and an open session is cut within Poll when
+	// that happens. Halt and RevokeMandate remain for immediate local action.
+	// Any lookup error refuses (fail closed).
+	KillSwitch policy.KillSwitch
+	Mandates   policy.MandateStore
+	// Poll is the period of those checks for open sessions (default
+	// DefaultPoll, at most MaxPoll).
+	Poll time.Duration
 
 	// Test seams, unreachable from outside the package: a production
 	// controller always verifies signatures and never reaches loopback.
@@ -71,6 +95,7 @@ type Controller struct {
 
 	mu       sync.Mutex
 	used     map[[32]byte]time.Time // request digest -> token expiry
+	retired  map[[32]byte]time.Time // executions ended (Retire) -> token expiry
 	sessions map[*Session]struct{}
 	halted   bool
 	revoked  map[string]bool // mandate ID -> kill switch engaged
@@ -80,6 +105,15 @@ type Controller struct {
 func New(cfg Config) (*Controller, error) {
 	if cfg.Journal == nil {
 		return nil, errors.New("egress: a journal is required")
+	}
+	if cfg.KillSwitch == nil || cfg.Mandates == nil {
+		return nil, errors.New("egress: the kill switch and mandate stores are required")
+	}
+	switch {
+	case cfg.Poll == 0:
+		cfg.Poll = DefaultPoll
+	case cfg.Poll < 0 || cfg.Poll > MaxPoll:
+		return nil, fmt.Errorf("egress: polling period must be in (0, %v]", MaxPoll)
 	}
 	if cfg.verify == nil {
 		if len(cfg.PublicKey) != ed25519.PublicKeySize {
@@ -94,7 +128,7 @@ func New(cfg Config) (*Controller, error) {
 		cfg.Clock = systemClock{}
 	}
 	return &Controller{
-		cfg: cfg, started: cfg.Clock.Now(), used: map[[32]byte]time.Time{},
+		cfg: cfg, started: cfg.Clock.Now(), used: map[[32]byte]time.Time{}, retired: map[[32]byte]time.Time{},
 		sessions: map[*Session]struct{}{}, revoked: map[string]bool{},
 	}, nil
 }
@@ -119,6 +153,9 @@ func (c *Controller) Open(ctx context.Context, tok model.ExecutionToken) (*Sessi
 	if tok.MaxRate <= 0 {
 		return nil, fmt.Errorf("%w: no rate limit", ErrTokenInvalid)
 	}
+	if err := c.mandateLive(ctx, tok.MandateID); err != nil {
+		return nil, err
+	}
 
 	sctx, cancel := context.WithCancel(context.Background())
 	s := &Session{
@@ -134,10 +171,17 @@ func (c *Controller) Open(ctx context.Context, tok model.ExecutionToken) (*Sessi
 		cancel()
 		return nil, fmt.Errorf("%w: kill switch engaged", ErrDenied)
 	}
-	for d, exp := range c.used { // forget tokens that can no longer verify
-		if !now.Before(exp) {
-			delete(c.used, d)
+	for _, m := range []map[[32]byte]time.Time{c.used, c.retired} {
+		for d, exp := range m { // forget tokens that can no longer verify
+			if !now.Before(exp) {
+				delete(m, d)
+			}
 		}
+	}
+	if _, ok := c.retired[tok.RequestDigest]; ok {
+		c.mu.Unlock()
+		cancel()
+		return nil, fmt.Errorf("%w: execution already ended", ErrTokenReused)
 	}
 	if _, ok := c.used[tok.RequestDigest]; ok {
 		c.mu.Unlock()
@@ -169,7 +213,68 @@ func (c *Controller) Open(ctx context.Context, tok model.ExecutionToken) (*Sessi
 		s.timer = time.AfterFunc(tok.ExpiresAt.Sub(now), func() { s.end("token expired") })
 	}
 	s.mu.Unlock()
+	go s.watch()
 	return s, nil
+}
+
+// mandateLive refuses while the global or organisation kill switch is
+// engaged, or the mandate is suspended, outside its window or unreadable:
+// the conditions under which the decision point and the orchestrator stop.
+func (c *Controller) mandateLive(ctx context.Context, id string) error {
+	m, err := c.cfg.Mandates.Mandate(ctx, id)
+	if err != nil {
+		return fmt.Errorf("%w: mandate unavailable: %v", ErrDenied, err)
+	}
+	if m.ID != id || m.OrgID == "" || m.OrgID == policy.GlobalKillSwitch {
+		return fmt.Errorf("%w: mandate record does not match the token", ErrDenied)
+	}
+	for _, key := range []string{policy.GlobalKillSwitch, m.OrgID} {
+		on, err := c.cfg.KillSwitch.Engaged(ctx, key)
+		if err != nil {
+			return fmt.Errorf("%w: kill switch unavailable: %v", ErrDenied, err)
+		}
+		if on {
+			return fmt.Errorf("%w: kill switch engaged", ErrDenied)
+		}
+	}
+	if !m.ActiveAt(c.cfg.Clock.Now()) {
+		return fmt.Errorf("%w: mandate suspended or outside its window", ErrDenied)
+	}
+	return nil
+}
+
+// watch cuts the session as soon as mandateLive fails, so that an engine
+// that ignores its cancellation loses its open connections too.
+func (s *Session) watch() {
+	t := time.NewTicker(s.c.cfg.Poll)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-t.C:
+			if err := s.c.mandateLive(s.ctx, s.tok.MandateID); err != nil {
+				if s.ctx.Err() == nil {
+					s.end(err.Error())
+				}
+				return
+			}
+		}
+	}
+}
+
+// Retire ends the execution of a request digest: its sessions end and its
+// token can no longer open one, until until (the token expiry). The
+// orchestrator calls it when the execution ends, however it ends, so that no
+// traffic follows the journaled end of the execution.
+func (c *Controller) Retire(digest [32]byte, until time.Time) {
+	c.mu.Lock()
+	if exp, ok := c.retired[digest]; !ok || exp.Before(until) {
+		c.retired[digest] = until
+	}
+	victims := c.snapshot(func(s *Session) bool { return s.tok.RequestDigest == digest })
+	c.mu.Unlock()
+	endAll(victims, "execution ended")
 }
 
 // Halt engages the global kill switch: every session ends, its connections
@@ -380,7 +485,7 @@ func (s *Session) journalEnd(reason string) {
 // socket's real destination (net.Dialer ControlContext). Any failure refuses
 // the connection.
 func (s *Session) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	if err := s.live(); err != nil {
+	if err := s.live(ctx); err != nil {
 		return nil, s.refuse(ctx, network, address, err)
 	}
 	var proto string
@@ -429,7 +534,7 @@ func (s *Session) DialContext(ctx context.Context, network, address string) (net
 
 // live checks the session state, the kill switch and the token's validity
 // window at the current instant.
-func (s *Session) live() error {
+func (s *Session) live(ctx context.Context) error {
 	s.mu.Lock()
 	ended := s.ended
 	s.mu.Unlock()
@@ -445,14 +550,14 @@ func (s *Session) live() error {
 	if err := s.c.cfg.verify(s.tok, s.c.cfg.Clock.Now()); err != nil {
 		return fmt.Errorf("%w: %v", ErrTokenInvalid, err)
 	}
-	return nil
+	return s.c.mandateLive(ctx, s.tok.MandateID)
 }
 
 // authorize is the net.Dialer ControlContext function. It runs for every
 // address the dialer is about to connect a socket to; address is the real
 // destination, never one supplied earlier.
 func (s *Session) authorize(ctx context.Context, network, address string, _ syscall.RawConn) error {
-	if err := s.live(); err != nil {
+	if err := s.live(ctx); err != nil {
 		return s.refuse(ctx, network, address, err)
 	}
 	var proto string
@@ -512,7 +617,12 @@ func (s *Session) refuse(ctx context.Context, network, address string, err error
 	suppressed := s.suppressed
 	s.suppressed = 0
 	s.mu.Unlock()
-	data := map[string]string{"network": network, "destination": address, "reason": err.Error()}
+	// network and address come from the engine: bounded and made valid UTF-8,
+	// or the ledger would refuse the record and the attempt would go
+	// unjournaled (§18).
+	data := map[string]string{
+		"network": clean(network), "destination": clean(address), "reason": clean(err.Error()),
+	}
 	if suppressed > 0 {
 		data["suppressed"] = strconv.Itoa(suppressed)
 	}
@@ -522,6 +632,23 @@ func (s *Session) refuse(ctx context.Context, network, address string, err error
 		s.mu.Unlock()
 	}
 	return err
+}
+
+// clean makes a caller-supplied string safe for the ledger: valid UTF-8 and at
+// most maxJournalField bytes, cut on a rune boundary.
+func clean(v string) string {
+	if len(v) > 4*maxJournalField {
+		v = v[:4*maxJournalField] // bound the work below; the cut rune is replaced
+	}
+	v = strings.ToValidUTF8(v, "\uFFFD")
+	if len(v) <= maxJournalField {
+		return v
+	}
+	cut := maxJournalField
+	for cut > 0 && !utf8.RuneStart(v[cut]) {
+		cut--
+	}
+	return v[:cut] + "…"
 }
 
 func (s *Session) journal(ctx context.Context, kind string, data map[string]string) error {
