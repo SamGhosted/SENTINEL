@@ -3,11 +3,23 @@
 // if an execution token verified by the policy package covers it.
 //
 // The destination is checked at connection time, on the address the socket is
-// really being connected to (net.Dialer.Control), never on an address supplied
-// by the caller or resolved earlier. A name may resolve to anything, including
-// something that changes between two lookups (DNS rebinding): only the
-// resulting socket address matters.
+// really being connected to (net.Dialer ControlContext), never on an address
+// supplied by the caller or resolved earlier. The controller does not resolve
+// names: the decision point already resolved the targets into the token
+// (§4.2), and a lookup made on an engine's behalf would itself be traffic
+// leaving the isolated environment, outside the token (a DNS exfiltration
+// channel). Loopback, link-local, multicast and IPv4-embedding IPv6 prefixes
+// are refused whatever the token says.
 //
-// Every refusal is fail closed. A token opens one session, once: it cannot be
-// replayed after the session ends, and a session cannot outlive the token.
+// The token's rate limit applies to connection attempts and to each UDP
+// datagram. Every refusal is fail closed and journaled (bounded, so refusals
+// cannot flood the ledger). A token opens one session, once: it cannot be
+// replayed after the session ends. A session cannot outlive its token: at
+// expiry, or when a kill switch is engaged, its connections and connection
+// attempts in progress are cut.
+//
+// The set of consumed tokens lives in memory; so that a restart cannot reopen
+// a used token, a controller refuses tokens issued before it started. Two
+// controllers sharing one signing key do not share that set: each instance
+// must run a single controller. ICMP and raw sockets are not supported.
 package egress
