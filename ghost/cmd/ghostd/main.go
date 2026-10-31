@@ -1,0 +1,142 @@
+// Command ghostd wires the GHOST decision point to the real file-backed audit
+// ledger and runs a short demo: a few requests go through Decide, each
+// decision is journaled, the ledger is closed and then verified.
+//
+// Development key (decisions D11, D12): the ledger signing key is read from
+// -key (or $GHOST_SIGNING_KEY_FILE, a path, never the key itself) and created
+// there on first run, mode 0600. It must stay out of Git: the default lives
+// under -data (.ghost-dev/, ignored) and a key path Git could track is
+// refused. -ephemeral-key uses an in-memory key instead.
+//
+// -anchors appends the final signed checkpoint to a file kept outside GHOST
+// (§6.2), in the format ghost-verify -anchor reads.
+//
+// Usage:
+//
+//	ghostd [-data DIR] [-key FILE | -ephemeral-key] [-anchors FILE]
+//
+// Afterwards, verify independently with:
+//
+//	ghost-verify -key DIR/ledger-pub.pem [-anchor FILE] DIR/ledger
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+)
+
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("ghostd", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	data := fs.String("data", envOr("GHOST_DATA_DIR", ".ghost-dev"), "directory for the ledger and the public key")
+	key := fs.String("key", os.Getenv("GHOST_SIGNING_KEY_FILE"), "signing key `file` (created if missing); default DATA/dev-signing.key")
+	ephemeral := fs.Bool("ephemeral-key", false, "use an in-memory key, nothing written")
+	anchors := fs.String("anchors", "", "append the final signed checkpoint to this `file` (JSON Lines, for ghost-verify -anchor)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 || (*ephemeral && *key != "") {
+		fs.Usage()
+		return 2
+	}
+	// The former variable name invited putting the key itself in the
+	// environment; refuse it rather than guess, and never echo its value.
+	if _, set := os.LookupEnv("GHOST_SIGNING_KEY"); set {
+		fmt.Fprintln(stderr, "error: GHOST_SIGNING_KEY is no longer read; set GHOST_SIGNING_KEY_FILE to the key file path (never the key itself)")
+		return 2
+	}
+	keyPath := *key
+	switch {
+	case *ephemeral:
+		keyPath = ""
+	case keyPath == "":
+		keyPath = filepath.Join(*data, "dev-signing.key")
+	}
+
+	ctx := context.Background()
+	a, err := app.New(app.Config{DataDir: *data, KeyPath: keyPath})
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	for _, req := range app.DemoRequests(time.Now().UTC()) {
+		d, err := a.Decide(ctx, req)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %s: %v\n", req.ID, err)
+			_ = a.Close(ctx)
+			return 1
+		}
+		fmt.Fprintf(stdout, "%-20s %-14s %v\n", req.ID, d.Outcome, d.Reasons)
+	}
+	cp, err := a.Checkpoint(ctx)
+	if err == nil && *anchors != "" {
+		err = appendAnchor(*anchors, cp)
+	}
+	if err = errors.Join(err, a.Close(ctx)); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+
+	pemData, err := os.ReadFile(a.PubPath)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	pubs, err := audit.ParsePublicKeysPEM(pemData)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	rep, err := audit.Verify(a.Dir, pubs)
+	if err != nil {
+		fmt.Fprintln(stderr, "ledger INVALID:", err)
+		return 1
+	}
+	anchorArg := ""
+	if *anchors != "" {
+		anchorArg = "-anchor " + *anchors + " "
+	}
+	fmt.Fprintf(stdout, "ledger valid: %d entries, %d checkpoint(s)\nverify: ghost-verify -key %s %s%s\n",
+		rep.Entries, rep.Checkpoints, a.PubPath, anchorArg, a.Dir)
+	return 0
+}
+
+// appendAnchor appends cp, one JSON object per line, durably.
+func appendAnchor(path string, cp audit.Checkpoint) error {
+	line, err := json.Marshal(cp)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600) // #nosec G304 -- operator's path
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}
