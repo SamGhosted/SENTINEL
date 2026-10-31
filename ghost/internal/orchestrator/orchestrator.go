@@ -96,6 +96,11 @@ type Config struct {
 	// revoke approvals the action already relies on (§7). A recording error
 	// stops the request.
 	Started StartRecorder
+	// RequireGuards makes New refuse a configuration without Egress and
+	// Started. A production assembly sets it: an engine must not be able to
+	// run unless its traffic is bound to the egress controller and its start
+	// is recorded for the approval service.
+	RequireGuards bool
 }
 
 // EgressRetirer ends the egress of an execution (egress.Controller).
@@ -128,6 +133,9 @@ type Orchestrator struct {
 func New(cfg Config, engines ...Engine) (*Orchestrator, error) {
 	if cfg.PDP == nil || cfg.Ledger == nil || cfg.Mandate == nil || cfg.Kill == nil || cfg.Clock == nil {
 		return nil, errors.New("orchestrator: incomplete configuration")
+	}
+	if cfg.RequireGuards && (cfg.Egress == nil || cfg.Started == nil) {
+		return nil, errors.New("orchestrator: egress and start hooks are required")
 	}
 	if len(cfg.TokenKey) != ed25519.PublicKeySize {
 		return nil, errors.New("orchestrator: invalid token verification key")

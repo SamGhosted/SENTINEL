@@ -205,3 +205,14 @@ Une passe ne suffit jamais à épuiser une cible : les limites ci-dessus et le c
 | `gosec ./...` | 0 problème (41 fichiers, 14 `#nosec` justifiés, déjà présents) |
 | `govulncheck ./...` | aucun défaut connu atteignable (base Go) |
 | Fuzzing (15 s par cible, sur le code final) | 18 cibles, aucun échec (`audit-noyau-v0/fuzz-final.txt`). Une première passe, lancée pendant que les sources étaient encore modifiées, avait signalé un échec de `FuzzRequestDigestAgreement` sans entrée fautive enregistrée ; il ne s'est pas reproduit en 20 s puis 60 s, ni dans la passe finale ; nouvelles : `FuzzRequestDigestAgreement` (accord PDP / approbation sur le digest), `FuzzClean` (assainissement de la sortie) |
+
+## Annexe C – Suite : assemblage de production (`ghost/integration-ghostd`)
+
+Conditions de sortie de la section 6 levées par l'assemblage de `internal/app` et `cmd/ghostd` :
+
+| Condition | État |
+|---|---|
+| 1. Câblage sur les mêmes magasins, `Egress` et `Started` obligatoires, `KillAuthority` à trois portées | **levée** : `app.New` construit tous les composants sur le même `MandateBook`, le même magasin d'approbations (approbations, coupe-circuits, état d'exécution) et le même registre ; `orchestrator.Config.RequireGuards` fait échouer `New` sans les deux crochets ; `killAuthority` traite organisation, mandat et instance (les autres portées sont refusées) |
+| 4. Registre des mandats relié au magasin lu par le point de décision | **levée** : `MandateBook` est à la fois le registre signé (écriture) et le `MandateStore` lu par le point de décision, l'orchestrateur, le contrôleur de sortie et le service d'approbation ; la suspension y est tenue sous le même verrou que `Publish` (limite 14) |
+
+Restent ouvertes : conditions 2 (vérificateur de signatures d'approbation), 3 (isolation réseau des moteurs), 5 à 8 de la section 6. Les tests de bout en bout sont dans `internal/app/integration_test.go`.

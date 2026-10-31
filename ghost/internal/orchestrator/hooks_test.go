@@ -152,3 +152,30 @@ func TestUnencodableRequestRefused(t *testing.T) {
 		t.Fatalf("journal = %v", k)
 	}
 }
+
+// RequireGuards refuses a configuration that leaves out either hook.
+func TestRequireGuards(t *testing.T) {
+	base := func() Config {
+		return Config{
+			PDP: &fakePDP{outcome: model.Allow, ttl: time.Minute}, Ledger: &fakeLedger{}, Clock: fixedClock{},
+			Mandate: fakeMandates{activeMandate()}, Kill: fakeKill{}, TokenKey: testPub, RequireGuards: true,
+		}
+	}
+	if _, err := New(base()); err == nil {
+		t.Fatal("accepted without hooks")
+	}
+	c := base()
+	c.Egress = &retirer{}
+	if _, err := New(c); err == nil {
+		t.Fatal("accepted without the start recorder")
+	}
+	c = base()
+	c.Started = &starts{}
+	if _, err := New(c); err == nil {
+		t.Fatal("accepted without the egress hook")
+	}
+	c.Egress = &retirer{}
+	if _, err := New(c); err != nil {
+		t.Fatal(err)
+	}
+}
