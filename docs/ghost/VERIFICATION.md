@@ -44,6 +44,12 @@ Avec `-dump` et `-prove`, le verdict et les avertissements vont sur la sortie d'
 `go run ./cmd/ghostd` assemble le point de décision (`policy.Engine`) sur le `FileLedger` réel, soumet cinq demandes de démonstration (2 autorisées, 3 refusées), signe un point de contrôle final puis vérifie le registre.
 
 - Répertoire de données : `-data` ou `$GHOST_DATA_DIR` (défaut `.ghost-dev/`, ignoré par Git).
-- Clé de signature de développement (Ed25519, logicielle, cf. D11) : `-key` ou `$GHOST_SIGNING_KEY`, défaut `.ghost-dev/dev-signing.key`, créée au premier lancement en mode 0600 ; refusée si lisible par d'autres. `-ephemeral-key` : clé en mémoire, rien d'écrit. La clé privée ne doit jamais entrer dans Git (D12).
-- Clé publique exportée dans `DATA/ledger-pub.pem` ; vérification indépendante : `ghost-verify -key DATA/ledger-pub.pem DATA/ledger`.
+- Clé de signature de développement (Ed25519, logicielle, en attendant SoftHSM, cf. D11) : `-key` ou `$GHOST_SIGNING_KEY_FILE` (un **chemin**, jamais la clé elle-même), défaut `.ghost-dev/dev-signing.key`, créée au premier lancement en mode 0600. `-ephemeral-key` : clé en mémoire, rien d'écrit (un registre déjà signé par une autre clé est alors refusé).
+- Contrôles sur la clé, tous bloquants :
+  - fichier ordinaire, lisible par son seul propriétaire (0600), dans un répertoire non modifiable par d'autres ;
+  - dans un dépôt Git, le chemin doit être exclu par `.gitignore` (sous `.ghost-dev/`, ou extension `.key` / `.pem`) ; sinon refus, à la création comme au chargement (D12) ;
+  - une valeur qui ressemble à une clé (bloc PEM, corps base64) donnée comme chemin est refusée sans être recopiée dans le message d'erreur ; l'ancienne variable `GHOST_SIGNING_KEY` est refusée pour la même raison.
+- Clé publique exportée dans `DATA/ledger-pub.pem`, écrite seulement après que le registre a accepté la clé : un lancement avec une mauvaise clé n'efface pas la clé qui vérifie l'historique. En réel, la clé publique se transmet au client par un canal indépendant.
+- `-anchors FICHIER` ajoute le point de contrôle final à un fichier d'ancrages (format de `ghost-verify -anchor`), à conserver hors de GHOST.
+- Vérification indépendante : `ghost-verify -key DATA/ledger-pub.pem -anchor FICHIER DATA/ledger`.
 - Les magasins (mandats, actifs) sont ceux, en mémoire, de la démonstration ; ils ne remplacent pas la persistance prévue.

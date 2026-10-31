@@ -35,6 +35,9 @@ type Config struct {
 	// Resolver and Clock default to the demo resolver and the system clock.
 	Resolver policy.Resolver
 	Clock    policy.Clock
+	// SegmentSize is passed to the ledger (entries per segment file); zero
+	// keeps the audit default.
+	SegmentSize int
 }
 
 // App is the assembled decision point and its ledger.
@@ -72,13 +75,16 @@ func New(cfg Config) (*App, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, err
 	}
-	pubPath := filepath.Join(cfg.DataDir, PublicKeyFile)
-	if err := os.WriteFile(pubPath, pemPub, 0o644); err != nil { // #nosec G306 -- public key
+	dir := filepath.Join(cfg.DataDir, LedgerSubdir)
+	ledger, err := audit.OpenFileLedger(dir, audit.Options{Signer: signer, SegmentSize: cfg.SegmentSize})
+	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(cfg.DataDir, LedgerSubdir)
-	ledger, err := audit.OpenFileLedger(dir, audit.Options{Signer: signer})
-	if err != nil {
+	// Only once the ledger accepted this key: a run with the wrong key must
+	// not overwrite the key that verifies the existing history.
+	pubPath := filepath.Join(cfg.DataDir, PublicKeyFile)
+	if err := writeFileAtomic(pubPath, pemPub, 0o644); err != nil {
+		_ = ledger.Close()
 		return nil, err
 	}
 
@@ -115,12 +121,52 @@ func (a *App) Decide(ctx context.Context, req model.ActionRequest) (model.Decisi
 	return a.Engine.Decide(ctx, req)
 }
 
+// IssueToken turns an allow decision into an execution token; the issuance
+// (or its refusal) is journaled before anything is returned.
+func (a *App) IssueToken(ctx context.Context, req model.ActionRequest, d model.Decision) (model.ExecutionToken, error) {
+	return a.Engine.IssueToken(ctx, req, d)
+}
+
+// Checkpoint signs the entries recorded since the previous checkpoint. The
+// result is meant to be anchored outside GHOST (§6.2).
+func (a *App) Checkpoint(ctx context.Context) (audit.Checkpoint, error) {
+	return a.Ledger.Checkpoint(ctx)
+}
+
 // Close signs a final checkpoint over the pending entries, then releases the
-// ledger.
+// ledger. Having nothing new to sign is not an error.
 func (a *App) Close(ctx context.Context) error {
 	_, cpErr := a.Ledger.Checkpoint(ctx)
-	if err := a.Ledger.Close(); err != nil {
+	if errors.Is(cpErr, audit.ErrNothingToCheckpoint) {
+		cpErr = nil
+	}
+	return errors.Join(cpErr, a.Ledger.Close())
+}
+
+// writeFileAtomic writes data to a temporary file in the same directory and
+// renames it over path: a symlink planted at path is replaced, not followed,
+// and a reader never sees a partial file.
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
 		return err
 	}
-	return cpErr
+	tmp := f.Name()
+	defer func() { _ = os.Remove(tmp) }() // no-op after a successful rename
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Chmod(perm); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
