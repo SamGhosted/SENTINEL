@@ -1,0 +1,791 @@
+[
+  {
+    "verdict": "confirmed",
+    "fingerprint": "ghost-core:digest-panic-unencodable-createdat",
+    "title": "Request digest panics on an out-of-range CreatedAt",
+    "description": "model.ActionRequest.Digest panics when CreatedAt lies outside years 0..9999 (encoding/json refuses such times). The orchestrator calls it first on every submitted request, and the decision point and the approval service call it on caller input. An engine plan or an API caller can therefore crash the process, which also loses the closing journal entries of every execution in flight.",
+    "root_cause": "Digest assumed the request is always encodable and panicked otherwise; no component validated CreatedAt before calling it.",
+    "intended_behavior": "Architecture section 5: a malformed request is refused and the refusal journaled (fail closed), without affecting other executions.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "ghost/internal/orchestrator/orchestrator.go",
+        "line": 144,
+        "scope": "orchestrator.Submit",
+        "description": "digest := req.Digest() on the engine-supplied request."
+      },
+      {
+        "kind": "sink",
+        "file": "ghost/internal/model/model.go",
+        "line": 138,
+        "scope": "model.ActionRequest.Digest",
+        "description": "panic on json.Marshal error."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "ghost/internal/model/model.go",
+        "line": 138,
+        "description": "panic(\"model: ActionRequest is always marshalable: \" + err.Error())"
+      },
+      {
+        "file": "ghost/internal/policy/engine.go",
+        "line": 327,
+        "description": "evaluate calls req.Digest() before any validation."
+      },
+      {
+        "file": "ghost/internal/crosscheck/crosscheck_test.go",
+        "line": 196,
+        "description": "TestUnencodableRequestDoesNotPanic: orchestrator panicked (before the fix)."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "data_state",
+        "description": "A request whose CreatedAt year is above 9999 or below 0, as an engine Plan or an API client can produce."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "An engine plugin or a caller of the orchestrator, decision point or approval service.",
+      "payloads": [
+        "CreatedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)"
+      ],
+      "instructions": [
+        "Submit such a request to the orchestrator, Decide it, or ask the approval service for its status."
+      ],
+      "observed_result": "Before the fix every entry point panicked; after the fix the request is refused (request_invalid, ErrInvalidRequest) and the refusal journaled."
+    },
+    "remediation": {
+      "strategy": "Add model.ActionRequest.CheckedDigest (addition, Digest unchanged) and call it first in every component that receives requests.",
+      "code_changes": [
+        {
+          "file_name": "ghost/internal/model/model.go",
+          "fixed_code": "CheckedDigest() ([32]byte, error)"
+        },
+        {
+          "file_name": "ghost/internal/orchestrator/orchestrator.go",
+          "fixed_code": "Submit rejects a request without canonical digest"
+        },
+        {
+          "file_name": "ghost/internal/policy/engine.go",
+          "fixed_code": "evaluate and refusal use CheckedDigest"
+        },
+        {
+          "file_name": "ghost/internal/approval/service.go",
+          "fixed_code": "validRequest checks CheckedDigest"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Any engine plan or caller controls CreatedAt."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Crash of the shared process and loss of the end records of executions in flight; no scope widening."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Reproduced by tests in three components."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "ghost-core:egress-outlives-execution",
+    "title": "Egress session and token outlive the end of the execution",
+    "description": "The orchestrator journals execution.finish, failed, interrupted or abandoned, but nothing ended the egress side: a session opened by the engine stayed usable, and the token could still open a session, until token expiry. The ledger then shows the end of an execution that is still producing traffic.",
+    "root_cause": "No link from the orchestrator to the egress controller at the end of an execution.",
+    "intended_behavior": "Architecture sections 4.3 and 5: the token is bound to one execution, and the journaled end is the end of the action.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "ghost/internal/orchestrator/orchestrator.go",
+        "line": 216,
+        "scope": "orchestrator.Submit",
+        "description": "End of execution journaled; nothing retires the token from egress."
+      },
+      {
+        "kind": "sink",
+        "file": "ghost/internal/egress/egress.go",
+        "line": 432,
+        "scope": "egress.Session.live",
+        "description": "The session stays live until expiry."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "ghost/internal/crosscheck/crosscheck_test.go",
+        "line": 266,
+        "description": "TestEgressEndsWithExecution: dial authorised after execution.finish (before the fix)."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "data_state",
+        "description": "An engine plugin that ignores its cancelled context or keeps a reference to its egress session (faulty or compromised engine, the threat of architecture section 10)."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "An engine that keeps its session or token after Execute returns.",
+      "payloads": [
+        "keep *egress.Session after returning a Result"
+      ],
+      "instructions": [
+        "Run an execution whose engine opens a session and returns.",
+        "Dial through the kept session; open a session with the token of another finished execution."
+      ],
+      "observed_result": "Before the fix the dial was authorised; after the fix both are refused (ErrSessionEnded, ErrTokenReused)."
+    },
+    "remediation": {
+      "strategy": "egress.Controller.Retire ends the sessions of a digest and refuses its token; the orchestrator calls it (deferred) once the token is claimed.",
+      "code_changes": [
+        {
+          "file_name": "ghost/internal/egress/egress.go",
+          "fixed_code": "Controller.Retire(digest, until) and the retired set checked by Open."
+        },
+        {
+          "file_name": "ghost/internal/orchestrator/orchestrator.go",
+          "fixed_code": "Config.Egress; defer Egress.Retire after claim."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Requires an engine that keeps its session."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Traffic within the token scope after the journaled end, for the rest of the token lifetime."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Reproduced by a cross-component test."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "ghost-core:egress-refusal-unjournaled",
+    "title": "Egress refusals of malformed destinations are not journaled",
+    "description": "Session.refuse put the engine-supplied network and address strings in the ledger event as is. Invalid UTF-8 or an address above the ledger line limit made the ledger refuse the record: the refused attempt was only counted in refusals_dropped.",
+    "root_cause": "Caller-controlled strings reached audit.Event.Data without bounding or UTF-8 sanitizing.",
+    "intended_behavior": "Architecture section 18: an attempt to reach an address outside the token is blocked and journaled.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "ghost/internal/egress/egress.go",
+        "line": 515,
+        "scope": "egress.Session.refuse",
+        "description": "Builds the refusal event from network and address."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "ghost/internal/egress/egress.go",
+        "line": 515,
+        "description": "data := map[string]string{\"network\": network, \"destination\": address, ...}"
+      },
+      {
+        "file": "ghost/internal/crosscheck/crosscheck_test.go",
+        "line": 233,
+        "description": "TestEgressRefusalAlwaysJournaled: 1 refusal journaled out of 4 (before the fix)."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "data_state",
+        "description": "An engine plugin that ignores its cancelled context or keeps a reference to its egress session (faulty or compromised engine, the threat of architecture section 10)."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "An engine that wants its out-of-token attempts to leave no detailed trace.",
+      "payloads": [
+        "DialContext(ctx, \"tcp\", \"\\xff\\xfe:80\")",
+        "DialContext(ctx, \"tcp\\xff\", target)"
+      ],
+      "instructions": [
+        "Dial with invalid UTF-8 or a 2 MiB destination through an egress session backed by the file ledger.",
+        "Count egress.denied events."
+      ],
+      "observed_result": "Before the fix only the well-formed refusal was journaled; after the fix all four are."
+    },
+    "remediation": {
+      "strategy": "Bound and sanitize engine-supplied strings before journaling (clean).",
+      "code_changes": [
+        {
+          "file_name": "ghost/internal/egress/egress.go",
+          "fixed_code": "clean() applied to network, destination and reason in refuse."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Any engine can pass such strings."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "The attempt is still refused and counted; only its detail is lost."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Reproduced with the real file ledger."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "ghost-core:killswitch-not-propagated-to-egress",
+    "title": "Kill switches and mandate suspension never reach the egress controller",
+    "description": "The organisation, mandate and instance kill switches are stored in policy.KillSwitch and model.Mandate.Suspended, which the decision point and the orchestrator read. The egress controller only knew its own in-memory Halt and RevokeMandate, which no component called. An engine that ignores its cancellation kept connecting to its targets after the client engaged the kill switch, until the token expired (up to 15 minutes), and a still-valid token could open a new egress session after the kill switch.",
+    "root_cause": "egress.Controller had no access to the kill switch and mandate stores; Session.live and Controller.Open only consulted in-memory flags.",
+    "intended_behavior": "Architecture sections 4.3 and 18: the egress controller obeys the kill switch in less than one second, independently of the engine.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "ghost/internal/approval/service.go",
+        "line": 450,
+        "scope": "approval.Service.engage",
+        "description": "Engaging writes the organisation key or Suspended through KillSwitchStore and MandateSuspender only."
+      },
+      {
+        "kind": "propagation",
+        "file": "ghost/internal/orchestrator/orchestrator.go",
+        "line": 264,
+        "scope": "orchestrator.stillRunnable",
+        "description": "The orchestrator sees the switch and cancels the engine context, then abandons a stubborn engine after the grace period."
+      },
+      {
+        "kind": "sink",
+        "file": "ghost/internal/egress/egress.go",
+        "line": 432,
+        "scope": "egress.Session.live",
+        "description": "Checks only the in-memory halted and revoked flags, so connections of the abandoned engine are authorised."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "ghost/internal/egress/egress.go",
+        "line": 132,
+        "description": "Open refuses only when the in-memory halted or revoked flag is set."
+      },
+      {
+        "file": "ghost/internal/crosscheck/crosscheck_test.go",
+        "line": 98,
+        "description": "TestKillSwitchReachesEgress: connection authorised 1.2 s after the organisation and mandate kill switches (before the fix)."
+      },
+      {
+        "file": "ghost/internal/crosscheck/crosscheck_test.go",
+        "line": 144,
+        "description": "TestKillSwitchBlocksNewEgressSession: a valid token opened a session after the organisation kill switch (before the fix)."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "data_state",
+        "description": "An engine plugin that ignores its cancelled context or keeps a reference to its egress session (faulty or compromised engine, the threat of architecture section 10)."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "A faulty or compromised engine running inside an authorised execution.",
+      "payloads": [
+        "engine Execute ignores ctx.Done() and dials the target after the client engaged EngageOrganisation"
+      ],
+      "instructions": [
+        "Wire the real decision point, approval service, orchestrator and egress controller (internal/crosscheck).",
+        "Start an execution whose engine opens an egress session and waits.",
+        "Engage the organisation or mandate kill switch through the approval service, wait one second, let the engine dial."
+      ],
+      "observed_result": "Before the fix the dial was authorised by the egress controller (egress.connect journaled, then a network timeout); after the fix it is refused with ErrDenied or ErrSessionEnded and the session is cut within the polling period."
+    },
+    "remediation": {
+      "strategy": "Give the egress controller the kill switch and mandate stores the decision point reads, check them at Open, at every dial and periodically for open sessions, failing closed on any lookup error.",
+      "code_changes": [
+        {
+          "file_name": "ghost/internal/egress/egress.go",
+          "fixed_code": "Config.KillSwitch, Config.Mandates (required), Config.Poll; Controller.mandateLive used by Open, Session.live and Session.watch."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Requires an engine that ignores cancellation, which is exactly the case the egress controller exists for."
+      },
+      "impact": {
+        "score": "high",
+        "reason": "Fully defeats the egress-level kill switch: traffic towards client systems continues after the client ordered a stop, for up to the token lifetime."
+      },
+      "overall_severity": "high"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Reproduced by a cross-component test against the real components; fix verified by the same test."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "ghost-core:killswitch-refused-when-ledger-down",
+    "title": "Kill switch refused while the audit ledger is unavailable",
+    "description": "approval.Service.engage journaled the engagement and returned on a ledger error without applying the kill switch. With the ledger down, the decision point denies new requests, but executions already running keep their engine and their open connections, and the client could not stop them.",
+    "root_cause": "The journal-before-effect rule was applied to a restrictive action whose only effect is to stop actions.",
+    "intended_behavior": "Architecture section 7: the kill switch takes priority over everything; the egress controller already cuts first and journals afterwards.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "ghost/internal/approval/service.go",
+        "line": 428,
+        "scope": "approval.Service.EngageOrganisation",
+        "description": "Client signatory engages the organisation kill switch."
+      },
+      {
+        "kind": "sink",
+        "file": "ghost/internal/approval/service.go",
+        "line": 467,
+        "scope": "approval.Service.engage",
+        "description": "Returns the ledger error before apply runs."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "ghost/internal/approval/service.go",
+        "line": 467,
+        "description": "return fmt.Errorf(\"approval: audit ledger: %w\", err) precedes apply."
+      },
+      {
+        "file": "ghost/internal/crosscheck/crosscheck_test.go",
+        "line": 174,
+        "description": "TestKillSwitchEngagesWithLedgerDown: kill switch not engaged with the ledger down (before the fix)."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "environmental_dependency",
+        "description": "The audit ledger refuses appends (disk full, I/O error, broken state)."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "An authorised client signatory during a degraded state of the instance.",
+      "payloads": [
+        "EngageOrganisation with the ledger returning an error"
+      ],
+      "instructions": [
+        "Make the ledger fail.",
+        "Call EngageOrganisation or EngageMandate as an authorised subject.",
+        "Read the kill switch state."
+      ],
+      "observed_result": "Before the fix the switch stayed off; after the fix it is engaged and ErrKillNotJournaled is returned."
+    },
+    "remediation": {
+      "strategy": "Apply the kill switch even when the journal append fails, and report ErrKillNotJournaled so the missing entry is investigated.",
+      "code_changes": [
+        {
+          "file_name": "ghost/internal/approval/service.go",
+          "fixed_code": "engage: on ledger failure, errors.Join(ErrKillNotJournaled, apply(...))."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Requires the ledger to be failing at the moment the client needs the kill switch."
+      },
+      "impact": {
+        "score": "high",
+        "reason": "The client cannot stop running actions on its systems."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Direct source path; reproduced by test."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "ghost-core:no-instance-killswitch-path",
+    "title": "No authorised, journaled way to engage the instance kill switch",
+    "description": "The decision point, the orchestrator (and now the egress controller) obey policy.GlobalKillSwitch, but the approval service refused it as an organisation and offered no other entry point: the instance-wide switch could only be set by writing the store, without authority check or journal entry.",
+    "root_cause": "The global key was read everywhere but had no controlled writer.",
+    "intended_behavior": "Architecture section 4.2 step 1 and section 7: a global kill switch engaged by an authorised subject and journaled.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "ghost/internal/approval/service.go",
+        "line": 429,
+        "scope": "approval.Service.EngageOrganisation",
+        "description": "Refuses policy.GlobalKillSwitch; no other engage function."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "ghost/internal/approval/service.go",
+        "line": 429,
+        "description": "orgID == policy.GlobalKillSwitch is refused."
+      },
+      {
+        "file": "ghost/internal/crosscheck/crosscheck_test.go",
+        "line": 336,
+        "description": "TestInstanceKillSwitch (fails to compile against the original API)."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "system_configuration",
+        "description": "An incident that requires stopping every organisation of the instance."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "An instance operator.",
+      "payloads": [
+        "EngageOrganisation(ctx, \"*\", subject)"
+      ],
+      "instructions": [
+        "Look for a function writing policy.GlobalKillSwitch with authority and journal."
+      ],
+      "observed_result": "None existed; after the fix EngageInstance checks KillAuthority (ScopeInstance), journals and engages."
+    },
+    "remediation": {
+      "strategy": "Add approval.Service.EngageInstance and ScopeInstance.",
+      "code_changes": [
+        {
+          "file_name": "ghost/internal/approval/service.go",
+          "fixed_code": "EngageInstance"
+        },
+        {
+          "file_name": "ghost/internal/approval/ports.go",
+          "fixed_code": "ScopeInstance"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Only in a global incident."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "Missing control path rather than a bypass."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Established from source; covered by test after the fix."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "ghost-core:orchestrator-journal-raw-request-fields",
+    "title": "Orchestrator refusals unjournaled for malformed request identifiers",
+    "description": "The orchestrator put the request ID, mandate ID, engine and technique in its ledger events as is. With invalid UTF-8 or a field above the ledger line limit, the ledger refused request.received and every later record: the request was stopped, but the attempt left no trace. Found by the independent verifier.",
+    "root_cause": "Engine- or caller-supplied strings reached audit.Event without sanitizing in orchestrator.journal.",
+    "intended_behavior": "Architecture section 5: every step, including a refusal, is journaled.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "ghost/internal/orchestrator/orchestrator.go",
+        "line": 171,
+        "scope": "orchestrator.Submit",
+        "description": "request.received journals raw request fields."
+      },
+      {
+        "kind": "sink",
+        "file": "ghost/internal/orchestrator/orchestrator.go",
+        "line": 427,
+        "scope": "orchestrator.journal",
+        "description": "Event.RequestID and MandateID taken raw."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "ghost/internal/orchestrator/orchestrator.go",
+        "line": 427,
+        "description": "MandateID: req.MandateID, RequestID: req.ID"
+      },
+      {
+        "file": "ghost/internal/crosscheck/crosscheck_test.go",
+        "line": 384,
+        "description": "TestMalformedRequestFieldsJournaled fails with the unsanitized journal."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "data_state",
+        "description": "A request with an invalid UTF-8 or oversized identifier."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "An engine plugin or caller of the orchestrator.",
+      "payloads": [
+        "ID: \"r-\\xff\""
+      ],
+      "instructions": [
+        "Submit a request whose ID or mandate ID is invalid UTF-8 to an orchestrator on the file ledger.",
+        "Count request.stopped events."
+      ],
+      "observed_result": "Before the fix no event was journaled; after the fix request.stopped is journaled with sanitized identifiers and the request digest."
+    },
+    "remediation": {
+      "strategy": "Sanitize (truncate, valid UTF-8) the request fields the orchestrator journals.",
+      "code_changes": [
+        {
+          "file_name": "ghost/internal/orchestrator/orchestrator.go",
+          "fixed_code": "journal: truncate(req.MandateID), truncate(req.ID); truncate on engine and technique"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Any engine or caller controls the fields."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "The request is still stopped; only its trace is lost."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Reproduced against the real file ledger."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "ghost-core:pdp-l5-rollback-not-required",
+    "title": "The decision point does not require the L5 rollback plan",
+    "description": "Section 4.1 makes a rollback plan a prerequisite of L5. Only the approval service checked it; the decision point allowed an L5 request without rollback_plan as soon as approvals bound to its digest were in the approval store.",
+    "root_cause": "A level prerequisite was enforced outside the single decision point.",
+    "intended_behavior": "Architecture sections 4.1 and 4.2: the decision point enforces every prerequisite itself.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "ghost/internal/policy/engine.go",
+        "line": 324,
+        "scope": "policy.Engine.evaluate",
+        "description": "No fact for the rollback plan."
+      },
+      {
+        "kind": "sink",
+        "file": "ghost/internal/policy/policies/authorize.cedar",
+        "line": 33,
+        "scope": "permit execute",
+        "description": "No L5 condition."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "ghost/internal/policy/engine.go",
+        "line": 372,
+        "description": "facts carry contactSet but nothing about the rollback plan."
+      },
+      {
+        "file": "ghost/internal/crosscheck/crosscheck_test.go",
+        "line": 313,
+        "description": "TestL5NeedsRollbackPlanAtDecisionPoint: allow (before the fix)."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "data_state",
+        "description": "Approvals present in the approval store for an L5 digest without rollback plan (written by another path than the approval service)."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "A component or operator able to write the approval store.",
+      "payloads": [
+        "L5 request without Params[rollback_plan]"
+      ],
+      "instructions": [
+        "Store two approvals (one client side) for an L5 request without rollback plan; Decide."
+      ],
+      "observed_result": "Before the fix: allow; after the fix: deny l5_rollback_missing."
+    },
+    "remediation": {
+      "strategy": "Cedar fact rollbackPlanSet and forbid rule l5_rollback_missing; policy.ParamRollbackPlan shared with the approval service.",
+      "code_changes": [
+        {
+          "file_name": "ghost/internal/policy/policies/authorize.cedar",
+          "fixed_code": "(context.level < 5 || context.rollbackPlanSet) and @id(\"l5_rollback_missing\")"
+        },
+        {
+          "file_name": "ghost/internal/policy/engine.go",
+          "fixed_code": "rollbackPlanSet fact"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Requires approvals to reach the store outside the approval service."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "An L5 change without rollback plan."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Reproduced by test."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "ghost-core:publish-lifts-suspension",
+    "title": "Publishing a signed mandate version lifts its suspension",
+    "description": "Suspended is deliberately outside the signed canonical form. mandate.Registry.Publish appended the new version as given, so a next version with Suspended false (drafted and signed before the kill switch, or built without Amend) put a suspended mandate back in force.",
+    "root_cause": "Publish trusted the Suspended field of the submitted version instead of carrying the latest state.",
+    "intended_behavior": "Lifting a suspension is a separate human decision (ownership.MandateSuspender, approval doc).",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "ghost/internal/mandate/amend.go",
+        "line": 65,
+        "scope": "mandate.Registry.Publish",
+        "description": "Validates signatures, which do not cover Suspended."
+      },
+      {
+        "kind": "sink",
+        "file": "ghost/internal/mandate/amend.go",
+        "line": 83,
+        "scope": "mandate.Registry.Publish",
+        "description": "Appends Clone(m) with its own Suspended value."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "ghost/internal/mandate/amend.go",
+        "line": 83,
+        "description": "return r.Store.Append(ctx, Clone(m))"
+      },
+      {
+        "file": "ghost/internal/mandate/security_test.go",
+        "line": 258,
+        "description": "TestPublishNeverLiftsSuspension (fails before the fix)."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "data_state",
+        "description": "A client-signed next version exists (pending amendment) when the mandate is suspended."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "A provider operator publishing a pending amendment.",
+      "payloads": [
+        "v2 := Clone(v1); v2.Version = 2; v2.Suspended = false; signed by the client"
+      ],
+      "instructions": [
+        "Publish a suspended v1, then a signed v2 with Suspended false; read Latest."
+      ],
+      "observed_result": "Before the fix Latest.Suspended was false; after the fix it stays true."
+    },
+    "remediation": {
+      "strategy": "Publish keeps the suspension of the latest version.",
+      "code_changes": [
+        {
+          "file_name": "ghost/internal/mandate/amend.go",
+          "fixed_code": "next.Suspended = next.Suspended || (err == nil && latest.Suspended)"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Needs a signed pending amendment, common during a campaign."
+      },
+      "impact": {
+        "score": "high",
+        "reason": "A kill switch silently lifted."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Reproduced by test."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "ghost-core:revocation-after-start",
+    "title": "Approvals can be revoked after their action started",
+    "description": "approval.Service.Revoke refuses revocation once ExecutionState reports the action started, but no component recorded starts: the orchestrator journals execution.start without telling the approval service. A revocation after the start was accepted and journaled, so the ledger shows the approval revoked for an action that ran on it.",
+    "root_cause": "ExecutionState was an input of the approval service that nothing fed.",
+    "intended_behavior": "Architecture section 7: an approval can be revoked as long as the action has not started.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "ghost/internal/approval/service.go",
+        "line": 278,
+        "scope": "approval.Service.Revoke",
+        "description": "Asks ExecutionState.Started."
+      },
+      {
+        "kind": "sink",
+        "file": "ghost/internal/approval/service.go",
+        "line": 290,
+        "scope": "approval.Service.Revoke",
+        "description": "Started is always false: the revocation is journaled and applied."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "ghost/internal/crosscheck/crosscheck_test.go",
+        "line": 294,
+        "description": "TestNoRevocationAfterStart: revocation accepted after execution (before the fix)."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authorization_role",
+        "description": "A registered approver who approved the request."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "A registered approver.",
+      "payloads": [
+        "Revoke after execution.start"
+      ],
+      "instructions": [
+        "Approve an L3 request, execute it through the orchestrator, revoke the approval."
+      ],
+      "observed_result": "Before the fix the revocation succeeded; after the fix it fails with ErrStarted."
+    },
+    "remediation": {
+      "strategy": "Orchestrator Config.Started records the start (RecordStart) before the engine runs; approval.MemStore implements it.",
+      "code_changes": [
+        {
+          "file_name": "ghost/internal/orchestrator/orchestrator.go",
+          "fixed_code": "Config.Started; RecordStart after claim, before execution.start."
+        },
+        {
+          "file_name": "ghost/internal/approval/memstore.go",
+          "fixed_code": "RecordStart"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Any approver can do it."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "Misleading audit trail; no action is enabled."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Reproduced by a cross-component test."
+    }
+  }
+]

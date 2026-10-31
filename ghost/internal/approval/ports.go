@@ -56,12 +56,15 @@ type KillScope string
 const (
 	ScopeOrganisation KillScope = "organisation"
 	ScopeMandate      KillScope = "mandate"
+	// ScopeInstance is the global kill switch (policy.GlobalKillSwitch): every
+	// organisation of the instance.
+	ScopeInstance KillScope = "instance"
 )
 
 // KillAuthority tells whether subject (already normalized) may engage the
 // kill switch of an organisation or of a mandate (§7: client-side signatories
 // of the mandate). For ScopeMandate, id is the mandate; for ScopeOrganisation
-// it is the organisation. Errors fail closed.
+// it is the organisation; for ScopeInstance it is policy.GlobalKillSwitch. Errors fail closed.
 type KillAuthority interface {
 	MayEngage(ctx context.Context, scope KillScope, id, subject string) (bool, error)
 }

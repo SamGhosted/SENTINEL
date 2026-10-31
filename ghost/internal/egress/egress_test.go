@@ -110,7 +110,20 @@ func testConfig(clock Clock, j func(context.Context, audit.Event) error) Config 
 	if j == nil {
 		j = func(context.Context, audit.Event) error { return nil }
 	}
-	return Config{verify: stubVerify, Clock: clock, Journal: j, allowLoopback: true}
+	return Config{verify: stubVerify, Clock: clock, Journal: j, allowLoopback: true,
+		KillSwitch: noKill{}, Mandates: openMandates{}}
+}
+
+// noKill and openMandates are the stores of a controller whose kill switches
+// are off and whose mandates are always active.
+type noKill struct{}
+
+func (noKill) Engaged(context.Context, string) (bool, error) { return false, nil }
+
+type openMandates struct{}
+
+func (openMandates) Mandate(_ context.Context, id string) (model.Mandate, error) {
+	return model.Mandate{ID: id, OrgID: "org1", NotAfter: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)}, nil
 }
 
 func newController(t *testing.T, clock Clock, j func(context.Context, audit.Event) error) *Controller {
@@ -390,8 +403,16 @@ func TestNewRequiresJournalAndKey(t *testing.T) {
 	if _, err := New(Config{PublicKey: pub}); err == nil {
 		t.Error("controller without journal")
 	}
-	if _, err := New(Config{Journal: (&recorder{}).journal}); err == nil {
+	if _, err := New(Config{Journal: (&recorder{}).journal, KillSwitch: noKill{}, Mandates: openMandates{}}); err == nil {
 		t.Error("controller without key")
+	}
+	if _, err := New(Config{PublicKey: pub, Journal: (&recorder{}).journal}); err == nil {
+		t.Error("controller without kill switch and mandate stores")
+	}
+	for _, p := range []time.Duration{-time.Millisecond, MaxPoll + time.Millisecond} {
+		if _, err := New(Config{PublicKey: pub, Journal: (&recorder{}).journal, KillSwitch: noKill{}, Mandates: openMandates{}, Poll: p}); err == nil {
+			t.Errorf("poll period %v accepted", p)
+		}
 	}
 }
 
@@ -647,7 +668,8 @@ func TestRealVerification(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock := &fakeClock{t: t0}
-	c, err := New(Config{PublicKey: pub, Clock: clock, Journal: (&recorder{}).journal})
+	c, err := New(Config{PublicKey: pub, Clock: clock, Journal: (&recorder{}).journal,
+		KillSwitch: noKill{}, Mandates: openMandates{}})
 	if err != nil {
 		t.Fatal(err)
 	}

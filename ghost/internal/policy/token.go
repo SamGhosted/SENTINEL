@@ -59,7 +59,7 @@ func (e *Engine) IssueToken(ctx context.Context, req model.ActionRequest, d mode
 	if d.Outcome != model.Allow {
 		return model.ExecutionToken{}, fmt.Errorf("policy: no token for a %q decision", d.Outcome)
 	}
-	if d.RequestDigest != req.Digest() || d.RequestID != req.ID {
+	if digest, err := req.CheckedDigest(); err != nil || d.RequestDigest != digest || d.RequestID != req.ID {
 		return model.ExecutionToken{}, errors.New("policy: decision does not match the request")
 	}
 	if d.PolicyVersion != e.pols.version {

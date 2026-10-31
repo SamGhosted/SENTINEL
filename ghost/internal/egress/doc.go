@@ -13,10 +13,19 @@
 //
 // The token's rate limit applies to connection attempts and to each UDP
 // datagram. Every refusal is fail closed and journaled (bounded, so refusals
-// cannot flood the ledger). A token opens one session, once: it cannot be
-// replayed after the session ends. A session cannot outlive its token: at
-// expiry, or when a kill switch is engaged, its connections and connection
-// attempts in progress are cut.
+// cannot flood the ledger; engine-supplied strings are sanitized so the
+// ledger never refuses the record). A token opens one session, once: it
+// cannot be replayed after the session ends. A session cannot outlive its
+// token: at expiry, or when a kill switch is engaged, its connections and
+// connection attempts in progress are cut.
+//
+// The controller reads the same kill switches (global and organisation) and
+// the same mandate state (suspension, window) as the decision point and the
+// orchestrator: a session does not open, and an open one is cut within the
+// polling period, while any of them stops the mandate, so an engine that
+// ignores its cancellation loses its network access too. The orchestrator
+// retires an execution's token when the execution ends (Retire): no traffic
+// follows the journaled end.
 //
 // The set of consumed tokens lives in memory; so that a restart cannot reopen
 // a used token, a controller refuses tokens issued before it started. Two

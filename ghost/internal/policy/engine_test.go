@@ -296,7 +296,23 @@ func approvalReq(f *fixture, tech string, lvl model.Level) model.ActionRequest {
 	f.store.RecordNotification("m1", "r1", NotifySOC)
 	r := f.req()
 	r.Technique, r.Level = tech, lvl
+	if lvl >= model.L5 {
+		r.Params = map[string]string{ParamRollbackPlan: "restore the previous configuration"}
+	}
 	return r
+}
+
+// An L5 request without a rollback plan is refused, whatever its approvals
+// (§4.1): the decision point does not rely on the approval service for it.
+func TestL5RollbackPlan(t *testing.T) {
+	for _, plan := range []string{"", "  \t"} {
+		f := newFixture(t)
+		r := approvalReq(f, "remediate", model.L5)
+		r.Params = map[string]string{ParamRollbackPlan: plan}
+		f.approve(r, "bob", false)
+		f.approve(r, "dave", true)
+		expect(t, f.decide(r), model.Deny, "l5_rollback_missing")
+	}
 }
 
 func TestApprovals(t *testing.T) {

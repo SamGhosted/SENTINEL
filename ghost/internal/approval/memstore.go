@@ -99,6 +99,12 @@ func (s *MemStore) MarkStarted(d [32]byte) {
 	s.started[d] = true
 }
 
+// RecordStart is MarkStarted as an orchestrator.StartRecorder.
+func (s *MemStore) RecordStart(_ context.Context, d [32]byte) error {
+	s.MarkStarted(d)
+	return nil
+}
+
 func (s *MemStore) Started(_ context.Context, d [32]byte) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

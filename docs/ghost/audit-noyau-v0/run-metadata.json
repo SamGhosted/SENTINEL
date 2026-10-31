@@ -1,0 +1,27 @@
+{
+  "run_id": "run-1",
+  "repo": "SamGhosted/SENTINEL",
+  "target": "/home/user/SENTINEL",
+  "source_ref": {
+    "commit": "6b73197",
+    "dirty": false
+  },
+  "profile": "standard",
+  "scope_paths": [
+    "ghost/"
+  ],
+  "budget": null,
+  "execution_policy": "sandboxed-source-and-local-only",
+  "companions": [
+    "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md"
+  ],
+  "prior_runs": [],
+  "shared_file_owners": {
+    "*": "parent"
+  },
+  "agents": {
+    "parent-hunter": "hunting by the parent session",
+    "verifier-1": "fresh independent verifier"
+  },
+  "run_status": "complete"
+}

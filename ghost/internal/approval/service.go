@@ -28,7 +28,7 @@ const (
 // Request parameters shown to approvers (§7). An L5 request must carry a
 // rollback plan (§4.1); it is part of the digest like every parameter.
 const (
-	ParamRollback = "rollback_plan"
+	ParamRollback = policy.ParamRollbackPlan
 	ParamImpact   = "impact"
 )
 
@@ -51,6 +51,10 @@ var (
 	ErrBadSignature    = errors.New("approval: signature verification failed")
 	ErrStarted         = errors.New("approval: the action has already started")
 	ErrForbidden       = errors.New("approval: not allowed to engage this kill switch")
+	// ErrKillNotJournaled: the kill switch is engaged, but its journal entry
+	// could not be written. The stop is in force; the missing entry must be
+	// investigated.
+	ErrKillNotJournaled = errors.New("approval: kill switch engaged but not journaled")
 )
 
 // Config injects the service's dependencies. All fields except TTL are
@@ -434,6 +438,14 @@ func (s *Service) EngageOrganisation(ctx context.Context, orgID, subject string)
 	})
 }
 
+// EngageInstance engages the global kill switch: every action of every
+// organisation of the instance stops (§4.2 step 1).
+func (s *Service) EngageInstance(ctx context.Context, subject string) error {
+	return s.engage(ctx, ScopeInstance, policy.GlobalKillSwitch, "", subject, func(ctx context.Context) error {
+		return s.cfg.Kill.Engage(ctx, policy.GlobalKillSwitch)
+	})
+}
+
 // EngageMandate stops every action of one mandate.
 func (s *Service) EngageMandate(ctx context.Context, mandateID, subject string) error {
 	m, err := s.loadMandate(ctx, mandateID)
@@ -447,6 +459,13 @@ func (s *Service) EngageMandate(ctx context.Context, mandateID, subject string) 
 
 // engage does not take s.mu: it must never wait behind an approval. The
 // stores are atomic and engaging is idempotent.
+//
+// The kill switch is journaled before it is applied, like every effect. But
+// it only ever stops actions, and it takes priority over everything (§7):
+// when the ledger cannot record it, it is applied all the same and
+// ErrKillNotJournaled is returned. Refusing it would leave running actions
+// going precisely when the instance is degraded (the egress controller cuts
+// first and journals after, for the same reason).
 func (s *Service) engage(ctx context.Context, scope KillScope, id, mandateID, subject string, apply func(context.Context) error) error {
 	who, ok := policy.NormalizeSubject(subject)
 	if !ok {
@@ -464,7 +483,7 @@ func (s *Service) engage(ctx context.Context, scope KillScope, id, mandateID, su
 		Data: map[string]string{"scope": string(scope), "id": id},
 	}
 	if _, err := s.cfg.Ledger.Append(ctx, ev); err != nil {
-		return fmt.Errorf("approval: audit ledger: %w", err)
+		return errors.Join(fmt.Errorf("%w: %v", ErrKillNotJournaled, err), apply(context.WithoutCancel(ctx)))
 	}
 	return apply(context.WithoutCancel(ctx))
 }
@@ -479,6 +498,10 @@ func validRequest(req model.ActionRequest) (requester string, err error) {
 	}
 	if req.ID == "" || req.MandateID == "" || !validUTF8(req) {
 		return "", ErrInvalidRequest
+	}
+	// Every later Digest call relies on this check.
+	if _, err := req.CheckedDigest(); err != nil {
+		return "", fmt.Errorf("%w: no canonical digest: %v", ErrInvalidRequest, err)
 	}
 	requester, ok := policy.NormalizeSubject(req.RequestedBy)
 	if !ok {

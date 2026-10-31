@@ -593,3 +593,17 @@ func TestReleasePermitIsNotUnconditional(t *testing.T) {
 		}
 	}
 }
+
+// A request whose CreatedAt has no JSON encoding has no digest: refused as
+// malformed, journaled, never a panic (the approval service and the
+// orchestrator refuse it as well).
+func TestUnencodableRequestRefused(t *testing.T) {
+	f := newFixture(t)
+	r := f.req()
+	r.CreatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	expect(t, f.decide(r), model.Deny, "request_invalid")
+	d := model.Decision{RequestID: r.ID, Outcome: model.Allow, PolicyVersion: f.engine.PolicyVersion()}
+	if _, err := f.engine.IssueToken(context.Background(), r, d); err == nil {
+		t.Fatal("token issued")
+	}
+}

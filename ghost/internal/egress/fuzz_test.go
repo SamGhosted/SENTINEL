@@ -3,7 +3,9 @@ package egress
 import (
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // FuzzAuthorize checks the connection-time decision against an independent
@@ -60,5 +62,21 @@ func FuzzAuthorize(f *testing.F) {
 			}
 		}
 		t.Fatalf("allowed %s outside the token", ip)
+	})
+}
+
+// Whatever an engine passes, what reaches the ledger is valid UTF-8 and
+// bounded.
+func FuzzClean(f *testing.F) {
+	f.Add("tcp\xff")
+	f.Add(strings.Repeat("é", 400))
+	f.Fuzz(func(t *testing.T, s string) {
+		c := clean(s)
+		if !utf8.ValidString(c) || len(c) > maxJournalField+len("…") {
+			t.Fatalf("clean(%q) = %q", s, c)
+		}
+		if utf8.ValidString(s) && len(s) <= maxJournalField && c != s {
+			t.Fatalf("clean changed a short valid string: %q -> %q", s, c)
+		}
 	})
 }

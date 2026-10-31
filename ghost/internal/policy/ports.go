@@ -107,3 +107,8 @@ var (
 type IssuanceStore interface {
 	Reserve(ctx context.Context, r Reservation, now time.Time) error
 }
+
+// ParamRollbackPlan is the request parameter holding the rollback plan an L5
+// request must carry (§4.1). Like every parameter it is part of the request
+// digest, hence of what approvers approve.
+const ParamRollbackPlan = "rollback_plan"
