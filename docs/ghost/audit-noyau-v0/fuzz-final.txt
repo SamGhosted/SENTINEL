@@ -1,0 +1,19 @@
+== orchestrator FuzzTruncate: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator	16.026s
+== app FuzzCheckKeyPath: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/app	16.034s
+== policy FuzzNormalizeTarget: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/policy	15.117s
+== policy FuzzTokenSigningBytes: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/policy	15.104s
+== policy FuzzVerifyToken: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/policy	15.090s
+== audit FuzzDecodeEntry: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/audit	16.039s
+== audit FuzzEntryJSON: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/audit	16.036s
+== audit FuzzDecodeCheckpoint: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/audit	16.037s
+== audit FuzzDecodeProof: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/audit	16.050s
+== audit FuzzVerifySegment: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/audit	16.023s
+== audit FuzzRootFromPath: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/audit	16.018s
+== ownership FuzzBodyHasToken: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/ownership	15.113s
+== ownership FuzzWellKnownURL: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/ownership	15.120s
+== egress FuzzAuthorize: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/egress	16.023s
+== egress FuzzClean: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/egress	16.023s
+== mandate FuzzCanonical: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/mandate	16.016s
+== approval FuzzApproveIdentity: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/approval	15.465s
+== crosscheck FuzzRequestDigestAgreement: ok  	github.com/SamGhosted/SENTINEL/ghost/internal/crosscheck	16.093s
+failures: 0

@@ -204,4 +204,4 @@ Une passe ne suffit jamais à épuiser une cible : les limites ci-dessus et le c
 | `staticcheck ./...` | aucun signalement |
 | `gosec ./...` | 0 problème (41 fichiers, 14 `#nosec` justifiés, déjà présents) |
 | `govulncheck ./...` | aucun défaut connu atteignable (base Go) |
-| Fuzzing (15 s par cible) | 18 cibles, aucun échec ; nouvelles : `FuzzRequestDigestAgreement` (accord PDP / approbation sur le digest), `FuzzClean` (assainissement de la sortie) |
+| Fuzzing (15 s par cible, sur le code final) | 18 cibles, aucun échec (`audit-noyau-v0/fuzz-final.txt`). Une première passe, lancée pendant que les sources étaient encore modifiées, avait signalé un échec de `FuzzRequestDigestAgreement` sans entrée fautive enregistrée ; il ne s'est pas reproduit en 20 s puis 60 s, ni dans la passe finale ; nouvelles : `FuzzRequestDigestAgreement` (accord PDP / approbation sur le digest), `FuzzClean` (assainissement de la sortie) |
