@@ -85,7 +85,7 @@ func (s *FileIssuanceStore) replay(p []byte) error {
 	if err := s.check(res, r.At); err != nil {
 		return err
 	}
-	s.apply(res)
+	s.apply(res, r.At)
 	return nil
 }
 
@@ -106,9 +106,20 @@ func (s *FileIssuanceStore) check(r Reservation, now time.Time) error {
 	return nil
 }
 
-func (s *FileIssuanceStore) apply(r Reservation) {
+// apply records an admitted reservation and drops the mandate's reservations
+// expired at now, so the budget scan does not grow with the history. Pruning
+// happens only here, on success, at the instant journaled with the record:
+// replay prunes at exactly the same instants and rebuilds the same state,
+// even if the clock went backwards between two calls.
+func (s *FileIssuanceStore) apply(r Reservation, now time.Time) {
 	s.issued[r.RequestDigest] = true
-	s.reserved[r.MandateID] = append(s.reserved[r.MandateID], r)
+	live := s.reserved[r.MandateID][:0]
+	for _, x := range s.reserved[r.MandateID] {
+		if now.Before(x.Until) {
+			live = append(live, x)
+		}
+	}
+	s.reserved[r.MandateID] = append(live, r)
 }
 
 // Reserve implements IssuanceStore: check, save, then apply, all under one
@@ -116,12 +127,17 @@ func (s *FileIssuanceStore) apply(r Reservation) {
 func (s *FileIssuanceStore) Reserve(_ context.Context, r Reservation, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Wall-clock instants only (UTC strips the monotonic reading): replay
+	// compares the journaled wall-clock instants, so the live check must
+	// compare the same ones, or a clock step could make a record accepted
+	// here be refused at the next start.
+	now, r.Until = now.UTC(), r.Until.UTC()
 	if err := s.check(r, now); err != nil {
 		return err
 	}
 	b, err := json.Marshal(issuanceRecord{
-		At: now.UTC(), MandateID: r.MandateID, Digest: hex.EncodeToString(r.RequestDigest[:]),
-		Rate: r.Rate, Budget: r.Budget, Until: r.Until.UTC(),
+		At: now, MandateID: r.MandateID, Digest: hex.EncodeToString(r.RequestDigest[:]),
+		Rate: r.Rate, Budget: r.Budget, Until: r.Until,
 	})
 	if err != nil {
 		return err
@@ -129,7 +145,7 @@ func (s *FileIssuanceStore) Reserve(_ context.Context, r Reservation, now time.T
 	if err := s.j.Append(b); err != nil {
 		return fmt.Errorf("policy: reservation not saved, no token issued: %w", err)
 	}
-	s.apply(r)
+	s.apply(r, now)
 	return nil
 }
 

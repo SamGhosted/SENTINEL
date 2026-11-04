@@ -29,7 +29,8 @@ type Store interface {
 	// for it at now.
 	Add(ctx context.Context, a model.Approval, now time.Time) error
 	// Revoke marks the approver's live approvals for the digest as revoked and
-	// returns ErrNoApproval if there were none.
+	// returns ErrNoApproval if there were none, and ErrStarted if the action
+	// of the request has started.
 	Revoke(ctx context.Context, digest [32]byte, approver string, now time.Time) error
 	// Refuse blocks the digest for good and revokes every approval given for it.
 	Refuse(ctx context.Context, digest [32]byte, approver string, now time.Time) error

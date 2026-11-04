@@ -9,9 +9,11 @@
 // whose hash does not match makes Open fail, and so the start of the process.
 // There is no silent recovery.
 //
-// Appends write one whole line, fsync it, and only then return. A failed
-// append poisons the journal: every later append fails, because the file may
-// now end with a partial line. The directory is created 0700 and the file
+// Appends store the payload in its canonical encoding/json form (what is
+// hashed is what is read back), write one whole line, fsync it, and only then
+// return. A failed append poisons the journal: every later append fails, and
+// the file is cut back to its last acknowledged entry so that an entry
+// reported as not recorded does not come back at the next start. The directory is created 0700 and the file
 // 0600; a symbolic link or a file writable by others is refused. One writer
 // process: an exclusive advisory lock on a sidecar file is held until Close.
 //

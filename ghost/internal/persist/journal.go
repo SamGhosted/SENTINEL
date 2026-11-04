@@ -39,6 +39,8 @@ type Journal struct {
 	head   [32]byte
 	broken error
 	closed bool
+	size   int64        // length of the verified file: where a failed append is cut back to
+	sync   func() error // f.Sync; replaced in tests to simulate a failing disk
 }
 
 func seed(label string) [32]byte {
@@ -62,6 +64,13 @@ func checkMode(path string, dir bool) error {
 	if err != nil {
 		return err
 	}
+	return checkInfo(path, fi, dir)
+}
+
+// checkInfo is checkMode on file information already obtained (Lstat of the
+// path, or Stat of the open descriptor, which closes the window between the
+// check and the open).
+func checkInfo(path string, fi os.FileInfo, dir bool) error {
 	switch {
 	case fi.Mode()&os.ModeSymlink != 0:
 		return fmt.Errorf("persist: %s: a symbolic link is refused", path)
@@ -115,6 +124,7 @@ func Open(path, label string) (*Journal, [][]byte, error) {
 		}
 	}()
 	j := &Journal{f: f, unlock: unlock, head: seed(label)}
+	j.sync = f.Sync
 	payloads, err := j.load(label)
 	if err != nil {
 		return nil, nil, fmt.Errorf("persist: %s: %w; refusing to start", filepath.Base(path), err)
@@ -129,11 +139,17 @@ func Open(path, label string) (*Journal, [][]byte, error) {
 }
 
 func (j *Journal) load(label string) ([][]byte, error) {
-	if fi, err := j.f.Stat(); err != nil {
+	fi, err := j.f.Stat()
+	if err != nil {
 		return nil, err
-	} else if fi.Size() > maxFile {
+	}
+	if fi.Size() > maxFile {
 		return nil, fmt.Errorf("larger than %d bytes", maxFile)
 	}
+	if err := checkInfo(j.f.Name(), fi, false); err != nil {
+		return nil, err
+	}
+	j.size = fi.Size()
 	r := bufio.NewReaderSize(io.LimitReader(j.f, maxFile+1), 64<<10)
 	var out [][]byte
 	prev := seed(label)
@@ -166,6 +182,11 @@ func (j *Journal) load(label string) ([][]byte, error) {
 		}
 		out = append(out, append([]byte(nil), l.Data...))
 		prev, j.n = want, l.N
+	}
+	if pos, err := j.f.Seek(0, io.SeekCurrent); err != nil {
+		return nil, err
+	} else if pos != j.size {
+		return nil, errors.New("file changed while being read")
 	}
 	j.head = prev
 	return out, nil
@@ -201,6 +222,10 @@ func readLine(r *bufio.Reader) ([]byte, error) {
 // Append writes data (one JSON value) as the next entry and fsyncs it. If it
 // returns an error the entry must be treated as not recorded, and the
 // journal accepts no further append.
+//
+// The payload is stored, and hashed, in the canonical form encoding/json
+// gives it when embedding it in the line (compact, HTML-escaped), so what is
+// hashed is byte for byte what is read back at the next start.
 func (j *Journal) Append(data []byte) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -213,26 +238,49 @@ func (j *Journal) Append(data []byte) error {
 	if !json.Valid(data) {
 		return errors.New("persist: payload is not valid JSON")
 	}
-	n := j.n + 1
-	h := chain(j.head, n, data)
-	b, err := json.Marshal(line{N: n, Prev: hex.EncodeToString(j.head[:]), Data: data, Hash: hex.EncodeToString(h[:])})
+	canon, err := json.Marshal(json.RawMessage(data))
 	if err != nil {
 		return err
+	}
+	n := j.n + 1
+	h := chain(j.head, n, canon)
+	b, err := json.Marshal(line{N: n, Prev: hex.EncodeToString(j.head[:]), Data: canon, Hash: hex.EncodeToString(h[:])})
+	if err != nil {
+		return err
+	}
+	// Self-check: the line must read back as written (fail closed before
+	// anything reaches the disk).
+	var back line
+	if err := json.Unmarshal(b, &back); err != nil || !bytes.Equal(back.Data, canon) {
+		return errors.New("persist: entry does not round-trip")
 	}
 	b = append(b, '\n')
 	if len(b) > MaxLine {
 		return errors.New("persist: entry too large")
 	}
 	if _, err := j.f.Write(b); err != nil {
-		j.broken = err
-		return err
+		return j.fail(err)
 	}
-	if err := j.f.Sync(); err != nil {
-		j.broken = err
-		return err
+	if err := j.sync(); err != nil {
+		return j.fail(err)
 	}
-	j.n, j.head = n, h
+	j.n, j.head, j.size = n, h, j.size+int64(len(b))
 	return nil
+}
+
+// fail poisons the journal after a failed write or fsync and cuts the file
+// back to its last acknowledged entry, so that an entry reported as not
+// recorded does not reappear at the next start (best effort: if the cut
+// fails too, a torn last line makes the next start refuse, fail closed).
+func (j *Journal) fail(err error) error {
+	j.broken = err
+	if terr := j.f.Truncate(j.size); terr == nil {
+		_ = j.f.Sync()
+	} else {
+		err = errors.Join(err, fmt.Errorf("persist: could not cut back the failed entry: %w", terr))
+		j.broken = err
+	}
+	return err
 }
 
 // Close releases the file and the lock.

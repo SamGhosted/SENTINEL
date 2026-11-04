@@ -40,7 +40,8 @@ const JournalName = "approvals"
 // and is therefore applied even if it cannot be saved (the error says so).
 //
 // At open, every journalRecord is re-verified by replaying it through the same
-// rules that accepted it (duplicate, refusal, revocation) at the instant it
+// rules that accepted it (duplicate, refusal, revocation, no revocation
+// after the start) at the instant it
 // was recorded; a journalRecord that would not have been accepted is corruption and
 // the open fails. Expiry is an absolute instant stored with the approval, so
 // an expired approval stays expired after a restart.
@@ -180,9 +181,18 @@ func (s *FileStore) Started(ctx context.Context, d [32]byte) (bool, error) {
 	return s.mem.Started(ctx, d)
 }
 
+// wall returns the approval with wall-clock UTC instants (no monotonic
+// reading), as replay will see them: the live checks must compare exactly
+// what the journal holds.
+func wall(a model.Approval) model.Approval {
+	a.ApprovedAt, a.ExpiresAt, a.Signature.SignedAt = a.ApprovedAt.UTC(), a.ExpiresAt.UTC(), a.Signature.SignedAt.UTC()
+	return a
+}
+
 func (s *FileStore) Add(ctx context.Context, a model.Approval, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	a, now = wall(a), now.UTC()
 	if refused, _ := s.mem.Refused(ctx, a.RequestDigest); refused {
 		return ErrRefused
 	}
@@ -192,10 +202,10 @@ func (s *FileStore) Add(ctx context.Context, a model.Approval, now time.Time) er
 			return ErrDuplicate
 		}
 	}
-	if err := s.append(journalRecord{Op: "add", At: now.UTC(), Approval: &apprRec{
+	if err := s.append(journalRecord{Op: "add", At: now, Approval: &apprRec{
 		Digest: hexd(a.RequestDigest), Approver: a.Approver, ClientSide: a.ClientSide,
-		ApprovedAt: a.ApprovedAt.UTC(), ExpiresAt: a.ExpiresAt.UTC(), Revoked: a.Revoked,
-		Signer: a.Signature.Signer, KeyID: a.Signature.KeyID, SignedAt: a.Signature.SignedAt.UTC(),
+		ApprovedAt: a.ApprovedAt, ExpiresAt: a.ExpiresAt, Revoked: a.Revoked,
+		Signer: a.Signature.Signer, KeyID: a.Signature.KeyID, SignedAt: a.Signature.SignedAt,
 		Signature: a.Signature.Signature,
 	}}); err != nil {
 		return fmt.Errorf("approval: not saved, not applied: %w", err)
@@ -206,6 +216,10 @@ func (s *FileStore) Add(ctx context.Context, a model.Approval, now time.Time) er
 func (s *FileStore) Revoke(ctx context.Context, d [32]byte, approver string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now = now.UTC()
+	if started, _ := s.mem.Started(ctx, d); started {
+		return ErrStarted
+	}
 	existing, _ := s.mem.Approvals(ctx, d)
 	found := false
 	for _, o := range existing {
@@ -214,7 +228,7 @@ func (s *FileStore) Revoke(ctx context.Context, d [32]byte, approver string, now
 	if !found {
 		return ErrNoApproval
 	}
-	if err := s.append(journalRecord{Op: "revoke", At: now.UTC(), Digest: hexd(d), Approver: approver}); err != nil {
+	if err := s.append(journalRecord{Op: "revoke", At: now, Digest: hexd(d), Approver: approver}); err != nil {
 		return fmt.Errorf("approval: not saved, not applied: %w", err)
 	}
 	return s.mem.Revoke(ctx, d, approver, now)
