@@ -417,6 +417,7 @@ func (s *Server) submit(ctx context.Context, in RequestJSON) (any, error) {
 	switch res.Status {
 	case orchestrator.StatusExecuted:
 		out.Result = resultOf(res.Result.Summary, res.Result.Evidence, evidenceDigest(res.Result.Evidence))
+		out.Result.Findings, out.Result.FindingsError = findingsOf(req, res.Result.Evidence)
 	case orchestrator.StatusAwaitingApproval:
 		ap, aerr := s.approvalView(ctx, req)
 		if aerr == nil {

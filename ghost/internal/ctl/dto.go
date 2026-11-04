@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 )
 
@@ -148,6 +149,10 @@ type ResultJSON struct {
 	Evidence       json.RawMessage `json:"evidence,omitempty"`
 	EvidenceText   string          `json:"evidence_text,omitempty"`
 	EvidenceSHA256 string          `json:"evidence_sha256"`
+	// Findings is the common form of the results (§13), added next to the
+	// engine's own evidence, which is unchanged.
+	Findings      *finding.Set `json:"findings,omitempty"`
+	FindingsError string       `json:"findings_error,omitempty"`
 }
 
 func resultOf(summary string, evidence []byte, sum string) *ResultJSON {
