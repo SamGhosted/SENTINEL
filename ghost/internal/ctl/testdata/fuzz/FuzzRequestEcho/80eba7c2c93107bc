@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"teChnique\":\"00000000000\",\"tArgets\":[\"000000000\"],\"level\":\"01\",\"justifiCAtion\":\"0\",\"pArAms\":{}}")

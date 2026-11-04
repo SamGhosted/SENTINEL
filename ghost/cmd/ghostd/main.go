@@ -13,13 +13,18 @@
 // -anchors appends the final signed checkpoint to a file kept outside GHOST
 // (§6.2), in the format ghost-verify -anchor reads.
 //
-// Usage:
+// Usage (demo, without a subcommand):
 //
 //	ghostd [-data DIR] [-key FILE | -ephemeral-key] [-anchors FILE]
 //
 // Afterwards, verify independently with:
 //
 //	ghost-verify -key DIR/ledger-pub.pem [-anchor FILE] DIR/ledger
+//
+// Operator control (docs/ghost/GHOSTD.md): "ghostd serve" runs the core with
+// the passive and cbom engines behind a Unix socket; the other subcommands
+// (mandate, engines, submit, approval, kill, checkpoint, verify) talk to it.
+// "ghostd help" lists them.
 package main
 
 import (
@@ -30,16 +35,33 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 )
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := runCtx(ctx, args(), os.Stdin, os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
+}
 
+func args() []string { return os.Args[1:] }
+
+// run is the entry point without input or cancellation (tests, demo).
 func run(args []string, stdout, stderr io.Writer) int {
+	return runCtx(context.Background(), args, strings.NewReader(""), stdout, stderr)
+}
+
+// runDemo is the former behaviour of ghostd: a few requests through the full
+// path on a demo data set, then the ledger is verified.
+func runDemo(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("ghostd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	data := fs.String("data", envOr("GHOST_DATA_DIR", ".ghost-dev"), "directory for the ledger and the public key")
@@ -124,11 +146,16 @@ func appendAnchor(path string, cp audit.Checkpoint) error {
 	if err != nil {
 		return err
 	}
+	return appendLine(path, line)
+}
+
+// appendLine appends line and a newline to path, durably.
+func appendLine(path string, line []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600) // #nosec G304 -- operator's path
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(append(line, '\n')); err != nil {
+	if _, err := f.Write(append(append([]byte(nil), line...), '\n')); err != nil {
 		_ = f.Close()
 		return err
 	}

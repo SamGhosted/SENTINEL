@@ -67,7 +67,7 @@ Paramètres de requête : `data_lifetime_years` (défaut 10, signalé comme hypo
 - L'établissement de clés n'est évalué qu'en L2.
 - Pas d'inventaire du code, des bibliothèques ou des fichiers de configuration (deuxième volet du §15.1, hors de ce chantier).
 - Les ports sondés sont ceux du jeton (443 par défaut ; `ports` pour les autres).
-- Le moteur n'est pas encore enregistré dans l'assemblage de production (`ghostd`) : il s'utilise via `cbom.Factory` et `cbom.Register`.
+- Le moteur est enregistré dans l'assemblage `ghostd serve` (`cbom.Factory`, `cbom.Register`) : voir [GHOSTD.md](GHOSTD.md).
 - La confiance est évaluée par rapport aux racines configurées ; sans racines explicites, celles du système, ce qui peut varier d'une machine à l'autre.
 
 ## Revue Opus (D16), novembre 2026

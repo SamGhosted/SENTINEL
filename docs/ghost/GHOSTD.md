@@ -1,0 +1,204 @@
+# GHOST – piloter `ghostd` en local
+
+`ghostd` assemble le noyau de GHOST (point de décision, service d'approbation, orchestrateur, contrôleur de sortie, registre d'audit) avec les moteurs **passif** (L1) et **cbom** (L1/L2), puis laisse un opérateur le piloter depuis la ligne de commande, sur sa machine. Code : `ghost/cmd/ghostd` (commandes) et `ghost/internal/ctl` (serveur, protocole, état).
+
+Rien ici n'ajoute de pouvoir : toute demande passe par le chemin autorisé (ARCHITECTURE §5) : orchestrateur → point de décision → journal → jeton → contrôleur de sortie → moteur. Un refus, une panne du registre ou une erreur arrête la demande (échec fermé).
+
+## Principe
+
+- `ghostd serve` est un processus qui garde le noyau en mémoire et le registre ouvert. Il écoute sur un **socket Unix** (`DATA/ghostd.sock`, mode 0600, accessible à son propriétaire seul).
+- Les autres sous-commandes sont des clients de ce socket : une opération, une réponse JSON sur la sortie standard.
+- `DATA` vaut `$GHOST_DATA_DIR` ou `.ghost-dev` (ignoré par Git). On y trouve : le registre (`ledger/`), la clé publique de vérification (`ledger-pub.pem`), la clé de signature du registre (`dev-signing.key`, hors dépôt), les clés des signataires de développement (`signers/`, leurs clés publiques dans `signers.json`), les mandats publiés (`mandates/`), les coupe-circuits engagés (`kill.jsonl`) et le fichier de description des actifs (`world.json`).
+
+## 1. Décrire les actifs : `DATA/world.json`
+
+Les données de décision autres que les mandats sont déclarées dans un fichier lu au démarrage (stockage en mémoire du noyau v0). Sans ce fichier, aucun actif n'est dans le périmètre et toute demande est refusée.
+
+```json
+{
+  "assets": [
+    {"id": "a-dom", "org": "acme", "kind": "domain",   "identifier": "app.acme.example"},
+    {"id": "a-net", "org": "acme", "kind": "ip_range", "identifier": "198.51.100.0/24"}
+  ],
+  "proofs":    [{"asset": "a-dom"}, {"asset": "a-net"}],
+  "operators": [{"mandate": "m-1", "subject": "alice"}],
+  "approvers": [
+    {"mandate": "m-1", "subject": "bob",   "role": "provider"},
+    {"mandate": "m-1", "subject": "carol", "role": "client"}
+  ],
+  "notifications": [{"mandate": "m-1", "campaign": "c-1"}],
+  "resolve": {"app.acme.example": ["198.51.100.7"]},
+  "instance_admins": [],
+  "proof_ttl_hours": 24
+}
+```
+
+- `proofs` : **déclaration de développement**. La preuve de propriété est considérée vérifiée au démarrage et expire après `proof_ttl_hours`. Le module `ownership`, qui produit de vraies preuves, n'est pas encore branché ici.
+- `notifications` : déclare que le SOC (ou, avec `"kind": "client_officer"`, un responsable client) a été prévenu d'une campagne L3 (§12.1). Une demande nomme sa campagne dans `params.campaign`.
+- `resolve` : adresses fixes (hors DNS), utile hors ligne. Sans entrée, le nom est résolu par le DNS du système ; une plage ou un nom non résolu est refusé.
+- `instance_admins` : seuls ces sujets peuvent engager le coupe-circuit d'instance. Vide par défaut : personne ne le peut.
+- Les champs inconnus sont refusés, et tout le fichier est vérifié au démarrage : type d'actif connu (`domain`, `website`, `host`, `ip_range` en notation CIDR, `cloud_account`, `repository`), identifiants et organisations bien formés, adresses de `resolve` qui sont de vraies adresses IP, sujets valides (ASCII imprimable, sans espace), `proof_ttl_hours` entre 1 et 720. Une erreur arrête le démarrage.
+- Les fichiers d'état (`world.json`, `signers.json`, `kill.jsonl`, `mandates/`) et le répertoire de données doivent être **privés** : un lien symbolique ou un fichier modifiable par un autre utilisateur local est refusé (`chmod go-w`). Ces fichiers décident du périmètre, des signataires et des arrêts.
+
+## 2. Lancer
+
+```sh
+cd ghost && go build -o ghostd ./cmd/ghostd && go build -o ghost-verify ./cmd/ghost-verify
+./ghostd serve -anchors ancres.jsonl
+```
+
+- La clé de signature du registre est créée à la première exécution (`DATA/dev-signing.key`, mode 0600). `-key FICHIER` ou `$GHOST_SIGNING_KEY_FILE` désignent un autre **chemin** de fichier (jamais la clé elle-même) ; un chemin que Git pourrait suivre est refusé.
+- À l'arrêt (Ctrl-C), un dernier point de contrôle signé est écrit ; avec `-anchors`, il est ajouté au fichier d'ancrage, que l'on garde **hors** de GHOST.
+- Un avertissement rappelle que les approbations ne sont pas authentifiées fortement (voir Limites).
+
+Les commandes suivantes se lancent dans un autre terminal, avec les mêmes `-data` / `-sock` si vous les avez changés.
+
+## 3. Publier un mandat
+
+Un mandat est un JSON dont les champs portent les noms du modèle (`ID`, `OrgID`, `AssetIDs`, `MaxLevel` de 1 à 5, `NotBefore`, `NotAfter` en RFC 3339, `Version`, `Rules`).
+
+```json
+{"ID": "m-1", "OrgID": "acme", "AssetIDs": ["a-dom", "a-net"], "MaxLevel": 3, "Version": 1,
+ "NotBefore": "2026-11-04T00:00:00Z", "NotAfter": "2026-11-06T00:00:00Z",
+ "Rules": {"MaxRequestsPerSecond": 10, "SOCContact": "soc@acme.invalid"}}
+```
+
+```sh
+# Signature de développement : crée la clé du signataire sous DATA/signers/ (hors dépôt)
+# et enregistre sa clé publique. En production, le client signe avec une clé que GHOST ne détient pas.
+./ghostd mandate sign -in m.json -signer officer -key-id k1 -out m.signed.json
+./ghostd mandate publish -in m.signed.json -as officer
+./ghostd mandate list
+```
+
+Le serveur vérifie la signature, la fenêtre de validité et l'ordre des versions (un mandat modifié après signature est refusé). La tentative et son résultat sont journalisés. Chaque version est **d'abord enregistrée** dans `DATA/mandates/` (un nouveau fichier, jamais un fichier existant remplacé), puis seulement mise en vigueur ; une version refusée est retirée. Une version en vigueur est donc toujours une version qui sera rechargée.
+
+Au redémarrage, toutes les versions sont rechargées dans l'ordre et leurs signatures revérifiées :
+
+- un fichier illisible ou dont le nom ne correspond pas à son contenu **arrête le démarrage** (une version perdue rendrait une version plus ancienne) ;
+- l'expiration n'empêche pas le rechargement : un mandat expiré reste la dernière version, simplement inactive (chaque composant vérifie la fenêtre) ;
+- si une version ne se recharge plus (clé révoquée, signature invalide, version manquante), le mandat est **suspendu** à la dernière version rechargée (`mandate.restore_incomplete` dans le registre) : jamais une version plus ancienne, éventuellement plus large, ne reprend la place d'une plus récente.
+
+## 4. Moteurs et techniques
+
+```sh
+./ghostd engines
+```
+
+| Moteur | Technique | Niveau | Entrée (`params`) |
+|---|---|---|---|
+| `passive` | `dns-records`, `http-headers`, `certificate` | L1 | `subject` + `records` / `headers` / `certificate_pem` (données publiques déjà collectées, aucune connexion) |
+| `cbom` | `certificate-analysis` | L1 | `certificate_pem` (une seule cible) |
+| `cbom` | `tls-inventory` | L2 | aucune entrée : handshakes TLS vers la cible, par le contrôleur de sortie |
+
+Voir [MOTEUR-PASSIF.md](MOTEUR-PASSIF.md) et [CBOM.md](CBOM.md). Le point de décision vérifie lui-même le niveau minimal de chaque technique ; il ne fait pas confiance au moteur.
+
+## 5. Soumettre une demande
+
+```json
+{
+  "mandate": "m-1", "engine": "passive", "technique": "dns-records",
+  "targets": ["app.acme.example"], "level": "L1",
+  "justification": "revue périodique",
+  "params": {
+    "subject": "app.acme.example", "rate_rps": "2",
+    "records": "app.acme.example. 300 IN TXT \"v=spf1 +all\"\n"
+  }
+}
+```
+
+```sh
+./ghostd submit -in demande.json -as alice     # ou -in - pour l'entrée standard
+```
+
+- `-as` est le demandeur ; il doit être un opérateur du mandat (`world.json`).
+- `level` : `"L1"`…`"L5"` ou `1`…`5`. `id` et `created_at` sont remplis si absents.
+- `params.rate_rps` : cadence demandée. Chaque jeton **réserve** une part du budget du mandat (`MaxRequestsPerSecond`) jusqu'à son expiration ; sans valeur, la demande peut réserver tout le budget et la suivante être refusée. Donnez une valeur modeste.
+- Un champ inconnu est refusé.
+
+La réponse JSON contient :
+
+| Champ | Sens |
+|---|---|
+| `status` | `executed`, `denied` ou `awaiting_approval` |
+| `request` | la demande normalisée (avec `id` et `created_at`) : c'est elle, **inchangée**, qu'on réutilise pour approuver et resoumettre |
+| `decision` | `outcome` (`allow`, `deny`, `needs_approval`), `reasons`, `policy_version`, `request_digest` |
+| `approval` | si une approbation est requise : risque, impact, approbations exigées et obtenues, prochaine étape |
+| `result` | si exécutée : `summary`, `evidence` (le rapport du moteur) et `evidence_sha256`. Seule cette empreinte atteint le registre, jamais le contenu |
+
+Codes de sortie : `0` exécutée, `10` refusée, `11` en attente d'approbation, `1` erreur (y compris un moteur qui échoue : la décision est alors affichée avec l'erreur), `2` usage.
+
+## 6. Chemin d'approbation (L3 et au-delà)
+
+Une demande qui exige des approbations répond `awaiting_approval`. Les approbations sont liées à l'empreinte exacte de la demande : on réutilise donc la réponse de `submit` telle quelle (les commandes acceptent la réponse complète ou la seule clé `request`).
+
+```sh
+./ghostd submit -in demande-l3.json -as alice > reponse.json   # exit 11
+./ghostd approval present -in reponse.json                     # ce que voit l'approbateur
+./ghostd approval approve -in reponse.json -as bob             # le demandeur ne peut pas approuver sa propre demande
+./ghostd approval status  -in reponse.json
+./ghostd approval refuse  -in reponse.json -as bob -reason "hors fenêtre"
+./ghostd approval revoke  -in reponse.json -as bob             # tant que l'action n'a pas commencé
+./ghostd submit -in reponse.json                               # une fois les approbations réunies
+```
+
+Un L3 exige en outre qu'une notification de campagne soit déclarée (`notifications`) et que l'adresse résolue de la cible soit dans une plage IP prouvée du mandat. L4 et L5 sont refusés tant qu'aucun vérificateur de signature forte n'existe.
+
+## 7. Coupe-circuit
+
+```sh
+./ghostd kill -scope mandate      -id m-1  -as carol    # signataire côté client du mandat
+./ghostd kill -scope organisation -id acme -as carol    # signataire client d'un mandat de l'organisation
+./ghostd kill -scope instance              -as root     # seulement les « instance_admins »
+```
+
+Le serveur vérifie le droit d'engager (client = rôle `client` dans `approvers`), journalise, puis applique. Une demande de coupe-circuit n'attend jamais une autre opération (pas même une vérification en attente derrière un moteur en cours).
+
+L'arrêt est inscrit dans `DATA/kill.jsonl` et **rétabli au redémarrage** (`killswitch.restored` dans le registre). Les arrêts rétablis sont ceux de `kill.jsonl` **et** toutes les entrées `killswitch.engaged` du registre vérifié : supprimer ou tronquer `kill.jsonl` (ou un arrêt brutal entre l'entrée du registre et l'écriture du fichier) ne lève rien ; l'arrêt manquant est rétabli, signalé et réécrit dans le fichier. Une ligne illisible de `kill.jsonl` arrête le démarrage. Un mandat arrêté qui n'a pas pu être rechargé reste arrêté : sa republication est refusée, comme celle de tout mandat arrêté.
+
+Aucune commande ne lève un coupe-circuit : c'est une décision humaine distincte, qui n'existe pas encore en v0 (voir Limites).
+
+## 8. Lire et vérifier le registre
+
+```sh
+./ghostd verify                      # point de contrôle puis vérification (serveur lancé ou non)
+./ghostd checkpoint -anchors ancres.jsonl
+# Vérification indépendante, avec les ancrages conservés hors de GHOST :
+./ghost-verify -key .ghost-dev/ledger-pub.pem -anchor ancres.jsonl .ghost-dev/ledger
+# Lecture du registre (JSON Lines), éventuellement d'un seul mandat :
+./ghost-verify -key .ghost-dev/ledger-pub.pem -anchor ancres.jsonl -dump -mandate m-1 .ghost-dev/ledger
+```
+
+`ghostd verify` répond `valid`, le nombre d'entrées et de points de contrôle, et la commande `ghost-verify` équivalente. Voir [VERIFICATION.md](VERIFICATION.md). Événements à repérer : `mandate.publish_attempt` / `mandate.published`, `request.received`, `decision`, `request.denied`, `request.awaiting_approval`, `approval.granted`, `execution.start` / `execution.finish` / `execution.failed`, `killswitch.engaged`.
+
+## Secrets
+
+Aucun secret n'est affiché ni journalisé : seuls des **chemins** de clés apparaissent. Les clés (registre, signataires de développement) sont des fichiers 0600 sous `.ghost-dev/`, refusés s'ils pouvaient être suivis par Git. Le registre ne reçoit que des empreintes des résultats, jamais leur contenu ni les entrées analysées.
+
+## Limites (v0)
+
+- **Identité déclarée, non authentifiée** : `-as` est pris tel quel (seule sa forme est vérifiée : ASCII imprimable, sans espace, 256 caractères au plus). Le socket (mode 0600) est la seule barrière : **qui peut utiliser le socket peut agir sous n'importe quel nom** (opérateur, approbateur, signataire client, administrateur d'instance). En pratique, le propriétaire du compte peut donc à lui seul demander, approuver une demande L2/L3 sous deux noms, ou engager un coupe-circuit. La séparation des rôles (§7) n'est réelle qu'avec une authentification des personnes (FIDO2 / passkey), qui reste à construire ; d'ici là **L4 et L5 sont refusés** (aucune approbation ne peut être recueillie sans vérificateur de signature forte), et le serveur le rappelle au démarrage. N'utilisez pas `ghostd` hors d'un poste de développement mono-utilisateur.
+- **Mémoire** : actifs, preuves, opérateurs, approbateurs et approbations vivent en mémoire. Un redémarrage relit `world.json` et les mandats, rétablit les coupe-circuits, mais **oublie les approbations** (il faut les redonner : échec fermé).
+- **Preuves de propriété déclarées** dans `world.json` (développement), pas encore produites par le module `ownership`.
+- **Un seul processus** : le registre est verrouillé ; le serveur est l'unique écrivain. Hors ligne, seuls `mandate sign`, `verify` et `demo` fonctionnent.
+- Les versions antérieures d'un mandat sont conservées sur disque, mais seule la dernière est interrogeable avec `mandate list`.
+- Un coupe-circuit ne peut pas être levé en v0 : modifier `kill.jsonl` ne suffit plus (le registre le rétablit). Repartir d'un état sans arrêt exige un nouveau répertoire de données (nouveau registre). Une levée tracée, décidée par des personnes authentifiées, reste à construire.
+- Un mandat suspendu au redémarrage (version non rechargée) le reste pour toute la durée du processus ; publier une version suivante exige d'abord que la version manquante puisse être rechargée.
+- `ghostd demo` (ou `ghostd` sans sous-commande) garde l'ancien comportement : cinq demandes de démonstration, puis vérification.
+
+## Revue Opus (D16) : faiblesses corrigées
+
+| Réf. | Gravité | Faiblesse | Correction |
+|---|---|---|---|
+| CTL-R1 | élevée | Une version récente qui ne se rechargeait plus (expirée, fichier abîmé) était ignorée : la version précédente, plus large, revenait en vigueur après un redémarrage (extension de périmètre). | Expiration non bloquante au rechargement ; fichier illisible = démarrage refusé ; sinon suspension à la dernière version rechargée. |
+| CTL-R2 | élevée | L'arrêt d'un mandat non rechargé était abandonné ; republier le mandat le remettait en service. | L'arrêt est conservé ; la republication d'un mandat arrêté est refusée. |
+| CTL-R3 | élevée | Seul `kill.jsonl` portait les arrêts : le supprimer ou le tronquer (ou un arrêt brutal) levait les coupe-circuits en silence. | Union avec les entrées `killswitch.engaged` du registre vérifié, réécriture du fichier. |
+| CTL-R4 | moyenne | Un coupe-circuit pouvait attendre derrière une vérification, elle-même en attente d'un moteur en cours. | Le coupe-circuit ne prend plus le verrou des opérations. |
+| CTL-R5 | moyenne | Un mandat était mis en vigueur avant d'être enregistré : en cas d'échec d'écriture, la nouvelle version (plus étroite) disparaissait au redémarrage. | Enregistrement exclusif d'abord, mise en vigueur ensuite, retrait si refus. |
+| CTL-R6 | moyenne | Fichiers d'état lus quels que soient leurs droits (un autre utilisateur local pouvait élargir le périmètre). | Liens symboliques et fichiers ou répertoire modifiables par d'autres refusés. |
+| CTL-R7 | faible | `world.json` partiellement vérifié (type d'actif, plage, adresses fixes, sujets, durée de preuve débordante). | Vérification complète au démarrage. |
+| CTL-R8 | faible | L'identité déclarée était journalisée telle quelle (caractères de contrôle, longueur). | Forme vérifiée et normalisée pour toutes les opérations. |
+| CTL-R9 | faible | `"params": {}` et l'absence de `params` donnaient deux empreintes : une approbation donnée sur le fichier d'origine ne valait pas pour la demande renvoyée par `submit`. | Paramètres vides normalisés. |
+| CTL-R10 | faible | Une demande sans `level` atteignait le noyau au niveau 0. | Refusée par le serveur. |
+
+Tests : `ghost/internal/ctl/review_test.go` ; fuzzing : `FuzzWorld`, `FuzzDecodeMandate`, `FuzzRequestEcho`, `FuzzKillFile` (`internal/ctl`), `FuzzRequestFile` (`cmd/ghostd`).

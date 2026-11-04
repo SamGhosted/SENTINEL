@@ -1,0 +1,504 @@
+package ctl
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
+)
+
+const (
+	actor = "ghost.ctl"
+
+	maxRequestBytes  = 2 << 20
+	maxResponseBytes = 16 << 20
+	connIdle         = 30 * time.Second
+)
+
+// Operation names of the protocol.
+const (
+	OpPing           = "ping"
+	OpEngines        = "engines"
+	OpMandateList    = "mandate.list"
+	OpMandatePublish = "mandate.publish"
+	OpSubmit         = "submit"
+	OpApprovalShow   = "approval.present"
+	OpApprovalStatus = "approval.status"
+	OpApprove        = "approval.approve"
+	OpRefuse         = "approval.refuse"
+	OpRevoke         = "approval.revoke"
+	OpKill           = "kill"
+	OpCheckpoint     = "checkpoint"
+	OpVerify         = "verify"
+)
+
+// Envelope is one request of the protocol (one JSON object per line).
+type Envelope struct {
+	Op   string          `json:"op"`
+	As   string          `json:"as,omitempty"` // declared identity (local, not authenticated)
+	Data json.RawMessage `json:"data,omitempty"`
+}
+
+// Response is the answer: Data is set on success and may accompany an error.
+type Response struct {
+	OK    bool            `json:"ok"`
+	Error string          `json:"error,omitempty"`
+	Data  json.RawMessage `json:"data,omitempty"`
+}
+
+// Config configures a Server.
+type Config struct {
+	// DataDir holds the ledger, the state files and the socket.
+	DataDir string
+	// KeyPath is the ledger signing key file (created on first use). Empty
+	// means an ephemeral in-memory key.
+	KeyPath string
+	// Socket overrides DataDir/ghostd.sock.
+	Socket string
+	// Clock defaults to the system clock.
+	Clock policy.Clock
+	// Warn receives non-fatal start-up notices (never secrets).
+	Warn func(string)
+}
+
+// Server drives the assembled GHOST core for one operator.
+type Server struct {
+	cfg     Config
+	app     *app.App
+	keys    *SignerStore
+	engines []EngineJSON
+	clock   policy.Clock
+
+	// op serialises "verify" (exclusive) with every other operation (shared):
+	// the ledger is checkpointed and read while nothing is appended. "kill"
+	// and "ping" take no lock: a stop must never wait (a verify racing a stop
+	// may then report the ledger's tail as being written, never hide it).
+	op sync.RWMutex
+
+	mu        sync.Mutex      // published, stopped
+	published []string        // mandate IDs, in publication order
+	stopped   map[string]bool // mandates with an engaged or recorded stop
+}
+
+type sysClock struct{}
+
+func (sysClock) Now() time.Time { return time.Now().UTC() }
+
+// NewServer assembles the core: the passive and cbom engines are registered in
+// the decision point's technique catalog and built with the egress controller,
+// then the persisted mandates and kill switches are restored.
+func NewServer(ctx context.Context, cfg Config) (*Server, error) {
+	if cfg.DataDir == "" {
+		return nil, errors.New("ctl: DataDir is required")
+	}
+	clock := cfg.Clock
+	if clock == nil {
+		clock = sysClock{}
+	}
+	warn := cfg.Warn
+	if warn == nil {
+		warn = func(string) {}
+	}
+	if err := checkPrivate(cfg.DataDir, true); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("ctl: data directory: %w", err)
+	}
+	world, err := LoadWorld(filepath.Join(cfg.DataDir, WorldFile))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(filepath.Join(cfg.DataDir, WorldFile)); errors.Is(err, os.ErrNotExist) {
+		warn("no " + WorldFile + " in the data directory: no asset is in scope, every request will be refused")
+	}
+	keys, err := OpenSigners(filepath.Join(cfg.DataDir, SignersFile))
+	if err != nil {
+		return nil, err
+	}
+	stores := policy.NewMemStore()
+	if err := world.Apply(stores, clock.Now()); err != nil {
+		return nil, err
+	}
+	// Techniques are declared to the decision point, which checks the levels
+	// itself (§8).
+	passive.Register(stores)
+	cbom.Register(stores)
+
+	s := &Server{cfg: cfg, keys: keys, clock: clock, stopped: map[string]bool{}}
+	capture := func(f app.EngineFactory) app.EngineFactory {
+		return func(c *egress.Controller) orchestrator.Engine {
+			e := f(c)
+			s.engines = append(s.engines, engineOf(e.Describe()))
+			return e
+		}
+	}
+	a, err := app.New(app.Config{
+		DataDir: cfg.DataDir, KeyPath: cfg.KeyPath, Stores: stores, MandateKeys: keys,
+		Engines:        []app.EngineFactory{capture(passive.Factory), capture(cbom.Factory(cbom.Config{}))},
+		InstanceAdmins: world.InstanceAdmins, Resolver: newResolver(world.Resolve), Clock: clock,
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.app = a
+	sort.Slice(s.engines, func(i, j int) bool { return s.engines[i].Name < s.engines[j].Name })
+	// The identity of every operation (-as) is declared by the client and
+	// taken as is: the socket (mode 0600) is the only barrier.
+	warn("identities given with -as are declared, not authenticated: whoever can use the socket (its owner) can act as any operator, approver, signatory or administrator")
+	if a.UnsignedApprovals {
+		warn("approvals are not strongly authenticated (development): L4 and L5 are refused")
+	}
+	if err := s.restore(ctx, warn); err != nil {
+		_ = a.Close(ctx)
+		return nil, err
+	}
+	return s, nil
+}
+
+func engineOf(d orchestrator.Description) EngineJSON {
+	e := EngineJSON{Name: d.Name, Version: d.Version, Techniques: []TechniqueJSON{}}
+	for _, t := range d.Techniques {
+		e.Techniques = append(e.Techniques, TechniqueJSON{Name: t.Name, MinLevel: t.MinLevel.String(), Impact: t.Impact})
+	}
+	return e
+}
+
+// App exposes the assembly (tests, read-only use).
+func (s *Server) App() *app.App { return s.app }
+
+// SocketPath is where Serve listens.
+func (s *Server) SocketPath() string {
+	if s.cfg.Socket != "" {
+		return s.cfg.Socket
+	}
+	return filepath.Join(s.cfg.DataDir, SocketFile)
+}
+
+// Close signs a final checkpoint and releases the ledger.
+func (s *Server) Close(ctx context.Context) error { return s.app.Close(ctx) }
+
+func (s *Server) journal(ctx context.Context, kind, mandateID, requestID, who string, data map[string]string) error {
+	_, err := s.app.Ledger.Append(ctx, audit.Event{
+		Time: s.clock.Now().UTC(), Actor: who, Kind: kind, MandateID: mandateID, RequestID: requestID, Data: data,
+	})
+	return err
+}
+
+func newID() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return "req-" + hex.EncodeToString(b[:])
+}
+
+// Serve listens on the socket until ctx is cancelled, then waits for the
+// operations in flight (their contexts are cancelled too, so engines stop).
+func (s *Server) Serve(ctx context.Context) error {
+	ln, err := listenUnix(s.SocketPath())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(s.SocketPath()) }()
+	return s.ServeListener(ctx, ln)
+}
+
+// ServeListener is Serve on an existing listener.
+func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() { <-ctx.Done(); _ = ln.Close() }()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { _ = c.Close() }()
+			s.handle(ctx, c)
+		}()
+	}
+}
+
+// listenUnix refuses to take over a live server and replaces a stale socket.
+func listenUnix(path string) (net.Listener, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
+		_ = c.Close()
+		return nil, errors.New("ctl: a server is already listening on " + path)
+	}
+	if fi, err := os.Lstat(path); err == nil {
+		if fi.Mode()&os.ModeSocket == 0 {
+			return nil, errors.New("ctl: " + path + " exists and is not a socket")
+		}
+		_ = os.Remove(path)
+	}
+	// Narrow the umask for the bind, so the socket is never reachable by
+	// others, not even for an instant.
+	ln, err := listenRestricted(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = ln.Close()
+		return nil, err
+	}
+	return ln, nil
+}
+
+func (s *Server) handle(ctx context.Context, c net.Conn) {
+	_ = c.SetDeadline(time.Now().Add(connIdle))
+	line, err := bufio.NewReader(io.LimitReader(c, maxRequestBytes+1)).ReadBytes('\n')
+	if err != nil && !(errors.Is(err, io.EOF) && len(line) > 0) {
+		return
+	}
+	var resp Response
+	if len(line) > maxRequestBytes {
+		resp = Response{Error: "request too large"}
+	} else {
+		var env Envelope
+		if err := json.Unmarshal(line, &env); err != nil {
+			resp = Response{Error: "malformed request"}
+		} else {
+			// The operation itself may run long (an engine); only the read
+			// above is bounded by the idle deadline.
+			_ = c.SetDeadline(time.Time{})
+			resp = s.dispatch(ctx, env)
+		}
+	}
+	b, err := json.Marshal(resp)
+	if err != nil {
+		b = []byte(`{"ok":false,"error":"internal: response not encodable"}`)
+	}
+	_ = c.SetWriteDeadline(time.Now().Add(connIdle))
+	_, _ = c.Write(append(b, '\n'))
+}
+
+func (s *Server) dispatch(ctx context.Context, env Envelope) Response {
+	if env.As != "" {
+		n, ok := policy.NormalizeSubject(env.As)
+		if !ok {
+			return Response{Error: "invalid identity: printable ASCII without spaces, at most 256 characters"}
+		}
+		env.As = n
+	}
+	switch env.Op {
+	case OpKill, OpPing:
+		// A stop never waits, not even behind a pending verify (itself
+		// waiting for an engine run): it is what cuts that run.
+	case OpVerify:
+		s.op.Lock()
+		defer s.op.Unlock()
+	default:
+		s.op.RLock()
+		defer s.op.RUnlock()
+	}
+	data, err := s.run(ctx, env)
+	resp := Response{OK: err == nil}
+	if err != nil {
+		resp.Error = err.Error()
+	}
+	if data != nil {
+		b, merr := json.Marshal(data)
+		if merr != nil {
+			return Response{Error: "internal: result not encodable"}
+		}
+		resp.Data = b
+	}
+	return resp
+}
+
+func decode(raw json.RawMessage, v any) error {
+	if len(raw) == 0 {
+		return errors.New("missing data")
+	}
+	return strictDecode(raw, v)
+}
+
+func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
+	switch env.Op {
+	case OpPing:
+		return map[string]string{"status": "ok"}, nil
+	case OpEngines:
+		return s.engines, nil
+	case OpMandateList:
+		return s.listMandates(ctx)
+	case OpMandatePublish:
+		var m model.Mandate
+		if err := decode(env.Data, &m); err != nil {
+			return nil, err
+		}
+		return s.publish(ctx, m, env.As)
+	case OpSubmit:
+		var r RequestJSON
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		if err := r.Check(); err != nil {
+			return nil, err
+		}
+		if env.As != "" {
+			r.As = env.As
+		}
+		return s.submit(ctx, r)
+	case OpApprovalShow, OpApprovalStatus, OpApprove, OpRefuse, OpRevoke:
+		var r ApprovalRequest
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		if err := r.Request.Check(); err != nil {
+			return nil, err
+		}
+		return s.approvalOp(ctx, env.Op, env.As, r)
+	case OpKill:
+		var k KillRequest
+		if err := decode(env.Data, &k); err != nil {
+			return nil, err
+		}
+		return s.kill(ctx, k, env.As)
+	case OpCheckpoint:
+		cp, err := s.app.Checkpoint(ctx)
+		if errors.Is(err, audit.ErrNothingToCheckpoint) {
+			return nil, errors.New("nothing new to checkpoint")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return cp, nil
+	case OpVerify:
+		return s.verify(ctx)
+	default:
+		return nil, fmt.Errorf("unknown operation %q", env.Op)
+	}
+}
+
+// submit takes the request through app.Submit, the one authorized path.
+func (s *Server) submit(ctx context.Context, in RequestJSON) (any, error) {
+	req := in.Action(s.clock.Now(), newID)
+	out := SubmitResult{Request: RequestOf(req)}
+	res, err := s.app.Submit(ctx, req)
+	if res.Decision.RequestID != "" {
+		out.Decision = decisionOf(res.Decision)
+	}
+	if err != nil {
+		// The refusal or failure is journaled by the core; the decision, when
+		// there is one, is shown with the error.
+		out.Status = "error"
+		return out, err
+	}
+	out.Status = string(res.Status)
+	switch res.Status {
+	case orchestrator.StatusExecuted:
+		out.Result = resultOf(res.Result.Summary, res.Result.Evidence, evidenceDigest(res.Result.Evidence))
+	case orchestrator.StatusAwaitingApproval:
+		ap, aerr := s.approvalView(ctx, req)
+		if aerr == nil {
+			ap.NextStep = fmt.Sprintf("approvers (other than %q) run: ghostd approval approve -in REQUEST.json -as NAME; then submit the same request again", req.RequestedBy)
+			out.Approval = &ap
+		}
+	}
+	return out, nil
+}
+
+func (s *Server) approvalView(ctx context.Context, req model.ActionRequest) (ApprovalJSON, error) {
+	p, err := s.app.Approvals.Present(ctx, req)
+	if err != nil {
+		return ApprovalJSON{}, err
+	}
+	st, err := s.app.Approvals.Status(ctx, req)
+	if err != nil {
+		return ApprovalJSON{}, err
+	}
+	return ApprovalJSON{
+		Digest: hex.EncodeToString(p.Digest[:]), Risk: p.Risk, Impact: p.Impact, Rollback: p.Rollback,
+		Targets: p.Targets, Technique: p.Technique, RequestedBy: p.RequestedBy,
+		RequiredTotal: p.RequiredTotal, RequiredClient: p.RequiredClient,
+		Granted: st.Granted, GrantedClient: st.GrantedClient, ApprovedBy: append([]string{}, st.ApprovedBy...),
+		Refused: st.Refused, Halted: st.Halted, Satisfied: st.Satisfied,
+	}, nil
+}
+
+func (s *Server) approvalOp(ctx context.Context, op, who string, r ApprovalRequest) (any, error) {
+	req := r.Request.Action(s.clock.Now(), newID)
+	if r.Request.ID == "" || r.Request.CreatedAt == nil {
+		return nil, errors.New("the request must carry its id and created_at, exactly as echoed by submit (the approval is bound to its digest)")
+	}
+	switch op {
+	case OpApprove:
+		if _, err := s.app.Approvals.Approve(ctx, req, who, model.Signature{}); err != nil {
+			return nil, err
+		}
+	case OpRefuse:
+		if err := s.app.Approvals.Refuse(ctx, req, who, r.Reason); err != nil {
+			return nil, err
+		}
+	case OpRevoke:
+		if err := s.app.Approvals.Revoke(ctx, req, who); err != nil {
+			return nil, err
+		}
+	}
+	return s.approvalView(ctx, req)
+}
+
+// verify signs the pending entries, then verifies the whole ledger with the
+// public key written next to it (the check ghost-verify does).
+func (s *Server) verify(ctx context.Context) (any, error) {
+	if _, err := s.app.Checkpoint(ctx); err != nil && !errors.Is(err, audit.ErrNothingToCheckpoint) {
+		return nil, err
+	}
+	return VerifyDir(s.app.Dir, s.app.PubPath)
+}
+
+// VerifyDir verifies a ledger directory against a public key file, as
+// ghost-verify does (without anchors).
+func VerifyDir(ledgerDir, pubPath string) (VerifyResult, error) {
+	res := VerifyResult{
+		Ledger: ledgerDir, PublicKey: pubPath,
+		Command: "ghost-verify -key " + pubPath + " " + ledgerDir,
+	}
+	pemData, err := readBounded(pubPath)
+	if err != nil {
+		return res, err
+	}
+	pubs, err := audit.ParsePublicKeysPEM(pemData)
+	if err != nil {
+		return res, err
+	}
+	rep, err := audit.Verify(ledgerDir, pubs)
+	if err != nil {
+		res.Error = err.Error()
+		return res, nil
+	}
+	res.Valid, res.Entries, res.Checkpoints = true, rep.Entries, rep.Checkpoints
+	return res, nil
+}
+
+func evidenceDigest(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}

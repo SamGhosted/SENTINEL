@@ -142,7 +142,26 @@ func TestRevokedSignatoryKeyStopsMandate(t *testing.T) {
 	env.keys.revoke("org1", "k1")
 	time.Sleep(time.Second)
 	close(release)
-	if err := <-result; !errors.Is(err, egress.ErrDenied) && !errors.Is(err, egress.ErrSessionEnded) {
+	var err error
+	select {
+	case err = <-result:
+	case derr := <-done:
+		if derr == nil {
+			t.Fatal("execution succeeded after the signatory key was revoked")
+		}
+		select {
+		case err = <-result:
+			if !errors.Is(err, egress.ErrDenied) && !errors.Is(err, egress.ErrSessionEnded) {
+				t.Fatalf("egress still open after the signatory key was revoked: %v", err)
+			}
+		default:
+			// The revocation came before the egress session was opened:
+			// the execution was refused at Open (fail closed) and the
+			// engine never reached its dial. Waiting for result would hang.
+		}
+		return
+	}
+	if !errors.Is(err, egress.ErrDenied) && !errors.Is(err, egress.ErrSessionEnded) {
 		t.Fatalf("egress still open after the signatory key was revoked: %v", err)
 	}
 	if err := <-done; !errors.Is(err, orchestrator.ErrInterrupted) {
