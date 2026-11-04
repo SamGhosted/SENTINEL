@@ -100,6 +100,25 @@ Le développement est assuré par le porteur de projet avec Claude (assistant de
 
 Pour aller vite et économiser, les sessions de développement en parallèle utilisent le modèle Sonnet. Chaque travail terminé passe ensuite par une revue faite avec le modèle Opus : conformité au cahier des charges et à l'architecture, éléments manquants, sécurité, qualité des tests. La revue ne se limite pas à vérifier : Opus complète ce qui manque, ajoute les fonctions utiles et améliore la robustesse, dans le périmètre du composant et conformément à l'architecture. Elle inclut une revue adverse (recherche active de faiblesses) appuyée sur la méthode `security-audit` de Cloudflare (licence MIT, dans `.claude/skills/security-audit`) et des outils d'analyse automatiques. Rien n'est fusionné dans `main` sans revue favorable et tests réussis. Un bilan d'avancement est transmis au porteur de projet à chaque étape.
 
+### D17 – Durées d'expiration renseignées par l'administrateur de chaque entreprise
+*4 novembre 2026 – Décidé*
+
+Il n'y a pas de durée d'expiration « par défaut » figée dans le produit (résout la question ouverte 7). Les durées — validité d'une approbation, durée d'une preuve de propriété avant re-vérification — sont **renseignées manuellement par l'administrateur de chaque instance cliente**, dans des bornes de sécurité. Conséquence pour le code : ces durées, aujourd'hui en dur (approbations 24 h en L3/L4, 4 h en L5 ; preuve ≤ 720 h), doivent devenir **configurables par instance/mandat**, avec un plafond non dépassable.
+
+### D18 – GHOST inclura un volet défense continue (blue team) qui remplace un centre de sécurité
+*4 novembre 2026 – Décidé (périmètre confirmé ; construction ultérieure)*
+
+Résout la question ouverte 10. GHOST ne sera pas seulement un centre d'évaluation autorisée : il aura un **vrai volet blue team**, qui **remplace un centre de sécurité (SOC)** chez le client. Il assure :
+- la **surveillance continue** (collecte et corrélation de journaux, détection, alerte en temps réel) ;
+- la **réponse en cas d'attaque** : défendre, ou au moins **limiter les dégâts** (confinement, isolement d'un système, coupure d'un accès), et l'investigation.
+
+Modèle d'autorisation : pour chaque type d'action défensive, **GHOST propose les niveaux d'autorisation ; l'administrateur du client choisit** ce qu'il permet (par exemple : alerter seulement, ou isoler automatiquement une machine, ou couper un accès). Toute action défensive qui modifie un système reste dans le modèle de GHOST (mandat, point de décision, journalisation avant action, coupe-circuit). C'est un **changement de périmètre majeur** (métier continu et temps réel) : il est inscrit comme objectif, et sera construit après le noyau et les moteurs d'évaluation. À détailler ensuite : quelles réponses GHOST peut déclencher seul une fois le niveau choisi par l'admin, et l'articulation avec SENTINEL.
+
+### D19 – Développer tout en logiciel d'abord ; clé matérielle d'approbation ajoutée ensuite
+*4 novembre 2026 – Décidé*
+
+On fait **tout fonctionner d'abord en logiciel**. La vérification forte des approbations de haut niveau par clé matérielle (FIDO2) sera branchée **en fin de projet**, avec le reste du matériel (cohérent avec D9 et D11). En attendant, les niveaux L4/L5 restent **bloqués en usage réel** tant que ce vérificateur n'est pas en place — c'est volontaire.
+
 ---
 
 ## Propositions en attente de validation
@@ -128,17 +147,7 @@ Pour aller vite et économiser, les sessions de développement en parallèle uti
 
 ### GHOST
 
-7. Durées d'expiration par défaut des approbations et des preuves de propriété.
+7. ~~Durées d'expiration par défaut des approbations et des preuves de propriété.~~ — **tranché, voir D17** (renseignées par l'administrateur de chaque entreprise).
 8. Modèle de mandat (lettre d'autorisation), à faire valider par un juriste, pays par pays.
 9. Cible de qualification : PASSI (ANSSI) pour l'audit en France, exigences de type SecNumCloud pour l'hébergement des instances.
-10. **Volet défense continue (blue team) dans GHOST** — *piste à trancher, demandée par le porteur de projet.* Aujourd'hui GHOST est un centre d'**évaluation autorisée** (il agit par campagnes et appuie la défense : vérification de la détection, graphe des identités, inventaire cryptographique, remédiation approuvée). Le porteur de projet veut en plus un **vrai volet blue team complet** :
-    - **surveillance continue** (collecte et corrélation de journaux, détection, alerte en temps réel) ;
-    - **réponse à incident** : défendre pendant une attaque, ou au moins **limiter les dégâts** (confinement, isolement d'un système, coupure d'un accès), et investigation.
-
-    Points à trancher avant de l'inscrire au cahier des charges :
-    - c'est un **changement de périmètre majeur** (métier continu et temps réel, catégorie de produit différente de l'évaluation par campagnes) ;
-    - toute **action défensive** qui modifie un système reste soumise au modèle d'autorisation de GHOST (mandat, point de décision, journalisation avant action, approbation humaine selon le niveau, coupe-circuit) — à définir précisément, surtout pour une réponse automatique « en cas d'attaque » ;
-    - articulation avec le centre de sécurité (SOC) du client : GHOST remplace-t-il, complète-t-il, ou copilote-t-il ?
-    - priorité et calendrier : après le noyau et les moteurs d'évaluation, ou en parallèle ?
-
-    Décision attendue : confirmer le périmètre de ce volet, son modèle d'autorisation pour les actions de défense, et sa place dans la feuille de route.
+10. ~~Volet défense continue (blue team) dans GHOST.~~ — **tranché, voir D18** (surveillance + réponse en cas d'attaque ; GHOST propose les niveaux, l'administrateur choisit ; GHOST remplace un centre de sécurité). Restent à détailler lors de la construction : les réponses que GHOST peut déclencher seul une fois le niveau choisi, et l'articulation avec SENTINEL.
