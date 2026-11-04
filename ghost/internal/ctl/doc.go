@@ -3,7 +3,7 @@
 //
 // It adds no authority of its own. A Server wraps the assembly of package app
 // (decision point, approval service, orchestrator, egress controller, the one
-// ledger) with the passive and cbom engines registered, and exposes a small
+// ledger) with the passive, cbom and discovery engines registered, and exposes a small
 // JSON-lines protocol on a Unix socket reachable by its owner only. Every
 // request goes through app.Submit, hence through the authorized path:
 // orchestrator, decision point, journal, token, egress controller. A client

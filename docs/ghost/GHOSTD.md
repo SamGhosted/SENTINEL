@@ -1,6 +1,6 @@
 # GHOST – piloter `ghostd` en local
 
-`ghostd` assemble le noyau de GHOST (point de décision, service d'approbation, orchestrateur, contrôleur de sortie, registre d'audit) avec les moteurs **passif** (L1) et **cbom** (L1/L2), puis laisse un opérateur le piloter depuis la ligne de commande, sur sa machine. Code : `ghost/cmd/ghostd` (commandes) et `ghost/internal/ctl` (serveur, protocole, état).
+`ghostd` assemble le noyau de GHOST (point de décision, service d'approbation, orchestrateur, contrôleur de sortie, registre d'audit) avec les moteurs **passif** (L1), **cbom** (L1/L2) et **discovery** (L2, découverte non intrusive), puis laisse un opérateur le piloter depuis la ligne de commande, sur sa machine. Code : `ghost/cmd/ghostd` (commandes) et `ghost/internal/ctl` (serveur, protocole, état).
 
 Rien ici n'ajoute de pouvoir : toute demande passe par le chemin autorisé (ARCHITECTURE §5) : orchestrateur → point de décision → journal → jeton → contrôleur de sortie → moteur. Un refus, une panne du registre ou une erreur arrête la demande (échec fermé).
 
@@ -90,6 +90,7 @@ Au redémarrage, toutes les versions sont rechargées dans l'ordre et leurs sign
 | `passive` | `dns-records`, `http-headers`, `certificate` | L1 | `subject` + `records` / `headers` / `certificate_pem` (données publiques déjà collectées, aucune connexion) |
 | `cbom` | `certificate-analysis` | L1 | `certificate_pem` (une seule cible) |
 | `cbom` | `tls-inventory` | L2 | aucune entrée : handshakes TLS vers la cible, par le contrôleur de sortie |
+| `discovery` | `surface-discovery` | L2 | `ports`, `tls_ports`, `rate_rps` : cartographie non intrusive (voir `DECOUVERTE.md`) |
 
 Voir [MOTEUR-PASSIF.md](MOTEUR-PASSIF.md) et [CBOM.md](CBOM.md). Le point de décision vérifie lui-même le niveau minimal de chaque technique ; il ne fait pas confiance au moteur.
 
