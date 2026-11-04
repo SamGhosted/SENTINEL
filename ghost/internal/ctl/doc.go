@@ -12,7 +12,9 @@
 // State that must survive a restart is kept in the data directory (.ghost-dev
 // by default, ignored by Git): the public keys of mandate signatories, every
 // published mandate version, and the kill switches that were engaged. A
-// restart can only restore a stop, never lift one. Approvals are kept in
+// restart can only restore a stop, never lift one: the stops are those of
+// kill.jsonl and every killswitch.engaged entry of the verified ledger, and a
+// mandate is never restored at an older version than the latest one saved. Approvals are kept in
 // memory only: after a restart a request needs its approvals again (fail
 // closed).
 //

@@ -90,12 +90,14 @@ type Server struct {
 	clock   policy.Clock
 
 	// op serialises "verify" (exclusive) with every other operation (shared):
-	// the ledger is checkpointed and read while nothing is appended.
+	// the ledger is checkpointed and read while nothing is appended. "kill"
+	// and "ping" take no lock: a stop must never wait (a verify racing a stop
+	// may then report the ledger's tail as being written, never hide it).
 	op sync.RWMutex
 
-	mu        sync.Mutex // published, killLog
-	published []string   // mandate IDs, in publication order
-	sock      string
+	mu        sync.Mutex      // published, stopped
+	published []string        // mandate IDs, in publication order
+	stopped   map[string]bool // mandates with an engaged or recorded stop
 }
 
 type sysClock struct{}
@@ -117,6 +119,9 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	if warn == nil {
 		warn = func(string) {}
 	}
+	if err := checkPrivate(cfg.DataDir, true); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("ctl: data directory: %w", err)
+	}
 	world, err := LoadWorld(filepath.Join(cfg.DataDir, WorldFile))
 	if err != nil {
 		return nil, err
@@ -137,7 +142,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	passive.Register(stores)
 	cbom.Register(stores)
 
-	s := &Server{cfg: cfg, keys: keys, clock: clock}
+	s := &Server{cfg: cfg, keys: keys, clock: clock, stopped: map[string]bool{}}
 	capture := func(f app.EngineFactory) app.EngineFactory {
 		return func(c *egress.Controller) orchestrator.Engine {
 			e := f(c)
@@ -155,6 +160,9 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 	s.app = a
 	sort.Slice(s.engines, func(i, j int) bool { return s.engines[i].Name < s.engines[j].Name })
+	// The identity of every operation (-as) is declared by the client and
+	// taken as is: the socket (mode 0600) is the only barrier.
+	warn("identities given with -as are declared, not authenticated: whoever can use the socket (its owner) can act as any operator, approver, signatory or administrator")
 	if a.UnsignedApprovals {
 		warn("approvals are not strongly authenticated (development): L4 and L5 are refused")
 	}
@@ -292,10 +300,21 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 }
 
 func (s *Server) dispatch(ctx context.Context, env Envelope) Response {
-	if env.Op == OpVerify {
+	if env.As != "" {
+		n, ok := policy.NormalizeSubject(env.As)
+		if !ok {
+			return Response{Error: "invalid identity: printable ASCII without spaces, at most 256 characters"}
+		}
+		env.As = n
+	}
+	switch env.Op {
+	case OpKill, OpPing:
+		// A stop never waits, not even behind a pending verify (itself
+		// waiting for an engine run): it is what cuts that run.
+	case OpVerify:
 		s.op.Lock()
 		defer s.op.Unlock()
-	} else {
+	default:
 		s.op.RLock()
 		defer s.op.RUnlock()
 	}
@@ -340,6 +359,9 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		if err := decode(env.Data, &r); err != nil {
 			return nil, err
 		}
+		if err := r.Check(); err != nil {
+			return nil, err
+		}
 		if env.As != "" {
 			r.As = env.As
 		}
@@ -347,6 +369,9 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 	case OpApprovalShow, OpApprovalStatus, OpApprove, OpRefuse, OpRevoke:
 		var r ApprovalRequest
 		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		if err := r.Request.Check(); err != nil {
 			return nil, err
 		}
 		return s.approvalOp(ctx, env.Op, env.As, r)

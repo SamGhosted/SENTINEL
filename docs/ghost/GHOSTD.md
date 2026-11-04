@@ -37,7 +37,8 @@ Les données de décision autres que les mandats sont déclarées dans un fichie
 - `notifications` : déclare que le SOC (ou, avec `"kind": "client_officer"`, un responsable client) a été prévenu d'une campagne L3 (§12.1). Une demande nomme sa campagne dans `params.campaign`.
 - `resolve` : adresses fixes (hors DNS), utile hors ligne. Sans entrée, le nom est résolu par le DNS du système ; une plage ou un nom non résolu est refusé.
 - `instance_admins` : seuls ces sujets peuvent engager le coupe-circuit d'instance. Vide par défaut : personne ne le peut.
-- Les champs inconnus sont refusés.
+- Les champs inconnus sont refusés, et tout le fichier est vérifié au démarrage : type d'actif connu (`domain`, `website`, `host`, `ip_range` en notation CIDR, `cloud_account`, `repository`), identifiants et organisations bien formés, adresses de `resolve` qui sont de vraies adresses IP, sujets valides (ASCII imprimable, sans espace), `proof_ttl_hours` entre 1 et 720. Une erreur arrête le démarrage.
+- Les fichiers d'état (`world.json`, `signers.json`, `kill.jsonl`, `mandates/`) et le répertoire de données doivent être **privés** : un lien symbolique ou un fichier modifiable par un autre utilisateur local est refusé (`chmod go-w`). Ces fichiers décident du périmètre, des signataires et des arrêts.
 
 ## 2. Lancer
 
@@ -70,7 +71,13 @@ Un mandat est un JSON dont les champs portent les noms du modèle (`ID`, `OrgID`
 ./ghostd mandate list
 ```
 
-Le serveur vérifie la signature, la fenêtre de validité et l'ordre des versions (un mandat modifié après signature est refusé). La tentative et son résultat sont journalisés. Chaque version publiée est conservée dans `DATA/mandates/` et rechargée (et revérifiée) au redémarrage ; un mandat qui ne se vérifie plus n'est pas rechargé.
+Le serveur vérifie la signature, la fenêtre de validité et l'ordre des versions (un mandat modifié après signature est refusé). La tentative et son résultat sont journalisés. Chaque version est **d'abord enregistrée** dans `DATA/mandates/` (un nouveau fichier, jamais un fichier existant remplacé), puis seulement mise en vigueur ; une version refusée est retirée. Une version en vigueur est donc toujours une version qui sera rechargée.
+
+Au redémarrage, toutes les versions sont rechargées dans l'ordre et leurs signatures revérifiées :
+
+- un fichier illisible ou dont le nom ne correspond pas à son contenu **arrête le démarrage** (une version perdue rendrait une version plus ancienne) ;
+- l'expiration n'empêche pas le rechargement : un mandat expiré reste la dernière version, simplement inactive (chaque composant vérifie la fenêtre) ;
+- si une version ne se recharge plus (clé révoquée, signature invalide, version manquante), le mandat est **suspendu** à la dernière version rechargée (`mandate.restore_incomplete` dans le registre) : jamais une version plus ancienne, éventuellement plus large, ne reprend la place d'une plus récente.
 
 ## 4. Moteurs et techniques
 
@@ -145,7 +152,11 @@ Un L3 exige en outre qu'une notification de campagne soit déclarée (`notificat
 ./ghostd kill -scope instance              -as root     # seulement les « instance_admins »
 ```
 
-Le serveur vérifie le droit d'engager (client = rôle `client` dans `approvers`), journalise, puis applique. L'arrêt est inscrit dans `DATA/kill.jsonl` et **rétabli au redémarrage** (`killswitch.restored` dans le registre). Aucune commande ne lève un coupe-circuit : c'est une décision humaine distincte.
+Le serveur vérifie le droit d'engager (client = rôle `client` dans `approvers`), journalise, puis applique. Une demande de coupe-circuit n'attend jamais une autre opération (pas même une vérification en attente derrière un moteur en cours).
+
+L'arrêt est inscrit dans `DATA/kill.jsonl` et **rétabli au redémarrage** (`killswitch.restored` dans le registre). Les arrêts rétablis sont ceux de `kill.jsonl` **et** toutes les entrées `killswitch.engaged` du registre vérifié : supprimer ou tronquer `kill.jsonl` (ou un arrêt brutal entre l'entrée du registre et l'écriture du fichier) ne lève rien ; l'arrêt manquant est rétabli, signalé et réécrit dans le fichier. Une ligne illisible de `kill.jsonl` arrête le démarrage. Un mandat arrêté qui n'a pas pu être rechargé reste arrêté : sa republication est refusée, comme celle de tout mandat arrêté.
+
+Aucune commande ne lève un coupe-circuit : c'est une décision humaine distincte, qui n'existe pas encore en v0 (voir Limites).
 
 ## 8. Lire et vérifier le registre
 
@@ -166,10 +177,28 @@ Aucun secret n'est affiché ni journalisé : seuls des **chemins** de clés appa
 
 ## Limites (v0)
 
-- **Identité déclarée, non authentifiée** : `-as` est pris tel quel. Seul le propriétaire du socket (mode 0600) peut l'utiliser. Une authentification des opérateurs et des approbateurs (FIDO2 / passkey) reste à construire ; d'ici là L4 et L5 sont refusés.
+- **Identité déclarée, non authentifiée** : `-as` est pris tel quel (seule sa forme est vérifiée : ASCII imprimable, sans espace, 256 caractères au plus). Le socket (mode 0600) est la seule barrière : **qui peut utiliser le socket peut agir sous n'importe quel nom** (opérateur, approbateur, signataire client, administrateur d'instance). En pratique, le propriétaire du compte peut donc à lui seul demander, approuver une demande L2/L3 sous deux noms, ou engager un coupe-circuit. La séparation des rôles (§7) n'est réelle qu'avec une authentification des personnes (FIDO2 / passkey), qui reste à construire ; d'ici là **L4 et L5 sont refusés** (aucune approbation ne peut être recueillie sans vérificateur de signature forte), et le serveur le rappelle au démarrage. N'utilisez pas `ghostd` hors d'un poste de développement mono-utilisateur.
 - **Mémoire** : actifs, preuves, opérateurs, approbateurs et approbations vivent en mémoire. Un redémarrage relit `world.json` et les mandats, rétablit les coupe-circuits, mais **oublie les approbations** (il faut les redonner : échec fermé).
 - **Preuves de propriété déclarées** dans `world.json` (développement), pas encore produites par le module `ownership`.
 - **Un seul processus** : le registre est verrouillé ; le serveur est l'unique écrivain. Hors ligne, seuls `mandate sign`, `verify` et `demo` fonctionnent.
 - Les versions antérieures d'un mandat sont conservées sur disque, mais seule la dernière est interrogeable avec `mandate list`.
-- Lever un coupe-circuit exigerait de modifier `kill.jsonl` à la main : l'entrée `killswitch.engaged` reste dans le registre, mais la levée n'y est pas tracée.
+- Un coupe-circuit ne peut pas être levé en v0 : modifier `kill.jsonl` ne suffit plus (le registre le rétablit). Repartir d'un état sans arrêt exige un nouveau répertoire de données (nouveau registre). Une levée tracée, décidée par des personnes authentifiées, reste à construire.
+- Un mandat suspendu au redémarrage (version non rechargée) le reste pour toute la durée du processus ; publier une version suivante exige d'abord que la version manquante puisse être rechargée.
 - `ghostd demo` (ou `ghostd` sans sous-commande) garde l'ancien comportement : cinq demandes de démonstration, puis vérification.
+
+## Revue Opus (D16) : faiblesses corrigées
+
+| Réf. | Gravité | Faiblesse | Correction |
+|---|---|---|---|
+| CTL-R1 | élevée | Une version récente qui ne se rechargeait plus (expirée, fichier abîmé) était ignorée : la version précédente, plus large, revenait en vigueur après un redémarrage (extension de périmètre). | Expiration non bloquante au rechargement ; fichier illisible = démarrage refusé ; sinon suspension à la dernière version rechargée. |
+| CTL-R2 | élevée | L'arrêt d'un mandat non rechargé était abandonné ; republier le mandat le remettait en service. | L'arrêt est conservé ; la republication d'un mandat arrêté est refusée. |
+| CTL-R3 | élevée | Seul `kill.jsonl` portait les arrêts : le supprimer ou le tronquer (ou un arrêt brutal) levait les coupe-circuits en silence. | Union avec les entrées `killswitch.engaged` du registre vérifié, réécriture du fichier. |
+| CTL-R4 | moyenne | Un coupe-circuit pouvait attendre derrière une vérification, elle-même en attente d'un moteur en cours. | Le coupe-circuit ne prend plus le verrou des opérations. |
+| CTL-R5 | moyenne | Un mandat était mis en vigueur avant d'être enregistré : en cas d'échec d'écriture, la nouvelle version (plus étroite) disparaissait au redémarrage. | Enregistrement exclusif d'abord, mise en vigueur ensuite, retrait si refus. |
+| CTL-R6 | moyenne | Fichiers d'état lus quels que soient leurs droits (un autre utilisateur local pouvait élargir le périmètre). | Liens symboliques et fichiers ou répertoire modifiables par d'autres refusés. |
+| CTL-R7 | faible | `world.json` partiellement vérifié (type d'actif, plage, adresses fixes, sujets, durée de preuve débordante). | Vérification complète au démarrage. |
+| CTL-R8 | faible | L'identité déclarée était journalisée telle quelle (caractères de contrôle, longueur). | Forme vérifiée et normalisée pour toutes les opérations. |
+| CTL-R9 | faible | `"params": {}` et l'absence de `params` donnaient deux empreintes : une approbation donnée sur le fichier d'origine ne valait pas pour la demande renvoyée par `submit`. | Paramètres vides normalisés. |
+| CTL-R10 | faible | Une demande sans `level` atteignait le noyau au niveau 0. | Refusée par le serveur. |
+
+Tests : `ghost/internal/ctl/review_test.go` ; fuzzing : `FuzzWorld`, `FuzzDecodeMandate`, `FuzzRequestEcho`, `FuzzKillFile` (`internal/ctl`), `FuzzRequestFile` (`cmd/ghostd`).

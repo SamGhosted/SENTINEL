@@ -47,6 +47,15 @@ type RequestJSON struct {
 	CreatedAt     *time.Time        `json:"created_at,omitempty"`
 }
 
+// Check refuses a request the decoder accepted but the protocol does not: a
+// missing level (JSON leaves it at zero, which is no level).
+func (r RequestJSON) Check() error {
+	if !model.Level(r.Level).Valid() {
+		return errors.New(`level is required: "L1".."L5" (or 1..5)`)
+	}
+	return nil
+}
+
 // Action converts to the core type, filling ID and CreatedAt when absent.
 func (r RequestJSON) Action(now time.Time, newID func() string) model.ActionRequest {
 	id, at := r.ID, now.UTC().Truncate(time.Second)
@@ -73,8 +82,10 @@ func RequestOf(a model.ActionRequest) RequestJSON {
 	}
 }
 
+// cloneMap copies m. An empty map is nil: the request digest encodes the two
+// differently, and the echo (omitempty) would turn one into the other.
 func cloneMap(m map[string]string) map[string]string {
-	if m == nil {
+	if len(m) == 0 {
 		return nil
 	}
 	out := make(map[string]string, len(m))

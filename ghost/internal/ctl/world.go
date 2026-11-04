@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -93,7 +94,36 @@ type WorldApprover struct {
 	Role    string `json:"role"` // "provider" or "client"
 }
 
-// readBounded reads a state file of at most maxStateFile bytes.
+// checkPrivate refuses a state file (or directory) that another local user
+// could have written: a symbolic link, anything but a regular file (or a
+// directory when dir is true), or a mode writable by the group or others.
+// These files decide the scope (world.json), who may sign mandates
+// (signers.json), the mandates and the stops (kill.jsonl).
+func checkPrivate(path string, dir bool) error {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	switch {
+	case fi.Mode()&os.ModeSymlink != 0:
+		return fmt.Errorf("%s: a symbolic link is refused for a state file", path)
+	case dir && !fi.IsDir(), !dir && !fi.Mode().IsRegular():
+		return fmt.Errorf("%s: unexpected file type", path)
+	case runtime.GOOS != "windows" && fi.Mode().Perm()&0o022 != 0:
+		return fmt.Errorf("%s: writable by other users (mode %v); restrict it (chmod go-w)", path, fi.Mode().Perm())
+	}
+	return nil
+}
+
+// readState reads a state file of the data directory after checkPrivate.
+func readState(path string) ([]byte, error) {
+	if err := checkPrivate(path, false); err != nil {
+		return nil, err
+	}
+	return readBounded(path)
+}
+
+// readBounded reads a file of at most maxStateFile bytes.
 func readBounded(path string) ([]byte, error) {
 	f, err := os.Open(path) // #nosec G304 -- operator's data directory
 	if err != nil {
@@ -122,7 +152,7 @@ func strictDecode(b []byte, v any) error {
 // LoadWorld reads path. A missing file is an empty world: nothing is in
 // scope, so every request is refused.
 func LoadWorld(path string) (World, error) {
-	b, err := readBounded(path)
+	b, err := readState(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return World{}, nil
 	}
@@ -136,55 +166,108 @@ func LoadWorld(path string) (World, error) {
 	return w, nil
 }
 
-// Apply fills the decision stores. now stamps the declared proofs.
+// maxProofTTLHours bounds the lifetime of a declared proof (30 days).
+const maxProofTTLHours = 30 * 24
+
+// Apply checks the whole world, then fills the decision stores. now stamps
+// the declared proofs. Anything malformed is refused at load, not discovered
+// at the first request.
 func (w World) Apply(s *policy.MemStore, now time.Time) error {
+	if err := w.check(); err != nil {
+		return err
+	}
 	ttl := time.Duration(w.ProofTTLHours) * time.Hour
 	if w.ProofTTLHours == 0 {
 		ttl = 24 * time.Hour
-	} else if w.ProofTTLHours < 0 {
-		return errors.New("world: proof_ttl_hours must be positive")
+	}
+	for _, a := range w.Assets {
+		s.PutAsset(model.Asset{ID: a.ID, OrgID: a.Org, Kind: a.Kind, Identifier: a.Identifier, Fragile: a.Fragile})
+	}
+	for _, p := range w.Proofs {
+		method := p.Method
+		if method == "" {
+			method = model.ProofDNSTXT
+		}
+		s.PutProof(model.OwnershipProof{AssetID: p.Asset, Method: method, VerifiedAt: now, ExpiresAt: now.Add(ttl), Valid: true})
+	}
+	for _, o := range w.Operators {
+		s.AddOperator(o.Mandate, o.Subject)
+	}
+	for _, a := range w.Approvers {
+		role := policy.ProviderApprover
+		if a.Role == "client" {
+			role = policy.ClientApprover
+		}
+		s.AddApprover(a.Mandate, a.Subject, role)
+	}
+	for _, n := range w.Notifications {
+		kind := policy.NotifySOC
+		if n.Kind == "client_officer" {
+			kind = policy.NotifyClientOfficer
+		}
+		s.RecordNotification(n.Mandate, n.Campaign, kind)
+	}
+	return nil
+}
+
+func validSubject(s string) bool {
+	_, ok := policy.NormalizeSubject(s)
+	return ok
+}
+
+// check validates every entry of the world.
+func (w World) check() error {
+	if w.ProofTTLHours < 0 || w.ProofTTLHours > maxProofTTLHours {
+		return fmt.Errorf("world: proof_ttl_hours must be between 1 and %d", maxProofTTLHours)
 	}
 	known := map[string]bool{}
 	for _, a := range w.Assets {
-		if a.ID == "" || a.Org == "" || a.Identifier == "" || a.Kind == "" {
-			return errors.New("world: an asset needs id, org, kind and identifier")
+		if !ValidID(a.ID) || !ValidID(a.Org) || a.Identifier == "" {
+			return errors.New("world: an asset needs id, org (letters, digits, '.', '_' or '-') and identifier")
 		}
 		if known[a.ID] {
 			return fmt.Errorf("world: duplicate asset %q", a.ID)
 		}
 		known[a.ID] = true
-		s.PutAsset(model.Asset{ID: a.ID, OrgID: a.Org, Kind: a.Kind, Identifier: a.Identifier, Fragile: a.Fragile})
+		n, err := policy.NormalizeTarget(a.Identifier)
+		if err != nil {
+			return fmt.Errorf("world: asset %q: malformed identifier", a.ID)
+		}
+		_, prefixErr := netip.ParsePrefix(n)
+		switch a.Kind {
+		case model.AssetIPRange:
+			if prefixErr != nil {
+				return fmt.Errorf("world: asset %q: an ip_range is a CIDR prefix", a.ID)
+			}
+		case model.AssetDomain, model.AssetWebsite, model.AssetHost:
+			if prefixErr == nil {
+				return fmt.Errorf("world: asset %q: a range must be declared as ip_range", a.ID)
+			}
+		case model.AssetCloud, model.AssetRepository:
+		default:
+			return fmt.Errorf("world: asset %q: unknown kind %q", a.ID, a.Kind)
+		}
 	}
 	for _, p := range w.Proofs {
 		if !known[p.Asset] {
 			return fmt.Errorf("world: proof for unknown asset %q", p.Asset)
 		}
-		method := p.Method
-		switch method {
-		case "":
-			method = model.ProofDNSTXT
-		case model.ProofDNSTXT, model.ProofWellKnown, model.ProofAttested:
+		switch p.Method {
+		case "", model.ProofDNSTXT, model.ProofWellKnown, model.ProofAttested:
 		default:
-			return fmt.Errorf("world: unknown proof method %q", method)
+			return fmt.Errorf("world: unknown proof method %q", p.Method)
 		}
-		s.PutProof(model.OwnershipProof{AssetID: p.Asset, Method: method, VerifiedAt: now, ExpiresAt: now.Add(ttl), Valid: true})
 	}
 	for _, o := range w.Operators {
-		if o.Mandate == "" || o.Subject == "" {
-			return errors.New("world: an operator needs mandate and subject")
+		if o.Mandate == "" || !validSubject(o.Subject) {
+			return errors.New("world: an operator needs a mandate and a valid subject (printable ASCII, no space)")
 		}
-		s.AddOperator(o.Mandate, o.Subject)
 	}
 	for _, a := range w.Approvers {
-		if a.Mandate == "" || a.Subject == "" {
-			return errors.New("world: an approver needs mandate and subject")
+		if a.Mandate == "" || !validSubject(a.Subject) {
+			return errors.New("world: an approver needs a mandate and a valid subject (printable ASCII, no space)")
 		}
-		switch a.Role {
-		case "provider":
-			s.AddApprover(a.Mandate, a.Subject, policy.ProviderApprover)
-		case "client":
-			s.AddApprover(a.Mandate, a.Subject, policy.ClientApprover)
-		default:
+		if a.Role != "provider" && a.Role != "client" {
 			return fmt.Errorf("world: approver role must be provider or client, not %q", a.Role)
 		}
 	}
@@ -192,13 +275,28 @@ func (w World) Apply(s *policy.MemStore, now time.Time) error {
 		if n.Mandate == "" || n.Campaign == "" {
 			return errors.New("world: a notification needs mandate and campaign")
 		}
-		switch n.Kind {
-		case "", "soc":
-			s.RecordNotification(n.Mandate, n.Campaign, policy.NotifySOC)
-		case "client_officer":
-			s.RecordNotification(n.Mandate, n.Campaign, policy.NotifyClientOfficer)
-		default:
+		if n.Kind != "" && n.Kind != "soc" && n.Kind != "client_officer" {
 			return fmt.Errorf("world: unknown notification kind %q", n.Kind)
+		}
+	}
+	for _, a := range w.InstanceAdmins {
+		if !validSubject(a) {
+			return errors.New("world: invalid instance administrator")
+		}
+	}
+	for name, addrs := range w.Resolve {
+		n, err := policy.NormalizeTarget(name)
+		if err != nil || strings.Contains(n, "/") {
+			return fmt.Errorf("world: resolve: malformed name %q", truncate(name))
+		}
+		if len(addrs) == 0 {
+			return fmt.Errorf("world: resolve: no address for %q", n)
+		}
+		for _, a := range addrs {
+			ip, err := netip.ParseAddr(a)
+			if err != nil || ip.Zone() != "" {
+				return fmt.Errorf("world: resolve: %q is not an IP address", truncate(a))
+			}
 		}
 	}
 	return nil
@@ -268,7 +366,7 @@ type SignerStore struct {
 // OpenSigners loads (or starts) the signatory directory at path.
 func OpenSigners(path string) (*SignerStore, error) {
 	s := &SignerStore{path: path}
-	b, err := readBounded(path)
+	b, err := readState(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
 	}
@@ -355,4 +453,42 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// writeFileExclusive writes path only if it does not exist yet: the content is
+// written and synced in a temporary file of the same directory, then linked
+// to path (which fails when path exists), so a saved file is never replaced
+// and a reader never sees a partial one.
+func writeFileExclusive(path string, data []byte, perm os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer func() { _ = os.Remove(tmp) }()
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Chmod(perm); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Link(tmp, path); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("%s is already saved", filepath.Base(path))
+		}
+		return err
+	}
+	return nil
 }
