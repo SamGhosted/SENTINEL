@@ -1,0 +1,16 @@
+// Package modules draws the boundary between the common base of a GHOST
+// instance and its optional modules (decision D21).
+//
+//   - Base (always on): identity, keys, audit ledger, authorization model
+//     (decision point, mandates, approval, kill switch), egress controller,
+//     logging. Lives in internal/app, policy, audit, approval, egress, ...
+//   - Module red (internal/modules/red): the authorized assessment engines
+//     (passive, cbom, discovery) and their registration. Enabled by default.
+//   - Module blue (internal/modules/blue): continuous defense (D18). Not
+//     implemented: only the contract exists, and enabling it is refused
+//     cleanly with ErrNotAvailable.
+//
+// An instance declares its enabled modules (world.json "modules"). A request
+// that belongs to a module that is not enabled, or not available, is refused
+// and journaled (fail closed) by the caller using Registry and Set.
+package modules

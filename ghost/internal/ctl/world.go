@@ -21,6 +21,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/mandate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
 
@@ -59,6 +60,9 @@ type World struct {
 	Resolve        map[string][]string `json:"resolve"`         // fixed addresses, bypassing DNS
 	InstanceAdmins []string            `json:"instance_admins"` // may engage the instance-wide stop
 	ProofTTLHours  int                 `json:"proof_ttl_hours"` // default 24, at most 720
+	// Modules enabled on this instance (D21): "red", "blue". Absent = red
+	// only; an explicit empty list = base only. Unknown names are refused.
+	Modules []string `json:"modules"`
 	// Approval validity set by the instance administrator (D17), in minutes.
 	// Zero keeps the ceiling; values above it are refused at load.
 	ApprovalL3Minutes int `json:"approval_l3_minutes"` // at most 1440 (24 h)
@@ -229,6 +233,9 @@ func validSubject(s string) bool {
 
 // check validates every entry of the world.
 func (w World) check() error {
+	if _, err := modules.Parse(w.Modules); err != nil {
+		return fmt.Errorf("world: %w", err)
+	}
 	if w.ProofTTLHours < 0 || w.ProofTTLHours > maxProofTTLHours {
 		return fmt.Errorf("world: proof_ttl_hours must be between 1 and %d (0 keeps the default)", maxProofTTLHours)
 	}
