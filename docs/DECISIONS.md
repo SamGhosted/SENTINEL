@@ -131,3 +131,14 @@ Pour aller vite et économiser, les sessions de développement en parallèle uti
 7. Durées d'expiration par défaut des approbations et des preuves de propriété.
 8. Modèle de mandat (lettre d'autorisation), à faire valider par un juriste, pays par pays.
 9. Cible de qualification : PASSI (ANSSI) pour l'audit en France, exigences de type SecNumCloud pour l'hébergement des instances.
+10. **Volet défense continue (blue team) dans GHOST** — *piste à trancher, demandée par le porteur de projet.* Aujourd'hui GHOST est un centre d'**évaluation autorisée** (il agit par campagnes et appuie la défense : vérification de la détection, graphe des identités, inventaire cryptographique, remédiation approuvée). Le porteur de projet veut en plus un **vrai volet blue team complet** :
+    - **surveillance continue** (collecte et corrélation de journaux, détection, alerte en temps réel) ;
+    - **réponse à incident** : défendre pendant une attaque, ou au moins **limiter les dégâts** (confinement, isolement d'un système, coupure d'un accès), et investigation.
+
+    Points à trancher avant de l'inscrire au cahier des charges :
+    - c'est un **changement de périmètre majeur** (métier continu et temps réel, catégorie de produit différente de l'évaluation par campagnes) ;
+    - toute **action défensive** qui modifie un système reste soumise au modèle d'autorisation de GHOST (mandat, point de décision, journalisation avant action, approbation humaine selon le niveau, coupe-circuit) — à définir précisément, surtout pour une réponse automatique « en cas d'attaque » ;
+    - articulation avec le centre de sécurité (SOC) du client : GHOST remplace-t-il, complète-t-il, ou copilote-t-il ?
+    - priorité et calendrier : après le noyau et les moteurs d'évaluation, ou en parallèle ?
+
+    Décision attendue : confirmer le périmètre de ce volet, son modèle d'autorisation pour les actions de défense, et sa place dans la feuille de route.

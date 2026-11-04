@@ -382,6 +382,7 @@ Décision : **une instance GHOST par client**.
 - Assistant IA pour les analystes, avec un modèle local à l'instance. Le contenu collecté sur les cibles est traité comme non fiable (risque d'injection de prompt), et l'assistant ne fait que **proposer** des actions, qui repassent par le PDP et l'approbation humaine.
 - Passerelle vers SENTINEL ALERT : une campagne massive visant un logiciel grand public peut donner lieu à une alerte publique, après validation humaine.
 - Liens vers SENTINEL ACADEMY : chaque type de faille renvoie vers la formation qui l'explique.
+- **Volet défense continue (blue team)** : surveillance en temps réel, détection, et réponse pour défendre ou limiter les dégâts pendant une attaque. Piste de périmètre à trancher, voir [décision ouverte n°10](../DECISIONS.md#ghost). Toute action défensive modifiant un système passerait par le modèle d'autorisation de GHOST (mandat, point de décision, journalisation, approbation selon le niveau, coupe-circuit).
 
 ---
 
