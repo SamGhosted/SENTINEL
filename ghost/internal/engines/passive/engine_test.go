@@ -49,7 +49,7 @@ func run(t *testing.T, tech, input string, extra map[string]string) (Report, err
 	}
 	req := model.ActionRequest{ID: "r1", Engine: Name, Technique: tech, Level: model.L1,
 		Targets: []string{"example.org"}, Params: params, CreatedAt: ref}
-	res, err := New().Execute(context.Background(), model.ExecutionToken{RequestID: "r1"}, req)
+	res, err := New().Execute(context.Background(), tokenFor(req), req)
 	if err != nil {
 		return Report{}, err
 	}
@@ -58,6 +58,13 @@ func run(t *testing.T, tech, input string, extra map[string]string) (Report, err
 		t.Fatal(err)
 	}
 	return rep, nil
+}
+
+// tokenFor is the token the decision point would issue for req: bound to
+// its identifier and digest, issued at its creation time.
+func tokenFor(req model.ActionRequest) model.ExecutionToken {
+	return model.ExecutionToken{RequestID: req.ID, RequestDigest: req.Digest(), IssuedAt: req.CreatedAt,
+		ExpiresAt: req.CreatedAt.Add(time.Minute)}
 }
 
 func ids(r Report) []string {
@@ -74,16 +81,8 @@ example.org. MX 10 mail.example.org.
 _dmarc.example.org. TXT "v=DMARC1; p=none"
 example.org. NS ns1.example.org.
 other.example.org. A 192.0.2.1`
+	// The TTL is read as such (master-file form, RFC 1035 §5.1).
 	rep, err := run(t, TechDNS, bad, nil)
-	if err == nil {
-		// "300" is not a type: the record is read as name TYPE=300. It must
-		// not be mistaken for a TXT record.
-		if slices.Contains(ids(rep), "DNS-SPF-PERMISSIVE") {
-			t.Fatal("misparsed record accepted as SPF")
-		}
-	}
-	bad = strings.Replace(bad, " 300", "", 1)
-	rep, err = run(t, TechDNS, bad, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +175,7 @@ func TestDeterministic(t *testing.T) {
 		tc, _ := lookup(TechCert)
 		req := model.ActionRequest{ID: "r", Engine: Name, Technique: TechCert, Level: model.L1, Targets: []string{"example.org"},
 			Params: map[string]string{ParamSubject: "example.org", tc.input: in, ParamSource: "ct-log"}, CreatedAt: ref}
-		res, err := New().Execute(context.Background(), model.ExecutionToken{RequestID: "r"}, req)
+		res, err := New().Execute(context.Background(), tokenFor(req), req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -197,7 +196,6 @@ func TestExecuteRefuses(t *testing.T) {
 			Targets: []string{"example.org"}, CreatedAt: ref,
 			Params: map[string]string{ParamSubject: "example.org", ParamRecords: "example.org TXT x"}}
 	}
-	tok := model.ExecutionToken{RequestID: "r"}
 	for name, mut := range map[string]func(*model.ActionRequest){
 		"L2":           func(r *model.ActionRequest) { r.Level = model.L2 },
 		"L3":           func(r *model.ActionRequest) { r.Level = model.L3 },
@@ -212,7 +210,7 @@ func TestExecuteRefuses(t *testing.T) {
 	} {
 		r := base()
 		mut(&r)
-		if _, err := New().Execute(context.Background(), tok, r); err == nil {
+		if _, err := New().Execute(context.Background(), tokenFor(r), r); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -221,7 +219,7 @@ func TestExecuteRefuses(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := New().Execute(ctx, tok, base()); err == nil {
+	if _, err := New().Execute(ctx, tokenFor(base()), base()); err == nil {
 		t.Error("cancelled context accepted")
 	}
 }

@@ -218,3 +218,45 @@ func TestUnreadableInputFailsClosed(t *testing.T) {
 		t.Fatal("failure not journaled")
 	}
 }
+
+// Opus review, PAS-01 end to end: a malformed input carrying a credential
+// makes the engine fail, and its error is journaled (execution.failed). The
+// credential must not be in the ledger.
+func TestFailedAnalysisDoesNotJournalInput(t *testing.T) {
+	a, _ := setup(t)
+	in := "HTTP/1.1 200 OK\nAuthorization: Bearer\n " + secretMarker + "\nCookie " + secretMarker + "\n"
+	reqs := plan(t, "example.org", []string{"example.org"}, map[string]string{passive.ParamHeaders: in})
+	if _, err := a.Submit(context.Background(), reqs[0]); err == nil {
+		t.Fatal("malformed headers produced a report")
+	}
+	es := entries(t, a)
+	if !slices.Contains(kinds(es, reqs[0].ID), "execution.failed") {
+		t.Fatal("failure not journaled")
+	}
+	for _, e := range es {
+		for k, v := range e.Event.Data {
+			if strings.Contains(v, secretMarker) || strings.Contains(k, secretMarker) {
+				t.Fatalf("input data reached the ledger (%s: %s)", e.Event.Kind, k)
+			}
+		}
+	}
+}
+
+// Opus review, PAS-05 end to end: a request back-dated by the caller passes
+// the decision point (which does not judge CreatedAt) but the engine refuses
+// to analyse at a reference time far from its token.
+func TestBackdatedRequestFailsClosed(t *testing.T) {
+	a, n := setup(t)
+	req := plan(t, "example.org", []string{"example.org"}, map[string]string{passive.ParamRecords: "example.org TXT x"})[0]
+	req.ID = "backdated"
+	req.CreatedAt = req.CreatedAt.AddDate(-1, 0, 0)
+	if _, err := a.Submit(context.Background(), req); err == nil {
+		t.Fatal("back-dated request analysed")
+	}
+	if n.Load() != 1 {
+		t.Fatalf("Execute reached %d times", n.Load())
+	}
+	if ks := kinds(entries(t, a), "backdated"); !slices.Contains(ks, "execution.failed") || slices.Contains(ks, "execution.finish") {
+		t.Fatalf("journal: %v", ks)
+	}
+}

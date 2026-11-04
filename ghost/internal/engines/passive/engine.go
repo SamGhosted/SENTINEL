@@ -30,6 +30,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
@@ -58,6 +59,13 @@ const (
 	// maxInput bounds each input: the engine parses untrusted text.
 	maxInput = 64 << 10
 	maxLines = 2000
+
+	// The reference time of the analysis is the request's CreatedAt, which
+	// the caller sets. It must lie at most maxRequestAge before the token
+	// issuance and no later than clockSkew after it: a back-dated request
+	// would otherwise make an expired certificate look valid.
+	maxRequestAge = 24 * time.Hour
+	clockSkew     = 5 * time.Minute
 )
 
 // technique ties a technique to its input parameter and analyser.
@@ -179,7 +187,10 @@ func (*Engine) Execute(ctx context.Context, tok model.ExecutionToken, req model.
 	if req.Level != model.L1 {
 		return orchestrator.Result{}, fmt.Errorf("passive: %s is above L1; this engine only performs L1", req.Level)
 	}
-	if tok.RequestID != req.ID {
+	// The token must be bound to this exact request, digest included: the
+	// parameters analysed are those the decision point saw.
+	digest, err := req.CheckedDigest()
+	if err != nil || tok.RequestID != req.ID || tok.RequestDigest != digest {
 		return orchestrator.Result{}, errors.New("passive: token does not belong to the request")
 	}
 	t, ok := lookup(req.Technique)
@@ -197,10 +208,13 @@ func (*Engine) Execute(ctx context.Context, tok model.ExecutionToken, req model.
 	if !ok || len(data) == 0 || len(data) > maxInput {
 		return orchestrator.Result{}, fmt.Errorf("passive: %s is missing or larger than %d bytes", t.input, maxInput)
 	}
-	if req.CreatedAt.IsZero() {
+	if req.CreatedAt.IsZero() || tok.IssuedAt.IsZero() {
 		return orchestrator.Result{}, errors.New("passive: request has no reference time")
 	}
 	ref := req.CreatedAt.UTC()
+	if ref.Before(tok.IssuedAt.Add(-maxRequestAge)) || ref.After(tok.IssuedAt.Add(clockSkew)) {
+		return orchestrator.Result{}, fmt.Errorf("passive: request time is not within %v before its token", maxRequestAge)
+	}
 
 	findings, obs, err := t.analyse(subject, []byte(data), ref)
 	if err != nil {
@@ -243,7 +257,8 @@ func targetsInclude(targets []string, subject string) bool {
 // an address or range would widen what one analysis can claim.
 func normSubject(s string) (string, error) {
 	n, err := policy.NormalizeTarget(s)
-	if err != nil || strings.ContainsAny(n, "/:") || !strings.Contains(n, ".") || isDigitsAndDots(n) {
+	if err != nil || strings.Trim(n, "abcdefghijklmnopqrstuvwxyz0123456789.-_") != "" ||
+		!strings.Contains(n, ".") || isDigitsAndDots(n) {
 		return "", errors.New("passive: subject must be a hostname")
 	}
 	return strings.TrimSuffix(n, "."), nil
@@ -258,9 +273,16 @@ func isDigitsAndDots(s string) bool {
 	return true
 }
 
+// truncate bounds free text copied into a report, cutting on a rune
+// boundary so that the result stays valid UTF-8.
 func truncate(s string) string {
-	if len(s) > 200 {
-		return s[:200] + "…"
+	const max = 200
+	if len(s) <= max {
+		return s
 	}
-	return s
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
 }
