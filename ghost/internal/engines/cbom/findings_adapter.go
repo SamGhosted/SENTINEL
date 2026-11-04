@@ -1,0 +1,80 @@
+package cbom
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
+)
+
+const maxEvidence = 16 << 20
+
+// daysSuffix is the countdown some expiry findings end with: it changes every
+// day while the weakness stays the same, so it is not part of the identity.
+var daysSuffix = regexp.MustCompile(` \(-?\d+ days\)$`)
+
+// Findings is the adapter to the common representation (§13). It reads the
+// report this engine produced (Result.Evidence) and leaves it untouched.
+// Everything the engine observed directly (handshakes, certificates) is
+// confirmed; "TLS 1.3 not supported" rests on one failed handshake and is
+// probable.
+func Findings(evidence []byte) (finding.Batch, error) {
+	if len(evidence) == 0 || len(evidence) > maxEvidence {
+		return finding.Batch{}, errors.New("cbom: evidence is empty or too large")
+	}
+	var rep struct {
+		Format      string    `json:"format"`
+		GeneratedAt string    `json:"generated_at"`
+		Level       string    `json:"level"`
+		Findings    []Finding `json:"findings"`
+		Endpoints   []struct {
+			NotInventoried string `json:"not_inventoried"`
+		} `json:"endpoints"`
+	}
+	// Other fields of the report are skipped: only these are needed.
+	if err := json.NewDecoder(bytes.NewReader(evidence)).Decode(&rep); err != nil {
+		return finding.Batch{}, fmt.Errorf("cbom: not a cbom report: %w", err)
+	}
+	if rep.Format != ReportFormat {
+		return finding.Batch{}, errors.New("cbom: not a cbom report")
+	}
+	// The level tells the technique: L1 is the published-chain analysis.
+	technique := TechniqueActive
+	if rep.Level == model.L1.String() {
+		technique = TechniquePublished
+	}
+	complete := true
+	for _, ep := range rep.Endpoints {
+		if ep.NotInventoried != "" {
+			complete = false
+		}
+	}
+	sum := sha256.Sum256(evidence)
+	repSHA := hex.EncodeToString(sum[:])
+	out := make([]finding.Finding, 0, len(rep.Findings))
+	for i, f := range rep.Findings {
+		conf := finding.Confirmed
+		if f.ID == "CBOM-TLS-NO13" {
+			conf = finding.Probable
+		}
+		fd, err := finding.New(finding.Draft{
+			Engine: Name, Technique: technique, Target: f.Endpoint, Rule: f.ID, Title: f.Title,
+			Severity: finding.Severity(f.Severity), Confidence: conf,
+			Key:        daysSuffix.ReplaceAllString(f.Evidence, ""),
+			EvidenceOf: finding.Evidence{Ref: finding.Ref(repSHA, fmt.Sprintf("/findings/%d", i)), SHA256: finding.Digest(f.Evidence)},
+			ObservedAt: rep.GeneratedAt,
+		})
+		if err != nil {
+			return finding.Batch{}, err
+		}
+		out = append(out, fd)
+	}
+	finding.Sort(out)
+	return finding.Batch{Findings: out, Complete: complete}, nil
+}

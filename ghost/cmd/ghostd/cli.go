@@ -33,6 +33,9 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd mandate list
   ghostd engines
   ghostd submit   -in REQUEST.json|- -as NAME       exit 0 executed, 10 denied, 11 awaiting approval
+  ghostd findings get    -in REQUEST.json|- -as NAME [-format json|sarif] [-out FILE]
+  ghostd findings export -in FINDINGS.json [-format sarif|json] [-out FILE]   offline
+  ghostd findings diff   -before A.json -after B.json                         offline re-test comparison
   ghostd approval present|status|approve|refuse|revoke -in REQUEST.json -as NAME [-reason TEXT]
   ghostd kill     -scope mandate|organisation|instance [-id ID] -as NAME
   ghostd checkpoint [-anchors FILE]
@@ -44,7 +47,7 @@ except sign, demo and serve's own use, -sock FILE (default DIR/ghostd.sock).
 `
 
 var subcommands = map[string]bool{
-	"serve": true, "mandate": true, "engines": true, "submit": true, "approval": true,
+	"serve": true, "mandate": true, "engines": true, "submit": true, "approval": true, "findings": true,
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true,
 }
 
@@ -67,6 +70,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return simpleCall(ctx, "engines", ctl.OpEngines, rest, stdout, stderr)
 	case "submit":
 		return cmdSubmit(ctx, rest, stdin, stdout, stderr)
+	case "findings":
+		return cmdFindings(ctx, rest, stdin, stdout, stderr)
 	case "approval":
 		return cmdApproval(ctx, rest, stdin, stdout, stderr)
 	case "kill":
