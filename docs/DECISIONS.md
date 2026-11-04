@@ -133,6 +133,18 @@ GHOST est organisé en **deux modules distincts** :
 
 Une entreprise cliente peut souscrire **au module red team seul, au module blue team seul, ou aux deux**. L'accès à chaque module est donc une propriété de l'abonnement/licence de l'instance, et l'architecture doit permettre d'activer l'un sans l'autre. Les deux partagent les fondations communes de l'instance (identité, clés, registre d'audit, modèle d'autorisation, journalisation), mais leurs capacités sont séparées et activables indépendamment. Conséquence : prévoir dès maintenant un **découpage net** entre le socle commun et chaque module, et un contrôle d'accès par module.
 
+### D22 – Méthode de développement économe en tokens
+*4 novembre 2026 – Décidé*
+
+Remplace l'organisation précédente (une session cloud par chantier, plus une revue chacune), trop coûteuse. Nouvelle méthode :
+
+1. **Regrouper** : étudier l'ensemble des tâches à faire, en traiter **une partie en local** dans la session de coordination, et **confier le reste à UNE seule session cloud** (qui travaille plusieurs heures et ne renvoie **qu'un seul retour**), au lieu d'ouvrir plusieurs sessions en parallèle.
+2. **Une seule revue** : réunir le travail local et le travail cloud, puis **une seule revue Opus 5.5** vérifie l'ensemble — la qualité ne baisse pas : la revue vérifie à fond, corrige et **ajoute** ce qui manque (D16 reste valable), avec les outils (go vet, go test -race, staticcheck, gosec, govulncheck, fuzzing). Fusion seulement si revue favorable et tests verts.
+3. **Par petits bouts** : avancer par tranches, s'arrêter, et reprendre **sur demande du porteur de projet** ; pas de travail en continu.
+4. **Sobriété de coordination** : peu de contrôles programmés, messages d'une ligne, pas de bilans non demandés.
+
+Objectif : faire durer le budget hebdomadaire (réinitialisation le mercredi) sans bâcler le travail.
+
 ---
 
 ## Propositions en attente de validation
