@@ -439,3 +439,16 @@ func TestSchedulerRun(t *testing.T) {
 }
 
 var _ Resolver = (*net.Resolver)(nil)
+
+func TestCheckValidityAndCeiling(t *testing.T) {
+	if CheckValidity(0) != nil || CheckValidity(MaxValidity) != nil {
+		t.Error("valid value refused")
+	}
+	if CheckValidity(MaxValidity+1) == nil || CheckValidity(-1) == nil {
+		t.Error("out-of-bounds value accepted")
+	}
+	p := succeeded(model.Asset{ID: "a"}, model.ProofDNSTXT, "t", time.Unix(0, 0), 10*MaxValidity)
+	if p.ExpiresAt.Sub(p.VerifiedAt) != MaxValidity {
+		t.Error("ceiling not applied")
+	}
+}

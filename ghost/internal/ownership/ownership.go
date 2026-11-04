@@ -19,6 +19,9 @@ const (
 	// DefaultValidity is how long a successful verification stays valid when a
 	// verifier has no explicit Validity.
 	DefaultValidity = 24 * time.Hour
+	// MaxValidity is the ceiling an administrator-configured validity can
+	// never exceed (D17); same value as policy.MaxProofTTL.
+	MaxValidity = 720 * time.Hour
 
 	tokenBytes = 32
 
@@ -75,6 +78,16 @@ func matchToken(value, token string) bool {
 	return subtle.ConstantTimeCompare([]byte(v), []byte(token)) == 1
 }
 
+// CheckValidity refuses a configured proof validity outside [0, MaxValidity]
+// (zero means DefaultValidity). Call it where the administrator's value is
+// loaded; succeeded additionally caps as a last defense.
+func CheckValidity(d time.Duration) error {
+	if d < 0 || d > MaxValidity {
+		return fmt.Errorf("ownership: proof validity %v outside [0, %v]", d, MaxValidity)
+	}
+	return nil
+}
+
 func failed(asset model.Asset, method model.ProofMethod, token string, err error) (model.OwnershipProof, error) {
 	return model.OwnershipProof{AssetID: asset.ID, Method: method, ExpectedValue: token}, err
 }
@@ -82,6 +95,9 @@ func failed(asset model.Asset, method model.ProofMethod, token string, err error
 func succeeded(asset model.Asset, method model.ProofMethod, token string, now time.Time, validity time.Duration) model.OwnershipProof {
 	if validity <= 0 {
 		validity = DefaultValidity
+	}
+	if validity > MaxValidity {
+		validity = MaxValidity
 	}
 	now = now.UTC()
 	return model.OwnershipProof{

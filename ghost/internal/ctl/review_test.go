@@ -545,3 +545,34 @@ func TestReviewRequestNormalization(t *testing.T) {
 		t.Fatal("submit without level accepted")
 	}
 }
+
+func TestWorldDurationsBounds(t *testing.T) {
+	bad := []string{
+		`{"approval_l3_minutes": 1441}`, `{"approval_l4_minutes": 1441}`, `{"approval_l5_minutes": 241}`,
+		`{"approval_l5_minutes": -1}`, `{"approval_l3_minutes": 9000000000000000}`, `{"proof_ttl_hours": 721}`,
+	}
+	for _, body := range bad {
+		var w World
+		if err := strictDecode([]byte(body), &w); err != nil {
+			t.Fatal(err)
+		}
+		if w.Apply(newStore(), time.Now()) == nil {
+			t.Errorf("accepted %s", body)
+		}
+	}
+	var w World
+	if err := strictDecode([]byte(`{"approval_l3_minutes": 60, "approval_l5_minutes": 240, "proof_ttl_hours": 720}`), &w); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Apply(newStore(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	d := w.Durations()
+	if d.ApprovalAge(model.L3) != time.Hour || d.ApprovalAge(model.L4) != 24*time.Hour || d.ApprovalAge(model.L5) != 4*time.Hour || d.Proof() != 720*time.Hour {
+		t.Errorf("durations = %+v", d)
+	}
+	var def World
+	if d := def.Durations(); d.ApprovalAge(model.L3) != 24*time.Hour || d.Proof() != 24*time.Hour {
+		t.Error("default changed")
+	}
+}

@@ -52,6 +52,7 @@ type Config struct {
 	Ledger        audit.Ledger
 	SigningKey    ed25519.PrivateKey
 	TokenTTL      time.Duration // default DefaultTokenTTL, at most MaxTokenTTL
+	Durations     Durations     // administrator's expiry durations (D17); zero value = ceilings
 }
 
 // Engine is the single decision point. It holds no state of its own: token
@@ -74,6 +75,9 @@ func New(cfg Config) (*Engine, error) {
 		return nil, errors.New("policy: invalid Ed25519 signing key")
 	case cfg.TokenTTL > MaxTokenTTL:
 		return nil, fmt.Errorf("policy: token TTL above %v", MaxTokenTTL)
+	}
+	if err := cfg.Durations.Validate(); err != nil {
+		return nil, err
 	}
 	if cfg.TokenTTL <= 0 {
 		cfg.TokenTTL = DefaultTokenTTL
@@ -436,7 +440,7 @@ func (e *Engine) gather(ctx context.Context, req model.ActionRequest, ev *evalua
 		if err != nil {
 			return "store_error: ownership proofs unavailable", err
 		}
-		sa.proofUntil = bestProof(proofs, a.ID, now)
+		sa.proofUntil = bestProof(proofs, a.ID, now, e.cfg.Durations.ProofAge())
 		ev.scope = append(ev.scope, sa)
 	}
 
@@ -533,13 +537,23 @@ func (e *Engine) candidate(req model.ActionRequest, m model.Mandate, ident, reas
 	return Candidate{OrgID: m.OrgID, MandateID: m.ID, RequestID: req.ID, Identifier: ident, Reason: reason, At: at}
 }
 
-// bestProof returns the latest expiry among the proofs of assetID valid at
-// now, or zero if there is none.
-func bestProof(proofs []model.OwnershipProof, assetID string, now time.Time) time.Time {
+// bestProof returns the latest effective expiry among the proofs of assetID
+// valid at now, or zero if there is none. A proof's effective expiry is its
+// own, cut at maxAge after its verification (D17: the administrator's proof
+// duration, never above MaxProofTTL, holds whatever the stored proof says);
+// a proof verified after now is not evidence yet.
+func bestProof(proofs []model.OwnershipProof, assetID string, now time.Time, maxAge time.Duration) time.Time {
 	var best time.Time
 	for _, p := range proofs {
-		if p.AssetID == assetID && p.ValidAt(now) && p.ExpiresAt.After(best) {
-			best = p.ExpiresAt
+		if p.AssetID != assetID || !p.ValidAt(now) || p.VerifiedAt.After(now) {
+			continue
+		}
+		until := p.ExpiresAt
+		if limit := p.VerifiedAt.Add(maxAge); limit.Before(until) {
+			until = limit
+		}
+		if now.Before(until) && until.After(best) {
+			best = until
 		}
 	}
 	return best
@@ -568,13 +582,6 @@ func campaignID(req model.ActionRequest) string {
 	return req.ID
 }
 
-func maxApprovalAge(l model.Level) time.Duration {
-	if l >= model.L5 {
-		return MaxApprovalAgeL5
-	}
-	return MaxApprovalAgeL3L4
-}
-
 // countApprovals counts distinct approvers whose approval is bound to this
 // request digest, given in the past and less than the maximum age ago, not
 // expired, not revoked, not given by the requester, and who are registered
@@ -587,7 +594,7 @@ func (e *Engine) countApprovals(ctx context.Context, list []model.Approval, req 
 		who, ok := normalizeSubject(a.Approver)
 		if !ok || who == ev.requester || a.RequestDigest != digest || a.Revoked ||
 			a.ApprovedAt.IsZero() || a.ApprovedAt.After(now) || !now.Before(a.ExpiresAt) ||
-			now.Sub(a.ApprovedAt) >= maxApprovalAge(req.Level) {
+			now.Sub(a.ApprovedAt) >= e.cfg.Durations.ApprovalAge(req.Level) {
 			continue
 		}
 		if _, done := roles[who]; done {

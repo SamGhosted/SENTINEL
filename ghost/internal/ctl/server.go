@@ -155,7 +155,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	a, err := app.New(app.Config{
 		DataDir: cfg.DataDir, KeyPath: cfg.KeyPath, Stores: stores, MandateKeys: keys,
 		Engines:        []app.EngineFactory{capture(passive.Factory), capture(cbom.Factory(cbom.Config{})), capture(discovery.Factory(discovery.Config{}))},
-		InstanceAdmins: world.InstanceAdmins, Resolver: newResolver(world.Resolve), Clock: clock,
+		InstanceAdmins: world.InstanceAdmins, Durations: world.Durations(), Resolver: newResolver(world.Resolve), Clock: clock,
 	})
 	if err != nil {
 		return nil, err

@@ -338,15 +338,20 @@ func TestExpiry(t *testing.T) {
 		{model.L3, 0, 24 * time.Hour, false},
 		{model.L5, 0, 3 * time.Hour, true},
 		{model.L5, 0, 4 * time.Hour, false},
-		{model.L5, time.Hour, 61 * time.Minute, false},   // configured shorter
-		{model.L5, 10 * time.Hour, 5 * time.Hour, false}, // configured longer: capped
+		{model.L5, time.Hour, 61 * time.Minute, false}, // configured shorter
 	}
 	for _, tc := range tests {
 		f := newFx(t)
 		if tc.ttl > 0 {
 			cfg := f.svc.cfg
-			cfg.TTL = map[model.Level]time.Duration{tc.level: tc.ttl}
-			f.svc, _ = New(cfg)
+			cfg.Durations = policy.Durations{ApprovalL3: tc.ttl}
+			if tc.level == model.L5 {
+				cfg.Durations = policy.Durations{ApprovalL5: tc.ttl}
+			}
+			var err error
+			if f.svc, err = New(cfg); err != nil {
+				t.Fatal(err)
+			}
 		}
 		r := req(tc.level)
 		who := "bob"
@@ -585,5 +590,16 @@ func TestConcurrentDuplicates(t *testing.T) {
 	wg.Wait()
 	if ok != 1 || f.status(r).Granted != 1 {
 		t.Fatalf("%d concurrent approvals succeeded", ok)
+	}
+}
+
+func TestDurationsOutOfBoundsRefused(t *testing.T) {
+	f := newFx(t)
+	cfg := f.svc.cfg
+	for _, d := range []policy.Durations{{ApprovalL5: 5 * time.Hour}, {ApprovalL3: 25 * time.Hour}, {ApprovalL4: -time.Minute}} {
+		cfg.Durations = d
+		if _, err := New(cfg); err == nil {
+			t.Errorf("%+v accepted", d)
+		}
 	}
 }

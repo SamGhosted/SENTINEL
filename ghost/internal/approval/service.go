@@ -70,9 +70,10 @@ type Config struct {
 	Verifier  SignatureVerifier // use AcceptUnsigned explicitly for development
 	Clock     policy.Clock
 	Ledger    audit.Ledger
-	// TTL optionally shortens the approval lifetime per level. It is capped
-	// at the maximum age the decision point accepts.
-	TTL map[model.Level]time.Duration
+	// Durations are the administrator's expiry durations (D17); the zero
+	// value means the ceilings. Use the same value as the decision point.
+	// Validated by New (out of bounds is refused, not clamped).
+	Durations policy.Durations
 }
 
 // Service is the approval service and kill switch. Approval mutations are
@@ -90,6 +91,9 @@ func New(cfg Config) (*Service, error) {
 		cfg.Suspender == nil || cfg.Authority == nil || cfg.Execution == nil || cfg.Verifier == nil ||
 		cfg.Clock == nil || cfg.Ledger == nil {
 		return nil, errors.New("approval: every dependency is required")
+	}
+	if err := cfg.Durations.Validate(); err != nil {
+		return nil, err
 	}
 	return &Service{cfg: cfg}, nil
 }
@@ -109,21 +113,10 @@ func Required(l model.Level) (total, client int, ok bool) {
 	return 0, 0, false
 }
 
-// maxAge is the oldest approval the decision point accepts for level l.
-func maxAge(l model.Level) time.Duration {
-	if l >= model.L5 {
-		return policy.MaxApprovalAgeL5
-	}
-	return policy.MaxApprovalAgeL3L4
-}
-
-// lifetime is how long an approval for level l stays valid.
+// lifetime is how long an approval for level l stays valid; it is also the
+// oldest age the decision point accepts.
 func (s *Service) lifetime(l model.Level) time.Duration {
-	limit := maxAge(l)
-	if d, ok := s.cfg.TTL[l]; ok && d > 0 && d < limit {
-		return d
-	}
-	return limit
+	return s.cfg.Durations.ApprovalAge(l)
 }
 
 // Status is the approval state of a request. Satisfied means the request has
@@ -351,7 +344,7 @@ func (s *Service) Status(ctx context.Context, req model.ActionRequest) (Status, 
 	for _, a := range list {
 		who, ok := policy.NormalizeSubject(a.Approver)
 		if !ok || who == requester || seen[who] || !live(a, now) || a.RequestDigest != digest ||
-			now.Sub(a.ApprovedAt) >= maxAge(req.Level) {
+			now.Sub(a.ApprovedAt) >= s.lifetime(req.Level) {
 			continue
 		}
 		role, err := s.cfg.Approvers.Role(ctx, m.ID, who)
