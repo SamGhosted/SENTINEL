@@ -41,7 +41,8 @@ func (k itKeys) SignerKey(_ context.Context, org, id string) (mandate.SignerKey,
 // itEngine opens an egress session with its token and then runs after.
 type itEngine struct {
 	eg       *egress.Controller
-	executed atomic.Int64
+	executed atomic.Int64 // Execute calls, counted before the session opens
+	sessions atomic.Int64 // egress sessions actually opened by Execute
 	opened   chan *egress.Session
 	after    func(ctx context.Context, s *egress.Session) (orchestrator.Result, error)
 }
@@ -60,6 +61,7 @@ func (e *itEngine) Execute(ctx context.Context, tok model.ExecutionToken, _ mode
 	if err != nil {
 		return orchestrator.Result{}, err
 	}
+	e.sessions.Add(1)
 	e.opened <- s
 	if e.after == nil {
 		_ = itDial(s)
@@ -98,7 +100,7 @@ func (e *itEnv) signed(m model.Mandate) model.Mandate {
 	return m
 }
 
-func newITEnv(t *testing.T) *itEnv {
+func newITEnv(t *testing.T, opts ...func(*Config)) *itEnv {
 	t.Helper()
 	now := time.Now().UTC()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader) // throwaway test key
@@ -120,7 +122,7 @@ func newITEnv(t *testing.T) *itEnv {
 	env := &itEnv{t: t, priv: priv, keys: &gatedKeys{keys: keys}}
 	env.eng = &itEngine{opened: make(chan *egress.Session, 4)}
 	dir := t.TempDir()
-	a, err := New(Config{
+	cfg := Config{
 		DataDir: dir, KeyPath: filepath.Join(dir, "k", "dev.key"), Stores: st, MandateKeys: env.keys,
 		Dialer:         net.Dialer{Timeout: 200 * time.Millisecond},
 		InstanceAdmins: []string{"erin"},
@@ -128,7 +130,11 @@ func newITEnv(t *testing.T) *itEnv {
 			env.eng.eg = eg
 			return env.eng
 		}},
-	})
+	}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	a, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,18 +307,20 @@ func TestKillSwitchStopsRunningExecution(t *testing.T) {
 				_, err := env.a.Submit(context.Background(), itRequest("r-kill", model.L2))
 				done <- err
 			}()
-			// Execute has opened its session once it counts as executed.
-			waitFor(t, func() bool { return env.eng.executed.Load() == 1 })
+			// Wait for the session itself, not just the Execute call: under
+			// load the kill switch could otherwise land between the call
+			// and Open, Open is (rightly) refused, and the engine never runs.
+			waitFor(t, func() bool { return env.eng.sessions.Load() == 1 })
 			if err := c.do(env, c.who); err != nil {
 				t.Fatal(err)
 			}
 			engaged := time.Now()
 			time.Sleep(time.Second)
 			close(release)
-			if err := <-result; !errors.Is(err, egress.ErrDenied) && !errors.Is(err, egress.ErrSessionEnded) {
+			if err := recvErr(t, result); !errors.Is(err, egress.ErrDenied) && !errors.Is(err, egress.ErrSessionEnded) {
 				t.Fatalf("egress let the engine through after the kill switch: %v", err)
 			}
-			if err := <-done; !errors.Is(err, orchestrator.ErrInterrupted) {
+			if err := recvErr(t, done); !errors.Is(err, orchestrator.ErrInterrupted) {
 				t.Fatalf("execution not interrupted: %v", err)
 			}
 			for _, e := range env.entries() {
@@ -321,6 +329,19 @@ func TestKillSwitchStopsRunningExecution(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// recvErr fails the test instead of hanging the whole run when nothing
+// arrives.
+func recvErr(t *testing.T, c <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-c:
+		return err
+	case <-time.After(30 * time.Second):
+		t.Fatal("timed out waiting for a result")
+		return nil
 	}
 }
 

@@ -440,7 +440,7 @@ func (e *Engine) gather(ctx context.Context, req model.ActionRequest, ev *evalua
 		if err != nil {
 			return "store_error: ownership proofs unavailable", err
 		}
-		sa.proofUntil = bestProof(proofs, a.ID, now)
+		sa.proofUntil = bestProof(proofs, a.ID, now, e.cfg.Durations.ProofAge())
 		ev.scope = append(ev.scope, sa)
 	}
 
@@ -537,13 +537,23 @@ func (e *Engine) candidate(req model.ActionRequest, m model.Mandate, ident, reas
 	return Candidate{OrgID: m.OrgID, MandateID: m.ID, RequestID: req.ID, Identifier: ident, Reason: reason, At: at}
 }
 
-// bestProof returns the latest expiry among the proofs of assetID valid at
-// now, or zero if there is none.
-func bestProof(proofs []model.OwnershipProof, assetID string, now time.Time) time.Time {
+// bestProof returns the latest effective expiry among the proofs of assetID
+// valid at now, or zero if there is none. A proof's effective expiry is its
+// own, cut at maxAge after its verification (D17: the administrator's proof
+// duration, never above MaxProofTTL, holds whatever the stored proof says);
+// a proof verified after now is not evidence yet.
+func bestProof(proofs []model.OwnershipProof, assetID string, now time.Time, maxAge time.Duration) time.Time {
 	var best time.Time
 	for _, p := range proofs {
-		if p.AssetID == assetID && p.ValidAt(now) && p.ExpiresAt.After(best) {
-			best = p.ExpiresAt
+		if p.AssetID != assetID || !p.ValidAt(now) || p.VerifiedAt.After(now) {
+			continue
+		}
+		until := p.ExpiresAt
+		if limit := p.VerifiedAt.Add(maxAge); limit.Before(until) {
+			until = limit
+		}
+		if now.Before(until) && until.After(best) {
+			best = until
 		}
 	}
 	return best

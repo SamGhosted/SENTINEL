@@ -49,7 +49,7 @@ func (d Durations) Validate() error {
 
 // ApprovalAge is the oldest approval accepted for level l: the configured
 // value, else the ceiling. It never exceeds the ceiling, even for an
-// unvalidated Durations (fail closed).
+// unvalidated Durations, and a negative value gives zero (fail closed).
 func (d Durations) ApprovalAge(l model.Level) time.Duration {
 	limit, v := MaxApprovalAgeL3L4, d.ApprovalL3
 	switch {
@@ -58,7 +58,10 @@ func (d Durations) ApprovalAge(l model.Level) time.Duration {
 	case l == model.L4:
 		v = d.ApprovalL4
 	}
-	if v > 0 && v < limit {
+	switch {
+	case v < 0:
+		return 0 // unvalidated nonsense: accept no approval at all
+	case v > 0 && v < limit:
 		return v
 	}
 	return limit
@@ -71,6 +74,20 @@ func (d Durations) Proof() time.Duration {
 	case d.ProofTTL <= 0:
 		return DefaultProofTTL
 	case d.ProofTTL > MaxProofTTL:
+		return MaxProofTTL
+	}
+	return d.ProofTTL
+}
+
+// ProofAge is the oldest proof of ownership the decision point accepts,
+// whatever expiry the proof carries: the configured value, else MaxProofTTL.
+// It never exceeds the ceiling, and an unvalidated negative value gives zero
+// (no proof accepted), not the ceiling.
+func (d Durations) ProofAge() time.Duration {
+	switch {
+	case d.ProofTTL < 0:
+		return 0
+	case d.ProofTTL == 0 || d.ProofTTL > MaxProofTTL:
 		return MaxProofTTL
 	}
 	return d.ProofTTL

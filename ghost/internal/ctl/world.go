@@ -230,7 +230,7 @@ func validSubject(s string) bool {
 // check validates every entry of the world.
 func (w World) check() error {
 	if w.ProofTTLHours < 0 || w.ProofTTLHours > maxProofTTLHours {
-		return fmt.Errorf("world: proof_ttl_hours must be between 1 and %d", maxProofTTLHours)
+		return fmt.Errorf("world: proof_ttl_hours must be between 1 and %d (0 keeps the default)", maxProofTTLHours)
 	}
 	// Check the raw integers first: converting an absurd value to a Duration
 	// could overflow into the valid range.
