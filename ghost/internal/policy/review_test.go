@@ -607,3 +607,56 @@ func TestUnencodableRequestRefused(t *testing.T) {
 		t.Fatal("token issued")
 	}
 }
+
+func TestDurationsValidate(t *testing.T) {
+	ok := []Durations{{}, {ApprovalL3: time.Minute}, {ApprovalL3: 24 * time.Hour, ApprovalL4: 24 * time.Hour, ApprovalL5: 4 * time.Hour, ProofTTL: MaxProofTTL}}
+	for _, d := range ok {
+		if err := d.Validate(); err != nil {
+			t.Errorf("%+v refused: %v", d, err)
+		}
+	}
+	bad := []Durations{{ApprovalL3: 24*time.Hour + 1}, {ApprovalL4: 25 * time.Hour}, {ApprovalL5: 4*time.Hour + 1},
+		{ProofTTL: MaxProofTTL + 1}, {ApprovalL5: -1}, {ProofTTL: -time.Hour}}
+	for _, d := range bad {
+		if d.Validate() == nil {
+			t.Errorf("%+v accepted", d)
+		}
+	}
+	// Defaults are the former hard-coded values.
+	var z Durations
+	if z.ApprovalAge(model.L3) != 24*time.Hour || z.ApprovalAge(model.L4) != 24*time.Hour ||
+		z.ApprovalAge(model.L5) != 4*time.Hour || z.Proof() != 24*time.Hour {
+		t.Error("defaults changed")
+	}
+	// Unvalidated oversize values never exceed the ceilings.
+	if (Durations{ApprovalL5: 99 * time.Hour, ProofTTL: 9999 * time.Hour}).ApprovalAge(model.L5) != 4*time.Hour ||
+		(Durations{ProofTTL: 9999 * time.Hour}).Proof() != MaxProofTTL {
+		t.Error("ceiling not enforced")
+	}
+}
+
+func TestNewRefusesDurationsOutOfBounds(t *testing.T) {
+	f := newFixture(t)
+	cfg := f.engine.cfg
+	cfg.Durations = Durations{ApprovalL5: 5 * time.Hour}
+	if _, err := New(cfg); err == nil {
+		t.Fatal("out-of-bounds duration accepted")
+	}
+}
+
+func TestConfiguredApprovalAge(t *testing.T) {
+	f := newFixture(t)
+	f.engine.cfg.Durations = Durations{ApprovalL3: time.Hour}
+	r := approvalReq(f, "pentest", model.L3)
+	f.store.PutApproval(model.Approval{RequestDigest: r.Digest(), Approver: "bob",
+		ApprovedAt: t0.Add(-30 * time.Minute), ExpiresAt: t0.Add(time.Hour)})
+	if f.decide(r).Outcome == model.Deny {
+		t.Fatal("approval within the configured age refused")
+	}
+	g := newFixture(t)
+	g.engine.cfg.Durations = Durations{ApprovalL3: time.Hour}
+	r = approvalReq(g, "pentest", model.L3)
+	g.store.PutApproval(model.Approval{RequestDigest: r.Digest(), Approver: "bob",
+		ApprovedAt: t0.Add(-2 * time.Hour), ExpiresAt: t0.Add(24 * time.Hour)})
+	expect(t, g.decide(r), model.NeedsApproval, "approval_l3")
+}

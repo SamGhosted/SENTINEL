@@ -58,7 +58,12 @@ type World struct {
 	Notifications  []WorldNotification `json:"notifications"`   // SOC / client officer warned before an L3 campaign
 	Resolve        map[string][]string `json:"resolve"`         // fixed addresses, bypassing DNS
 	InstanceAdmins []string            `json:"instance_admins"` // may engage the instance-wide stop
-	ProofTTLHours  int                 `json:"proof_ttl_hours"` // default 24
+	ProofTTLHours  int                 `json:"proof_ttl_hours"` // default 24, at most 720
+	// Approval validity set by the instance administrator (D17), in minutes.
+	// Zero keeps the ceiling; values above it are refused at load.
+	ApprovalL3Minutes int `json:"approval_l3_minutes"` // at most 1440 (24 h)
+	ApprovalL4Minutes int `json:"approval_l4_minutes"` // at most 1440 (24 h)
+	ApprovalL5Minutes int `json:"approval_l5_minutes"` // at most 240 (4 h)
 }
 
 type WorldAsset struct {
@@ -167,7 +172,17 @@ func LoadWorld(path string) (World, error) {
 }
 
 // maxProofTTLHours bounds the lifetime of a declared proof (30 days).
-const maxProofTTLHours = 30 * 24
+const maxProofTTLHours = int(policy.MaxProofTTL / time.Hour)
+
+// Durations returns the administrator's expiry durations (D17). Call it after
+// the world has been checked (Apply does); it does not validate.
+func (w World) Durations() policy.Durations {
+	m := func(n int) time.Duration { return time.Duration(n) * time.Minute }
+	return policy.Durations{
+		ApprovalL3: m(w.ApprovalL3Minutes), ApprovalL4: m(w.ApprovalL4Minutes), ApprovalL5: m(w.ApprovalL5Minutes),
+		ProofTTL: time.Duration(w.ProofTTLHours) * time.Hour,
+	}
+}
 
 // Apply checks the whole world, then fills the decision stores. now stamps
 // the declared proofs. Anything malformed is refused at load, not discovered
@@ -176,10 +191,7 @@ func (w World) Apply(s *policy.MemStore, now time.Time) error {
 	if err := w.check(); err != nil {
 		return err
 	}
-	ttl := time.Duration(w.ProofTTLHours) * time.Hour
-	if w.ProofTTLHours == 0 {
-		ttl = 24 * time.Hour
-	}
+	ttl := w.Durations().Proof()
 	for _, a := range w.Assets {
 		s.PutAsset(model.Asset{ID: a.ID, OrgID: a.Org, Kind: a.Kind, Identifier: a.Identifier, Fragile: a.Fragile})
 	}
@@ -219,6 +231,20 @@ func validSubject(s string) bool {
 func (w World) check() error {
 	if w.ProofTTLHours < 0 || w.ProofTTLHours > maxProofTTLHours {
 		return fmt.Errorf("world: proof_ttl_hours must be between 1 and %d", maxProofTTLHours)
+	}
+	// Check the raw integers first: converting an absurd value to a Duration
+	// could overflow into the valid range.
+	for name, c := range map[string]struct{ v, max int }{
+		"approval_l3_minutes": {w.ApprovalL3Minutes, int(policy.MaxApprovalAgeL3L4 / time.Minute)},
+		"approval_l4_minutes": {w.ApprovalL4Minutes, int(policy.MaxApprovalAgeL3L4 / time.Minute)},
+		"approval_l5_minutes": {w.ApprovalL5Minutes, int(policy.MaxApprovalAgeL5 / time.Minute)},
+	} {
+		if c.v < 0 || c.v > c.max {
+			return fmt.Errorf("world: %s must be between 1 and %d (0 keeps the maximum)", name, c.max)
+		}
+	}
+	if err := w.Durations().Validate(); err != nil {
+		return fmt.Errorf("world: %w", err)
 	}
 	known := map[string]bool{}
 	for _, a := range w.Assets {

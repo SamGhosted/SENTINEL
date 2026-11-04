@@ -60,6 +60,10 @@ type Config struct {
 	// Resolver and Clock default to the demo resolver and the system clock.
 	Resolver policy.Resolver
 	Clock    policy.Clock
+	// Durations are the administrator's expiry durations (D17), given to the
+	// decision point and the approval service. Zero value = ceilings; out of
+	// bounds is refused by New.
+	Durations policy.Durations
 	// SegmentSize is passed to the ledger (entries per segment file); zero
 	// keeps the audit default.
 	SegmentSize int
@@ -183,7 +187,7 @@ func New(cfg Config) (*App, error) {
 	eng, err := policy.New(policy.Config{
 		Mandates: book, Assets: stores, Approvals: data, Approvers: stores, Operators: stores,
 		Techniques: stores, Deconfliction: stores, Candidates: stores, KillSwitch: kill, Issuances: stores,
-		Resolver: resolver, Clock: clock, Ledger: ledger, SigningKey: tokenKey,
+		Resolver: resolver, Clock: clock, Ledger: ledger, SigningKey: tokenKey, Durations: cfg.Durations,
 	})
 	if err != nil {
 		return fail(fmt.Errorf("app: build decision point: %w", err))
@@ -191,7 +195,7 @@ func New(cfg Config) (*App, error) {
 	svc, err := approval.New(approval.Config{
 		Mandates: book, Approvers: stores, Store: data, Kill: killStore{kill, data}, Suspender: book,
 		Authority: killAuthority{approvers: stores, mandates: book, admins: adminSet},
-		Execution: data, Verifier: verifier, Clock: clock, Ledger: ledger,
+		Execution: data, Verifier: verifier, Clock: clock, Ledger: ledger, Durations: cfg.Durations,
 	})
 	if err != nil {
 		return fail(fmt.Errorf("app: build approval service: %w", err))

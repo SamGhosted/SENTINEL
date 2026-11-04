@@ -232,7 +232,7 @@ En déploiement isolé, le registre est local et continue d'être chaîné et si
 - **Ce qu'on approuve est ce qui s'exécute** : l'approbation est liée à l'empreinte canonique de la demande. Si un paramètre change, l'approbation devient invalide.
 - **Présentation lisible** : l'approbateur voit les cibles, la technique, l'impact attendu, le plan de retour arrière (L5) et le niveau de risque, pas seulement un identifiant.
 - **Séparation des rôles** : le demandeur ne peut pas approuver sa propre demande. Pour L4 et L5, au moins deux approbateurs distincts, dont un côté client pour L5.
-- **Expiration** : une approbation non utilisée expire (par défaut 24 h pour L3, 4 h pour L5).
+- **Expiration** : une approbation non utilisée expire (plafonds 24 h pour L3 et L4, 4 h pour L5 ; l'administrateur de l'instance peut les raccourcir, jamais les dépasser, voir D17 et `GHOSTD.md` §1 ; sans réglage, les plafonds s'appliquent).
 - **Révocation** : une approbation peut être retirée à tout moment tant que l'action n'a pas commencé.
 - **Coupe-circuit** : tout signataire du mandat côté client peut suspendre instantanément l'ensemble des actions en cours sur son organisation. Le coupe-circuit est prioritaire sur tout.
 - **Signature forte** : les approbations L4/L5 sont signées par l'approbateur (clé matérielle FIDO2/passkey), et la signature va dans le registre.
