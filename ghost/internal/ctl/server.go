@@ -20,6 +20,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
@@ -94,6 +95,7 @@ type Server struct {
 	mods     modules.Set
 	registry modules.Registry
 	modState map[modules.Name]error
+	adapters map[string]adapter // findings adapters of the enabled modules
 	clock    policy.Clock
 
 	// op serialises "verify" (exclusive) with every other operation (shared):
@@ -145,17 +147,22 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, err
 	}
 	// Techniques are declared to the decision point, which checks the levels
-	// itself (§8).
-	// Only enabled and available modules contribute engines (D21). Ownership
-	// is recorded for every module so that a request for a disabled module is
-	// attributed to it and refused, not just unknown.
+	// itself (§8). Only enabled and available modules contribute engines,
+	// techniques and findings adapters (D21). Ownership is recorded for every
+	// module so that a request for a disabled module is attributed to it and
+	// refused, not just unknown.
 	mods, err := modules.Parse(world.Modules)
 	if err != nil {
 		return nil, fmt.Errorf("ctl: %w", err)
 	}
 	all := []modules.Module{red.Module{}, blue.Module{}}
+	registry, err := modules.NewRegistry(all...)
+	if err != nil {
+		return nil, fmt.Errorf("ctl: %w", err)
+	}
 	modState := map[modules.Name]error{}
 	var factories []app.EngineFactory
+	adapters := map[string]adapter{}
 	for _, m := range all {
 		if !mods.Has(m.Name()) {
 			continue
@@ -163,15 +170,21 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		modState[m.Name()] = m.Activate()
 		if modState[m.Name()] != nil {
 			warn(fmt.Sprintf("module %s is enabled but %v: its requests are refused", m.Name(), modState[m.Name()]))
+			continue
 		}
-	}
-	if mods.Has(modules.Red) && modState[modules.Red] == nil {
-		red.Module{}.Register(stores)
-		factories = red.Module{}.Factories()
+		em, ok := m.(engineModule)
+		if !ok {
+			continue
+		}
+		em.Register(stores)
+		factories = append(factories, em.Factories()...)
+		for e, f := range em.Findings() {
+			adapters[e] = f
+		}
 	}
 
 	s := &Server{cfg: cfg, keys: keys, clock: clock, stopped: map[string]bool{}, engines: []EngineJSON{},
-		mods: mods, registry: modules.NewRegistry(all...), modState: modState}
+		mods: mods, registry: registry, modState: modState, adapters: adapters}
 	capture := func(f app.EngineFactory) app.EngineFactory {
 		return func(c *egress.Controller) orchestrator.Engine {
 			e := f(c)
@@ -189,6 +202,13 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 	s.app = a
 	sort.Slice(s.engines, func(i, j int) bool { return s.engines[i].Name < s.engines[j].Name })
+	// Every engine the instance runs must belong to an enabled, available
+	// module: the grid keys on the engine name, so a stray engine would
+	// escape it. Fail closed at start-up rather than at request time.
+	if err := checkAttribution(s.engines, registry, mods, modState); err != nil {
+		_ = a.Close(ctx)
+		return nil, fmt.Errorf("ctl: %w", err)
+	}
 	// The identity of every operation (-as) is declared by the client and
 	// taken as is: the socket (mode 0600) is the only barrier.
 	warn("identities given with -as are declared, not authenticated: whoever can use the socket (its owner) can act as any operator, approver, signatory or administrator")
@@ -222,7 +242,7 @@ type ModuleJSON struct {
 // whether it can run in this version.
 func (s *Server) Modules() []ModuleJSON {
 	out := []ModuleJSON{}
-	for _, n := range []modules.Name{modules.Red, modules.Blue} {
+	for _, n := range modules.Known() {
 		m := ModuleJSON{Name: string(n), Enabled: s.mods.Has(n)}
 		switch {
 		case !m.Enabled:
@@ -242,6 +262,10 @@ func (s *Server) Modules() []ModuleJSON {
 // before it is returned; if it cannot be journaled, that failure is returned
 // too (fail closed either way).
 func (s *Server) RequireModule(ctx context.Context, n modules.Name, mandateID, requestID, who string) error {
+	return s.requireModule(ctx, n, "", mandateID, requestID, who)
+}
+
+func (s *Server) requireModule(ctx context.Context, n modules.Name, engine, mandateID, requestID, who string) error {
 	var refusal error
 	switch {
 	case !s.mods.Has(n):
@@ -252,19 +276,56 @@ func (s *Server) RequireModule(ctx context.Context, n modules.Name, mandateID, r
 		return nil
 	}
 	err := fmt.Errorf("module %s: %w", n, refusal)
-	if jerr := s.journal(ctx, "module.refused", mandateID, requestID, who, map[string]string{"module": string(n), "reason": refusal.Error()}); jerr != nil {
+	data := map[string]string{"module": string(n), "reason": refusal.Error()}
+	if engine != "" {
+		data["engine"] = engine
+	}
+	if jerr := s.journal(ctx, "module.refused", mandateID, requestID, who, data); jerr != nil {
 		return errors.Join(err, fmt.Errorf("refusal not journaled: %w", jerr))
 	}
 	return err
 }
 
-// gate attributes the request's engine to a module and requires it.
-func (s *Server) gate(ctx context.Context, req model.ActionRequest) error {
+// gate attributes the request's engine to a module and requires it. who is
+// the caller (requester or approver), recorded in the journal. An engine no
+// module owns is refused too, journaled, before the decision point sees it.
+func (s *Server) gate(ctx context.Context, req model.ActionRequest, who string) error {
 	owner, ok := s.registry.Owner(req.Engine)
 	if !ok {
-		return nil // unknown engine: the decision point refuses and journals
+		err := fmt.Errorf("engine %q: %w", req.Engine, modules.ErrUnattributed)
+		if jerr := s.journal(ctx, "module.refused", req.MandateID, req.ID, who,
+			map[string]string{"engine": req.Engine, "reason": modules.ErrUnattributed.Error()}); jerr != nil {
+			return errors.Join(err, fmt.Errorf("refusal not journaled: %w", jerr))
+		}
+		return err
 	}
-	return s.RequireModule(ctx, owner, req.MandateID, req.ID, req.RequestedBy)
+	return s.requireModule(ctx, owner, req.Engine, req.MandateID, req.ID, who)
+}
+
+// engineModule is a module that contributes engines to the instance.
+type engineModule interface {
+	modules.Module
+	Register(*policy.MemStore)
+	Factories() []app.EngineFactory
+	Findings() map[string]func([]byte) (finding.Batch, error)
+}
+
+// checkAttribution verifies that every engine is owned by a module that is
+// enabled and available.
+func checkAttribution(engines []EngineJSON, reg modules.Registry, set modules.Set, state map[modules.Name]error) error {
+	for _, e := range engines {
+		owner, ok := reg.Owner(e.Name)
+		if !ok {
+			return fmt.Errorf("engine %q: %w", e.Name, modules.ErrUnattributed)
+		}
+		if !set.Has(owner) {
+			return fmt.Errorf("engine %q of module %s: %w", e.Name, owner, modules.ErrDisabled)
+		}
+		if err := state[owner]; err != nil {
+			return fmt.Errorf("engine %q of module %s: %w", e.Name, owner, err)
+		}
+	}
+	return nil
 }
 
 func engineOf(d orchestrator.Description) EngineJSON {
@@ -497,7 +558,7 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 func (s *Server) submit(ctx context.Context, in RequestJSON) (any, error) {
 	req := in.Action(s.clock.Now(), newID)
 	out := SubmitResult{Request: RequestOf(req)}
-	if err := s.gate(ctx, req); err != nil {
+	if err := s.gate(ctx, req, req.RequestedBy); err != nil {
 		out.Status = "error"
 		return out, err
 	}
@@ -515,7 +576,7 @@ func (s *Server) submit(ctx context.Context, in RequestJSON) (any, error) {
 	switch res.Status {
 	case orchestrator.StatusExecuted:
 		out.Result = resultOf(res.Result.Summary, res.Result.Evidence, evidenceDigest(res.Result.Evidence))
-		out.Result.Findings, out.Result.FindingsError = findingsOf(req, res.Result.Evidence)
+		out.Result.Findings, out.Result.FindingsError = findingsOf(s.adapters, req, res.Result.Evidence)
 	case orchestrator.StatusAwaitingApproval:
 		ap, aerr := s.approvalView(ctx, req)
 		if aerr == nil {
@@ -545,12 +606,13 @@ func (s *Server) approvalView(ctx context.Context, req model.ActionRequest) (App
 }
 
 func (s *Server) approvalOp(ctx context.Context, op, who string, r ApprovalRequest) (any, error) {
-	req := r.Request.Action(s.clock.Now(), newID)
-	if err := s.gate(ctx, req); err != nil {
-		return nil, err
-	}
 	if r.Request.ID == "" || r.Request.CreatedAt == nil {
 		return nil, errors.New("the request must carry its id and created_at, exactly as echoed by submit (the approval is bound to its digest)")
+	}
+	req := r.Request.Action(s.clock.Now(), newID)
+	// The caller (approver) is journaled, not the requester.
+	if err := s.gate(ctx, req, who); err != nil {
+		return nil, err
 	}
 	switch op {
 	case OpApprove:

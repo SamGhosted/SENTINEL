@@ -7,20 +7,14 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
-	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
-	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 )
 
-// adapters maps an engine to its conversion of evidence into findings.
-// An engine without an adapter simply yields no findings set.
-var adapters = map[string]func([]byte) (finding.Batch, error){
-	passive.Name:   passive.Findings,
-	cbom.Name:      cbom.Findings,
-	discovery.Name: discovery.Findings,
-}
+// adapter converts the evidence of one engine into findings. Adapters come
+// from the enabled modules (D21): ctl imports no engine directly. An engine
+// without an adapter simply yields no findings set.
+type adapter = func([]byte) (finding.Batch, error)
 
 // requestBasis identifies the demand without its identity or time, so that
 // replaying the same demand gives the same value (re-test, §13). The
@@ -45,7 +39,7 @@ func requestBasis(req model.ActionRequest) string {
 // findingsOf converts the evidence of an executed request. It returns nil, ""
 // when the engine has no adapter; a conversion error is returned as text and
 // never fails the request, which is already executed and journaled.
-func findingsOf(req model.ActionRequest, evidence []byte) (*finding.Set, string) {
+func findingsOf(adapters map[string]adapter, req model.ActionRequest, evidence []byte) (*finding.Set, string) {
 	adapt, ok := adapters[req.Engine]
 	if !ok {
 		return nil, ""

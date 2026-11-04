@@ -20,7 +20,15 @@ var (
 	// ErrNotAvailable: the module is enabled but has no implementation in
 	// this version.
 	ErrNotAvailable = errors.New("module not available in this version")
+	// ErrUnattributed: no module owns the engine of a request. Such a request
+	// is refused: an engine outside every module would escape the grid.
+	ErrUnattributed = errors.New("engine not attributed to any module")
 )
+
+// Known lists every module of this version, in a fixed order.
+func Known() []Name { return []Name{Red, Blue} }
+
+func known(m Name) bool { return m == Red || m == Blue }
 
 // Module is the contract of an optional module.
 type Module interface {
@@ -49,7 +57,7 @@ func Parse(names []string) (Set, error) {
 	s := Set{on: map[Name]bool{}}
 	for _, n := range names {
 		m := Name(n)
-		if m != Red && m != Blue {
+		if !known(m) {
 			return Set{}, fmt.Errorf("modules: unknown module %q (known: red, blue)", n)
 		}
 		if s.on[m] {
@@ -78,15 +86,32 @@ func (s Set) Names() []string {
 // Registry attributes engines to modules.
 type Registry struct{ owner map[string]Name }
 
-// NewRegistry records the engines of each module.
-func NewRegistry(mods ...Module) Registry {
+// NewRegistry records the engines of each module. The attribution must be
+// unambiguous: an unknown or repeated module, an empty engine name, or an
+// engine claimed twice is refused (fail closed: the last claim never wins).
+func NewRegistry(mods ...Module) (Registry, error) {
 	r := Registry{owner: map[string]Name{}}
+	seen := map[Name]bool{}
 	for _, m := range mods {
+		n := m.Name()
+		if !known(n) {
+			return Registry{}, fmt.Errorf("modules: unknown module %q", n)
+		}
+		if seen[n] {
+			return Registry{}, fmt.Errorf("modules: module %q registered twice", n)
+		}
+		seen[n] = true
 		for _, e := range m.Engines() {
-			r.owner[e] = m.Name()
+			if e == "" {
+				return Registry{}, fmt.Errorf("modules: module %q declares an empty engine name", n)
+			}
+			if prev, dup := r.owner[e]; dup {
+				return Registry{}, fmt.Errorf("modules: engine %q claimed by %q and %q", e, prev, n)
+			}
+			r.owner[e] = n
 		}
 	}
-	return r
+	return r, nil
 }
 
 // Owner returns the module that owns engine, if any.

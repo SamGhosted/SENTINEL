@@ -7,6 +7,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
@@ -31,4 +32,14 @@ func (Module) Register(stores *policy.MemStore) {
 // Factories builds the red engines, in a fixed order.
 func (Module) Factories() []app.EngineFactory {
 	return []app.EngineFactory{passive.Factory, cbom.Factory(cbom.Config{}), discovery.Factory(discovery.Config{})}
+}
+
+// Findings maps each red engine to its conversion of evidence into findings
+// (§13). The findings adapters belong to the module, like the engines.
+func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
+	return map[string]func([]byte) (finding.Batch, error){
+		passive.Name:   passive.Findings,
+		cbom.Name:      cbom.Findings,
+		discovery.Name: discovery.Findings,
+	}
 }
