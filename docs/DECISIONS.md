@@ -119,6 +119,11 @@ Modèle d'autorisation : pour chaque type d'action défensive, **GHOST propose l
 
 On fait **tout fonctionner d'abord en logiciel**. La vérification forte des approbations de haut niveau par clé matérielle (FIDO2) sera branchée **en fin de projet**, avec le reste du matériel (cohérent avec D9 et D11). En attendant, les niveaux L4/L5 restent **bloqués en usage réel** tant que ce vérificateur n'est pas en place — c'est volontaire.
 
+### D20 – Coupe-circuit pendant une panne du registre : on accepte l'expiration naturelle des jetons
+*4 novembre 2026 – Décidé*
+
+Le coupe-circuit s'inscrit au registre d'audit avant de prendre effet (journalisation avant action, fail closed). Si le registre est indisponible, le coupe-circuit ne peut pas être engagé : les nouvelles demandes sont refusées, mais un **jeton déjà émis reste valable jusqu'à son expiration** (15 min maximum). On **accepte ce délai** : le cas est rare (panne du registre) et borné à la durée de vie du jeton. On n'ajoute pas pour l'instant de mécanisme d'arrêt d'urgence qui couperait les actions déjà en cours sans passer par le registre. **À revoir lors de la construction du volet blue team (D18)** : une réponse « en cas d'attaque » rendra l'arrêt immédiat plus important, et justifiera alors d'étudier une coupure d'urgence journalisée après coup.
+
 ---
 
 ## Propositions en attente de validation
