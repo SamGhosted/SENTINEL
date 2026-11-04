@@ -124,6 +124,15 @@ On fait **tout fonctionner d'abord en logiciel**. La vérification forte des app
 
 Le coupe-circuit s'inscrit au registre d'audit avant de prendre effet (journalisation avant action, fail closed). Si le registre est indisponible, le coupe-circuit ne peut pas être engagé : les nouvelles demandes sont refusées, mais un **jeton déjà émis reste valable jusqu'à son expiration** (15 min maximum). On **accepte ce délai** : le cas est rare (panne du registre) et borné à la durée de vie du jeton. On n'ajoute pas pour l'instant de mécanisme d'arrêt d'urgence qui couperait les actions déjà en cours sans passer par le registre. **À revoir lors de la construction du volet blue team (D18)** : une réponse « en cas d'attaque » rendra l'arrêt immédiat plus important, et justifiera alors d'étudier une coupure d'urgence journalisée après coup.
 
+### D21 – Red team et blue team sont deux modules distincts, souscrits séparément
+*4 novembre 2026 – Décidé*
+
+GHOST est organisé en **deux modules distincts** :
+- **module red team** : l'évaluation autorisée (noyau, mandats, moteurs d'analyse et de découverte, point de décision, registre, contrôleur de sortie) — ce qui est construit aujourd'hui ;
+- **module blue team** : la défense continue (surveillance, détection, réponse en cas d'attaque), voir D18 — à construire.
+
+Une entreprise cliente peut souscrire **au module red team seul, au module blue team seul, ou aux deux**. L'accès à chaque module est donc une propriété de l'abonnement/licence de l'instance, et l'architecture doit permettre d'activer l'un sans l'autre. Les deux partagent les fondations communes de l'instance (identité, clés, registre d'audit, modèle d'autorisation, journalisation), mais leurs capacités sont séparées et activables indépendamment. Conséquence : prévoir dès maintenant un **découpage net** entre le socle commun et chaque module, et un contrôle d'accès par module.
+
 ---
 
 ## Propositions en attente de validation
