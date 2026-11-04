@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Source says where an endpoint's data comes from, hence the level.
@@ -38,8 +39,10 @@ type Certificate struct {
 	Curve              string   `json:"curve,omitempty"`
 	SHA256             string   `json:"sha256"` // fingerprint of the DER encoding
 	DNSNames           []string `json:"dns_names,omitempty"`
-	IsCA               bool     `json:"is_ca"`
-	SelfSigned         bool     `json:"self_signed"`
+	// DNSNamesTotal is set when DNSNames was cut to maxDNSNames entries.
+	DNSNamesTotal int  `json:"dns_names_total,omitempty"`
+	IsCA          bool `json:"is_ca"`
+	SelfSigned    bool `json:"self_signed"`
 }
 
 // ProtocolResult is what a service did with one TLS version.
@@ -72,6 +75,9 @@ type Endpoint struct {
 	Trust string `json:"trust"`
 	// HostnameMatch is "yes", "no" or "not evaluated".
 	HostnameMatch string `json:"hostname_match"`
+	// NotInventoried is set when the endpoint was not probed at all, with
+	// the reason (Reachable is then false and says nothing about it).
+	NotInventoried string `json:"not_inventoried,omitempty"`
 	// Notes are non-fatal observations (unreachable port, range not expanded…).
 	Notes []string `json:"notes,omitempty"`
 }
@@ -86,29 +92,87 @@ func (e Endpoint) Key() string {
 
 func describeCert(c *x509.Certificate, role string, now time.Time) Certificate {
 	fp := sha256.Sum256(c.Raw)
+	serial := ""
+	if c.SerialNumber != nil {
+		serial = hex.EncodeToString(c.SerialNumber.Bytes())
+		if len(serial) > maxSerialHex {
+			serial = serial[:maxSerialHex] + "…"
+		}
+	}
 	out := Certificate{
-		Role: role, Subject: c.Subject.String(), Issuer: c.Issuer.String(),
-		SerialHex: hex.EncodeToString(c.SerialNumber.Bytes()),
+		// Subject and issuer come from a server that is not trusted: bounded.
+		Role: role, Subject: bound(c.Subject.String()), Issuer: bound(c.Issuer.String()),
+		SerialHex: serial,
 		NotBefore: c.NotBefore.UTC().Format(time.RFC3339), NotAfter: c.NotAfter.UTC().Format(time.RFC3339),
 		DaysRemaining:      daysUntil(now, c.NotAfter),
-		SignatureAlgorithm: c.SignatureAlgorithm.String(),
+		SignatureAlgorithm: signatureName(c.SignatureAlgorithm),
 		SHA256:             hex.EncodeToString(fp[:]),
 		DNSNames:           append([]string(nil), c.DNSNames...),
 		IsCA:               c.IsCA,
 		SelfSigned:         isSelfSigned(c),
 	}
 	sort.Strings(out.DNSNames)
+	if len(out.DNSNames) > maxDNSNames {
+		out.DNSNamesTotal = len(out.DNSNames)
+		out.DNSNames = out.DNSNames[:maxDNSNames]
+	}
+	for i, n := range out.DNSNames {
+		out.DNSNames[i] = bound(n)
+	}
 	switch k := c.PublicKey.(type) {
 	case *rsa.PublicKey:
 		out.PublicKeyAlgorithm, out.KeyBits = "RSA", k.N.BitLen()
 	case *ecdsa.PublicKey:
-		out.PublicKeyAlgorithm, out.KeyBits, out.Curve = "ECDSA", k.Curve.Params().BitSize, k.Curve.Params().Name
+		out.PublicKeyAlgorithm = "ECDSA"
+		if k.Curve != nil {
+			out.KeyBits, out.Curve = k.Curve.Params().BitSize, k.Curve.Params().Name
+		}
 	case ed25519.PublicKey:
 		out.PublicKeyAlgorithm, out.KeyBits = "Ed25519", 256
 	default:
-		out.PublicKeyAlgorithm = c.PublicKeyAlgorithm.String()
+		// Not an algorithm this engine knows (a post-quantum key, DSA…): it
+		// is reported as such, never assumed classical or post-quantum.
+		out.PublicKeyAlgorithm = UnknownAlgorithm
+		if c.PublicKeyAlgorithm == x509.DSA {
+			out.PublicKeyAlgorithm = "DSA"
+		}
 	}
 	return out
+}
+
+// UnknownAlgorithm names an algorithm the standard library did not
+// recognize. The plan and the CBOM make no claim about it.
+const UnknownAlgorithm = "unknown"
+
+func signatureName(a x509.SignatureAlgorithm) string {
+	if a == x509.UnknownSignatureAlgorithm {
+		return UnknownAlgorithm
+	}
+	return a.String()
+}
+
+// classicalPublicKey reports whether the algorithm is one that a large
+// quantum computer breaks (Shor's algorithm).
+func classicalPublicKey(alg string) bool {
+	switch alg {
+	case "RSA", "ECDSA", "Ed25519", "DSA":
+		return true
+	}
+	return false
+}
+
+// bound cuts a string that comes from a certificate to maxField bytes, on a
+// rune boundary, and makes it valid UTF-8.
+func bound(s string) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	if len(s) <= maxField {
+		return s
+	}
+	cut := maxField
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
 }
 
 // daysUntil is the whole number of days from now to t, rounded towards
@@ -131,8 +195,10 @@ func isSelfSigned(c *x509.Certificate) bool {
 }
 
 // describeChain describes a presented or published chain. The first
-// certificate is the leaf.
+// certificate is the leaf. At most maxChain certificates are described: a
+// server is free to send hundreds (capChain).
 func describeChain(certs []*x509.Certificate, now time.Time) []Certificate {
+	certs, _ = capChain(certs)
 	out := make([]Certificate, 0, len(certs))
 	for i, c := range certs {
 		role := "intermediate"
@@ -147,41 +213,67 @@ func describeChain(certs []*x509.Certificate, now time.Time) []Certificate {
 	return out
 }
 
-// Limits on what the engine accepts as a published chain.
+// Limits on what the engine accepts or describes. A remote server is not
+// trusted: what it sends is bounded before it reaches the report.
 const (
-	maxPEMBytes = 64 << 10
-	maxChain    = 8
+	maxPEMBytes  = 64 << 10
+	maxChain     = 8
+	maxDNSNames  = 100
+	maxField     = 1024
+	maxSerialHex = 64
 )
 
-// ParseChainPEM reads a PEM certificate chain (leaf first). It accepts
-// CERTIFICATE blocks only: anything else, notably a private key block, is
-// refused outright so that key material can never travel in a request.
+// capChain keeps the first maxChain certificates and says whether some were
+// dropped.
+func capChain(certs []*x509.Certificate) ([]*x509.Certificate, bool) {
+	if len(certs) > maxChain {
+		return certs[:maxChain], true
+	}
+	return certs, false
+}
+
+// ParseChainPEM reads a PEM certificate chain (leaf first). The input must be
+// CERTIFICATE blocks without headers, separated by white space, and nothing
+// else: text around or between the blocks, a block the PEM decoder would
+// skip (a malformed one, such as a damaged private key), a header or any
+// "PRIVATE KEY" marker refuses the whole input, so that key material can
+// never travel in a request. Error messages never echo the input.
 func ParseChainPEM(data string) ([]*x509.Certificate, error) {
 	if len(data) == 0 || len(data) > maxPEMBytes {
 		return nil, fmt.Errorf("cbom: certificate_pem must be 1..%d bytes", maxPEMBytes)
 	}
+	if strings.Contains(strings.ToUpper(data), "PRIVATE KEY") {
+		return nil, errors.New("cbom: certificate_pem contains private key material: only certificates are accepted")
+	}
 	rest := []byte(data)
 	var out []*x509.Certificate
 	for {
-		var b *pem.Block
-		b, rest = pem.Decode(rest)
-		if b == nil {
+		rest = bytes.TrimLeft(rest, " \t\r\n")
+		if len(rest) == 0 {
 			break
 		}
-		if b.Type != "CERTIFICATE" {
-			return nil, fmt.Errorf("cbom: unexpected PEM block %q: only CERTIFICATE blocks are accepted", b.Type)
+		if !bytes.HasPrefix(rest, []byte("-----BEGIN CERTIFICATE-----")) {
+			return nil, errors.New("cbom: certificate_pem holds something other than CERTIFICATE blocks")
+		}
+		before := rest
+		var b *pem.Block
+		b, rest = pem.Decode(rest)
+		// pem.Decode silently skips a block it cannot parse and returns the
+		// next one: the consumed part must hold exactly one BEGIN line.
+		if b == nil || bytes.Count(before[:len(before)-len(rest)], []byte("-----BEGIN")) != 1 {
+			return nil, errors.New("cbom: malformed PEM block in certificate_pem")
+		}
+		if b.Type != "CERTIFICATE" || len(b.Headers) != 0 {
+			return nil, errors.New("cbom: only CERTIFICATE blocks without headers are accepted")
+		}
+		if len(out) == maxChain {
+			return nil, fmt.Errorf("cbom: more than %d certificates", maxChain)
 		}
 		c, err := x509.ParseCertificate(b.Bytes)
 		if err != nil {
-			return nil, fmt.Errorf("cbom: parsing certificate: %w", err)
+			return nil, fmt.Errorf("cbom: parsing certificate %d: %w", len(out)+1, err)
 		}
 		out = append(out, c)
-		if len(out) > maxChain {
-			return nil, fmt.Errorf("cbom: more than %d certificates", maxChain)
-		}
-	}
-	if len(bytes.TrimSpace(rest)) != 0 {
-		return nil, errors.New("cbom: trailing data after the last PEM block")
 	}
 	if len(out) == 0 {
 		return nil, errors.New("cbom: no certificate found")
@@ -203,6 +295,7 @@ func evaluateChain(certs []*x509.Certificate, host string, roots *x509.CertPool,
 			hostname = "no"
 		}
 	}
+	certs, _ = capChain(certs)
 	inter := x509.NewCertPool()
 	for _, c := range certs[1:] {
 		inter.AddCert(c)

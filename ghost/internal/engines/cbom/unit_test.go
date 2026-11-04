@@ -21,7 +21,7 @@ import (
 
 var t0 = time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
 
-func selfSigned(t *testing.T, name string, notAfter time.Time, sigAlg x509.SignatureAlgorithm) (*x509.Certificate, string) {
+func selfSigned(t testing.TB, name string, notAfter time.Time, sigAlg x509.SignatureAlgorithm) (*x509.Certificate, string) {
 	t.Helper()
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tpl := &x509.Certificate{
@@ -199,11 +199,12 @@ func TestPlanDeclaresLevels(t *testing.T) {
 func TestExecuteFailsClosed(t *testing.T) {
 	e := New(Config{Clock: fixedClock{t0}})
 	req := model.ActionRequest{ID: "r", Engine: Name, Technique: TechniqueActive, Level: model.L2, Targets: []string{"a.test"}}
-	tok := model.ExecutionToken{RequestID: "r", Addresses: []string{"192.0.2.5"}, Ports: []int{443}, Protocols: []string{"tcp"}}
+	tok := model.ExecutionToken{RequestID: "r", RequestDigest: req.Digest(), Addresses: []string{"192.0.2.5"}, Ports: []int{443}, Protocols: []string{"tcp"}}
 	if _, err := e.Execute(context.Background(), tok, req); err == nil || !strings.Contains(err.Error(), "no egress") {
 		t.Fatalf("no egress controller: %v", err)
 	}
 	req.Level = model.L1
+	tok.RequestDigest = req.Digest()
 	if _, err := e.Execute(context.Background(), tok, req); err == nil {
 		t.Fatal("active inventory at L1 accepted")
 	}

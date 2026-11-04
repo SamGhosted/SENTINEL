@@ -78,7 +78,8 @@ type AlgorithmProperties struct {
 	Curve                  string `json:"curve,omitempty"`
 	// NistQuantumSecurityLevel 0: broken by a large quantum computer
 	// (Shor's algorithm); 1..5 for post-quantum parameter sets.
-	NistQuantumSecurityLevel int `json:"nistQuantumSecurityLevel"`
+	// Nil (omitted) for an algorithm the engine did not recognize.
+	NistQuantumSecurityLevel *int `json:"nistQuantumSecurityLevel,omitempty"`
 }
 
 type CertificateProperties struct {
@@ -123,9 +124,19 @@ func buildReport(level string, eps []Endpoint, basis Basis, now time.Time, versi
 	for i := range eps {
 		sort.Strings(eps[i].Notes)
 	}
+	limits := append([]string(nil), reportLimits...)
+	skipped := 0
+	for _, ep := range eps {
+		if ep.NotInventoried != "" {
+			skipped++
+		}
+	}
+	if skipped > 0 {
+		limits = append(limits, fmt.Sprintf("%d endpoint(s) of the token were not inventoried (see not_inventoried): their absence from the findings and the plan says nothing about them.", skipped))
+	}
 	r := Report{
 		Format: ReportFormat, GeneratedAt: now.UTC().Format(time.RFC3339), Level: level,
-		Endpoints: eps, Findings: findingsFor(eps), Plan: makePlan(eps, basis), Limits: reportLimits,
+		Endpoints: eps, Findings: findingsFor(eps), Plan: makePlan(eps, basis), Limits: limits,
 	}
 	r.CBOM = buildBOM(eps, now, version)
 	return r
@@ -157,9 +168,9 @@ func buildBOM(eps []Endpoint, now time.Time, version string) BOM {
 			Type: "cryptographic-asset", BOMRef: ref, Name: name,
 			CryptoProperties: &CryptoProperties{AssetType: "algorithm", AlgorithmProperties: &AlgorithmProperties{
 				Primitive: primitive, ParameterSetIdentifier: param, Curve: curve,
-				NistQuantumSecurityLevel: quantumLevel(name),
+				NistQuantumSecurityLevel: nistLevel(name),
 			}},
-			Properties: []Property{{"ghost:quantum_exposed", fmt.Sprint(quantumLevel(name) == 0 && primitive != "hash")}},
+			Properties: []Property{{"ghost:quantum_exposed", quantumExposed(primitive, name)}},
 		}
 		return ref
 	}
@@ -235,16 +246,38 @@ func buildBOM(eps []Endpoint, now time.Time, version string) BOM {
 	for _, k := range from {
 		b.Dependencies = append(b.Dependencies, Dependency{Ref: k, DependsOn: sortedKeys(deps[k])})
 	}
-	// The serial number derives from the content, not from a random draw,
-	// so the same inventory gives the same document (§13).
-	h := sha256.New()
-	for _, c := range b.Components {
-		_, _ = h.Write([]byte(c.BOMRef + "\x00"))
-	}
-	sum := h.Sum(nil)
+	// The serial number derives from the whole content (components and
+	// dependencies), not from a random draw, so the same inventory gives the
+	// same document (§13) and a different one a different serial. It is
+	// shaped as a name-based UUID (version 5 bits, RFC 9562 variant), as the
+	// CycloneDX schema requires.
+	content, _ := json.Marshal(struct {
+		C []Component
+		D []Dependency
+	}{b.Components, b.Dependencies})
+	sum := sha256.Sum256(content)
+	sum[6] = sum[6]&0x0f | 0x50
+	sum[8] = sum[8]&0x3f | 0x80
 	hexs := hex.EncodeToString(sum[:16])
 	b.SerialNumber = "urn:uuid:" + hexs[0:8] + "-" + hexs[8:12] + "-" + hexs[12:16] + "-" + hexs[16:20] + "-" + hexs[20:32]
 	return b
+}
+
+func nistLevel(name string) *int {
+	if name == UnknownAlgorithm {
+		return nil
+	}
+	l := quantumLevel(name)
+	return &l
+}
+
+// quantumExposed is the ghost:quantum_exposed property: "unknown" for an
+// algorithm the engine did not recognize, never a guess.
+func quantumExposed(primitive, name string) string {
+	if name == UnknownAlgorithm {
+		return UnknownAlgorithm
+	}
+	return fmt.Sprint(quantumLevel(name) == 0 && primitive != "hash")
 }
 
 // quantumLevel is the NIST quantum security level of the algorithms this

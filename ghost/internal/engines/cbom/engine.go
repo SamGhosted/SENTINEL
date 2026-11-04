@@ -37,7 +37,11 @@ const (
 	ParamDataLifetime = "data_lifetime_years"
 	// ParamMigrationYears is the time the organisation needs to migrate.
 	ParamMigrationYears = "migration_years"
-	// ParamSNI is the server name to present when the target is an address.
+	// ParamSNI is the server name to present. It must be the target itself:
+	// the decision point authorizes targets, not server names, and presenting
+	// another name at an authorized address would inventory a service (a
+	// virtual host, possibly of someone else) that the mandate does not
+	// cover (§4.4). To inventory a name, target that name.
 	ParamSNI = "sni"
 	// ParamRunID makes the identifiers of planned requests unique per run.
 	ParamRunID = "run_id"
@@ -148,10 +152,21 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 	if _, err := e.basis(obj.Params); err != nil {
 		return nil, err
 	}
+	for _, t := range obj.Targets {
+		if _, err := serverName(t, obj.Params); err != nil {
+			return nil, err
+		}
+	}
 	tech, level := TechniqueActive, model.L2
-	if obj.Params[ParamCertificatePEM] != "" {
+	if _, ok := obj.Params[ParamCertificatePEM]; ok {
 		if _, err := ParseChainPEM(obj.Params[ParamCertificatePEM]); err != nil {
 			return nil, err
+		}
+		// A published chain belongs to one asset: attributing it to several
+		// targets would put the same evidence under assets it may not
+		// describe.
+		if len(obj.Targets) != 1 {
+			return nil, errors.New("cbom: a published certificate chain is analyzed for exactly one target")
 		}
 		tech, level = TechniquePublished, model.L1
 	}
@@ -215,6 +230,16 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	if len(req.Targets) != 1 {
 		return orchestrator.Result{}, errors.New("cbom: exactly one target per request")
 	}
+	// The token must be the one issued for this very request (same
+	// identifier and same digest): parameters cannot differ from what the
+	// decision point evaluated.
+	digest, err := req.CheckedDigest()
+	if err != nil || tok.RequestID != req.ID || tok.RequestDigest != digest {
+		return orchestrator.Result{}, errors.New("cbom: token does not match the request")
+	}
+	if _, err := serverName(req.Targets[0], req.Params); err != nil {
+		return orchestrator.Result{}, err
+	}
 	basis, err := e.basis(req.Params)
 	if err != nil {
 		return orchestrator.Result{}, err
@@ -272,9 +297,7 @@ func (e *Engine) published(req model.ActionRequest, now time.Time) (Endpoint, er
 	}
 	target := req.Targets[0]
 	ep := Endpoint{Source: SourcePublished, Target: target, Chain: describeChain(chain, now)}
-	if _, err := netip.ParseAddr(target); err != nil && !strings.Contains(target, "/") {
-		ep.SNI = strings.ToLower(strings.TrimSuffix(target, "."))
-	}
+	ep.SNI, _ = serverName(target, req.Params)
 	ep.Trust, ep.HostnameMatch = evaluateChain(chain, ep.SNI, e.cfg.Roots, now)
 	return ep, nil
 }
@@ -283,8 +306,8 @@ func (e *Engine) active(ctx context.Context, tok model.ExecutionToken, req model
 	if e.cfg.Egress == nil {
 		return nil, errors.New("cbom: no egress controller: active inventory refused")
 	}
-	if tok.RequestID != req.ID || len(tok.Ports) == 0 {
-		return nil, errors.New("cbom: token does not match the request")
+	if len(tok.Ports) == 0 {
+		return nil, errors.New("cbom: the token allows no port")
 	}
 	tcp := false
 	for _, p := range tok.Protocols {
@@ -294,9 +317,9 @@ func (e *Engine) active(ctx context.Context, tok model.ExecutionToken, req model
 		return nil, errors.New("cbom: token does not allow tcp")
 	}
 	target := req.Targets[0]
-	sni := req.Params[ParamSNI]
-	if _, err := netip.ParseAddr(target); err != nil && !strings.Contains(target, "/") && sni == "" {
-		sni = strings.ToLower(strings.TrimSuffix(target, "."))
+	sni, err := serverName(target, req.Params)
+	if err != nil {
+		return nil, err
 	}
 
 	sess, err := e.cfg.Egress.Open(ctx, tok)
@@ -309,6 +332,15 @@ func (e *Engine) active(ctx context.Context, tok model.ExecutionToken, req model
 		d: sess, timeout: e.cfg.Timeout, roots: e.cfg.Roots, now: now, budget: e.cfg.MaxConnections,
 		pace: pacer(tok.MaxRate),
 	}
+	return p.inventory(ctx, tok, target, sni)
+}
+
+// inventory probes every single address and port of the token. An endpoint
+// whose worst-case number of handshakes no longer fits in the connection
+// budget is not started: it is listed as not inventoried, rather than
+// stopping the execution halfway and losing what was already observed.
+func (p *prober) inventory(ctx context.Context, tok model.ExecutionToken, target, sni string) ([]Endpoint, error) {
+	need := maxHandshakesPerEndpoint()
 	var eps []Endpoint
 	var skipped []string
 	// The addresses and ports are the token's (resolved by the decision
@@ -320,6 +352,14 @@ func (e *Engine) active(ctx context.Context, tok model.ExecutionToken, req model
 			continue
 		}
 		for _, port := range tok.Ports {
+			if p.budget < need {
+				eps = append(eps, Endpoint{
+					Source: SourceActive, Target: target, Address: ip.String(), Port: port, SNI: sni,
+					Trust: "not evaluated", HostnameMatch: "not evaluated",
+					NotInventoried: "connection budget of this execution reached; inventory this endpoint in a separate request",
+				})
+				continue
+			}
 			ep, err := p.inventoryEndpoint(ctx, target, ip.String(), port, sni)
 			if err != nil {
 				return nil, err
@@ -334,6 +374,23 @@ func (e *Engine) active(ctx context.Context, tok model.ExecutionToken, req model
 		eps[0].Notes = append(eps[0].Notes, fmt.Sprintf("%d address range(s) in the token were not expanded", len(skipped)))
 	}
 	return eps, nil
+}
+
+// serverName is the name presented in the handshake and checked against the
+// certificate: the target when it is a name, nothing when it is an address
+// or a range. Params["sni"] is only accepted when it repeats the target
+// (see ParamSNI).
+func serverName(target string, params map[string]string) (string, error) {
+	name := ""
+	if _, err := netip.ParseAddr(target); err != nil && !strings.Contains(target, "/") {
+		name = strings.ToLower(strings.TrimSuffix(target, "."))
+	}
+	if v, ok := params[ParamSNI]; ok {
+		if name == "" || strings.ToLower(strings.TrimSuffix(v, ".")) != name {
+			return "", fmt.Errorf("cbom: %s must be the target itself; to inventory a name, make it the target", ParamSNI)
+		}
+	}
+	return name, nil
 }
 
 // pacer spaces connection attempts a little more than the token's rate, so

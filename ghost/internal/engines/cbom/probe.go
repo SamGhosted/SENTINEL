@@ -32,13 +32,22 @@ var tlsVersions = []struct {
 	{tls.VersionTLS13, "TLS 1.3"},
 }
 
-func versionName(v uint16) string { return tls.VersionName(v) }
-
 // errFatal marks errors that must stop the whole execution: the egress
 // controller refused the connection (fail closed), or the context ended.
 // Anything else (connection refused, timeout, handshake refusal) is an
 // observation about the service.
 var errFatal = errors.New("cbom: execution stopped")
+
+// fatal reports whether err, returned by the egress session at connection
+// time or while a handshake reads or writes, means the authorization no
+// longer holds. Every refusal of the egress controller is fatal, including a
+// token that has become invalid: the engine must stop, not record the
+// service as unreachable.
+func fatal(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, egress.ErrDenied) || errors.Is(err, egress.ErrSessionEnded) ||
+		errors.Is(err, egress.ErrRateExceeded) || errors.Is(err, egress.ErrTokenReused) ||
+		errors.Is(err, egress.ErrTokenInvalid)
+}
 
 type prober struct {
 	d       dialer
@@ -64,8 +73,7 @@ func (p *prober) handshake(ctx context.Context, addr string, cfg *tls.Config) (*
 	defer cancel()
 	conn, err := p.d.DialContext(dctx, "tcp", addr)
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, egress.ErrDenied) || errors.Is(err, egress.ErrSessionEnded) ||
-			errors.Is(err, egress.ErrRateExceeded) || errors.Is(err, egress.ErrTokenReused) {
+		if fatal(ctx, err) {
 			return nil, fmt.Errorf("%w: %v", errFatal, err)
 		}
 		return nil, fmt.Errorf("connect: %w", err)
@@ -74,8 +82,8 @@ func (p *prober) handshake(ctx context.Context, addr string, cfg *tls.Config) (*
 	_ = conn.SetDeadline(time.Now().Add(p.timeout))
 	c := tls.Client(conn, cfg)
 	if err := c.HandshakeContext(dctx); err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("%w: %v", errFatal, ctx.Err())
+		if fatal(ctx, err) {
+			return nil, fmt.Errorf("%w: %v", errFatal, err)
 		}
 		return nil, fmt.Errorf("handshake: %w", err)
 	}
@@ -91,7 +99,7 @@ func (p *prober) handshake(ctx context.Context, addr string, cfg *tls.Config) (*
 func baseConfig(sni string) *tls.Config {
 	return &tls.Config{
 		ServerName:         sni,
-		InsecureSkipVerify: true, //nolint:gosec // inventory only; see above
+		InsecureSkipVerify: true, // #nosec G402 -- inventory only, chain evaluated afterwards, nothing sent
 		NextProtos:         nil,
 	}
 }
@@ -117,6 +125,9 @@ func (p *prober) inventoryEndpoint(ctx context.Context, target, ip string, port 
 		ep.Reachable = true
 		ep.DefaultGroup = groupName(st.CurveID)
 		chain := st.PeerCertificates
+		if _, cut := capChain(chain); cut {
+			ep.Notes = append(ep.Notes, fmt.Sprintf("the service presented %d certificates; only the first %d are described", len(chain), maxChain))
+		}
 		ep.Chain = describeChain(chain, p.now)
 		ep.Trust, ep.HostnameMatch = evaluateChain(chain, sni, p.roots, p.now)
 	}
@@ -168,6 +179,23 @@ func (p *prober) inventoryEndpoint(ctx context.Context, target, ip string, port 
 	return ep, nil
 }
 
+// maxHandshakesPerEndpoint is the most connections inventoryEndpoint can
+// open for one address and port.
+func maxHandshakesPerEndpoint() int {
+	n := 1 + len(tlsVersions) + 1 // default, one per version, hybrid group
+	for _, v := range tlsVersions {
+		if v.id == tls.VersionTLS13 {
+			continue
+		}
+		for _, cs := range append(tls.CipherSuites(), tls.InsecureCipherSuites()...) {
+			if slices.Contains(cs.SupportedVersions, v.id) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // suites lists the cipher suites accepted by the service for a TLS version
 // up to 1.2, by offering the suites supported by the Go client one at a time
 // (secure and insecure ones; nothing is negotiated beyond the handshake).
@@ -182,7 +210,7 @@ func (p *prober) suites(ctx context.Context, addr, sni string, version uint16) (
 		}
 		cfg := baseConfig(sni)
 		cfg.MinVersion, cfg.MaxVersion = version, version
-		cfg.CipherSuites = []uint16{cs.ID}
+		cfg.CipherSuites = []uint16{cs.ID} // #nosec G402 -- probing which suites the service accepts
 		st, err := p.handshake(ctx, addr, cfg)
 		switch {
 		case err == nil:

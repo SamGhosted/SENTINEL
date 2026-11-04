@@ -87,12 +87,13 @@ func makePlan(eps []Endpoint, b Basis) Plan {
 		}
 	}
 	if len(noPQ) > 0 {
-		prio, why := "P2", fmt.Sprintf("Key exchange based on elliptic curves can be recorded today and broken later; the data lifetime (%d y) plus migration time (%d y) from %d stays below the %d horizon, so this is planned, not urgent.",
+		prio, why := "P2", fmt.Sprintf("A classical key exchange (RSA or elliptic curves) can be recorded today and broken later; the data lifetime (%d y) plus migration time (%d y) from %d does not reach past the %d horizon, so this is planned, not urgent.",
 			b.DataLifetimeYears, b.MigrationYears, b.ReferenceYear, b.HorizonYear)
 		if b.ExposedToHarvest {
 			prio, why = "P1", fmt.Sprintf("Traffic recorded today stays sensitive for %d y and migration takes %d y: from %d that reaches past the %d horizon, so recorded sessions may be decrypted later (harvest now, decrypt later). Key establishment comes first.",
 				b.DataLifetimeYears, b.MigrationYears, b.ReferenceYear, b.HorizonYear)
 		}
+		why += assumptions(b)
 		actions := []string{
 			"Enable the hybrid group X25519MLKEM768 (X25519 + ML-KEM-768, FIPS 203) in TLS 1.3 on every endpoint listed.",
 			"Keep the classical group as fallback during the transition; verify with a re-test that a handshake offering only X25519MLKEM768 succeeds.",
@@ -102,7 +103,7 @@ func makePlan(eps []Endpoint, b Basis) Plan {
 		}
 		plan.Items = append(plan.Items, PlanItem{
 			ID: "PQ-KEX-1", Priority: prio, Category: "key-establishment", Assets: sorted(noPQ),
-			Current: "classical key exchange (" + joinKeys(current) + ")",
+			Current: currentKex(current),
 			Target:  "hybrid X25519MLKEM768, then ML-KEM (FIPS 203)",
 			Why:     why, Actions: actions,
 		})
@@ -112,8 +113,15 @@ func makePlan(eps []Endpoint, b Basis) Plan {
 	var ca, longLeaf, leaf = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	algos := map[string]bool{}
 	cutoff := time.Date(b.HorizonYear-b.MigrationYears, 1, 1, 0, 0, 0, 0, time.UTC)
+	unknown := map[string]bool{}
 	for _, ep := range eps {
 		for _, c := range ep.Chain {
+			// No claim is made about an algorithm that was not recognized:
+			// it is neither "classical" nor "post-quantum" here.
+			if !classicalPublicKey(c.PublicKeyAlgorithm) {
+				unknown[c.SHA256[:16]+" "+c.Subject] = true
+				continue
+			}
 			algos[fmt.Sprintf("%s-%d", c.PublicKeyAlgorithm, c.KeyBits)] = true
 			na, err := time.Parse(time.RFC3339, c.NotAfter)
 			switch {
@@ -153,8 +161,17 @@ func makePlan(eps []Endpoint, b Basis) Plan {
 			ID: "PQ-AUTH-LEAF", Priority: "P3", Category: "authentication", Assets: sortedKeys(leaf),
 			Current: "classical signatures (" + curAlg + ") on short-lived certificates",
 			Target:  "ML-DSA (FIPS 204) when available from your CA",
-			Why:     "A signature can only be forged once a quantum computer exists, and these certificates expire before then: there is no harvest risk. They move with the next renewals.",
+			Why:     fmt.Sprintf("These certificates expire before %d. A signature is checked when the connection is made, so it cannot be recorded now and forged later: unlike key exchange, there is no harvest risk. They move with the next renewals.", cutoff.Year()),
 			Actions: []string{"Automate renewal (ACME or equivalent) so that switching algorithm is a configuration change, not a project."},
+		})
+	}
+	if len(unknown) > 0 {
+		plan.Items = append(plan.Items, PlanItem{
+			ID: "PQ-AUTH-UNKNOWN", Priority: "P4", Category: "authentication", Assets: sortedKeys(unknown),
+			Current: "public-key algorithm not recognized by this engine",
+			Target:  "to be determined",
+			Why:     "The engine makes no claim about an algorithm it does not recognize: it may be post-quantum already, or a legacy one.",
+			Actions: []string{"Identify the algorithm of these certificates manually and record it in the inventory."},
 		})
 	}
 	sort.SliceStable(plan.Items, func(i, j int) bool {
@@ -170,6 +187,29 @@ func makePlan(eps []Endpoint, b Basis) Plan {
 		return a.ID < c.ID
 	})
 	return plan
+}
+
+// assumptions states, in the reasoning of a plan item, the inputs that were
+// not given by the organisation.
+func assumptions(b Basis) string {
+	var a []string
+	if b.LifetimeAssumed {
+		a = append(a, fmt.Sprintf("the data lifetime (%d y) is a default, not stated by the organisation", b.DataLifetimeYears))
+	}
+	if b.MigrationAssumed {
+		a = append(a, fmt.Sprintf("the migration time (%d y) is a default", b.MigrationYears))
+	}
+	if len(a) == 0 {
+		return ""
+	}
+	return " Assumption: " + joinSorted(a) + "; set data_lifetime_years and migration_years to replace them."
+}
+
+func currentKex(groups map[string]bool) string {
+	if len(groups) == 0 {
+		return "classical key exchange (group not observed: static RSA key exchange, or the default handshake failed)"
+	}
+	return "classical key exchange (" + joinKeys(groups) + ")"
 }
 
 func sorted(s []string) []string {
