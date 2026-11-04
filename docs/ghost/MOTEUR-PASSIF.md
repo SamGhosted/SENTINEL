@@ -36,7 +36,7 @@ Date de référence : elle doit se situer au plus 24 h avant l'émission du jeto
 - Noms relatifs et `@` d'un fichier de zone non développés : ces lignes sont comptées comme « autres noms ».
 - Lignes d'en-tête repliées (*obs-fold*) refusées plutôt qu'interprétées.
 - Le point de décision émet pour ce moteur un jeton réseau (tcp/443 vers les adresses résolues) dont il n'a pas l'usage : le moteur n'a pas accès au contrôleur de sortie, mais un jeton L1 « sans trafic » serait plus juste (évolution de `policy`, hors périmètre de ce moteur).
-- Le moteur n'est pas encore branché dans `ghostd` (seulement dans les tests).
+- Le moteur est branché dans `ghostd serve` : voir [GHOSTD.md](GHOSTD.md).
 
 ## Revue Opus (D16)
 

@@ -1,0 +1,457 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+)
+
+// Exit codes of "submit": the command worked, the verdict is in the code.
+const (
+	exitOK       = 0
+	exitError    = 1
+	exitUsage    = 2
+	exitDenied   = 10
+	exitApproval = 11
+	maxInput     = 2 << 20
+)
+
+const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOSTD.md)
+
+  ghostd serve [-data DIR] [-key FILE] [-sock FILE] [-anchors FILE]
+  ghostd mandate sign    -in M.json -signer NAME -key-id ID [-out FILE]   (development signatory)
+  ghostd mandate publish -in SIGNED.json [-as NAME]
+  ghostd mandate list
+  ghostd engines
+  ghostd submit   -in REQUEST.json|- -as NAME       exit 0 executed, 10 denied, 11 awaiting approval
+  ghostd approval present|status|approve|refuse|revoke -in REQUEST.json -as NAME [-reason TEXT]
+  ghostd kill     -scope mandate|organisation|instance [-id ID] -as NAME
+  ghostd checkpoint [-anchors FILE]
+  ghostd verify                                        checks the ledger like ghost-verify
+  ghostd demo     [-data DIR] [-key FILE | -ephemeral-key] [-anchors FILE]
+
+Every command takes -data DIR (default $GHOST_DATA_DIR or .ghost-dev) and,
+except sign, demo and serve's own use, -sock FILE (default DIR/ghostd.sock).
+`
+
+var subcommands = map[string]bool{
+	"serve": true, "mandate": true, "engines": true, "submit": true, "approval": true,
+	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true,
+}
+
+func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 || !subcommands[args[0]] {
+		return runDemo(args, stdout, stderr)
+	}
+	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "help":
+		fmt.Fprint(stdout, helpText)
+		return exitOK
+	case "demo":
+		return runDemo(rest, stdout, stderr)
+	case "serve":
+		return cmdServe(ctx, rest, stdout, stderr)
+	case "mandate":
+		return cmdMandate(ctx, rest, stdin, stdout, stderr)
+	case "engines":
+		return simpleCall(ctx, "engines", ctl.OpEngines, rest, stdout, stderr)
+	case "submit":
+		return cmdSubmit(ctx, rest, stdin, stdout, stderr)
+	case "approval":
+		return cmdApproval(ctx, rest, stdin, stdout, stderr)
+	case "kill":
+		return cmdKill(ctx, rest, stdout, stderr)
+	case "checkpoint":
+		return cmdCheckpoint(ctx, rest, stdout, stderr)
+	default: // verify
+		return cmdVerify(ctx, rest, stdout, stderr)
+	}
+}
+
+// common holds the flags every client command shares.
+type common struct{ data, sock *string }
+
+func addCommon(fs *flag.FlagSet) common {
+	return common{
+		data: fs.String("data", envOr("GHOST_DATA_DIR", ".ghost-dev"), "data directory"),
+		sock: fs.String("sock", "", "server socket `file` (default DATA/ghostd.sock)"),
+	}
+}
+
+func (c common) socket() string {
+	if *c.sock != "" {
+		return *c.sock
+	}
+	return filepath.Join(*c.data, ctl.SocketFile)
+}
+
+func newFlags(name string, stderr io.Writer) *flag.FlagSet {
+	fs := flag.NewFlagSet("ghostd "+name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	return fs
+}
+
+func fail(stderr io.Writer, err error) int {
+	fmt.Fprintln(stderr, "error:", err)
+	return exitError
+}
+
+// readInput reads a bounded JSON input from a file or, for "-", stdin.
+func readInput(path string, stdin io.Reader) ([]byte, error) {
+	if path == "" {
+		return nil, errors.New("-in is required (a file, or - for standard input)")
+	}
+	var r io.Reader = stdin
+	if path != "-" {
+		f, err := os.Open(path) // #nosec G304 -- the operator's file
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = f.Close() }()
+		r = f
+	}
+	b, err := io.ReadAll(io.LimitReader(r, maxInput+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxInput {
+		return nil, fmt.Errorf("input larger than %d bytes", maxInput)
+	}
+	return b, nil
+}
+
+func printJSON(w io.Writer, raw []byte) {
+	var buf bytes.Buffer
+	if json.Indent(&buf, raw, "", "  ") != nil {
+		buf.Reset()
+		buf.Write(raw)
+	}
+	fmt.Fprintln(w, buf.String())
+}
+
+// call runs one operation and prints its data. A server-side refusal prints
+// the data that goes with it, if any, and the reason on stderr.
+func call(ctx context.Context, c common, op, as string, payload any, stdout, stderr io.Writer) (json.RawMessage, int) {
+	data, err := ctl.Call(ctx, c.socket(), op, as, payload)
+	var re *ctl.RemoteError
+	if errors.As(err, &re) {
+		if len(re.Data) > 0 {
+			printJSON(stdout, re.Data)
+		}
+		return nil, fail(stderr, re)
+	}
+	if err != nil {
+		return nil, fail(stderr, err)
+	}
+	return data, exitOK
+}
+
+func simpleCall(ctx context.Context, name, op string, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags(name, stderr)
+	c := addCommon(fs)
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return exitUsage
+	}
+	data, code := call(ctx, c, op, "", nil, stdout, stderr)
+	if code == exitOK {
+		printJSON(stdout, data)
+	}
+	return code
+}
+
+func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("serve", stderr)
+	data := fs.String("data", envOr("GHOST_DATA_DIR", ".ghost-dev"), "data directory")
+	key := fs.String("key", os.Getenv("GHOST_SIGNING_KEY_FILE"), "ledger signing key `file` (created if missing); default DATA/dev-signing.key")
+	sock := fs.String("sock", "", "socket `file` (default DATA/ghostd.sock)")
+	anchors := fs.String("anchors", "", "append the final signed checkpoint to this `file` (JSON Lines, for ghost-verify -anchor)")
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return exitUsage
+	}
+	if _, set := os.LookupEnv("GHOST_SIGNING_KEY"); set {
+		fmt.Fprintln(stderr, "error: GHOST_SIGNING_KEY is no longer read; set GHOST_SIGNING_KEY_FILE to the key file path (never the key itself)")
+		return exitUsage
+	}
+	keyPath := *key
+	if keyPath == "" {
+		keyPath = filepath.Join(*data, "dev-signing.key")
+	}
+	srv, err := ctl.NewServer(ctx, ctl.Config{
+		DataDir: *data, KeyPath: keyPath, Socket: *sock,
+		Warn: func(m string) { fmt.Fprintln(stderr, "warning:", m) },
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintf(stderr, "ghostd: listening on %s (ledger %s)\n", srv.SocketPath(), srv.App().Dir)
+	serveErr := srv.Serve(ctx)
+	// On the way out: one last checkpoint, anchored outside GHOST if asked.
+	endCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	var anchorErr error
+	if cp, err := srv.App().Checkpoint(endCtx); err == nil && *anchors != "" {
+		anchorErr = appendAnchor(*anchors, cp)
+	}
+	if err := errors.Join(serveErr, anchorErr, srv.Close(endCtx)); err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, "ghostd: stopped, ledger closed")
+	return exitOK
+}
+
+func cmdMandate(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "usage: ghostd mandate sign|publish|list")
+		return exitUsage
+	}
+	sub, rest := args[0], args[1:]
+	fs := newFlags("mandate "+sub, stderr)
+	c := addCommon(fs)
+	switch sub {
+	case "list":
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpMandateList, "", nil, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
+	case "publish":
+		in := fs.String("in", "", "signed mandate `file` (JSON), or - for standard input")
+		as := fs.String("as", "", "who publishes (journaled)")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		raw, err := readInput(*in, stdin)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		m, err := ctl.DecodeMandate(raw)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		data, code := call(ctx, c, ctl.OpMandatePublish, *as, m, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
+	case "sign":
+		in := fs.String("in", "", "unsigned mandate `file` (JSON), or - for standard input")
+		signer := fs.String("signer", "", "signatory name (required)")
+		keyID := fs.String("key-id", "", "signatory key identifier (required); the key is created under DATA/signers/")
+		out := fs.String("out", "", "write the signed mandate here instead of standard output")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		raw, err := readInput(*in, stdin)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		m, err := ctl.DecodeMandate(raw)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		signed, err := ctl.SignMandate(*c.data, m, *signer, *keyID, time.Now().UTC())
+		if err != nil {
+			return fail(stderr, err)
+		}
+		b, err := ctl.EncodeMandate(signed)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if *out == "" {
+			_, _ = stdout.Write(b)
+			return exitOK
+		}
+		if err := os.WriteFile(*out, b, 0o600); err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprintf(stderr, "signed mandate written to %s; signatory key %q registered in %s\n", *out, *keyID, filepath.Join(*c.data, ctl.SignersFile))
+		return exitOK
+	default:
+		fmt.Fprintln(stderr, "usage: ghostd mandate sign|publish|list")
+		return exitUsage
+	}
+}
+
+func decodeRequest(raw []byte) (ctl.RequestJSON, error) {
+	var r ctl.RequestJSON
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&r); err != nil {
+		return r, fmt.Errorf("request: %w", err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return r, errors.New("request: unexpected data after the JSON value")
+	}
+	return r, nil
+}
+
+// requestFile accepts either a bare request or the answer of "submit" (which
+// echoes the request under "request"), so that the output of one command can
+// be fed to the next.
+func requestFile(raw []byte) (ctl.RequestJSON, error) {
+	var probe struct {
+		Request *json.RawMessage `json:"request"`
+	}
+	if json.Unmarshal(raw, &probe) == nil && probe.Request != nil {
+		return decodeRequest(*probe.Request)
+	}
+	return decodeRequest(raw)
+}
+
+func cmdSubmit(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := newFlags("submit", stderr)
+	c := addCommon(fs)
+	in := fs.String("in", "", "request `file` (JSON), or - for standard input")
+	as := fs.String("as", "", "requester (an operator of the mandate)")
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return exitUsage
+	}
+	raw, err := readInput(*in, stdin)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	req, err := requestFile(raw)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	data, code := call(ctx, c, ctl.OpSubmit, *as, req, stdout, stderr)
+	if code != exitOK {
+		return code
+	}
+	printJSON(stdout, data)
+	var res ctl.SubmitResult
+	if json.Unmarshal(data, &res) != nil {
+		return exitError
+	}
+	switch res.Status {
+	case "executed":
+		return exitOK
+	case "denied":
+		return exitDenied
+	case "awaiting_approval":
+		return exitApproval
+	}
+	return exitError
+}
+
+func cmdApproval(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	ops := map[string]string{
+		"present": ctl.OpApprovalShow, "status": ctl.OpApprovalStatus, "approve": ctl.OpApprove,
+		"refuse": ctl.OpRefuse, "revoke": ctl.OpRevoke,
+	}
+	if len(args) == 0 || ops[args[0]] == "" {
+		fmt.Fprintln(stderr, "usage: ghostd approval present|status|approve|refuse|revoke -in REQUEST.json -as NAME")
+		return exitUsage
+	}
+	fs := newFlags("approval "+args[0], stderr)
+	c := addCommon(fs)
+	in := fs.String("in", "", "request `file` exactly as echoed by submit, or - for standard input")
+	as := fs.String("as", "", "approver (required for approve, refuse, revoke)")
+	reason := fs.String("reason", "", "reason of a refusal")
+	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+		return exitUsage
+	}
+	if args[0] != "present" && args[0] != "status" && *as == "" {
+		fmt.Fprintln(stderr, "error: -as is required")
+		return exitUsage
+	}
+	raw, err := readInput(*in, stdin)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	req, err := requestFile(raw)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	data, code := call(ctx, c, ops[args[0]], *as, ctl.ApprovalRequest{Request: req, Reason: *reason}, stdout, stderr)
+	if code == exitOK {
+		printJSON(stdout, data)
+	}
+	return code
+}
+
+func cmdKill(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("kill", stderr)
+	c := addCommon(fs)
+	scope := fs.String("scope", "", "mandate, organisation or instance")
+	id := fs.String("id", "", "the mandate or organisation (not for instance)")
+	as := fs.String("as", "", "who engages it: a client signatory (instance: an instance administrator)")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || *scope == "" || *as == "" {
+		fs.Usage()
+		return exitUsage
+	}
+	data, code := call(ctx, c, ctl.OpKill, *as, ctl.KillRequest{Scope: *scope, ID: *id}, stdout, stderr)
+	if code == exitOK {
+		printJSON(stdout, data)
+	}
+	return code
+}
+
+func cmdCheckpoint(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("checkpoint", stderr)
+	c := addCommon(fs)
+	anchors := fs.String("anchors", "", "append the checkpoint to this `file` (JSON Lines, for ghost-verify -anchor)")
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return exitUsage
+	}
+	data, code := call(ctx, c, ctl.OpCheckpoint, "", nil, stdout, stderr)
+	if code != exitOK {
+		return code
+	}
+	if *anchors != "" {
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, data); err != nil {
+			return fail(stderr, err)
+		}
+		if err := appendLine(*anchors, compact.Bytes()); err != nil {
+			return fail(stderr, err)
+		}
+	}
+	printJSON(stdout, data)
+	return exitOK
+}
+
+// cmdVerify asks the running server (which checkpoints first) or, when none is
+// running, reads the ledger directly. Either way it is the verification
+// ghost-verify does; run that binary for anchors, dumps and proofs.
+func cmdVerify(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("verify", stderr)
+	c := addCommon(fs)
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return exitUsage
+	}
+	data, err := ctl.Call(ctx, c.socket(), ctl.OpVerify, "", nil)
+	var res ctl.VerifyResult
+	switch {
+	case err == nil:
+		if json.Unmarshal(data, &res) != nil {
+			return exitError
+		}
+	case errors.Is(err, ctl.ErrNoServer):
+		res, err = ctl.VerifyDir(filepath.Join(*c.data, "ledger"), filepath.Join(*c.data, "ledger-pub.pem"))
+		if err != nil {
+			return fail(stderr, err)
+		}
+	default:
+		return fail(stderr, err)
+	}
+	b, _ := json.Marshal(res)
+	printJSON(stdout, b)
+	if !res.Valid {
+		return exitError
+	}
+	return exitOK
+}
