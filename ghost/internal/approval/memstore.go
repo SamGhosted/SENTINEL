@@ -49,6 +49,11 @@ func (s *MemStore) Add(_ context.Context, a model.Approval, now time.Time) error
 func (s *MemStore) Revoke(_ context.Context, d [32]byte, approver string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Checked here too, atomically with the start (§7): the service's own
+	// check and the orchestrator's RecordStart do not share a lock.
+	if s.started[d] {
+		return ErrStarted
+	}
 	found := false
 	list := s.approvals[d]
 	for i := range list {

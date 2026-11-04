@@ -194,6 +194,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 	a, err := app.New(app.Config{
 		DataDir: cfg.DataDir, KeyPath: cfg.KeyPath, Stores: stores, MandateKeys: keys,
+		StateDir:       filepath.Join(cfg.DataDir, app.StateSubdir),
 		Engines:        captureAll(factories, capture),
 		InstanceAdmins: world.InstanceAdmins, Durations: world.Durations(), Resolver: newResolver(world.Resolve), Clock: clock,
 	})
