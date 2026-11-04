@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
@@ -43,6 +44,25 @@ const (
 	defaultBannerWait     = time.Second
 	defaultMaxConnections = 512
 	defaultMaxAddresses   = 256
+	// defaultMaxRate is the engine's own ceiling on connections per second,
+	// whatever the token allows: a map has no reason to be fast, and the
+	// mandate's budget is not a target.
+	defaultMaxRate = 20
+	// defaultParallelHosts is the number of addresses probed at the same
+	// time. Ports of one address are always probed one after the other.
+	defaultParallelHosts = 16
+
+	// Hard ceilings, whatever the configuration: they keep the worst case
+	// (addresses x ports) far from any integer overflow and the token's
+	// address list (policy: at most 4096 entries) the largest expansion.
+	hardMaxAddresses   = 4096
+	hardMaxConnections = 8192
+	hardMaxRate        = 100
+	hardParallelHosts  = 64
+
+	// deadlineMargin is kept between the end of the last connection and the
+	// token's expiry.
+	deadlineMargin = 2 * time.Second
 	// silentLimit is the number of consecutive unanswered connections after
 	// which the remaining ports of an address are left alone.
 	silentLimit = 3
@@ -75,6 +95,12 @@ type Config struct {
 	// MaxAddresses bounds the addresses of one execution once ranges are
 	// expanded (default 256, a /24).
 	MaxAddresses int
+	// MaxRate is the engine's ceiling on connections per second (default
+	// 20, at most 100); the token's rate applies when lower.
+	MaxRate int
+	// ParallelHosts is the number of addresses probed at the same time
+	// (default 16, at most 64); one connection at a time per address.
+	ParallelHosts int
 }
 
 // Engine implements orchestrator.Engine.
@@ -93,13 +119,18 @@ func New(cfg Config) *Engine {
 	if cfg.BannerWait <= 0 {
 		cfg.BannerWait = defaultBannerWait
 	}
-	if cfg.MaxConnections <= 0 {
-		cfg.MaxConnections = defaultMaxConnections
-	}
-	if cfg.MaxAddresses <= 0 {
-		cfg.MaxAddresses = defaultMaxAddresses
-	}
+	cfg.MaxConnections = bounded(cfg.MaxConnections, defaultMaxConnections, hardMaxConnections)
+	cfg.MaxAddresses = bounded(cfg.MaxAddresses, defaultMaxAddresses, hardMaxAddresses)
+	cfg.MaxRate = bounded(cfg.MaxRate, defaultMaxRate, hardMaxRate)
+	cfg.ParallelHosts = bounded(cfg.ParallelHosts, defaultParallelHosts, hardParallelHosts)
 	return &Engine{cfg: cfg}
+}
+
+func bounded(v, def, hard int) int {
+	if v <= 0 {
+		return def
+	}
+	return min(v, hard)
 }
 
 // Factory returns an app.EngineFactory-compatible constructor that binds the
@@ -186,8 +217,9 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	if e.cfg.Egress == nil {
 		return orchestrator.Result{}, errors.New("discovery: no egress controller: execution refused")
 	}
-	if len(tok.Ports) == 0 {
-		return orchestrator.Result{}, errors.New("discovery: the token allows no port")
+	ports, err := portList(tok.Ports)
+	if err != nil {
+		return orchestrator.Result{}, err
 	}
 	tcp := false
 	for _, p := range tok.Protocols {
@@ -203,12 +235,27 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	if err != nil {
 		return orchestrator.Result{}, err
 	}
-	if n := len(addrs) * len(tok.Ports); n > e.cfg.MaxConnections {
+	// Both factors are bounded (hardMaxAddresses, 65535 ports): no overflow.
+	n := len(addrs) * len(ports)
+	if n > e.cfg.MaxConnections {
 		return orchestrator.Result{}, fmt.Errorf("discovery: %d addresses x %d ports = %d connections exceed the budget of %d; narrow the request",
-			len(addrs), len(tok.Ports), n, e.cfg.MaxConnections)
+			len(addrs), len(ports), n, e.cfg.MaxConnections)
+	}
+	rate := min(max(tok.MaxRate, 1), e.cfg.MaxRate)
+	// Even at full pace and with every host answering at once, the map must
+	// be able to end before the token expires; otherwise it is refused
+	// before any connection rather than cut halfway (and run again).
+	var deadline time.Time
+	if !tok.ExpiresAt.IsZero() {
+		deadline = tok.ExpiresAt.Add(-deadlineMargin)
+		need := time.Duration(n) * paceInterval(rate)
+		if left := deadline.Sub(e.cfg.Clock.Now()); need > left {
+			return orchestrator.Result{}, fmt.Errorf("discovery: %d connections at %d per second need at least %v, the token leaves %v; narrow the request",
+				n, rate, need.Round(time.Second), max(left, 0).Round(time.Second))
+		}
 	}
 
-	tlsFirst, err := tlsPortSet(req.Params[ParamTLSPorts], tok.Ports)
+	tlsFirst, err := tlsPortSet(req.Params[ParamTLSPorts], ports)
 	if err != nil {
 		return orchestrator.Result{}, err
 	}
@@ -221,15 +268,14 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 
 	p := &prober{
 		d: sess, connectTimeout: e.cfg.ConnectTimeout, bannerWait: e.cfg.BannerWait,
-		budget: e.cfg.MaxConnections, pace: pacer(tok.MaxRate), tlsFirst: tlsFirst,
+		budget: e.cfg.MaxConnections, pace: pacer(rate), tlsFirst: tlsFirst,
+		parallel: e.cfg.ParallelHosts, now: e.cfg.Clock.Now, deadline: deadline,
 	}
-	ports := append([]int(nil), tok.Ports...)
-	sort.Ints(ports)
 	hosts, stats, err := p.sweep(ctx, addrs, ports)
 	if err != nil {
 		return orchestrator.Result{}, err
 	}
-	rep := buildReport(e.cfg.Clock.Now().UTC(), req.Targets[0], hosts, stats, tok.MaxRate, ports)
+	rep := buildReport(e.cfg.Clock.Now().UTC(), req.Targets[0], hosts, stats, rate, min(e.cfg.ParallelHosts, len(addrs)), ports)
 	data, err := rep.Marshal()
 	if err != nil {
 		return orchestrator.Result{}, err
@@ -237,30 +283,40 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	sum := sha256.Sum256(data)
 	return orchestrator.Result{
 		// Counts and a digest only: the summary reaches the ledger.
-		Summary: fmt.Sprintf("discovery L2: %d address(es) probed, %d up, %d open service(s), %d relation(s), evidence sha256:%s",
-			stats.Addresses, stats.HostsUp, stats.Open, len(rep.Relations), hex.EncodeToString(sum[:])),
+		Summary: fmt.Sprintf("discovery L2: %d address(es) probed, %d up, %d open service(s), %d relation(s), %d connection(s) not attempted, evidence sha256:%s",
+			stats.Addresses, stats.HostsUp, stats.Open, len(rep.Relations), stats.NotProbed, hex.EncodeToString(sum[:])),
 		Evidence: data,
 	}, nil
 }
 
 // expand turns the token's addresses (single addresses or prefixes) into a
 // sorted, de-duplicated list. A prefix larger than max is refused: mapping
-// it would be a sweep. For IPv4 prefixes shorter than /31 the network and
-// broadcast addresses are not probed.
+// it would be a sweep. Range boundaries that are not hosts are skipped: for
+// IPv4 prefixes shorter than /31 the network and broadcast addresses, for
+// IPv6 prefixes shorter than /127 the Subnet-Router anycast address (RFC
+// 4291 §2.6.1, the first one), which reaches a router.
 func expand(tokenAddrs []string, max int) ([]netip.Addr, error) {
+	if max <= 0 {
+		return nil, errors.New("discovery: no address allowed")
+	}
 	seen := map[netip.Addr]bool{}
 	for _, a := range tokenAddrs {
 		if p, err := netip.ParsePrefix(a); err == nil {
-			p = p.Masked()
+			p, err = normalize(p)
+			if err != nil {
+				return nil, err
+			}
 			host := p.Addr().BitLen() - p.Bits()
-			if host > 20 || (1<<host) > max+2 {
+			// Computed in uint64 with host <= 20: no overflow, whatever max.
+			if host > 20 || uint64(1)<<host > uint64(max)+2 {
 				return nil, fmt.Errorf("discovery: range %s is larger than %d addresses; split the request", p, max)
 			}
-			for ip := p.Addr(); p.Contains(ip); ip = ip.Next() {
-				if p.Addr().Is4() && p.Bits() < 31 && (ip == p.Addr() || !p.Contains(ip.Next())) {
+			short := (p.Addr().Is4() && p.Bits() < 31) || (p.Addr().Is6() && p.Bits() < 127)
+			for ip := p.Addr(); ip.IsValid() && p.Contains(ip); ip = ip.Next() {
+				if short && (ip == p.Addr() || (p.Addr().Is4() && !p.Contains(ip.Next()))) {
 					continue
 				}
-				seen[ip.Unmap()] = true
+				seen[ip] = true
 				if len(seen) > max {
 					return nil, fmt.Errorf("discovery: more than %d addresses; split the request", max)
 				}
@@ -287,17 +343,66 @@ func expand(tokenAddrs []string, max int) ([]netip.Addr, error) {
 	return out, nil
 }
 
-// pacer spaces connection attempts a little more than the token's rate, so
-// that the egress controller's own limit is never what stops the map. There
-// is no burst: attempts are evenly spaced.
-func pacer(rate int) func(context.Context) error {
-	if rate <= 0 {
-		rate = 1
+// normalize masks a prefix and turns an IPv4-mapped IPv6 prefix into the
+// IPv4 prefix it denotes, so that boundaries are computed on the real range
+// (the egress controller compares unmapped addresses too).
+func normalize(p netip.Prefix) (netip.Prefix, error) {
+	p = p.Masked()
+	if p.Addr().Zone() != "" {
+		return netip.Prefix{}, fmt.Errorf("discovery: scoped range %s", p)
 	}
-	interval := time.Second * 11 / time.Duration(rate*10)
-	var last time.Time
+	if !p.Addr().Is4In6() {
+		return p, nil
+	}
+	if p.Bits() < 96 {
+		return netip.Prefix{}, fmt.Errorf("discovery: range %s mixes IPv4-mapped and IPv6 addresses", p)
+	}
+	return netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96).Masked(), nil
+}
+
+// portList is the token's ports, sorted, de-duplicated and valid: one
+// connection per address and port, never two.
+func portList(tokenPorts []int) ([]int, error) {
+	if len(tokenPorts) == 0 {
+		return nil, errors.New("discovery: the token allows no port")
+	}
+	out := make([]int, 0, len(tokenPorts))
+	for _, p := range tokenPorts {
+		if p < 1 || p > 65535 {
+			return nil, fmt.Errorf("discovery: invalid port %d in the token", p)
+		}
+		out = append(out, p)
+	}
+	sort.Ints(out)
+	return slices.Compact(out), nil
+}
+
+// paceInterval is the spacing of connection attempts at rate: a little
+// more than 1/rate, so that the egress controller's own limit is never what
+// stops the map.
+func paceInterval(rate int) time.Duration {
+	rate = min(max(rate, 1), hardMaxRate)
+	return time.Second * 11 / time.Duration(rate*10)
+}
+
+// pacer spaces connection attempts evenly, for all the goroutines that share
+// it: there is no burst. Each call reserves the next slot and waits for it.
+func pacer(rate int) func(context.Context) error {
+	interval := paceInterval(rate)
+	var (
+		mu   sync.Mutex
+		next time.Time
+	)
 	return func(ctx context.Context) error {
-		if wait := interval - time.Since(last); !last.IsZero() && wait > 0 {
+		mu.Lock()
+		now := time.Now()
+		at := next
+		if at.Before(now) {
+			at = now
+		}
+		next = at.Add(interval)
+		mu.Unlock()
+		if wait := time.Until(at); wait > 0 {
 			t := time.NewTimer(wait)
 			defer t.Stop()
 			select {
@@ -306,7 +411,6 @@ func pacer(rate int) func(context.Context) error {
 			case <-t.C:
 			}
 		}
-		last = time.Now()
 		return ctx.Err()
 	}
 }

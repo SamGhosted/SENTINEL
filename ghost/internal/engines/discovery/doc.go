@@ -8,15 +8,19 @@
 // One technique, "surface-discovery" (L2). It observes, it never provokes:
 //
 //   - one TCP connection per address and port, nothing is ever written
-//     except the standard TLS ClientHello on the well-known TLS ports;
+//     except the standard TLS handshake on the TLS ports;
 //   - no request, no credential, no payload, no retry;
+//   - one connection at a time per address, a few addresses at a time,
+//     attempts evenly spaced (no burst);
 //   - a host that stays silent is left alone after a few attempts;
-//   - modest default rate, a hard cap on addresses and connections.
+//   - modest default rate under an engine ceiling, hard caps on addresses
+//     and connections, and a map that must fit the token's lifetime.
 //
 // Every connection goes through the egress session opened with the
 // execution token (§4.3): the engine only dials addresses and ports of the
 // token, never resolves a name and never opens a socket by itself. A refusal
 // of the egress controller, an exhausted budget or a cancelled context stops
-// the execution (fail closed). The engine never writes to the ledger; its
+// the execution (fail closed), and so does a connection cut by the egress
+// session (kill switch, expiry). The engine never writes to the ledger; its
 // Result summary holds counts and a SHA-256 digest only.
 package discovery

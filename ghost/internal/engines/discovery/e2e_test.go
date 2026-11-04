@@ -119,7 +119,7 @@ type env struct {
 	eng *discovery.Engine
 }
 
-func newEnv(t *testing.T, cfg discovery.Config) *env {
+func newEnv(t *testing.T, cfg discovery.Config, extra ...model.Asset) *env {
 	t.Helper()
 	now := time.Now().UTC()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
@@ -130,6 +130,14 @@ func newEnv(t *testing.T, cfg discovery.Config) *env {
 		st.PutAsset(model.Asset{ID: id, OrgID: "org1", Kind: model.AssetIPRange, Identifier: ident})
 		st.PutProof(model.OwnershipProof{AssetID: id, Method: model.ProofDNSTXT,
 			VerifiedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), Valid: true})
+	}
+	assetIDs := []string{"a-host", "a-pair", "a-net"}
+	for _, a := range extra {
+		a.OrgID = "org1"
+		st.PutAsset(a)
+		st.PutProof(model.OwnershipProof{AssetID: a.ID, Method: model.ProofDNSTXT,
+			VerifiedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), Valid: true})
+		assetIDs = append(assetIDs, a.ID)
 	}
 	st.AddOperator("m1", "alice")
 	discovery.Register(st)
@@ -151,7 +159,7 @@ func newEnv(t *testing.T, cfg discovery.Config) *env {
 	}
 	e.a = a
 	m := model.Mandate{
-		ID: "m1", OrgID: "org1", AssetIDs: []string{"a-host", "a-pair", "a-net"}, MaxLevel: model.L2, Version: 1,
+		ID: "m1", OrgID: "org1", AssetIDs: assetIDs, MaxLevel: model.L2, Version: 1,
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
 		Rules: model.RulesOfEngagement{MaxRequestsPerSecond: 200, SOCContact: "soc@client.invalid"},
 	}

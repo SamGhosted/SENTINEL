@@ -1,9 +1,6 @@
 package discovery
 
 import (
-	"crypto/sha256"
-	"crypto/tls"
-	"encoding/hex"
 	"encoding/json"
 	"net/netip"
 	"sort"
@@ -44,6 +41,9 @@ type TLSInfo struct {
 	Issuer      string   `json:"issuer,omitempty"`
 	NotAfter    string   `json:"not_after,omitempty"`
 	Names       []string `json:"names,omitempty"`
+	// NamesOmitted counts the certificate names left out: beyond the
+	// first maxTLSNames, duplicates, or not valid DNS names.
+	NamesOmitted int `json:"names_omitted,omitempty"`
 }
 
 // Host is an address that answered (an open port or a refusal).
@@ -71,23 +71,39 @@ type Stats struct {
 	Closed          int `json:"closed"`
 	NoResponse      int `json:"no_response"`
 	SkippedSilent   int `json:"skipped_silent_host"`
+	// NotProbed counts connections not attempted because the token's
+	// lifetime would have ended during them (the report is then incomplete).
+	NotProbed int `json:"not_probed"`
+}
+
+// add sums the per-address counts.
+func (s *Stats) add(o Stats) {
+	s.Attempts += o.Attempts
+	s.Open += o.Open
+	s.Closed += o.Closed
+	s.NoResponse += o.NoResponse
+	s.SkippedSilent += o.SkippedSilent
+	s.NotProbed += o.NotProbed
 }
 
 // Report is the evidence of one execution. Lists are sorted and the clock is
 // injected: the same network gives the same bytes (§13).
 type Report struct {
-	Format      string     `json:"format"`
-	Engine      string     `json:"engine"`
-	Version     string     `json:"version"`
-	Level       string     `json:"level"`
-	GeneratedAt string     `json:"generated_at"`
-	Target      string     `json:"target"`
-	Method      string     `json:"method"`
-	Ports       []int      `json:"ports"`
-	RateLimit   int        `json:"rate_limit_per_second"`
-	Stats       Stats      `json:"stats"`
-	Hosts       []Host     `json:"hosts"`
-	Relations   []Relation `json:"relations"`
+	Format      string `json:"format"`
+	Engine      string `json:"engine"`
+	Version     string `json:"version"`
+	Level       string `json:"level"`
+	GeneratedAt string `json:"generated_at"`
+	Target      string `json:"target"`
+	Method      string `json:"method"`
+	Ports       []int  `json:"ports"`
+	RateLimit   int    `json:"rate_limit_per_second"`
+	// Complete is false when part of the map was not attempted (see
+	// Stats.NotProbed and Limits).
+	Complete  bool       `json:"complete"`
+	Stats     Stats      `json:"stats"`
+	Hosts     []Host     `json:"hosts"`
+	Relations []Relation `json:"relations"`
 	// CandidateNames are names seen in certificates. They are candidates
 	// (§4.4): nothing is done on them unless a mandate covers them.
 	CandidateNames []string `json:"candidate_names"`
@@ -97,7 +113,7 @@ type Report struct {
 // Marshal encodes the report deterministically.
 func (r Report) Marshal() ([]byte, error) { return json.MarshalIndent(r, "", "  ") }
 
-func buildReport(now time.Time, target string, hosts []Host, st Stats, rate int, ports []int) Report {
+func buildReport(now time.Time, target string, hosts []Host, st Stats, rate, parallel int, ports []int) Report {
 	sort.Slice(hosts, func(i, j int) bool { return addrLess(hosts[i].Address, hosts[j].Address) })
 	names := map[string]bool{}
 	byCert := map[string][]string{}
@@ -146,16 +162,22 @@ func buildReport(now time.Time, target string, hosts []Host, st Stats, rate int,
 	if len(cands) > maxCandidateNames {
 		cands = cands[:maxCandidateNames]
 	}
+	limits := []string{
+		"a closed or filtered port is not proof that no service exists: only what answers is mapped",
+		"services that stay silent are identified by port convention only (probable)",
+		"no server name is presented: virtual hosts are not enumerated",
+	}
+	if st.NotProbed > 0 {
+		limits = append(limits, "incomplete: "+strconv.Itoa(st.NotProbed)+
+			" connection(s) not attempted, the execution token would have expired; narrow the request or raise rate_rps within the mandate")
+	}
 	return Report{
 		Format: ReportFormat, Engine: Name, Version: Version, Level: "L2",
 		GeneratedAt: now.UTC().Format(time.RFC3339), Target: target,
-		Method: "one TCP connection per address and port; banner read without sending, or TLS handshake on TLS ports; no request, no credentials",
-		Ports:  ports, RateLimit: rate, Stats: st, Hosts: hosts, Relations: rels, CandidateNames: cands,
-		Limits: []string{
-			"a closed or filtered port is not proof that no service exists: only what answers is mapped",
-			"services that stay silent are identified by port convention only (probable)",
-			"no server name is presented: virtual hosts are not enumerated",
-		},
+		Method: "one TCP connection per address and port, at most " + strconv.Itoa(parallel) +
+			" address(es) at a time and one connection at a time per address; banner read without sending, or TLS handshake on TLS ports; no request, no credentials",
+		Ports: ports, RateLimit: rate, Complete: st.NotProbed == 0, Stats: st, Hosts: hosts, Relations: rels,
+		CandidateNames: cands, Limits: limits,
 	}
 }
 
@@ -166,24 +188,6 @@ func addrLess(a, b string) bool {
 		return pa.Less(pb)
 	}
 	return a < b
-}
-
-func describeTLS(cs tls.ConnectionState) *TLSInfo {
-	t := &TLSInfo{Version: tls.VersionName(cs.Version), CipherSuite: tls.CipherSuiteName(cs.CipherSuite)}
-	if len(cs.PeerCertificates) > 0 {
-		leaf := cs.PeerCertificates[0]
-		sum := sha256.Sum256(leaf.Raw)
-		t.LeafSHA256 = hex.EncodeToString(sum[:])
-		t.Subject = leaf.Subject.CommonName
-		t.Issuer = leaf.Issuer.CommonName
-		t.NotAfter = leaf.NotAfter.UTC().Format(time.RFC3339)
-		t.Names = append([]string(nil), leaf.DNSNames...)
-		sort.Strings(t.Names)
-		if len(t.Names) > 20 {
-			t.Names = t.Names[:20]
-		}
-	}
-	return t
 }
 
 func parseAddr(s string) netip.Addr { a, _ := netip.ParseAddr(s); return a }
