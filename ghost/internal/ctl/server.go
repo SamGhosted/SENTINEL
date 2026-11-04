@@ -21,6 +21,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
@@ -104,7 +105,7 @@ type sysClock struct{}
 
 func (sysClock) Now() time.Time { return time.Now().UTC() }
 
-// NewServer assembles the core: the passive and cbom engines are registered in
+// NewServer assembles the core: the passive, cbom and discovery engines are registered in
 // the decision point's technique catalog and built with the egress controller,
 // then the persisted mandates and kill switches are restored.
 func NewServer(ctx context.Context, cfg Config) (*Server, error) {
@@ -141,6 +142,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	// itself (§8).
 	passive.Register(stores)
 	cbom.Register(stores)
+	discovery.Register(stores)
 
 	s := &Server{cfg: cfg, keys: keys, clock: clock, stopped: map[string]bool{}}
 	capture := func(f app.EngineFactory) app.EngineFactory {
@@ -152,7 +154,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 	a, err := app.New(app.Config{
 		DataDir: cfg.DataDir, KeyPath: cfg.KeyPath, Stores: stores, MandateKeys: keys,
-		Engines:        []app.EngineFactory{capture(passive.Factory), capture(cbom.Factory(cbom.Config{}))},
+		Engines:        []app.EngineFactory{capture(passive.Factory), capture(cbom.Factory(cbom.Config{})), capture(discovery.Factory(discovery.Config{}))},
 		InstanceAdmins: world.InstanceAdmins, Resolver: newResolver(world.Resolve), Clock: clock,
 	})
 	if err != nil {

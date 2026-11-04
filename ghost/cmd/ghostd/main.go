@@ -22,7 +22,7 @@
 //	ghost-verify -key DIR/ledger-pub.pem [-anchor FILE] DIR/ledger
 //
 // Operator control (docs/ghost/GHOSTD.md): "ghostd serve" runs the core with
-// the passive and cbom engines behind a Unix socket; the other subcommands
+// the passive, cbom and discovery engines behind a Unix socket; the other subcommands
 // (mandate, engines, submit, approval, kill, checkpoint, verify) talk to it.
 // "ghostd help" lists them.
 package main
