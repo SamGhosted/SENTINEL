@@ -49,9 +49,10 @@ func findingsFor(eps []Endpoint) []Finding {
 			}
 			var weak, noFS []string
 			for _, s := range p.CipherSuites {
-				if insecureSuite(s) {
+				if weakCipher(s) {
 					weak = append(weak, s)
-				} else if rsaKeyExchange(s) {
+				}
+				if rsaKeyExchange(s) {
 					noFS = append(noFS, s)
 				}
 			}

@@ -42,6 +42,11 @@ const (
 	// ParamRunID makes the identifiers of planned requests unique per run.
 	ParamRunID = "run_id"
 
+	// DefaultRate is the request rate (connections per second) planned
+	// requests ask for unless the operator sets Params["rate_rps"]: an
+	// inventory has no reason to be fast.
+	DefaultRate = 10
+
 	defaultTimeout        = 5 * time.Second
 	defaultMaxConnections = 200
 	maxYears              = 100
@@ -157,6 +162,9 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 		params := map[string]string{}
 		for k, v := range obj.Params {
 			params[k] = v
+		}
+		if _, ok := params["rate_rps"]; !ok {
+			params["rate_rps"] = strconv.Itoa(DefaultRate)
 		}
 		out = append(out, model.ActionRequest{
 			ID: "cbom-" + hex.EncodeToString(sum[:6]), MandateID: obj.MandateID, Engine: Name, Technique: tech,

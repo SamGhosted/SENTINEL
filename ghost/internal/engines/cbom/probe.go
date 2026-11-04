@@ -221,3 +221,15 @@ func insecureSuite(name string) bool {
 // rsaKeyExchange reports whether the suite has no forward secrecy (static
 // RSA key exchange).
 func rsaKeyExchange(name string) bool { return strings.HasPrefix(name, "TLS_RSA_WITH_") }
+
+// weakCipher reports whether the suite's cipher or MAC is broken. The Go
+// standard library also flags static-RSA suites as insecure; those are
+// reported separately (no forward secrecy), not here.
+func weakCipher(name string) bool {
+	for _, bad := range []string{"RC4", "3DES", "NULL", "EXPORT", "_DES_", "MD5"} {
+		if strings.Contains(name, bad) {
+			return true
+		}
+	}
+	return insecureSuite(name) && !rsaKeyExchange(name)
+}

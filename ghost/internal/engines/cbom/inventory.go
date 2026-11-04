@@ -118,7 +118,16 @@ func daysUntil(now, t time.Time) int {
 }
 
 func isSelfSigned(c *x509.Certificate) bool {
-	return bytes.Equal(c.RawSubject, c.RawIssuer) && c.CheckSignatureFrom(c) == nil
+	if !bytes.Equal(c.RawSubject, c.RawIssuer) {
+		return false
+	}
+	// CheckSignature, not CheckSignatureFrom: the latter insists on a CA
+	// certificate, and a self-signed leaf is still self-signed. A signature
+	// hash the library refuses to verify (SHA-1, MD5) does not make the
+	// certificate any less self-issued.
+	err := c.CheckSignature(c.SignatureAlgorithm, c.RawTBSCertificate, c.Signature)
+	var insecure x509.InsecureAlgorithmError
+	return err == nil || errors.As(err, &insecure)
 }
 
 // describeChain describes a presented or published chain. The first

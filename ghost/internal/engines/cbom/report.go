@@ -159,7 +159,7 @@ func buildBOM(eps []Endpoint, now time.Time, version string) BOM {
 				Primitive: primitive, ParameterSetIdentifier: param, Curve: curve,
 				NistQuantumSecurityLevel: quantumLevel(name),
 			}},
-			Properties: []Property{{"ghost:quantum_vulnerable", fmt.Sprint(quantumLevel(name) == 0 && primitive != "hash")}},
+			Properties: []Property{{"ghost:quantum_exposed", fmt.Sprint(quantumLevel(name) == 0 && primitive != "hash")}},
 		}
 		return ref
 	}

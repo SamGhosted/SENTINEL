@@ -162,6 +162,11 @@ func makePlan(eps []Endpoint, b Basis) Plan {
 		if a.Priority != c.Priority {
 			return a.Priority < c.Priority
 		}
+		// At equal priority, key establishment first: it is the one that
+		// can be compromised retroactively (recorded now, read later).
+		if (a.Category == "key-establishment") != (c.Category == "key-establishment") {
+			return a.Category == "key-establishment"
+		}
 		return a.ID < c.ID
 	})
 	return plan
