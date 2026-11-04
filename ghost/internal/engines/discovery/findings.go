@@ -24,7 +24,7 @@ const (
 // report this engine produced (Result.Evidence) and leaves it untouched.
 // Each open service becomes one informational finding on "address:port/tcp",
 // so a service that disappears or appears between two runs shows in a
-// comparison. The banner is never copied: the proof digest covers the
+// comparison (identity: the port, not the service name). The banner is never copied: the proof digest covers the
 // service entry, whose banner is already truncated by the engine.
 func Findings(evidence []byte) (finding.Batch, error) {
 	if len(evidence) == 0 || len(evidence) > maxEvidence {
@@ -53,9 +53,12 @@ func Findings(evidence []byte) (finding.Batch, error) {
 				Engine: Name, Technique: Technique, Target: target, Rule: RuleServiceExposed,
 				Title:    fmt.Sprintf("Service reachable on port %d/%s", s.Port, s.Protocol),
 				Severity: finding.Info, Confidence: finding.Confidence(s.Confidence),
-				// Identity = the service name: a changed service on the same
-				// port is a different finding; a changed banner is not.
-				Key: s.Service,
+				// Identity = the open port (address:port/protocol, the
+				// target): the identification of the service may vary between
+				// runs (late banner, guess from the port convention), and a
+				// port that stays open must never show as gone. A change of
+				// identification shows as a change of confidence.
+				Key: "",
 				EvidenceOf: finding.Evidence{
 					Ref:    finding.Ref(repSHA, fmt.Sprintf("/hosts/%d/services/%d", hi, si)),
 					SHA256: finding.Digest(string(excerpt)),

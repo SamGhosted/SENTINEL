@@ -2,6 +2,7 @@ package finding
 
 import (
 	"encoding/json"
+	"errors"
 	"sort"
 )
 
@@ -97,6 +98,13 @@ func securitySeverity(s Severity) string {
 // output: the same set gives the same bytes. The version of the tool is a
 // parameter so that the document says which build produced it.
 func (s Set) SARIF(toolVersion string) ([]byte, error) {
+	if !versionRe.MatchString(toolVersion) {
+		return nil, errors.New("finding: tool version is not a plain version string")
+	}
+	s, err := s.canonical()
+	if err != nil {
+		return nil, err
+	}
 	type ruleInfo struct {
 		title string
 		sev   Severity

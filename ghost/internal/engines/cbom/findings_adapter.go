@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
@@ -15,9 +16,38 @@ import (
 
 const maxEvidence = 16 << 20
 
-// daysSuffix is the countdown some expiry findings end with: it changes every
-// day while the weakness stays the same, so it is not part of the identity.
-var daysSuffix = regexp.MustCompile(` \(-?\d+ days\)$`)
+// certRef is the reference to a certificate that certificate findings start
+// with: "<role> <subject> (sha256 <16 hex>)". Greedy, so a subject that
+// imitates the format stays inside the reference.
+var certRef = regexp.MustCompile(`^.*\(sha256 [0-9a-f]{16}\)`)
+
+// certKey is the certificate a certificate finding is about.
+func certKey(evidence string) string { return certRef.FindString(evidence) }
+
+// identityKey is what distinguishes two findings of one rule on an endpoint,
+// without the values that change while the weakness stays (§13 re-test):
+//   - certificate findings: the certificate (role, subject, digest prefix),
+//     not its countdown of days;
+//   - suite findings: the protocol version, not the list of suites (removing
+//     one weak suite of two is not a fix);
+//   - trust: nothing (the reason may be reworded while the chain stays
+//     untrusted);
+//   - the others carry a fixed excerpt and keep it.
+func identityKey(f Finding) string {
+	switch f.ID {
+	case "CBOM-CERT-EXPIRED", "CBOM-CERT-EXPIRING", "CBOM-KEY-WEAK", "CBOM-SIG-WEAK":
+		if k := certKey(f.Evidence); k != "" {
+			return k
+		}
+	case "CBOM-SUITE-WEAK", "CBOM-SUITE-NOFS":
+		if v, _, ok := strings.Cut(f.Evidence, ": "); ok {
+			return v
+		}
+	case "CBOM-CERT-UNTRUSTED":
+		return ""
+	}
+	return f.Evidence
+}
 
 // Findings is the adapter to the common representation (§13). It reads the
 // report this engine produced (Result.Evidence) and leaves it untouched.
@@ -66,8 +96,8 @@ func Findings(evidence []byte) (finding.Batch, error) {
 		fd, err := finding.New(finding.Draft{
 			Engine: Name, Technique: technique, Target: f.Endpoint, Rule: f.ID, Title: f.Title,
 			Severity: finding.Severity(f.Severity), Confidence: conf,
-			Key:        daysSuffix.ReplaceAllString(f.Evidence, ""),
-			EvidenceOf: finding.Evidence{Ref: finding.Ref(repSHA, fmt.Sprintf("/findings/%d", i)), SHA256: finding.Digest(f.Evidence)},
+			Key:        identityKey(f),
+			EvidenceOf: finding.Evidence{Ref: finding.Ref(repSHA, fmt.Sprintf("/findings/%d/evidence", i)), SHA256: finding.Digest(f.Evidence)},
 			ObservedAt: rep.GeneratedAt,
 		})
 		if err != nil {

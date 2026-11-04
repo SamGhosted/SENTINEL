@@ -165,6 +165,10 @@ func findingsDiff(args []string, stdout, stderr io.Writer) int {
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
+	// Two inputs: both must be files (standard input holds at most one).
+	if *before == "-" || *after == "-" {
+		return fail(stderr, errors.New("-before and -after must each name a file"))
+	}
 	a, err := readSet(*before, nil)
 	if err != nil {
 		return fail(stderr, err)

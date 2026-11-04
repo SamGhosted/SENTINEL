@@ -12,6 +12,11 @@ import (
 type Comparison struct {
 	// SameBasis is true when both sets answer the very same demand.
 	SameBasis bool `json:"same_basis"`
+	// BeforeComplete and AfterComplete repeat the completeness of each run.
+	// When the earlier run was incomplete, a "new" finding may only be one
+	// that was not looked at before.
+	BeforeComplete bool `json:"before_complete"`
+	AfterComplete  bool `json:"after_complete"`
 	// New: present after, absent before. Gone: present before, absent after
 	// (candidate fixes). Unchanged: present in both (shown as after).
 	New  []Finding `json:"new"`
@@ -33,6 +38,15 @@ func Compare(before, after Set) (Comparison, error) {
 	if before.Format != SetFormat || after.Format != SetFormat {
 		return Comparison{}, errors.New("finding: both sets must be ghost.findings/v1")
 	}
+	// Same rules as a set read from a file: no duplicate, no invalid
+	// finding, canonical order (a Set value may have been built by hand).
+	var err error
+	if before, err = before.canonical(); err != nil {
+		return Comparison{}, fmt.Errorf("before: %w", err)
+	}
+	if after, err = after.canonical(); err != nil {
+		return Comparison{}, fmt.Errorf("after: %w", err)
+	}
 	if before.Source.scope() != after.Source.scope() {
 		return Comparison{}, fmt.Errorf("finding: the sets do not cover the same engine, technique and targets (%s/%s %v and %s/%s %v): a comparison would prove nothing",
 			before.Source.Engine, before.Source.Technique, before.Source.Targets,
@@ -43,6 +57,7 @@ func Compare(before, after Set) (Comparison, error) {
 		old[f.ID] = f
 	}
 	c := Comparison{SameBasis: before.Source.Basis == after.Source.Basis,
+		BeforeComplete: before.Complete, AfterComplete: after.Complete,
 		New: []Finding{}, Gone: []Finding{}, Unverified: []Finding{}, Unchanged: []Finding{}, Changed: []string{}}
 	seen := map[string]bool{}
 	for _, f := range after.Findings {

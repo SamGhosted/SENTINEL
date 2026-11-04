@@ -24,9 +24,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Formats of the documents.
@@ -134,6 +137,81 @@ func New(d Draft) (Finding, error) {
 	return f, f.Validate()
 }
 
+// Bounds and character sets of the text fields. A set is exported to tools
+// (code scanning, tickets) that render text: what a finding may carry is
+// therefore restricted to what the engines really produce, so a set read
+// from a file cannot smuggle markup, control or invisible characters, a
+// formula or an unbounded string into them.
+const (
+	MaxTitleBytes  = 200
+	MaxTargetBytes = 512
+	MaxTargets     = 1024
+)
+
+var (
+	// engine and technique names: lower case, as in the engines' catalogs.
+	nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	// rule identifiers: "HDR-HSTS-MISSING", "CBOM-TLS-NO13"…
+	ruleRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	// evidence references: sha256:<report digest>#<JSON pointer of
+	// plain tokens>.
+	refRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}#(/[A-Za-z0-9_]{1,64}){1,8}$`)
+	// tool versions written in SARIF.
+	versionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$`)
+)
+
+// validTarget accepts asset identifiers as the engines write them: names,
+// addresses, "host@address:port", "address:port/tcp", "[v6]:port", ranges,
+// "published/name", "*.name". Printable ASCII only (internationalized names
+// go in their A-label form), no space, nothing a renderer reads as markup or
+// a spreadsheet as a formula.
+func validTarget(t string) bool {
+	if t == "" || len(t) > MaxTargetBytes {
+		return false
+	}
+	if c := t[0]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '[' || c == '*') {
+		return false
+	}
+	for i := 0; i < len(t); i++ {
+		c := t[i]
+		if c <= ' ' || c >= 0x7f || strings.IndexByte("<>\"'`|{}()\\^$!;,", c) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// validTitle accepts a short sentence: valid UTF-8, starting with a letter
+// or a digit, single ASCII spaces as the only white space, no control or
+// formatting character (bidirectional overrides, zero-width…), no markup.
+func validTitle(s string) bool {
+	if s == "" || len(s) > MaxTitleBytes || !utf8.ValidString(s) {
+		return false
+	}
+	if r, _ := utf8.DecodeRuneInString(s); !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r == ' ':
+		case unicode.IsSpace(r), unicode.IsControl(r),
+			unicode.In(r, unicode.Cf, unicode.Co, unicode.Cs, unicode.Zl, unicode.Zp),
+			r == utf8.RuneError, r >= 0xfdd0 && r <= 0xfdef, r&0xfffe == 0xfffe:
+			return false
+		case strings.ContainsRune("<>[]{}|`\\$", r):
+			return false
+		}
+	}
+	return true
+}
+
+// validTime accepts the canonical form only (RFC 3339, UTC, whole seconds):
+// the same instant has one spelling, and string order is time order.
+func validTime(s string) bool {
+	t, err := time.Parse(time.RFC3339, s)
+	return err == nil && t.UTC().Format(time.RFC3339) == s
+}
+
 // Validate checks the shape of a finding.
 func (f Finding) Validate() error {
 	switch {
@@ -141,15 +219,22 @@ func (f Finding) Validate() error {
 		return fmt.Errorf("finding: bad id %q", clip(f.ID))
 	case f.Engine == "" || f.Technique == "" || f.Target == "" || f.Rule == "" || f.Title == "":
 		return fmt.Errorf("finding %s: engine, technique, target, rule and title are required", f.ID)
+	case !nameRe.MatchString(f.Engine) || !nameRe.MatchString(f.Technique):
+		return fmt.Errorf("finding %s: engine or technique is not a plain name", f.ID)
+	case !ruleRe.MatchString(f.Rule):
+		return fmt.Errorf("finding %s: rule is not a plain identifier", f.ID)
+	case !validTarget(f.Target):
+		return fmt.Errorf("finding %s: target %q is not an asset identifier (printable ASCII, at most %d bytes, no markup)", f.ID, clip(f.Target), MaxTargetBytes)
+	case !validTitle(f.Title):
+		return fmt.Errorf("finding %s: title is not plain text of at most %d bytes", f.ID, MaxTitleBytes)
 	case !f.Severity.Valid():
 		return fmt.Errorf("finding %s: unknown severity %q", f.ID, clip(string(f.Severity)))
 	case !f.Confidence.Valid():
 		return fmt.Errorf("finding %s: unknown confidence %q", f.ID, clip(string(f.Confidence)))
-	case !validHex(f.Evidence.SHA256, 64) || f.Evidence.Ref == "":
-		return fmt.Errorf("finding %s: evidence needs a reference and a SHA-256", f.ID)
-	}
-	if _, err := time.Parse(time.RFC3339, f.ObservedAt); err != nil {
-		return fmt.Errorf("finding %s: observed_at is not RFC 3339", f.ID)
+	case !validHex(f.Evidence.SHA256, 64) || !refRe.MatchString(f.Evidence.Ref):
+		return fmt.Errorf("finding %s: evidence needs a reference sha256:<digest>#<pointer> and a SHA-256", f.ID)
+	case !validTime(f.ObservedAt):
+		return fmt.Errorf("finding %s: observed_at is not RFC 3339 UTC (2006-01-02T15:04:05Z)", f.ID)
 	}
 	return nil
 }
@@ -170,9 +255,11 @@ func validHex(s string, n int) bool {
 	return true
 }
 
+// clip shortens a value quoted in an error, keeping valid UTF-8 (%q
+// escapes the rest).
 func clip(s string) string {
 	if len(s) > 40 {
-		return s[:40] + "…"
+		return strings.ToValidUTF8(s[:40], "") + "…"
 	}
 	return s
 }
@@ -251,6 +338,17 @@ func NewSet(src Source, b Batch) (Set, error) {
 	if src.Engine == "" || src.Technique == "" || len(src.Targets) == 0 || !validHex(src.Basis, 64) {
 		return Set{}, errors.New("finding: source needs engine, technique, targets and a basis digest")
 	}
+	if !nameRe.MatchString(src.Engine) || !nameRe.MatchString(src.Technique) || len(src.Targets) > MaxTargets {
+		return Set{}, errors.New("finding: source engine, technique or targets are not valid")
+	}
+	for i, t := range src.Targets {
+		if !validTarget(t) {
+			return Set{}, fmt.Errorf("finding: source target %q is not an asset identifier", clip(t))
+		}
+		if i > 0 && src.Targets[i-1] == t {
+			return Set{}, fmt.Errorf("finding: source target %q is listed twice", clip(t))
+		}
+	}
 	in := append([]Finding(nil), fs...)
 	Sort(in)
 	out := make([]Finding, 0, len(in))
@@ -259,6 +357,11 @@ func NewSet(src Source, b Batch) (Set, error) {
 	for _, f := range in {
 		if err := f.Validate(); err != nil {
 			return Set{}, err
+		}
+		// A set answers one demand: a finding of another engine or
+		// technique would make a comparison by scope mix two demands.
+		if f.Engine != src.Engine || f.Technique != src.Technique {
+			return Set{}, fmt.Errorf("finding %s: engine/technique %s/%s is not the set's %s/%s", f.ID, f.Engine, f.Technique, src.Engine, src.Technique)
 		}
 		if seen[f.ID] {
 			continue
@@ -307,6 +410,13 @@ func ParseSet(raw []byte) (Set, error) {
 	if dec.More() {
 		return Set{}, errors.New("finding: trailing data after the set")
 	}
+	return s.canonical()
+}
+
+// canonical returns the set re-built by NewSet when s is already in that
+// form, and an error otherwise. ParseSet, Compare and SARIF use it, so a Set
+// built by hand is held to the same rules as one read from a file.
+func (s Set) canonical() (Set, error) {
 	if s.Format != SetFormat {
 		return Set{}, fmt.Errorf("finding: format %q is not %q", clip(s.Format), SetFormat)
 	}
