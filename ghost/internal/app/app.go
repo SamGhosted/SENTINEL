@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -26,6 +27,12 @@ const (
 	// PublicKeyFile is the verification key written next to the ledger, for
 	// ghost-verify -key.
 	PublicKeyFile = "ledger-pub.pem"
+	// StateSubdir is the conventional state directory inside the data
+	// directory for Config.StateDir.
+	StateSubdir = "state"
+	// ApprovalsFile and IssuanceFile are the journal names inside StateDir.
+	ApprovalsFile = "approvals.jsonl"
+	IssuanceFile  = "issuance.jsonl"
 )
 
 // Config says where the development state lives.
@@ -67,6 +74,11 @@ type Config struct {
 	// SegmentSize is passed to the ledger (entries per segment file); zero
 	// keeps the audit default.
 	SegmentSize int
+	// StateDir, when set, holds the durable approval and token-issuance
+	// journals (StateSubdir files): the state survives a restart and is
+	// re-verified at start, a damaged journal refusing the start. Empty keeps
+	// both in memory (tests).
+	StateDir string
 }
 
 // EngineFactory builds an engine bound to the egress controller.
@@ -85,12 +97,14 @@ type App struct {
 	Ledger       *audit.FileLedger
 	Stores       *policy.MemStore // assets, proofs, operators, techniques, issuances
 	Mandates     *MandateBook
-	ApprovalData *approval.MemStore // approvals, kill switches, execution state
-	PubPath      string             // public key PEM for ghost-verify
-	Dir          string             // ledger directory
+	ApprovalData approval.Data // approvals, kill switches, execution state
+	PubPath      string        // public key PEM for ghost-verify
+	Dir          string        // ledger directory
 	// UnsignedApprovals is true when approvals are not strongly
 	// authenticated (no Verifier configured).
 	UnsignedApprovals bool
+
+	closers []io.Closer // durable stores, released by Close
 }
 
 type systemClock struct{}
@@ -147,7 +161,11 @@ func New(cfg Config) (*App, error) {
 		_ = ledger.Close()
 		return nil, err
 	}
+	var closers []io.Closer
 	fail := func(err error) (*App, error) {
+		for _, c := range closers {
+			_ = c.Close()
+		}
 		_ = ledger.Close()
 		return nil, err
 	}
@@ -178,7 +196,21 @@ func New(cfg Config) (*App, error) {
 	if verifier == nil {
 		verifier = unsignedUpToL3{}
 	}
-	data := approval.NewMemStore()
+	var data approval.Data = approval.NewMemStore()
+	var issuances policy.IssuanceStore = stores
+	if cfg.StateDir != "" {
+		fs, err := approval.OpenFileStore(filepath.Join(cfg.StateDir, ApprovalsFile))
+		if err != nil {
+			return fail(err)
+		}
+		closers = append(closers, fs)
+		is, err := policy.OpenFileIssuanceStore(filepath.Join(cfg.StateDir, IssuanceFile))
+		if err != nil {
+			return fail(err)
+		}
+		closers = append(closers, is)
+		data, issuances = fs, is
+	}
 	// Kill switches are engaged through the approval service, in data. The
 	// decision data store has its own (policy.MemStore.SetKillSwitch): every
 	// reader honours both, so neither can be set and silently ignored.
@@ -186,7 +218,7 @@ func New(cfg Config) (*App, error) {
 
 	eng, err := policy.New(policy.Config{
 		Mandates: book, Assets: stores, Approvals: data, Approvers: stores, Operators: stores,
-		Techniques: stores, Deconfliction: stores, Candidates: stores, KillSwitch: kill, Issuances: stores,
+		Techniques: stores, Deconfliction: stores, Candidates: stores, KillSwitch: kill, Issuances: issuances,
 		Resolver: resolver, Clock: clock, Ledger: ledger, SigningKey: tokenKey, Durations: cfg.Durations,
 	})
 	if err != nil {
@@ -231,7 +263,7 @@ func New(cfg Config) (*App, error) {
 	return &App{
 		Engine: eng, Orchestrator: orch, Approvals: svc, Egress: ctl, Ledger: ledger, Stores: stores,
 		Mandates: book, ApprovalData: data, PubPath: pubPath, Dir: dir,
-		UnsignedApprovals: cfg.Verifier == nil,
+		UnsignedApprovals: cfg.Verifier == nil, closers: closers,
 	}, nil
 }
 
@@ -264,7 +296,7 @@ func (ks anyKillSwitch) Engaged(ctx context.Context, orgID string) (bool, error)
 // component (anyKillSwitch).
 type killStore struct {
 	anyKillSwitch
-	to *approval.MemStore
+	to approval.Data
 }
 
 func (k killStore) Engage(ctx context.Context, orgID string) error { return k.to.Engage(ctx, orgID) }
@@ -301,7 +333,11 @@ func (a *App) Close(ctx context.Context) error {
 	if errors.Is(cpErr, audit.ErrNothingToCheckpoint) {
 		cpErr = nil
 	}
-	return errors.Join(cpErr, a.Ledger.Close())
+	errs := []error{cpErr, a.Ledger.Close()}
+	for _, c := range a.closers {
+		errs = append(errs, c.Close())
+	}
+	return errors.Join(errs...)
 }
 
 // writeFileAtomic writes data to a temporary file in the same directory and
