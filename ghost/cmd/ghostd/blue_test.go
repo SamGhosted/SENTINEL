@@ -1,0 +1,91 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+)
+
+// TestBlueEndToEnd pushes a JSON Lines file through "ghostd blue ingest" to a
+// server running the blue module, in several batches, and reads the counters.
+func TestBlueEndToEnd(t *testing.T) {
+	data := t.TempDir()
+	e := &env{t: t, data: data, sock: filepath.Join(data, "s.sock"), stderr: &syncBuf{}}
+	now := time.Now().UTC()
+	world := `{
+	  "modules": ["blue"],
+	  "assets": [{"id": "a-dom", "org": "acme", "kind": "domain", "identifier": "app.acme.example"}],
+	  "blue": {"sources": [{"id": "fw-1", "org": "acme", "mandate": "m-1", "rate_per_second": 10000, "burst": 10000}]}
+	}`
+	if err := os.WriteFile(filepath.Join(data, "world.json"), []byte(world), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unsigned := `{"ID":"m-1","OrgID":"acme","AssetIDs":["a-dom"],"MaxLevel":1,"Version":1,
+	  "NotBefore":"` + now.Add(-time.Hour).Format(time.RFC3339) + `","NotAfter":"` + now.Add(24*time.Hour).Format(time.RFC3339) + `"}`
+	in, signed := filepath.Join(data, "m.json"), filepath.Join(data, "m.signed.json")
+	if err := os.WriteFile(in, []byte(unsigned), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.must("", 2, "mandate", "sign", "-in", in, "-signer", "officer", "-key-id", "k1", "-out", signed)
+	stop := e.startServer("")
+	defer stop()
+	e.must("", 2, "mandate", "publish", "-in", signed, "-as", "officer")
+
+	ts := now.Format(time.RFC3339)
+	good := `{"time":"` + ts + `","kind":"auth","action":"login","outcome":"failure","host":"app.acme.example","src_ip":"203.0.113.5"}`
+	var lines []string
+	for i := 0; i < 1500; i++ { // more than one batch
+		lines = append(lines, good)
+	}
+	lines = append(lines,
+		"",
+		`{"time":"`+ts+`","kind":"auth","action":"login","host":"elsewhere.example"}`,
+		"not json at all \x1b[2J",
+	)
+	file := filepath.Join(data, "events.jsonl")
+	if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := e.must("", 2, "blue", "ingest", "-source", "fw-1", "-in", file, "-as", "forwarder-1")
+	var total monitor.BatchResult
+	if err := json.Unmarshal([]byte(out), &total); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if total.Received != 1502 || total.Accepted != 1500 || total.Rejected[monitor.ReasonOutOfScope] != 1 || total.Rejected[monitor.ReasonMalformed] != 1 {
+		t.Fatalf("%+v", total)
+	}
+
+	var st ctl.BlueStatus
+	if err := json.Unmarshal([]byte(e.must("", 2, "blue", "status")), &st); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Sources) != 1 || st.Sources[0].Batches != 2 || st.Sources[0].Accepted != 1500 || st.Correlation.Observed != 1500 {
+		t.Fatalf("%+v", st)
+	}
+
+	// Unknown source: refused by the server, exit 1.
+	if code, _, errs := e.cli("", 2, "blue", "ingest", "-source", "nope", "-in", file, "-as", "f"); code != exitError || !strings.Contains(errs, "unknown source") {
+		t.Fatalf("unknown source: %d %s", code, errs)
+	}
+}
+
+func TestBlueUsage(t *testing.T) {
+	data := t.TempDir()
+	e := &env{t: t, data: data, sock: filepath.Join(data, "s.sock"), stderr: &syncBuf{}}
+	for _, args := range [][]string{
+		{"blue"}, {"blue", "what"}, {"blue", "ingest", "-in", "x"}, {"blue", "ingest", "-source", "s", "-in", "x"},
+	} {
+		if code, _, _ := e.cli("", len(args), args...); code != exitUsage {
+			t.Fatalf("%v: exit %d", args, code)
+		}
+	}
+	if !strings.Contains(helpText, "blue ingest") {
+		t.Fatal("help does not mention blue")
+	}
+}

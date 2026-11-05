@@ -1,0 +1,144 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+)
+
+const (
+	// Records per request and bytes per request, below the server's bounds
+	// (monitor.DefaultMaxBatch records, 2 MiB per request line).
+	ingestMaxRecords = monitor.DefaultMaxBatch
+	ingestMaxBytes   = 1 << 20
+	// A line longer than this cannot be a valid record (monitor ceiling).
+	ingestMaxLine = monitor.MaxRecordBytesCeiling
+)
+
+func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest ...")
+		return exitUsage
+	}
+	switch args[0] {
+	case "status":
+		fs := newFlags("blue status", stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "who asks (journaled if refused)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueStatus, *as, nil, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
+	case "ingest":
+		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
+	default:
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest ...")
+		return exitUsage
+	}
+}
+
+// cmdBlueIngest sends a JSON Lines file of records (one event per line) for a
+// declared source, in bounded batches. A line that is not JSON is still sent,
+// as a JSON string, so that the server refuses and counts it: every line of
+// the file is accounted for in the ledger. Empty lines are skipped.
+func cmdBlueIngest(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := newFlags("blue ingest", stderr)
+	c := addCommon(fs)
+	in := fs.String("in", "", "JSON Lines `file` of records, or - for standard input")
+	source := fs.String("source", "", "declared source `id` (world.json blue.sources)")
+	as := fs.String("as", "", "identity of the forwarder")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || *in == "" || *source == "" || *as == "" {
+		fs.Usage()
+		return exitUsage
+	}
+	var r io.Reader = stdin
+	if *in != "-" {
+		f, err := os.Open(*in) // #nosec G304 -- the operator's file
+		if err != nil {
+			return fail(stderr, err)
+		}
+		defer func() { _ = f.Close() }()
+		r = f
+	}
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), ingestMaxLine+1)
+
+	var batch []json.RawMessage
+	size, line := 0, 0
+	total := monitor.BatchResult{Source: *source, Rejected: map[monitor.Reason]int{}}
+	send := func() int {
+		if len(batch) == 0 {
+			return exitOK
+		}
+		data, code := call(ctx, c, ctl.OpBlueIngest, *as, ctl.BlueIngestRequest{Source: *source, Records: batch}, stdout, stderr)
+		if code != exitOK {
+			return code
+		}
+		var res monitor.BatchResult
+		if err := json.Unmarshal(data, &res); err != nil {
+			return fail(stderr, err)
+		}
+		total.Received += res.Received
+		total.Accepted += res.Accepted
+		for k, v := range res.Rejected {
+			total.Rejected[k] += v
+		}
+		batch, size = nil, 0
+		return exitOK
+	}
+	for sc.Scan() {
+		line++
+		b := sc.Bytes()
+		if len(trimSpace(b)) == 0 {
+			continue
+		}
+		var rec json.RawMessage
+		if json.Valid(b) {
+			rec = append(json.RawMessage(nil), b...)
+		} else {
+			quoted, _ := json.Marshal(string(b)) // refused server-side as malformed
+			rec = quoted
+		}
+		if len(batch) == ingestMaxRecords || size+len(rec) > ingestMaxBytes {
+			if code := send(); code != exitOK {
+				return code
+			}
+		}
+		batch = append(batch, rec)
+		size += len(rec)
+	}
+	if err := sc.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			err = fmt.Errorf("line %d is longer than %d bytes: stopped (lines before it were sent)", line+1, ingestMaxLine)
+		}
+		_ = send()
+		return fail(stderr, err)
+	}
+	if code := send(); code != exitOK {
+		return code
+	}
+	out, _ := json.Marshal(total)
+	printJSON(stdout, out)
+	return exitOK
+}
+
+func trimSpace(b []byte) []byte {
+	for len(b) > 0 && (b[0] == ' ' || b[0] == '\t' || b[0] == '\r') {
+		b = b[1:]
+	}
+	for len(b) > 0 && (b[len(b)-1] == ' ' || b[len(b)-1] == '\t' || b[len(b)-1] == '\r') {
+		b = b[:len(b)-1]
+	}
+	return b
+}

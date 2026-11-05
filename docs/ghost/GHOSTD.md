@@ -41,7 +41,7 @@ Les données de décision autres que les mandats sont déclarées dans un fichie
 - `resolve` : adresses fixes (hors DNS), utile hors ligne. Sans entrée, le nom est résolu par le DNS du système ; une plage ou un nom non résolu est refusé.
 - `instance_admins` : seuls ces sujets peuvent engager le coupe-circuit d'instance. Vide par défaut : personne ne le peut.
 - **Durées d'expiration (D17)** : l'administrateur de l'instance règle ici la validité des approbations (`approval_l3_minutes`, `approval_l4_minutes`, `approval_l5_minutes`) et la durée d'une preuve de propriété (`proof_ttl_hours`). Il peut **raccourcir, jamais allonger** : plafonds non dépassables de 1440 min (24 h) pour L3 et L4, 240 min (4 h) pour L5, 720 h pour la preuve. Une valeur absente ou à 0 donne la valeur par défaut : les plafonds pour les approbations, 24 h pour la preuve (comportement inchangé). Une valeur négative ou au-delà du plafond **arrête le démarrage** (aucune correction silencieuse). Le même réglage s'applique au point de décision (âge maximal d'une approbation) et au service d'approbation (durée de vie d'une approbation donnée) ; une approbation plus vieille que la durée configurée est refusée. Pour la preuve de propriété, le point de décision applique lui-même la durée : une preuve plus vieille que `proof_ttl_hours` (ou que 720 h sans réglage) n'est plus retenue, quelle que soit l'échéance qu'elle porte, et une preuve datée dans le futur est ignorée. Un changement demande un redémarrage et n'affecte pas les approbations déjà perdues au redémarrage (elles sont de toute façon à redonner).
-- **Modules (D21)** : `modules` liste les modules activés par l'administrateur : `"red"` (évaluation : moteurs `passive`, `cbom`, `discovery`) et `"blue"` (défense continue, D18). Champ absent = `red` seul (comportement inchangé) ; liste vide = socle seul ; nom inconnu ou répété = arrêt du démarrage. Le socle (identité, clés, registre, mandats, point de décision, approbation, coupe-circuit, contrôleur de sortie) est toujours actif. Si `red` n'est pas activé, aucun moteur n'existe (`ghostd engines` renvoie une liste vide) et toute demande ou approbation visant un moteur red est refusée et journalisée (`module.refused`). `blue` n'est pas implémenté : l'activer ne bloque pas le démarrage (avertissement), `ghostd modules` l'indique « activé mais non disponible » et toute demande qui en relève est refusée (« non disponible dans cette version ») et journalisée. `ghostd modules` affiche l'état de chaque module. `"modules": null` vaut champ absent (`red` seul). Une demande dont le moteur n'appartient à aucun module est elle aussi refusée et journalisée (`module.refused`, « engine not attributed to any module ») avant le point de décision ; au démarrage, tout moteur chargé doit appartenir à un module activé et disponible, sinon le démarrage s'arrête. Le refus d'une opération d'approbation est journalisé au nom de l'approbateur qui l'a demandée. Si le refus ne peut pas être journalisé, la demande reste refusée et l'erreur l'indique. Les adaptateurs de constats (§13) appartiennent au module, comme les moteurs : `internal/ctl` n'importe aucun moteur. Code : `internal/modules` (contrat), `internal/modules/red`, `internal/modules/blue` (emplacement vide).
+- **Modules (D21)** : `modules` liste les modules activés par l'administrateur : `"red"` (évaluation : moteurs `passive`, `cbom`, `discovery`) et `"blue"` (défense continue, D18). Champ absent = `red` seul (comportement inchangé) ; liste vide = socle seul ; nom inconnu ou répété = arrêt du démarrage. Le socle (identité, clés, registre, mandats, point de décision, approbation, coupe-circuit, contrôleur de sortie) est toujours actif. Si `red` n'est pas activé, aucun moteur n'existe (`ghostd engines` renvoie une liste vide) et toute demande ou approbation visant un moteur red est refusée et journalisée (`module.refused`). `blue` fournit le socle de surveillance (palier C1, voir [BLUE-SOCLE.md](BLUE-SOCLE.md) et la section 9) : il ne possède aucun moteur d'évaluation ; s'il n'est pas activé, ses opérations (`blue.ingest`, `blue.status`) sont refusées et journalisées (`module.refused`). Un module activé mais sans implémentation serait signalé « non disponible » et refusé de la même façon. `ghostd modules` affiche l'état de chaque module. `"modules": null` vaut champ absent (`red` seul). Une demande dont le moteur n'appartient à aucun module est elle aussi refusée et journalisée (`module.refused`, « engine not attributed to any module ») avant le point de décision ; au démarrage, tout moteur chargé doit appartenir à un module activé et disponible, sinon le démarrage s'arrête. Le refus d'une opération d'approbation est journalisé au nom de l'approbateur qui l'a demandée. Si le refus ne peut pas être journalisé, la demande reste refusée et l'erreur l'indique. Les adaptateurs de constats (§13) appartiennent au module, comme les moteurs : `internal/ctl` n'importe aucun moteur. Code : `internal/modules` (contrat), `internal/modules/red`, `internal/modules/blue` (socle de surveillance, `internal/blue/monitor`).
 - Les champs inconnus sont refusés, et tout le fichier est vérifié au démarrage : type d'actif connu (`domain`, `website`, `host`, `ip_range` en notation CIDR, `cloud_account`, `repository`), identifiants et organisations bien formés, adresses de `resolve` qui sont de vraies adresses IP, sujets valides (ASCII imprimable, sans espace), `proof_ttl_hours` entre 1 et 720, durées d'approbation dans leurs plafonds. Une erreur arrête le démarrage.
 - Les fichiers d'état (`world.json`, `signers.json`, `kill.jsonl`, `mandates/`) et le répertoire de données doivent être **privés** : un lien symbolique ou un fichier modifiable par un autre utilisateur local est refusé (`chmod go-w`). Ces fichiers décident du périmètre, des signataires et des arrêts.
 
@@ -177,6 +177,30 @@ Aucune commande ne lève un coupe-circuit : c'est une décision humaine distinct
 ```
 
 `ghostd verify` répond `valid`, le nombre d'entrées et de points de contrôle, et la commande `ghost-verify` équivalente. Voir [VERIFICATION.md](VERIFICATION.md). Événements à repérer : `mandate.publish_attempt` / `mandate.published`, `request.received`, `decision`, `request.denied`, `request.awaiting_approval`, `approval.granted`, `execution.start` / `execution.finish` / `execution.failed`, `killswitch.engaged`.
+
+## 9. Module blue : surveillance (C1)
+
+Activer `"blue"` dans `modules` et déclarer les sources dans une section `blue` de `world.json` :
+
+```json
+"modules": ["red", "blue"],
+"blue": {
+  "sources": [{"id": "fw-1", "org": "acme", "mandate": "m-1", "rate_per_second": 200, "burst": 2000}],
+  "correlation_window_minutes": 15,
+  "max_event_age_minutes": 1440
+}
+```
+
+- Chaque source est rattachée à **une** organisation et **un** mandat. Un lot n'est traité que si ce mandat est publié, de cette organisation, dans sa fenêtre, non suspendu, et si aucun coupe-circuit (organisation ou instance) n'est engagé ; sinon il est refusé en bloc et journalisé (`blue.ingest.refused`).
+- Section vérifiée au démarrage (identifiants, doublons, plafonds : 100 000 évènements/s, fenêtre ≤ 1 440 min, âge ≤ 10 080 min). Présente alors que `blue` n'est pas activé : ignorée, avec un avertissement.
+- Le démarrage de la surveillance est journalisé (`blue.monitor.started`) ; s'il ne peut pas l'être, `ghostd` ne démarre pas.
+
+```sh
+./ghostd blue ingest -source fw-1 -in evenements.jsonl -as relais-1   # une ligne JSON par évènement
+./ghostd blue status
+```
+
+`blue ingest` envoie le fichier par lots bornés (1 000 évènements, 1 Mio) ; une ligne qui n'est pas du JSON est tout de même envoyée, pour être refusée et comptée côté serveur ; une ligne de plus de 256 Kio arrête l'envoi (les lots précédents restent traités). Le format des évènements, les contrôles et les limites sont décrits dans [BLUE-SOCLE.md](BLUE-SOCLE.md).
 
 ## Secrets
 

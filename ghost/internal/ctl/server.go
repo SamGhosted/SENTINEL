@@ -96,6 +96,7 @@ type Server struct {
 	registry modules.Registry
 	modState map[modules.Name]error
 	adapters map[string]adapter // findings adapters of the enabled modules
+	blue     *blue.Monitor      // monitoring base, set when the blue module runs
 	clock    policy.Clock
 
 	// op serialises "verify" (exclusive) with every other operation (shared):
@@ -217,6 +218,10 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		warn("approvals are not strongly authenticated (development): L4 and L5 are refused")
 	}
 	if err := s.restore(ctx, warn); err != nil {
+		_ = a.Close(ctx)
+		return nil, err
+	}
+	if err := s.startBlue(ctx, world, warn); err != nil {
 		_ = a.Close(ctx)
 		return nil, err
 	}
@@ -550,6 +555,14 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return cp, nil
 	case OpVerify:
 		return s.verify(ctx)
+	case OpBlueIngest:
+		var r BlueIngestRequest
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.blueIngest(ctx, env.As, r)
+	case OpBlueStatus:
+		return s.blueStatus(ctx, env.As)
 	default:
 		return nil, fmt.Errorf("unknown operation %q", env.Op)
 	}
