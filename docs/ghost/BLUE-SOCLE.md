@@ -17,7 +17,7 @@ collecteur ── refus du lot ? (source inconnue, lot trop grand, mandat inacti
 registre d'audit : « blue.ingest » (compteurs + empreinte du lot, jamais le contenu)
    │  échec d'écriture → rien n'est traité, état inchangé (fail closed)
    ▼
-puits, dans l'ordre : corrélateur, puis détection (C2) et réponse (C3) à venir
+puits, dans l'ordre : corrélateur, détection (C2, voir BLUE-DETECTION.md), puis réponse (C3) à venir
 ```
 
 Le module blue s'active indépendamment du module red ([D21](../DECISIONS.md#d21--red-team-et-blue-team-sont-deux-modules-distincts-souscrits-séparément)), derrière le contrôle d'accès par module déjà en place : s'il n'est pas activé dans `world.json`, toute opération blue est refusée et journalisée (`module.refused`). Il partage le socle de l'instance : registre des mandats, actifs déclarés, coupe-circuits, registre d'audit, horloge.
@@ -84,7 +84,7 @@ Puis, pour chaque évènement, la machine (`host`) doit être un **actif du mand
 | Interface | Rôle | Aujourd'hui |
 |---|---|---|
 | `Source` | fournit des lots d'enregistrements bruts | `SliceSource` (simulation) ; opération `blue.ingest` (relais qui pousse par la socket locale) |
-| `Sink` | reçoit les évènements acceptés, dans l'ordre | `Correlator` ; détection (C2) et réponse (C3) à venir |
+| `Sink` | reçoit les évènements acceptés, dans l'ordre | `Correlator`, moteur de détection ([BLUE-DETECTION.md](BLUE-DETECTION.md)) ; réponse (C3) à venir |
 | `Clock` | horloge injectée | horloge système ; horloge simulée dans les tests |
 | `MandateReader`, `AssetReader`, `KillSwitch` | données d'autorisation | registre des mandats, actifs, coupe-circuits de l'instance |
 | `JournalFunc` | écriture au registre d'audit | registre de l'instance |

@@ -563,6 +563,14 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueIngest(ctx, env.As, r)
 	case OpBlueStatus:
 		return s.blueStatus(ctx, env.As)
+	case OpBlueAlerts:
+		var r BlueAlertsRequest
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.blueAlerts(ctx, env.As, r)
 	default:
 		return nil, fmt.Errorf("unknown operation %q", env.Op)
 	}

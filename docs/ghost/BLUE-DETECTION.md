@@ -1,0 +1,130 @@
+# GHOST — module blue : détection et alertes (palier C2)
+
+*Deuxième palier du module blue ([D18](../DECISIONS.md#d18--ghost-inclura-un-volet-défense-continue-blue-team-qui-remplace-un-centre-de-sécurité)). Il s'appuie sur le socle de surveillance ([BLUE-SOCLE.md](BLUE-SOCLE.md)) : les évènements acceptés sont évalués en temps réel par des règles déclaratives, qui lèvent des alertes. La détection ne modifie **aucun** système surveillé : la réponse arrive en C3.*
+
+Code : `ghost/internal/blue/detect` (règles, moteur, alertes), `ghost/internal/modules/blue` (chaîne collecte → corrélation → détection), `ghost/internal/ctl/blue.go` (opérations). Mise en service : [GHOSTD.md §9](GHOSTD.md#9-module-blue--surveillance-c1).
+
+## 1. Chaîne de traitement
+
+```
+lot reçu ─▶ collecteur ─▶ registre « blue.ingest » ─▶ corrélateur ─▶ moteur de détection
+                                                                        │ alertes en attente
+                                                                        ▼
+                                              registre « blue.alert » ─▶ émetteurs (magasin d'alertes, …)
+```
+
+- Le moteur est un **puits** du collecteur : il reçoit chaque évènement accepté, dans l'ordre, après la journalisation de son lot.
+- Une alerte est **journalisée avant d'être émise**. Si le registre est indisponible, l'alerte reste **en attente** (ni perdue, ni montrée sans trace) et elle est retentée au lot suivant ou à la prochaine consultation des alertes. La réponse de `blue.ingest` l'indique (`pending_alerts`, erreur explicite).
+- L'entrée `blue.alert` contient l'identifiant, la règle et sa version, la gravité, l'organisation, la **nature** de l'entité et l'**empreinte** de sa valeur, le nombre d'évènements et les numéros du premier et du dernier. Jamais la valeur de l'entité ni le contenu des évènements (§6.1 de l'architecture).
+- Au démarrage, `blue.monitor.started` enregistre le nombre de règles et l'**empreinte de l'ensemble de règles** en vigueur : tout changement de configuration est traçable.
+
+## 2. Règles
+
+Une règle est une **donnée**, pas du code : rien de ce qu'envoie une source ne peut ajouter ni modifier une règle.
+
+| Type | Lève une alerte quand… |
+|---|---|
+| `match` | un évènement passe le filtre |
+| `threshold` | `threshold` évènements passent le filtre pour une même entité dans la fenêtre |
+| `distinct` | `threshold` valeurs distinctes d'un champ (`distinct`) sont vues pour une même entité dans la fenêtre |
+| `sequence` | un évènement passant `then` suit au moins `threshold` évènements passant le filtre, pour une même entité, dans la fenêtre |
+
+- **Filtre** : types d'évènement, actions, issues, attributs (valeurs comparées sans tenir compte de la casse). Chaque critère renseigné doit être vérifié ; au sein d'un critère, une valeur suffit. Un filtre doit au moins préciser des types ou des actions.
+- **Entité** (`group_by`) : machine, utilisateur, adresse source ou destination. Champs comptables en valeurs distinctes : ceux-ci, plus port de destination, processus et action.
+- **Bornes** : seuil de 1 à 10 000 (2 au minimum pour `distinct`), fenêtre de 1 s à 24 h, délai de suppression ≤ 24 h, 32 valeurs par critère, titre ≤ 160 octets sans caractère de contrôle ni de mise en forme bidirectionnelle. Le préfixe `ghost.` est réservé.
+
+### Catalogue intégré (version 1)
+
+| Règle | Type | Entité | Déclenchement par défaut | Gravité |
+|---|---|---|---|---|
+| `auth.failures.source` | seuil | adresse source | 20 échecs d'authentification en 5 min | moyenne |
+| `auth.failures.account` | seuil | utilisateur | 10 échecs en 5 min | moyenne |
+| `auth.many-accounts.source` | distinct | adresse source | échecs sur 8 comptes différents en 10 min | haute |
+| `auth.success-after-failures` | séquence | utilisateur | une réussite après au moins 5 échecs en 10 min | haute |
+| `network.many-ports.source` | distinct | adresse source | connexions vers 25 ports différents en 1 min | moyenne |
+| `audit.trail-cleared` | évènement | machine | journal d'audit effacé ou audit désactivé (`audit.log.cleared`, `audit.policy.disabled`) | haute |
+| `account.privileged-group-add` | évènement | machine | ajout à un groupe privilégié (`administrators`, `domain admins`, `wheel`, `sudo`…) | moyenne |
+
+Toute modification de la logique ou des valeurs par défaut d'une règle intégrée doit **augmenter sa version** : chaque alerte enregistre la version de la règle qui l'a levée.
+
+## 3. Choix de l'administrateur (`world.json`)
+
+```json
+"blue": {
+  "sources": [ ... ],
+  "detection": {
+    "disable": ["account.privileged-group-add"],
+    "tune": [{"rule": "auth.failures.source", "threshold": 50, "window_seconds": 600, "severity": "high"}],
+    "allow": [{"rule": "network.many-ports.source", "org": "acme", "value": "192.0.2.0/28"}],
+    "rules": [{"id": "acme.vpn-logins", "version": 1, "title": "Nombreuses connexions VPN pour un compte",
+               "severity": "low", "type": "threshold", "filter": {"kinds": ["auth"], "actions": ["vpn.login"]},
+               "group_by": "user", "threshold": 30, "window_seconds": 3600}]
+  }
+}
+```
+
+- `disable` : règles désactivées ; `tune` : seuil, fenêtre, délai de suppression ou gravité d'une règle, toujours dans les bornes ; `allow` : entités exemptées d'une règle (`"*"` : de toutes), par organisation, sous forme de nom, d'utilisateur, d'adresse ou de plage ; `rules` : règles propres, dans la même forme que les règles intégrées.
+- Tout est vérifié au démarrage : règle inconnue, doublon, valeur hors bornes, champ inconnu → `ghostd` ne démarre pas.
+
+## 4. Maîtriser les faux positifs
+
+- **Seuils** qui demandent plusieurs évènements dans une fenêtre courte ; une faute de frappe isolée ne déclenche rien.
+- **Suppression** : une seule alerte par règle et par entité pendant le délai de suppression (par défaut la fenêtre de la règle, ou 10 min pour une règle `match`) ; les alertes ainsi évitées sont comptées (`suppressed`).
+- **Liste d'autorisation** déclarée par l'administrateur (par exemple : l'outil d'inventaire du client lui-même) ; les évènements exemptés sont comptés (`allowed`).
+- **Test sur trafic légitime** : une journée d'activité ordinaire simulée (connexions, quelques erreurs de saisie, trafic réseau habituel, changements de groupes non privilégiés) ne lève aucune alerte.
+
+## 5. Ne pas se laisser contourner
+
+- **Horloge de GHOST** : les fenêtres utilisent l'heure de réception, pas l'heure annoncée. Des évènements reçus en rafale mais annonçant des heures espacées restent dans la même fenêtre (test dédié).
+- **Agrégation par organisation** : une règle compte les évènements de toutes les sources d'une organisation. Répartir l'activité sur plusieurs sources ne divise pas le compte. Deux organisations ne sont jamais mélangées.
+- **Casse des utilisateurs** : `Admin`, `ADMIN` et `admin` sont un seul compte. Faire varier la casse ne divise pas un compte, et ne fait pas croire à plusieurs comptes.
+- **Adresses** : forme canonique (une adresse IPv4 transposée en IPv6 est ramenée en IPv4 dès la collecte).
+- **Saturation visible** : l'état est borné (50 000 entités par règle, 10 000 alertes en attente). Si un état encore **actif** doit être évincé, ou si une alerte ne peut pas être mise en attente, le moteur lève sa propre alerte `ghost.detect.saturation` (gravité haute, au plus une par 10 min) au lieu de devenir aveugle en silence. Les pertes sont comptées (`evicted`, `dropped`).
+- **Preuves bornées** : une alerte cite au plus 64 numéros d'évènements (les premiers et le dernier).
+
+## 6. Format d'une alerte
+
+| Champ | Contenu |
+|---|---|
+| `id` | identifiant déterministe (même flux → mêmes identifiants) |
+| `rule`, `rule_version`, `title`, `severity` | la règle, sa version, son titre fixe, la gravité (`info` à `critical`) |
+| `org`, `mandate` | organisation, mandat de la source de l'évènement déclencheur |
+| `entity` | `{org, kind, value}` : l'entité concernée (valeur validée à la collecte) |
+| `count` | nombre d'évènements (ou de valeurs distinctes) ayant déclenché la règle |
+| `evidence` | numéros des évènements, pour l'investigation (`Correlator`, C4) |
+| `first_seen`, `last_seen` | heures de réception du premier et du dernier |
+
+## 7. Commandes
+
+```sh
+./ghostd blue ingest -source fw-1 -in evenements.jsonl -as relais-1   # renvoie aussi les alertes levées
+./ghostd blue alerts -min high -limit 20                             # alertes récentes, de la plus récente à la plus ancienne
+./ghostd blue status                                                 # compteurs, dont ceux de chaque règle
+```
+
+`blue.alerts` livre d'abord les alertes encore en attente du registre ; si elles ne peuvent pas l'être, la réponse le dit.
+
+## 8. Limites et suite
+
+- Les alertes sont gardées en mémoire (1 000 dernières) ; elles ne survivent pas à un redémarrage, mais chacune a son entrée au registre. L'état des règles (comptes en cours) repart aussi de zéro.
+- Seul émetteur aujourd'hui : le magasin d'alertes interne. L'interface `Emitter` accueillera ensuite les canaux du centre de sécurité (messagerie, outil de tickets, astreinte) ; une erreur d'émission est comptée (`emit_failures`), sans nouvelle tentative pour l'instant.
+- Pas de corrélation entre règles (une alerte qui en déclenche une autre), ni de score de risque par entité : à étudier en C4.
+- **Suite** : C3 branche les **réponses** sur les alertes, chacune par le modèle d'autorisation (mandat, point de décision, journalisation avant action, coupe-circuit), selon les niveaux choisis par l'administrateur.
+
+## 9. Tests
+
+- `internal/blue/detect` :
+  - chaque type de règle, au seuil et juste en dessous ;
+  - suppression puis nouvelle alerte après le délai ;
+  - valeurs distinctes, séquence (cas positif, sous le seuil, échecs expirés) ;
+  - heure annoncée sans effet, agrégation entre sources, cloisonnement des organisations, casse des utilisateurs ;
+  - liste d'autorisation (plage, `*`, autre organisation) ;
+  - journalisation avant émission, alertes en attente si le registre échoue, échec d'émission compté ;
+  - saturation (alertes en attente pleines, éviction d'un état actif, éviction sans perte d'un état expiré) ;
+  - preuves bornées, identifiants déterministes, journée de trafic légitime sans alerte, règle propre ;
+  - une quarantaine de configurations refusées.
+- Essais de mutation : supprimer la suppression, ou utiliser l'heure annoncée au lieu de l'heure de réception, fait échouer les tests.
+- Fuzzing : `FuzzSettings` (toute configuration acceptée produit un moteur valide), `FuzzEngine` (bornes respectées, uniquement des règles connues, preuves ordonnées, jamais d'émission sans journalisation).
+- `internal/modules/blue` : ordre du registre (lot puis alerte), alertes en attente puis livrées, `Run`.
+- `internal/ctl` : détection de bout en bout (seuil, alerte journalisée sans valeur d'entité, consultation, filtre de gravité, statut), réglages appliqués, configurations refusées, contrôles de `blue.alerts` et module désactivé.
+- `cmd/ghostd` : 1 500 échecs envoyés par la CLI → une alerte, visible par `ghostd blue alerts`.

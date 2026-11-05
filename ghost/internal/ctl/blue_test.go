@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
 )
 
 // rigBlue writes the review world with the given modules and blue section
@@ -58,9 +59,15 @@ func (r *rig) record(host string, extra ...string) json.RawMessage {
 
 func (r *rig) ingest(s *Server, as string, recs ...json.RawMessage) (monitor.BatchResult, error) {
 	r.t.Helper()
+	res, err := r.ingestFull(s, as, recs...)
+	return res.Batch, err
+}
+
+func (r *rig) ingestFull(s *Server, as string, recs ...json.RawMessage) (blue.IngestResult, error) {
+	r.t.Helper()
 	raw, err := r.op(s, OpBlueIngest, as, BlueIngestRequest{Source: "s-1", Records: recs})
-	var res monitor.BatchResult
-	if err == nil {
+	var res blue.IngestResult
+	if len(raw) > 0 {
 		if uerr := json.Unmarshal(raw, &res); uerr != nil {
 			r.t.Fatal(uerr)
 		}
