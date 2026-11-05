@@ -8,8 +8,9 @@
 //     (passive, cbom, discovery) and their registration. Enabled by default.
 //   - Module blue (internal/modules/blue): continuous defense (D18). This
 //     version provides monitoring (collection and correlation,
-//     internal/blue/monitor) and detection (internal/blue/detect); it owns
-//     no assessment engine. A module with no
+//     internal/blue/monitor), detection (internal/blue/detect) and
+//     response (internal/blue/respond); its one engine, blue-response,
+//     applies authorized defensive responses through the core. A module with no
 //     implementation would answer ErrNotAvailable.
 //
 // An instance declares its enabled modules (world.json "modules"). A request

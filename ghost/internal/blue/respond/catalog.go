@@ -1,0 +1,107 @@
+package respond
+
+import (
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
+)
+
+// Engine identity in the technique catalogue of the decision point.
+const (
+	EngineName    = "blue-response"
+	EngineVersion = "1"
+	// Campaign is the deconfliction campaign of every response request: the
+	// administrator records, once per mandate, that the client's team knows
+	// GHOST may run defensive responses (world.json "notifications").
+	Campaign = "blue-response"
+)
+
+// Request parameters set by the planner.
+const (
+	ParamDuration = "duration_seconds"
+	ParamAlert    = "alert"
+	ParamRule     = "rule"
+)
+
+// Action is a type of response.
+type Action string
+
+const (
+	ActionAddressBlock   Action = "address-block"
+	ActionSessionRevoke  Action = "session-revoke"
+	ActionAccountDisable Action = "account-disable"
+	ActionHostIsolate    Action = "host-isolate"
+)
+
+// Mode is how much GHOST does by itself for one playbook entry.
+type Mode string
+
+const (
+	ModeOff     Mode = "off"
+	ModePropose Mode = "propose"
+	ModeAuto    Mode = "auto"
+)
+
+// Proposal is what GHOST proposes for one type of response: its level, the
+// modes the administrator may choose, and its bounds.
+type Proposal struct {
+	Action      Action             `json:"action"`
+	Level       model.Level        `json:"level"`
+	Subject     monitor.EntityKind `json:"subject"` // the alert entity the action needs
+	Param       string             `json:"param"`   // request parameter carrying it
+	OnHost      bool               `json:"on_host"` // applied on the host itself, else on an enforcement asset
+	Modes       []Mode             `json:"modes"`
+	Default     Mode               `json:"default"`
+	MaxDuration time.Duration      `json:"-"`
+	Impact      string             `json:"impact"` // shown to approvers (§7)
+}
+
+// MaxDuration of any response: containment is temporary.
+const MaxDuration = 24 * time.Hour
+
+// Catalog is GHOST's proposal. Every response that modifies a system is L5;
+// disabling an account is never offered in auto mode.
+func Catalog() []Proposal {
+	all := []Mode{ModeOff, ModePropose, ModeAuto}
+	return []Proposal{
+		{
+			Action: ActionAddressBlock, Level: model.L5, Subject: monitor.EntitySrcIP, Param: "address",
+			Modes: all, Default: ModePropose, MaxDuration: MaxDuration,
+			Impact: "Blocks traffic from one address at the client's enforcement point, for a bounded time; released automatically.",
+		},
+		{
+			Action: ActionSessionRevoke, Level: model.L5, Subject: monitor.EntityUser, Param: "account",
+			Modes: all, Default: ModePropose, MaxDuration: MaxDuration,
+			Impact: "Ends the open sessions of one account at the client's identity service; the account stays usable.",
+		},
+		{
+			Action: ActionAccountDisable, Level: model.L5, Subject: monitor.EntityUser, Param: "account",
+			Modes: []Mode{ModeOff, ModePropose}, Default: ModePropose, MaxDuration: MaxDuration,
+			Impact: "Disables one account at the client's identity service for a bounded time; re-enabled automatically.",
+		},
+		{
+			Action: ActionHostIsolate, Level: model.L5, Subject: monitor.EntityHost, Param: "host", OnHost: true,
+			Modes: all, Default: ModePropose, MaxDuration: MaxDuration,
+			Impact: "Isolates one monitored host from the network, keeping the management channel, for a bounded time.",
+		},
+	}
+}
+
+func proposal(a Action) (Proposal, bool) {
+	for _, p := range Catalog() {
+		if p.Action == a {
+			return p, true
+		}
+	}
+	return Proposal{}, false
+}
+
+func (p Proposal) allows(m Mode) bool {
+	for _, x := range p.Modes {
+		if x == m {
+			return true
+		}
+	}
+	return false
+}

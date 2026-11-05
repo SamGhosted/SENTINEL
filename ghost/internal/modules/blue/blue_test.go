@@ -10,6 +10,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
@@ -95,7 +96,7 @@ func TestAlertsPendingWhenLedgerRefusesThem(t *testing.T) {
 		t.Fatal("alert shown without its ledger entry")
 	}
 	l.failAlert = false
-	got, err := m.FlushAlerts(context.Background())
+	got, _, err := m.FlushAlerts(context.Background())
 	if err != nil || len(got) != res.PendingAlerts || m.Detector.Pending() != 0 {
 		t.Fatalf("%d %v", len(got), err)
 	}
@@ -116,7 +117,17 @@ func TestRunFlushesAlerts(t *testing.T) {
 }
 
 func TestModuleContract(t *testing.T) {
-	if (Module{}).Name() != "blue" || (Module{}).Engines() != nil || (Module{}).Activate() != nil {
+	if (Module{}).Name() != "blue" || len((Module{}).Engines()) != 1 || (Module{}).Engines()[0] != respond.EngineName || (Module{}).Activate() != nil {
 		t.Fatal("contract")
+	}
+	// A zero module builds an engine that applies nothing (no guard: halted).
+	eng := (Module{}).Factories()[0](nil)
+	if eng.Describe().Name != respond.EngineName || len((Module{}).Findings()) != 0 {
+		t.Fatal("engine")
+	}
+	stores := policy.NewMemStore()
+	(Module{}).Register(stores)
+	if info, err := stores.Technique(context.Background(), respond.EngineName, string(respond.ActionHostIsolate)); err != nil || info.MinLevel != model.L5 {
+		t.Fatalf("%+v %v", info, err)
 	}
 }
