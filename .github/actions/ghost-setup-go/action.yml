@@ -1,0 +1,25 @@
+name: Set up Go for GHOST
+description: >
+  Installs the exact Go toolchain pinned by ghost/go.mod (toolchain directive)
+  and fails if the go command in use is any other version.
+runs:
+  using: composite
+  steps:
+    - name: Install Go from ghost/go.mod
+      # actions/setup-go v7.0.0. It reads the toolchain directive when present.
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      with:
+        go-version-file: ghost/go.mod
+        cache-dependency-path: ghost/go.sum
+
+    - name: Check the toolchain matches go.mod
+      shell: bash
+      working-directory: ghost
+      run: |
+        want="$(go mod edit -json | jq -r '.Toolchain // ("go" + .Go)')"
+        got="$(go env GOVERSION)"
+        echo "go.mod toolchain: $want, go in use: $got"
+        if [ "$want" != "$got" ]; then
+          echo "::error title=Toolchain mismatch::go.mod pins $want but CI runs $got"
+          exit 1
+        fi

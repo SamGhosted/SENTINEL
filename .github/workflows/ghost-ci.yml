@@ -1,0 +1,182 @@
+# Continuous integration of GHOST (ghost/, Go module
+# github.com/SamGhosted/SENTINEL/ghost). Documentation: docs/ghost/CI.md.
+#
+# Every check is blocking: the run fails if any single one fails. The
+# "ghost-ci-ok" job sums them up and is the one to require in branch
+# protection rules.
+name: GHOST CI
+
+on:
+  push:
+    paths:
+      - "ghost/**"
+      - ".github/workflows/ghost-ci.yml"
+      - ".github/actions/ghost-setup-go/**"
+      - ".github/scripts/ghost-fuzz.sh"
+  pull_request:
+    paths:
+      - "ghost/**"
+      - ".github/workflows/ghost-ci.yml"
+      - ".github/actions/ghost-setup-go/**"
+      - ".github/scripts/ghost-fuzz.sh"
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: "Fuzzing time per target (Go duration, e.g. 20s, 2m)"
+        required: false
+        default: "20s"
+
+# Read-only token: the CI never writes to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ghost-ci-${{ github.event_name }}-${{ github.ref }}
+  # Superseded runs are cancelled, except on main where every commit is checked.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # Never let the go command download another toolchain behind our back.
+  GOTOOLCHAIN: local
+  # Analysis tools, pinned for reproducible results. Bump deliberately.
+  STATICCHECK_VERSION: v0.8.2
+  GOSEC_VERSION: v2.30.0
+  GOVULNCHECK_VERSION: v1.9.0
+
+jobs:
+  build-test:
+    name: vet, build, test -race
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghost-setup-go
+
+      - name: go mod verify
+        working-directory: ghost
+        run: go mod verify
+      - name: go.mod and go.sum are tidy
+        working-directory: ghost
+        run: go mod tidy -diff
+      - name: gofmt
+        working-directory: ghost
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error title=gofmt::files not formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: go vet
+        working-directory: ghost
+        run: go vet ./...
+      - name: go build
+        working-directory: ghost
+        run: go build ./...
+      - name: go test -race
+        working-directory: ghost
+        run: go test -race -count=1 ./...
+
+  static-analysis:
+    name: staticcheck, gosec
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghost-setup-go
+
+      - name: Install staticcheck and gosec
+        run: |
+          go install "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}"
+          go install "github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}"
+      - name: staticcheck
+        working-directory: ghost
+        run: staticcheck ./...
+      - name: gosec
+        working-directory: ghost
+        run: gosec -quiet ./...
+
+  vulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghost-setup-go
+
+      - name: Install govulncheck
+        run: go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+      - name: govulncheck
+        working-directory: ghost
+        run: govulncheck ./...
+
+  fuzz:
+    name: fuzz (shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # Report every failing shard, not just the first one.
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghost-setup-go
+
+      - name: Short fuzzing pass
+        env:
+          FUZZTIME: ${{ inputs.fuzztime || '20s' }}
+          FUZZ_LOG_DIR: ${{ runner.temp }}/fuzz-logs
+          SHARD: ${{ matrix.shard }}
+        run: .github/scripts/ghost-fuzz.sh run "$SHARD" 4 "$FUZZTIME"
+
+      - name: Collect failing inputs and logs
+        if: failure()
+        env:
+          OUT: ${{ runner.temp }}/fuzz-failures
+          FUZZ_LOG_DIR: ${{ runner.temp }}/fuzz-logs
+        run: |
+          mkdir -p "$OUT"
+          git ls-files --others --exclude-standard -- 'ghost/**/testdata/fuzz/**' \
+            | while IFS= read -r f; do
+                mkdir -p "$OUT/$(dirname "$f")"
+                cp "$f" "$OUT/$f"
+              done
+          if [ -d "$FUZZ_LOG_DIR" ]; then cp -r "$FUZZ_LOG_DIR" "$OUT/logs"; fi
+      - name: Upload failing inputs and logs
+        if: failure()
+        # actions/upload-artifact v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: fuzz-failures-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/fuzz-failures
+          if-no-files-found: ignore
+          retention-days: 14
+
+  ghost-ci-ok:
+    name: GHOST CI ok
+    if: always()
+    needs: [build-test, static-analysis, vulncheck, fuzz]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All checks passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then
+              echo "::error title=GHOST CI::at least one check did not succeed ($r)"
+              exit 1
+            fi
+          done
