@@ -9,8 +9,10 @@ import (
 	"io"
 	"os"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
 )
 
 const (
@@ -24,10 +26,24 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts ...")
 		return exitUsage
 	}
 	switch args[0] {
+	case "alerts":
+		fs := newFlags("blue alerts", stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "who asks (journaled if refused)")
+		minSev := fs.String("min", "", "minimum severity: info, low, medium, high, critical")
+		limit := fs.Int("limit", 100, "at most this many alerts, newest first (1 to 1000)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueAlerts, *as, ctl.BlueAlertsRequest{MinSeverity: *minSev, Limit: *limit}, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
 	case "status":
 		fs := newFlags("blue status", stderr)
 		c := addCommon(fs)
@@ -43,7 +59,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts ...")
 		return exitUsage
 	}
 }
@@ -76,7 +92,7 @@ func cmdBlueIngest(ctx context.Context, args []string, stdin io.Reader, stdout, 
 
 	var batch []json.RawMessage
 	size, line := 0, 0
-	total := monitor.BatchResult{Source: *source, Rejected: map[monitor.Reason]int{}}
+	total := blue.IngestResult{Batch: monitor.BatchResult{Source: *source, Rejected: map[monitor.Reason]int{}}, Alerts: []detect.Alert{}}
 	send := func() int {
 		if len(batch) == 0 {
 			return exitOK
@@ -85,15 +101,17 @@ func cmdBlueIngest(ctx context.Context, args []string, stdin io.Reader, stdout, 
 		if code != exitOK {
 			return code
 		}
-		var res monitor.BatchResult
+		var res blue.IngestResult
 		if err := json.Unmarshal(data, &res); err != nil {
 			return fail(stderr, err)
 		}
-		total.Received += res.Received
-		total.Accepted += res.Accepted
-		for k, v := range res.Rejected {
-			total.Rejected[k] += v
+		total.Batch.Received += res.Batch.Received
+		total.Batch.Accepted += res.Batch.Accepted
+		for k, v := range res.Batch.Rejected {
+			total.Batch.Rejected[k] += v
 		}
+		total.Alerts = append(total.Alerts, res.Alerts...)
+		total.PendingAlerts = res.PendingAlerts
 		batch, size = nil, 0
 		return exitOK
 	}

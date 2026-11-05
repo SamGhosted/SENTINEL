@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
 )
 
 // TestBlueEndToEnd pushes a JSON Lines file through "ghostd blue ingest" to a
@@ -53,12 +55,25 @@ func TestBlueEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := e.must("", 2, "blue", "ingest", "-source", "fw-1", "-in", file, "-as", "forwarder-1")
-	var total monitor.BatchResult
-	if err := json.Unmarshal([]byte(out), &total); err != nil {
+	var res blue.IngestResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
+	total := res.Batch
 	if total.Received != 1502 || total.Accepted != 1500 || total.Rejected[monitor.ReasonOutOfScope] != 1 || total.Rejected[monitor.ReasonMalformed] != 1 {
 		t.Fatalf("%+v", total)
+	}
+
+	// 1500 failures from one address: one alert, then suppressed.
+	if len(res.Alerts) != 1 || res.Alerts[0].Rule != "auth.failures.source" || res.PendingAlerts != 0 {
+		t.Fatalf("alerts: %+v", res.Alerts)
+	}
+	var listed []detect.Alert
+	if err := json.Unmarshal([]byte(e.must("", 2, "blue", "alerts", "-min", "medium")), &listed); err != nil || len(listed) != 1 || listed[0].ID != res.Alerts[0].ID {
+		t.Fatalf("listed: %v %+v", err, listed)
+	}
+	if code, _, _ := e.cli("", 2, "blue", "alerts", "-min", "urgent"); code != exitError {
+		t.Fatalf("bad severity: exit %d", code)
 	}
 
 	var st ctl.BlueStatus
@@ -85,7 +100,7 @@ func TestBlueUsage(t *testing.T) {
 			t.Fatalf("%v: exit %d", args, code)
 		}
 	}
-	if !strings.Contains(helpText, "blue ingest") {
+	if !strings.Contains(helpText, "blue ingest") || !strings.Contains(helpText, "blue alerts") {
 		t.Fatal("help does not mention blue")
 	}
 }

@@ -43,6 +43,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd verify                                        checks the ledger like ghost-verify
   ghostd blue status [-as NAME]                        monitoring counters (blue module)
   ghostd blue ingest -source ID -in EVENTS.jsonl|- -as NAME   push events of a declared source
+  ghostd blue alerts [-min SEVERITY] [-limit N] [-as NAME]      recent alerts, newest first
   ghostd demo     [-data DIR] [-key FILE | -ephemeral-key] [-anchors FILE]
 
 Every command takes -data DIR (default $GHOST_DATA_DIR or .ghost-dev) and,

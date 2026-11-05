@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/mandate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
@@ -81,6 +82,9 @@ type WorldBlue struct {
 	Sources                  []WorldBlueSource `json:"sources"`
 	CorrelationWindowMinutes int               `json:"correlation_window_minutes"` // default 15, at most 1440
 	MaxEventAgeMinutes       int               `json:"max_event_age_minutes"`      // default 1440, at most 10080
+	// Detection tunes the built-in rules (disable, thresholds, allowed
+	// entities) and adds the administrator's own (palier C2).
+	Detection *detect.Settings `json:"detection,omitempty"`
 }
 
 // WorldBlueSource declares one source: the organization and mandate it
@@ -102,8 +106,24 @@ func (b *WorldBlue) specs() []monitor.SourceSpec {
 	return out
 }
 
+// ruleset builds the detection rules: the built-in catalogue as tuned.
+func (b *WorldBlue) ruleset() (detect.Ruleset, error) {
+	s := detect.Settings{}
+	if b.Detection != nil {
+		s = *b.Detection
+	}
+	rs, err := s.Build()
+	if err != nil {
+		return detect.Ruleset{}, fmt.Errorf("world: blue: %w", err)
+	}
+	return rs, nil
+}
+
 // check validates the blue section.
 func (b *WorldBlue) check() error {
+	if _, err := b.ruleset(); err != nil {
+		return err
+	}
 	if b.CorrelationWindowMinutes < 0 || b.CorrelationWindowMinutes > int(monitor.MaxWindow/time.Minute) {
 		return fmt.Errorf("world: blue: correlation_window_minutes must be between 1 and %d (0 keeps the default)", int(monitor.MaxWindow/time.Minute))
 	}

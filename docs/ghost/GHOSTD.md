@@ -200,6 +200,8 @@ Activer `"blue"` dans `modules` et déclarer les sources dans une section `blue`
 ./ghostd blue status
 ```
 
+Détection (C2) : une sous-section `"detection"` désactive, ajuste ou complète les règles et déclare les entités exemptées (voir [BLUE-DETECTION.md](BLUE-DETECTION.md) §3). `./ghostd blue alerts [-min GRAVITÉ] [-limit N]` liste les alertes récentes ; `blue ingest` renvoie aussi les alertes levées par chaque lot.
+
 `blue ingest` envoie le fichier par lots bornés (1 000 évènements, 1 Mio) ; une ligne qui n'est pas du JSON est tout de même envoyée, pour être refusée et comptée côté serveur ; une ligne de plus de 256 Kio arrête l'envoi (les lots précédents restent traités). Le format des évènements, les contrôles et les limites sont décrits dans [BLUE-SOCLE.md](BLUE-SOCLE.md).
 
 ## Secrets
