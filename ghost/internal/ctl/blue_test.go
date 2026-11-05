@@ -218,3 +218,18 @@ func TestBlueWorldBoundsApply(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 }
+
+// A mandate-scope stop also stops the monitoring bound to that mandate.
+func TestBlueRefusedAfterMandateKillSwitch(t *testing.T) {
+	r, s := startBlue(t)
+	defer r.stop(s)
+	if _, err := r.ingest(s, "forwarder-1", r.record("app.acme.example")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.op(s, OpKill, "carol", KillRequest{Scope: "mandate", ID: "m-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ingest(s, "forwarder-1", r.record("app.acme.example")); err == nil {
+		t.Fatal("ingest accepted after the mandate stop")
+	}
+}

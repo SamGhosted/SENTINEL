@@ -42,8 +42,8 @@ type scope struct {
 	mandate    model.Mandate
 	exact      map[string]string // normalized identifier -> asset ID
 	ranges     []scopeRange
-	exclExact  map[string]bool
-	exclRanges []netip.Prefix
+	exclusions []string        // normalized, matched with policy.Covers
+	exclIDs    map[string]bool // raw exclusions, matched against asset IDs
 }
 
 type scopeRange struct {
@@ -77,17 +77,17 @@ func loadScope(ctx context.Context, spec SourceSpec, now time.Time, mr MandateRe
 			return nil, ErrStopped
 		}
 	}
-	s := &scope{mandate: m, exact: map[string]string{}, exclExact: map[string]bool{}}
+	// Exclusions follow the decision point: one that cannot be read makes
+	// the mandate unusable (a misread exclusion would put an excluded host
+	// back in scope), and an exclusion also matches an asset by its ID.
+	s := &scope{mandate: m, exact: map[string]string{}, exclIDs: map[string]bool{}}
 	for _, x := range m.Exclusions {
 		n, err := policy.NormalizeTarget(x)
 		if err != nil {
-			continue
+			return nil, ErrMandateInactive
 		}
-		if p, err := netip.ParsePrefix(n); err == nil {
-			s.exclRanges = append(s.exclRanges, p)
-		} else {
-			s.exclExact[n] = true
-		}
+		s.exclusions = append(s.exclusions, n)
+		s.exclIDs[x] = true
 	}
 	for _, id := range m.AssetIDs {
 		a, err := ar.Asset(ctx, id)
@@ -118,28 +118,30 @@ func loadScope(ctx context.Context, spec SourceSpec, now time.Time, mr MandateRe
 }
 
 // attribute returns the asset a normalized host belongs to, or the reason it
-// is refused. An exclusion wins over any match.
+// is refused. An exclusion wins over any match: one that covers the host
+// (same identifier, range, parent domain) or names the matched asset.
 func (s *scope) attribute(host string) (string, Reason) {
-	addr, aerr := netip.ParseAddr(host)
-	if s.exclExact[host] {
+	for _, x := range s.exclusions {
+		if policy.Covers(x, host) {
+			return "", ReasonExcluded
+		}
+	}
+	id, ok := s.exact[host]
+	if !ok {
+		if addr, err := netip.ParseAddr(host); err == nil {
+			for _, r := range s.ranges {
+				if r.prefix.Contains(addr) {
+					id, ok = r.assetID, true
+					break
+				}
+			}
+		}
+	}
+	if !ok {
+		return "", ReasonOutOfScope
+	}
+	if s.exclIDs[id] {
 		return "", ReasonExcluded
 	}
-	if aerr == nil {
-		for _, p := range s.exclRanges {
-			if p.Contains(addr) {
-				return "", ReasonExcluded
-			}
-		}
-	}
-	if id, ok := s.exact[host]; ok {
-		return id, ""
-	}
-	if aerr == nil {
-		for _, r := range s.ranges {
-			if r.prefix.Contains(addr) {
-				return r.assetID, ""
-			}
-		}
-	}
-	return "", ReasonOutOfScope
+	return id, ""
 }

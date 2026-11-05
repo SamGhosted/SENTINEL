@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/netip"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -213,6 +214,15 @@ type wireEvent struct {
 	Attrs   map[string]string `json:"attrs"`
 }
 
+// wireKeys are the exact keys of the format. encoding/json matches field
+// names case-insensitively, with Unicode folding ("HOST", "ho\u017ft"), so
+// a key that is not exactly one of these is refused before decoding.
+var wireKeys = map[string]bool{
+	"id": true, "time": true, "kind": true, "action": true, "outcome": true, "host": true,
+	"user": true, "process": true, "src_ip": true, "src_port": true, "dst_ip": true, "dst_port": true,
+	"message": true, "attrs": true,
+}
+
 var (
 	tokenRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 	idRE    = regexp.MustCompile(`^[\x21-\x7e]{1,128}$`)
@@ -305,12 +315,19 @@ func Decode(raw []byte, received time.Time, lim Limits) (Event, error) {
 		return Event{}, refuse(ReasonTooManyAttrs)
 	}
 	if len(w.Attrs) > 0 {
+		// Sorted keys: with several faults, the reason never depends on
+		// the map order.
+		keys := make([]string, 0, len(w.Attrs))
+		for k := range w.Attrs {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
 		ev.Attrs = make(map[string]string, len(w.Attrs))
-		for k, v := range w.Attrs {
+		for _, k := range keys {
 			if !tokenRE.MatchString(k) {
 				return Event{}, refuse(ReasonBadAttrKey)
 			}
-			if ev.Attrs[k], err = checkText(v, lim.MaxField); err != nil {
+			if ev.Attrs[k], err = checkText(w.Attrs[k], lim.MaxField); err != nil {
 				return Event{}, err
 			}
 		}
@@ -319,8 +336,10 @@ func Decode(raw []byte, received time.Time, lim Limits) (Event, error) {
 }
 
 // checkKeys refuses a record whose top-level object, or attrs object, repeats
-// a key: encoding/json keeps the last one, and two readers of the same
-// record must never see two different events.
+// a key, or whose top-level object has a key that is not exactly one of the
+// format: encoding/json keeps the last of repeated keys and folds the case of
+// field names, and two readers of the same record must never see two
+// different events.
 func checkKeys(raw []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
@@ -340,6 +359,9 @@ func checkKeys(raw []byte) error {
 			return refuse(ReasonDuplicateKey)
 		}
 		seen[k] = true
+		if !wireKeys[k] {
+			return refuse(ReasonMalformed)
+		}
 		if k == "attrs" {
 			if err := checkAttrKeys(dec); err != nil {
 				return err

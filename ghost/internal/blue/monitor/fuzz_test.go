@@ -18,6 +18,7 @@ func FuzzDecode(f *testing.F) {
 	f.Add([]byte(`{"id":"e","time":"2026-11-05T10:00:00Z","kind":"network","action":"x","host":"192.0.2.1","src_ip":"::ffff:1.2.3.4","dst_port":22,"message":"a\u202eb","attrs":{"k":"v"}}`))
 	f.Add([]byte(`{"time":"2026-11-05T10:00:00Z","kind":"auth","action":"login","host":"h","host":"i"}`))
 	f.Add([]byte(`{"attrs":{"a":"1","a":"2"}}`))
+	f.Add([]byte(`{"time":"2026-11-05T10:00:00Z","kind":"auth","action":"login","host":"h.example.test","HOST":"i.example.test","Attrs":{"a":"1","a":"2"}}`))
 	f.Add([]byte("{\"user\":\"\xff\"}"))
 	small := Limits{MaxMessage: 8, MaxField: 8, MaxAttrs: 2}.WithDefaults()
 	f.Fuzz(func(t *testing.T, raw []byte) {

@@ -50,6 +50,13 @@ type CorrelatorConfig struct {
 	// (default 500000, at most 10000000): the memory of the correlator
 	// stays bounded whatever the sources send.
 	MaxRefs int
+	// MaxBytes bounds the estimated memory held by the event references
+	// (default 256 MiB, at most 8 GiB). References are bounded in number by
+	// MaxRefs, but a reference can be up to a record's size: without this
+	// budget, large events would make the bound in bytes far above what an
+	// instance can hold. An event referenced by several entities is counted
+	// once per reference (an upper bound).
+	MaxBytes int64
 }
 
 // Correlator defaults and ceilings.
@@ -59,6 +66,8 @@ const (
 	DefaultMaxPerKey = 1024
 	DefaultMaxKeys   = 100_000
 	DefaultMaxRefs   = 500_000
+	DefaultMaxBytes  = 256 << 20
+	MaxBytesCeiling  = 8 << 30
 )
 
 // Correlator indexes recent events by entity, on the GHOST clock (Received).
@@ -76,6 +85,7 @@ type Correlator struct {
 	entries map[Key]*list.Element // value: *entity
 	lru     *list.List            // front = most recently active
 	refs    int                   // event references held by all entities
+	bytes   int64                 // estimated size of those references
 	stats   CorrelatorStats
 }
 
@@ -89,8 +99,9 @@ type entity struct {
 type CorrelatorStats struct {
 	Entities        int    `json:"entities"`
 	References      int    `json:"references"`
+	Bytes           int64  `json:"bytes"` // estimated memory of the references
 	Observed        uint64 `json:"observed"`
-	EvictedEntities uint64 `json:"evicted_entities"` // active entities pushed out by MaxKeys
+	EvictedEntities uint64 `json:"evicted_entities"` // active entities pushed out by MaxKeys, MaxRefs or MaxBytes
 	DroppedEvents   uint64 `json:"dropped_events"`   // events pushed out by MaxPerKey
 }
 
@@ -108,6 +119,9 @@ func NewCorrelator(cfg CorrelatorConfig) (*Correlator, error) {
 	if cfg.MaxRefs == 0 {
 		cfg.MaxRefs = DefaultMaxRefs
 	}
+	if cfg.MaxBytes == 0 {
+		cfg.MaxBytes = DefaultMaxBytes
+	}
 	switch {
 	case cfg.Window < time.Second || cfg.Window > MaxWindow:
 		return nil, errors.New("monitor: correlation window must be between 1 s and 24 h")
@@ -117,6 +131,8 @@ func NewCorrelator(cfg CorrelatorConfig) (*Correlator, error) {
 		return nil, errors.New("monitor: entities must be between 1 and 1000000")
 	case cfg.MaxRefs < cfg.MaxPerKey || cfg.MaxRefs > 10_000_000:
 		return nil, errors.New("monitor: event references must be between the events per entity and 10000000")
+	case cfg.MaxBytes < 1 || cfg.MaxBytes > MaxBytesCeiling:
+		return nil, errors.New("monitor: correlation memory must be positive and at most 8 GiB")
 	}
 	return &Correlator{cfg: cfg, entries: map[Key]*list.Element{}, lru: list.New()}, nil
 }
@@ -129,7 +145,9 @@ func (c *Correlator) Observe(ev Event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.stats.Observed++
+	ev.Attrs = cloneAttrs(ev.Attrs) // the caller keeps its own map
 	p := &ev
+	size := eventSize(&ev)
 	now := ev.Received
 	for _, k := range Keys(ev) {
 		el, ok := c.entries[k]
@@ -144,19 +162,18 @@ func (c *Correlator) Observe(ev Event) {
 		// Expired events of this entity go first; they are no loss.
 		cutoff := now.Add(-c.cfg.Window)
 		if i := sort.Search(len(e.events), func(i int) bool { return e.events[i].Received.After(cutoff) }); i > 0 {
-			e.events = e.events[i:]
-			c.refs -= i
+			c.drop(e, i)
 		}
 		e.events = append(e.events, p)
 		c.refs++
+		c.bytes += size
 		if over := len(e.events) - c.cfg.MaxPerKey; over > 0 {
-			e.events = e.events[over:]
-			c.refs -= over
+			c.drop(e, over)
 			c.stats.DroppedEvents += uint64(over) // #nosec G115 -- over > 0
 		}
 		e.last = now
 	}
-	for c.refs > c.cfg.MaxRefs && c.lru.Len() > 0 {
+	for (c.refs > c.cfg.MaxRefs || c.bytes > c.cfg.MaxBytes) && c.lru.Len() > 0 {
 		c.remove(c.lru.Back())
 		c.stats.EvictedEntities++
 	}
@@ -182,8 +199,22 @@ func (c *Correlator) makeRoom(now time.Time) {
 	}
 }
 
+// drop forgets the n oldest events of e. Their slots are cleared so that
+// the backing array does not keep them reachable.
+func (c *Correlator) drop(e *entity, n int) {
+	for i, old := range e.events[:n] {
+		c.bytes -= eventSize(old)
+		e.events[i] = nil
+	}
+	c.refs -= n
+	e.events = e.events[n:]
+}
+
 func (c *Correlator) remove(el *list.Element) {
 	e := el.Value.(*entity)
+	for _, old := range e.events {
+		c.bytes -= eventSize(old)
+	}
 	c.refs -= len(e.events)
 	delete(c.entries, e.key)
 	c.lru.Remove(el)
@@ -259,6 +290,7 @@ func (c *Correlator) Stats() CorrelatorStats {
 	s := c.stats
 	s.Entities = len(c.entries)
 	s.References = c.refs
+	s.Bytes = c.bytes
 	return s
 }
 
@@ -266,6 +298,32 @@ func copies(in []*Event) []Event {
 	out := make([]Event, len(in))
 	for i, e := range in {
 		out[i] = *e
+		out[i].Attrs = cloneAttrs(e.Attrs)
 	}
 	return out
+}
+
+func cloneAttrs(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// eventOverhead approximates the fixed memory of an event and of its
+// reference (struct, pointer, map header).
+const eventOverhead = 320
+
+// eventSize estimates the memory of one event reference.
+func eventSize(e *Event) int64 {
+	n := eventOverhead + len(e.Source) + len(e.SourceEventID) + len(e.Org) + len(e.MandateID) + len(e.AssetID) +
+		len(e.Action) + len(e.Host) + len(e.User) + len(e.Process) + len(e.Message)
+	for k, v := range e.Attrs {
+		n += len(k) + len(v) + 32
+	}
+	return int64(n)
 }
