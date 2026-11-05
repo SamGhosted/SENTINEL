@@ -539,22 +539,32 @@ func FuzzExpand(f *testing.F) {
 			if ip.Is4In6() || ip.Zone() != "" {
 				t.Fatalf("%v not normalized", ip)
 			}
-			inside := false
+			// Every address must be justified by one element of the token:
+			// the same address given on its own, or a range that contains it
+			// where it is not a skipped boundary (IPv4 ranges wider than /31
+			// skip their network and broadcast addresses, IPv6 ranges wider
+			// than /127 their network address). An address may be a boundary
+			// of one range and still be justified by another element.
+			justified := false
 			for _, a := range in {
 				if p, err := netip.ParsePrefix(a); err == nil {
 					p, _ = normalize(p)
-					if p.Contains(ip) {
-						inside = true
-						if p.Addr().Is4() && p.Bits() < 31 && (ip == p.Masked().Addr() || !p.Contains(ip.Next())) {
-							t.Fatalf("%v is a boundary of %v", ip, p)
-						}
+					if !p.Contains(ip) {
+						continue
 					}
+					boundary := false
+					if p.Addr().Is4() && p.Bits() < 31 {
+						boundary = ip == p.Masked().Addr() || !p.Contains(ip.Next())
+					} else if p.Addr().Is6() && p.Bits() < 127 {
+						boundary = ip == p.Masked().Addr()
+					}
+					justified = justified || !boundary
 				} else if a2, err := netip.ParseAddr(a); err == nil && a2.Unmap() == ip {
-					inside = true
+					justified = true
 				}
 			}
-			if !inside {
-				t.Fatalf("%v outside the token %q", ip, raw)
+			if !justified {
+				t.Fatalf("%v is outside the token %q, or only a skipped boundary of its ranges", ip, raw)
 			}
 		}
 	})
@@ -606,4 +616,22 @@ func FuzzCertificateFields(f *testing.F) {
 			}
 		}
 	})
+}
+
+// An address is kept when another element of the token authorizes it, even
+// if it is a boundary of a listed range (inputs found by FuzzExpand).
+func TestExpandKeepsAuthorizedBoundaries(t *testing.T) {
+	for _, c := range []struct {
+		in   []string
+		want []string
+	}{
+		{[]string{"192.0.2.0/30"}, []string{"192.0.2.1", "192.0.2.2"}},
+		{[]string{"192.0.2.0/30", "192.0.2.0", "192.0.2.3"}, []string{"192.0.2.0", "192.0.2.1", "192.0.2.2", "192.0.2.3"}},
+		{[]string{"192.0.2.0/31", "192.0.2.0/30"}, []string{"192.0.2.0", "192.0.2.1", "192.0.2.2"}},
+	} {
+		got, err := expand(c.in, 16)
+		if err != nil || fmt.Sprint(got) != "["+strings.Join(c.want, " ")+"]" {
+			t.Fatalf("%v: %v %v", c.in, got, err)
+		}
+	}
 }
