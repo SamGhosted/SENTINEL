@@ -96,6 +96,25 @@ func TestBlueEndToEnd(t *testing.T) {
 		t.Fatal("bad time accepted")
 	}
 
+	// Threat hunting (D4) and ATT&CK coverage (D3).
+	hyp := filepath.Join(data, "hyp.json")
+	if err := os.WriteFile(hyp, []byte(`{"id":"sources","title":"Failure sources","hypothesis":"Addresses failing to log in may be guessing.","org":"acme","stack":["src_ip"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.must("", 3, "blue", "hunt", "save", "-in", hyp, "-as", "analyst")
+	if out := e.must("", 3, "blue", "hunt", "run", "-id", "sources", "-as", "analyst"); !strings.Contains(out, `"matched"`) || !strings.Contains(out, "203.0.113.") {
+		t.Fatalf("hunt run: %s", out)
+	}
+	if out := e.must("", 3, "blue", "hunt", "list"); !strings.Contains(out, `"sources"`) {
+		t.Fatalf("hunt list: %s", out)
+	}
+	if out := e.must("", 3, "blue", "hunt", "templates"); !strings.Contains(out, "rare-processes") {
+		t.Fatalf("templates: %s", out)
+	}
+	if out := e.must("", 2, "blue", "coverage"); !strings.Contains(out, "TA0006 Credential Access") || !strings.Contains(out, "T1110") {
+		t.Fatalf("coverage: %s", out)
+	}
+
 	// Investigation and overview.
 	inv := e.must("", 2, "blue", "investigate", "-alert", res.Alerts[0].ID, "-as", "analyst")
 	if !strings.Contains(inv, `"evidence"`) || !strings.Contains(inv, res.Alerts[0].ID) {
@@ -134,6 +153,9 @@ func TestBlueUsage(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"blue", "respond", "-as", "x"}, {"blue", "respond", "-id", "r"}, {"blue", "halt"}, {"blue", "resume"}, {"blue", "responses", "extra"},
+		{"blue", "hunt"}, {"blue", "hunt", "what"}, {"blue", "hunt", "save", "-in", "x"}, {"blue", "hunt", "run", "-id", "x"},
+		{"blue", "hunt", "run", "-id", "x", "-as", "a", "-from", "yesterday"}, {"blue", "intel"}, {"blue", "intel", "reload"},
+		{"blue", "coverage", "extra"},
 	} {
 		if code, _, _ := e.cli("", 2, args...); code != exitUsage {
 			t.Fatalf("%v: exit %d", args, code)

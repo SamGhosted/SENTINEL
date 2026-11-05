@@ -19,6 +19,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/hunt"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
@@ -113,6 +114,7 @@ type Server struct {
 	store        *store.Store // durable event store (D1); nil when disabled
 	connectors   []*connector // blue source connectors (D2), started by Serve
 	intel        intelState   // indicator lists in use (D3)
+	hunts        *hunt.Book   // hypotheses (D4); nil when blue is off
 	connWG       sync.WaitGroup
 	assessments  *investigate.Assessments
 	investigator *investigate.Investigator
@@ -402,11 +404,14 @@ func (s *Server) SocketPath() string {
 
 // Close signs a final checkpoint and releases the ledger.
 func (s *Server) Close(ctx context.Context) error {
-	var serr error
+	var serr, herr error
 	if s.store != nil {
 		serr = s.store.Close()
 	}
-	return errors.Join(s.app.Close(ctx), serr)
+	if s.hunts != nil {
+		herr = s.hunts.Close()
+	}
+	return errors.Join(s.app.Close(ctx), serr, herr)
 }
 
 func (s *Server) journal(ctx context.Context, kind, mandateID, requestID, who string, data map[string]string) error {
@@ -647,6 +652,13 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueHalt(ctx, env.As, r)
 	case OpBlueResume:
 		return s.blueResume(ctx, env.As)
+	case OpBlueHuntSave, OpBlueHuntRetire, OpBlueHuntList, OpBlueHuntRun, OpBlueHuntTemplates:
+		return s.blueHunt(ctx, env.Op, env.As, func(v any) error {
+			if len(env.Data) == 0 && (env.Op == OpBlueHuntList || env.Op == OpBlueHuntTemplates) {
+				return nil // no filter
+			}
+			return decode(env.Data, v)
+		})
 	case OpBlueCoverage:
 		return s.blueCoverage(ctx, env.As)
 	case OpBlueIntelReload:

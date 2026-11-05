@@ -189,11 +189,18 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		}
 	}
 	data["attack_techniques"] = strconv.Itoa(len(detect.CoverageOf(mon.Detector.Rules()).Techniques))
+	hunts, err := s.openHunts(st)
+	if err != nil {
+		closeStore()
+		return fmt.Errorf("ctl: blue module: %w", err)
+	}
+	data["hunts"] = strconv.Itoa(len(hunts.List("", true)))
 	if err := s.journal(ctx, JournalBlueStarted, "", "", actor, data); err != nil {
+		_ = hunts.Close()
 		closeStore()
 		return fmt.Errorf("ctl: blue module: start not journaled: %w", err)
 	}
-	s.blue, s.store = mon, st
+	s.blue, s.store, s.hunts = mon, st, hunts
 	s.investigator = &investigate.Investigator{
 		Correlator: mon.Correlator, Alerts: mon.Alerts, Responder: mon.Responder, Assessments: s.assessments,
 		Collector: mon.Collector, Detector: mon.Detector, Guard: s.guard,

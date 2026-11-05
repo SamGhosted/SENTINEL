@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/hunt"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
@@ -29,7 +30,7 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|coverage|intel|investigate|dashboard|responses|respond|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|coverage|intel|investigate|dashboard|responses|respond|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
@@ -37,6 +38,8 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return cmdBlueQuery(ctx, args[1:], stdout, stderr)
 	case "coverage":
 		return cmdBlueCoverage(ctx, args[1:], stdout, stderr)
+	case "hunt":
+		return cmdBlueHunt(ctx, args[1:], stdin, stdout, stderr)
 	case "intel":
 		fs := newFlags("blue intel reload", stderr)
 		c := addCommon(fs)
@@ -118,7 +121,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|coverage|intel|investigate|dashboard|responses|respond|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|coverage|intel|investigate|dashboard|responses|respond|halt|resume ...")
 		return exitUsage
 	}
 }
@@ -360,4 +363,85 @@ func cmdBlueCoverage(ctx context.Context, args []string, stdout, stderr io.Write
 		fmt.Fprintf(stdout, "Rules without technique: %s\n", strings.Join(cov.Unmapped, ", "))
 	}
 	return exitOK
+}
+
+// cmdBlueHunt manages and runs the hunting hypotheses (palier D4).
+func cmdBlueHunt(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	usage := "usage: ghostd blue hunt templates|list|save|run|retire ..."
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, usage)
+		return exitUsage
+	}
+	fs := newFlags("blue hunt "+args[0], stderr)
+	c := addCommon(fs)
+	as := fs.String("as", "", "who (journaled)")
+	var (
+		op   string
+		data any
+	)
+	switch args[0] {
+	case "templates":
+		op = ctl.OpBlueHuntTemplates
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+	case "list":
+		org := fs.String("org", "", "only this organization")
+		retired := fs.Bool("retired", false, "include retired hypotheses")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op, data = ctl.OpBlueHuntList, ctl.BlueHuntListRequest{Org: *org, Retired: *retired}
+	case "save":
+		in := fs.String("in", "", "hypothesis JSON `file`, or - for standard input")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *in == "" || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		raw, err := readInput(*in, stdin)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if !json.Valid(raw) {
+			fmt.Fprintln(stderr, "error: the hypothesis is not JSON")
+			return exitUsage
+		}
+		op, data = ctl.OpBlueHuntSave, json.RawMessage(raw)
+	case "run", "retire":
+		id := fs.String("id", "", "hypothesis `id`")
+		from := fs.String("from", "", "run only: period start, RFC 3339 (default: the look-back)")
+		to := fs.String("to", "", "run only: period end, RFC 3339 (default: now)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *id == "" || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		if args[0] == "retire" {
+			op, data = ctl.OpBlueHuntRetire, ctl.BlueHuntRef{ID: *id}
+			break
+		}
+		r := hunt.RunRequest{ID: *id}
+		for _, t := range []struct {
+			raw string
+			dst *time.Time
+		}{{*from, &r.From}, {*to, &r.To}} {
+			if t.raw == "" {
+				continue
+			}
+			v, err := time.Parse(time.RFC3339, t.raw)
+			if err != nil {
+				fmt.Fprintln(stderr, "error: -from and -to are RFC 3339 times")
+				return exitUsage
+			}
+			*t.dst = v
+		}
+		op, data = ctl.OpBlueHuntRun, r
+	default:
+		fmt.Fprintln(stderr, usage)
+		return exitUsage
+	}
+	out, code := call(ctx, c, op, *as, data, stdout, stderr)
+	if code == exitOK {
+		printJSON(stdout, out)
+	}
+	return code
 }

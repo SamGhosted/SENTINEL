@@ -208,6 +208,8 @@ Investigation et vue d'ensemble (C4) : `blue investigate -alert ID -as NOM` (dos
 
 Entrepôt d'évènements (D1) : actif par défaut sous `DATA/blue-events/` (sous-section `"store"` : rétention, budget disque, ou `"disabled": true`) ; `blue query -org ORG -as NOM [...]` interroge l'historique (requête journalisée) ; voir [BLUE-ENTREPOT.md](BLUE-ENTREPOT.md).
 
+Chasse aux menaces (D4) : hypothèses enregistrées dans un livre chaîné et versionné, exécutées sur l'historique avec empilement des valeurs rares (`blue hunt templates|save|list|run|retire`), enregistrement et exécution journalisés avant effet ; voir [BLUE-CHASSE.md](BLUE-CHASSE.md).
+
 Détection intelligente (D3) : cartographie MITRE ATT&CK (`blue coverage`), règles comportementales qui apprennent chaque entité (réapprises depuis l'entrepôt au redémarrage), listes d'indicateurs déclarées sous `detection.intel` et rechargées par `blue intel reload -as ADMIN` ; voir [BLUE-DETECTION-AVANCEE.md](BLUE-DETECTION-AVANCEE.md).
 
 Connecteurs de sources (D2) : syslog (UDP/TCP), NetFlow v5, fichiers suivis (Windows, CloudTrail, Zeek, agents de poste…), API d'agent de poste, et un **mode simulé**, configurés par variables d'environnement (`.env.example`) et démarrés avec `serve` ; démarrage et arrêt journalisés, état dans `blue status` ; voir [BLUE-CONNECTEURS.md](BLUE-CONNECTEURS.md).

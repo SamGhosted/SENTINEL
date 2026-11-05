@@ -60,6 +60,7 @@ Les évènements sont des données du client : ils ne sont gardés que le temps 
   - machine (identifiant normalisé), compte (sans tenir compte de la casse), adresses ou plages ;
   - types, actions, issues, source.
 - **Bornée** : 1 000 résultats par défaut et 10 000 au plus (`truncated` si davantage correspondent). Au plus 2 millions d'évènements examinés (`incomplete` au-delà). Seuls les segments dont la période et les organisations peuvent correspondre sont lus.
+- Depuis D4, une requête peut aussi porter sur le port de destination, le processus et des attributs, et l'entrepôt sait **empiler** un champ (compter ses valeurs sur toute une période, les plus rares d'abord) : c'est la base de la chasse aux menaces ([BLUE-CHASSE.md](BLUE-CHASSE.md)).
 - **Journalisée avant de répondre** (`blue.query` : qui, organisation, période, nombre d'évènements) : si le registre refuse, rien n'est montré. L'identité est obligatoire.
 - La réponse indique la date du plus ancien évènement encore disponible (au-delà, il a expiré).
 

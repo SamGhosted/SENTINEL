@@ -32,18 +32,20 @@ type Query struct {
 	User     string            `json:"user,omitempty"`   // compared without regard to case
 	SrcIP    string            `json:"src_ip,omitempty"` // address or prefix
 	DstIP    string            `json:"dst_ip,omitempty"` // address or prefix
-	Limit    int               `json:"limit,omitempty"`  // default 1000, at most 10000
-	Newest   bool              `json:"newest,omitempty"` // most recent first
+	DstPort  uint16            `json:"dst_port,omitempty"`
+	Process  string            `json:"process,omitempty"` // compared without regard to case
+	// Attrs requires each attribute to have the value (without regard to
+	// case); "*" requires only its presence.
+	Attrs  map[string]string `json:"attrs,omitempty"`
+	Limit  int               `json:"limit,omitempty"`  // default 1000, at most 10000
+	Newest bool              `json:"newest,omitempty"` // most recent first
 }
 
 // Result is the answer to a Query.
 type Result struct {
-	Events          []monitor.Event `json:"events"`
-	Truncated       bool            `json:"truncated"`        // more events matched than Limit
-	Incomplete      bool            `json:"incomplete"`       // the scan budget stopped the search
-	SegmentsRead    int             `json:"segments_read"`    // segments that could match and were read
-	EventsScanned   int             `json:"events_scanned"`   // events examined
-	OldestAvailable time.Time       `json:"oldest_available"` // older events are expired
+	Events    []monitor.Event `json:"events"`
+	Truncated bool            `json:"truncated"` // more events matched than Limit
+	walkStats
 }
 
 // Query bounds.
@@ -83,8 +85,16 @@ func compile(q Query, now time.Time) (matcher, Query, error) {
 	if !q.From.IsZero() && q.To.Before(q.From) {
 		return bad("the period ends before it starts")
 	}
-	if len(q.Kinds) > 32 || len(q.Actions) > 32 || len(q.Outcomes) > 3 {
+	if len(q.Kinds) > 32 || len(q.Actions) > 32 || len(q.Outcomes) > 3 || len(q.Attrs) > 8 {
 		return bad("too many criteria")
+	}
+	if len(q.Process) > 1024 {
+		return bad("process too long")
+	}
+	for k, v := range q.Attrs {
+		if k == "" || len(k) > 64 || len(v) > 1024 {
+			return bad("invalid attribute criterion")
+		}
 	}
 	m := matcher{q: q}
 	if q.Host != "" {
@@ -141,8 +151,16 @@ func (m matcher) match(e monitor.Event) bool {
 		m.host != "" && e.Host != m.host,
 		m.user != "" && strings.ToLower(e.User) != m.user,
 		m.src.IsValid() && !(e.SrcIP.IsValid() && m.src.Contains(e.SrcIP)),
-		m.dst.IsValid() && !(e.DstIP.IsValid() && m.dst.Contains(e.DstIP)):
+		m.dst.IsValid() && !(e.DstIP.IsValid() && m.dst.Contains(e.DstIP)),
+		q.DstPort != 0 && e.DstPort != q.DstPort,
+		q.Process != "" && !strings.EqualFold(e.Process, q.Process):
 		return false
+	}
+	for k, want := range q.Attrs {
+		v, ok := e.Attrs[k]
+		if !ok || (want != "*" && !strings.EqualFold(v, want)) {
+			return false
+		}
 	}
 	return true
 }
@@ -161,9 +179,38 @@ func has[T comparable](list []T, v T) bool {
 // sealed manifest makes the query fail (ErrIntegrity). A segment expired
 // while the query ran is skipped.
 func (s *Store) Query(ctx context.Context, q Query) (Result, error) {
-	m, q, err := compile(q, s.cfg.Clock.Now().UTC())
+	if q.Limit == 0 {
+		q.Limit = DefaultLimit // compile checks the bounds
+	}
+	res := Result{Events: []monitor.Event{}}
+	_, err := s.walk(ctx, q, &res.walkStats, func(e monitor.Event) bool {
+		if len(res.Events) == q.Limit {
+			res.Truncated = true
+			return false
+		}
+		res.Events = append(res.Events, e)
+		return true
+	})
 	if err != nil {
 		return Result{}, err
+	}
+	return res, nil
+}
+
+// walkStats are the counters of a walk through the segments.
+type walkStats struct {
+	Incomplete      bool      `json:"incomplete"`       // the scan budget stopped the search
+	SegmentsRead    int       `json:"segments_read"`    // segments that could match and were read
+	EventsScanned   int       `json:"events_scanned"`   // events examined
+	OldestAvailable time.Time `json:"oldest_available"` // older events are expired
+}
+
+// walk hands visit the events matching q, in order (newest first with
+// q.Newest), until visit returns false or the scan budget is spent.
+func (s *Store) walk(ctx context.Context, q Query, st *walkStats, visit func(monitor.Event) bool) (Query, error) {
+	m, q, err := compile(q, s.cfg.Clock.Now().UTC())
+	if err != nil {
+		return q, err
 	}
 	s.mu.Lock()
 	sealed := append([]*segment(nil), s.sealed...)
@@ -180,11 +227,10 @@ func (s *Store) Query(ctx context.Context, q Query) (Result, error) {
 	}
 	s.mu.Unlock()
 
-	res := Result{Events: []monitor.Event{}}
 	if len(sealed) > 0 {
-		res.OldestAvailable = sealed[0].MinReceived
+		st.OldestAvailable = sealed[0].MinReceived
 	} else if active != nil {
-		res.OldestAvailable = active.MinReceived
+		st.OldestAvailable = active.MinReceived
 	}
 	type part struct {
 		seg    *segment
@@ -204,7 +250,7 @@ func (s *Store) Query(ctx context.Context, q Query) (Result, error) {
 	}
 	for _, p := range parts {
 		if err := ctx.Err(); err != nil {
-			return Result{}, err
+			return q, err
 		}
 		seg := p.seg
 		if !seg.orgs[q.Org] || seg.MinReceived.After(q.To) || (!q.From.IsZero() && seg.MaxReceived.Before(q.From)) {
@@ -217,31 +263,26 @@ func (s *Store) Query(ctx context.Context, q Query) (Result, error) {
 				continue
 			}
 			if err != nil {
-				return Result{}, err
+				return q, err
 			}
 		}
-		res.SegmentsRead++
+		st.SegmentsRead++
 		for k := range evs {
 			i := k
 			if q.Newest {
 				i = len(evs) - 1 - k
 			}
-			if res.EventsScanned >= MaxScan {
-				res.Incomplete = true
-				return res, nil
+			if st.EventsScanned >= MaxScan {
+				st.Incomplete = true
+				return q, nil
 			}
-			res.EventsScanned++
-			if !m.match(evs[i]) {
-				continue
+			st.EventsScanned++
+			if m.match(evs[i]) && !visit(evs[i]) {
+				return q, nil
 			}
-			if len(res.Events) == q.Limit {
-				res.Truncated = true
-				return res, nil
-			}
-			res.Events = append(res.Events, evs[i])
 		}
 	}
-	return res, nil
+	return q, nil
 }
 
 // expired reports whether seg left the store (removed by retention).
