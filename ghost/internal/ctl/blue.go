@@ -11,6 +11,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
@@ -40,6 +41,7 @@ type BlueStatus struct {
 	Correlation              monitor.CorrelatorStats `json:"correlation"`
 	CorrelationWindowSeconds int64                   `json:"correlation_window_seconds"`
 	Detection                detect.EngineStats      `json:"detection"`
+	Response                 BlueResponseStatus      `json:"response"`
 }
 
 // BlueAlertsRequest selects alerts for "blue.alerts" (newest first).
@@ -84,8 +86,28 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 	if err != nil {
 		return err
 	}
+	s.blueAdmins = map[string]bool{}
+	for _, a := range world.InstanceAdmins {
+		if n, ok := policy.NormalizeSubject(a); ok {
+			s.blueAdmins[n] = true
+		}
+	}
+	respSettings, err := cfg.responseSettings()
+	if err != nil {
+		return err
+	}
+	var responder *respond.Responder
+	if respSettings != nil {
+		responder, err = respond.NewResponder(respond.Config{
+			Settings: *respSettings, Journal: s.blueJournal, Submit: s.blueSubmit, Guard: s.guard, Clock: s.clock,
+		})
+		if err != nil {
+			return fmt.Errorf("ctl: blue module: %w", err)
+		}
+	}
 	mon, err := blue.Module{}.NewMonitor(blue.MonitorConfig{
 		Detection: rules,
+		Responder: responder,
 		Collector: monitor.Config{
 			Clock:    s.clock,
 			Limits:   monitor.Limits{MaxAge: minutes(cfg.MaxEventAgeMinutes)},
@@ -110,6 +132,10 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		"detection_rules":            strconv.Itoa(len(mon.Detector.Rules())),
 		"detection_ruleset":          mon.Detector.Digest(),
 	}
+	if respSettings != nil {
+		data["response_plays"] = strconv.Itoa(len(responder.Plays()))
+		data["response_executor"] = s.blueResponseStatus().Executor
+	}
 	if err := s.journal(ctx, JournalBlueStarted, "", "", actor, data); err != nil {
 		return fmt.Errorf("ctl: blue module: start not journaled: %w", err)
 	}
@@ -122,11 +148,13 @@ func (s *Server) blueJournal(ctx context.Context, kind, mandateID, who string, d
 }
 
 // requireBlue is the access control of every blue operation: the refusal of
-// a disabled or unavailable module is journaled (RequireModule).
+// a disabled or unavailable module is journaled (RequireModule). It also
+// journals any emergency stop the ledger could not record before.
 func (s *Server) requireBlue(ctx context.Context, who string) (*blue.Monitor, error) {
 	if err := s.RequireModule(ctx, modules.Blue, "", "", who); err != nil {
 		return nil, err
 	}
+	_ = s.guard.RetryJournal(ctx) // best effort; the stop is in force either way
 	if s.blue == nil {
 		return nil, errors.New("blue module: monitoring is not running")
 	}
@@ -146,7 +174,7 @@ func (s *Server) blueIngest(ctx context.Context, who string, r BlueIngestRequest
 		records[i] = rec
 	}
 	res, err := mon.Ingest(ctx, r.Source, who, records)
-	if err != nil && !errors.Is(err, blue.ErrAlertsPending) {
+	if err != nil && !errors.Is(err, blue.ErrAlertsPending) && !errors.Is(err, blue.ErrResponsesPending) {
 		return nil, err // refused batch: nothing was processed
 	}
 	return res, err // with pending alerts, the batch result still holds
@@ -171,7 +199,7 @@ func (s *Server) blueAlerts(ctx context.Context, who string, r BlueAlertsRequest
 	}
 	// Alerts still waiting for the ledger are delivered first; if they
 	// cannot be, the listing says so rather than hiding them.
-	_, ferr := mon.FlushAlerts(ctx)
+	_, _, ferr := mon.FlushAlerts(ctx)
 	return mon.Alerts.List(min, r.Limit), ferr
 }
 
@@ -185,5 +213,6 @@ func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
 		Correlation:              mon.Correlator.Stats(),
 		CorrelationWindowSeconds: int64(mon.Correlator.Window() / time.Second),
 		Detection:                mon.Detector.Stats(),
+		Response:                 s.blueResponseStatus(),
 	}, nil
 }

@@ -19,6 +19,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
@@ -92,12 +93,16 @@ type Server struct {
 	engines []EngineJSON
 	// Module boundary (D21): enabled set, engine ownership, and the
 	// availability of each enabled module (nil error = available).
-	mods     modules.Set
-	registry modules.Registry
-	modState map[modules.Name]error
-	adapters map[string]adapter // findings adapters of the enabled modules
-	blue     *blue.Monitor      // monitoring base, set when the blue module runs
-	clock    policy.Clock
+	mods      modules.Set
+	registry  modules.Registry
+	modState  map[modules.Name]error
+	adapters  map[string]adapter         // findings adapters of the enabled modules
+	blue      *blue.Monitor              // monitoring base, set when the blue module runs
+	guard     *respond.Guard             // emergency stop of the responses
+	simulated *respond.SimulatedExecutor // set when the administrator chose it
+	// blueAdmins may lift the emergency stop of the responses.
+	blueAdmins map[string]bool
+	clock      policy.Clock
 
 	// op serialises "verify" (exclusive) with every other operation (shared):
 	// the ledger is checkpointed and read while nothing is appended. "kill"
@@ -156,7 +161,20 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ctl: %w", err)
 	}
-	all := []modules.Module{red.Module{}, blue.Module{}}
+	// The response engine of the blue module shares the emergency stop
+	// with the responder; its ledger writer is set once the ledger is open.
+	guard := respond.NewGuard(nil, clock)
+	var simulated *respond.SimulatedExecutor
+	if world.Blue != nil && world.Blue.Response != nil && world.Blue.Response.Executor == respond.ExecutorSimulated {
+		simulated = respond.NewSimulatedExecutor(clock)
+	}
+	blueMod := blue.Module{Response: blue.ResponseWiring{Guard: guard, Executor: func(*egress.Controller) respond.Executor {
+		if simulated != nil {
+			return simulated // records orders, reaches no system
+		}
+		return respond.NoExecutor{}
+	}}}
+	all := []modules.Module{red.Module{}, blueMod}
 	registry, err := modules.NewRegistry(all...)
 	if err != nil {
 		return nil, fmt.Errorf("ctl: %w", err)
@@ -185,7 +203,8 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 
 	s := &Server{cfg: cfg, keys: keys, clock: clock, stopped: map[string]bool{}, engines: []EngineJSON{},
-		mods: mods, registry: registry, modState: modState, adapters: adapters}
+		mods: mods, registry: registry, modState: modState, adapters: adapters, guard: guard, simulated: simulated}
+	guard.SetJournal(s.blueJournal)
 	capture := func(f app.EngineFactory) app.EngineFactory {
 		return func(c *egress.Controller) orchestrator.Engine {
 			e := f(c)
@@ -469,7 +488,7 @@ func (s *Server) dispatch(ctx context.Context, env Envelope) Response {
 		env.As = n
 	}
 	switch env.Op {
-	case OpKill, OpPing:
+	case OpKill, OpPing, OpBlueHalt:
 		// A stop never waits, not even behind a pending verify (itself
 		// waiting for an engine run): it is what cuts that run.
 	case OpVerify:
@@ -563,6 +582,30 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueIngest(ctx, env.As, r)
 	case OpBlueStatus:
 		return s.blueStatus(ctx, env.As)
+	case OpBlueResponses:
+		var r BlueResponsesRequest
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.blueResponses(ctx, env.As, r)
+	case OpBlueRespond:
+		var r BlueResponseID
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.blueRespond(ctx, env.As, r)
+	case OpBlueHalt:
+		var r BlueHaltRequest
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.blueHalt(ctx, env.As, r)
+	case OpBlueResume:
+		return s.blueResume(ctx, env.As)
 	case OpBlueAlerts:
 		var r BlueAlertsRequest
 		if len(env.Data) > 0 {

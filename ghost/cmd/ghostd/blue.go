@@ -26,10 +26,12 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|responses|respond|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
+	case "responses", "respond", "halt", "resume":
+		return cmdBlueResponse(ctx, args[0], args[1:], stdout, stderr)
 	case "alerts":
 		fs := newFlags("blue alerts", stderr)
 		c := addCommon(fs)
@@ -59,7 +61,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|responses|respond|halt|resume ...")
 		return exitUsage
 	}
 }
@@ -159,4 +161,47 @@ func trimSpace(b []byte) []byte {
 		b = b[:len(b)-1]
 	}
 	return b
+}
+
+// cmdBlueResponse drives the responses (palier C3).
+func cmdBlueResponse(ctx context.Context, sub string, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("blue "+sub, stderr)
+	c := addCommon(fs)
+	as := fs.String("as", "", "who asks (journaled)")
+	var op string
+	var payload any
+	switch sub {
+	case "responses":
+		status := fs.String("status", "", "only this status: proposed, awaiting_approval, denied, executed, failed, held")
+		limit := fs.Int("limit", 100, "at most this many responses, most recent first (1 to 1000)")
+		if fs.Parse(args) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op, payload = ctl.OpBlueResponses, ctl.BlueResponsesRequest{Status: *status, Limit: *limit}
+	case "respond":
+		id := fs.String("id", "", "response `id` (ghostd blue responses)")
+		if fs.Parse(args) != nil || fs.NArg() != 0 || *id == "" || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op, payload = ctl.OpBlueRespond, ctl.BlueResponseID{ID: *id}
+	case "halt":
+		reason := fs.String("reason", "", "why (journaled)")
+		if fs.Parse(args) != nil || fs.NArg() != 0 || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op, payload = ctl.OpBlueHalt, ctl.BlueHaltRequest{Reason: *reason}
+	default: // resume
+		if fs.Parse(args) != nil || fs.NArg() != 0 || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op = ctl.OpBlueResume
+	}
+	data, code := call(ctx, c, op, *as, payload, stdout, stderr)
+	if code == exitOK {
+		printJSON(stdout, data)
+	}
+	return code
 }

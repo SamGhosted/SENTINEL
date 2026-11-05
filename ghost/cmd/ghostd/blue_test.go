@@ -84,6 +84,14 @@ func TestBlueEndToEnd(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 
+	// Emergency stop of the responses, from the command line.
+	if out := e.must("", 2, "blue", "halt", "-as", "soc-lead", "-reason", "drill"); !strings.Contains(out, `"halted": true`) {
+		t.Fatalf("halt: %s", out)
+	}
+	if code, _, errs := e.cli("", 2, "blue", "resume", "-as", "soc-lead"); code != exitError || !strings.Contains(errs, "instance administrator") {
+		t.Fatalf("resume by a non-administrator: %d %s", code, errs)
+	}
+
 	// Unknown source: refused by the server, exit 1.
 	if code, _, errs := e.cli("", 2, "blue", "ingest", "-source", "nope", "-in", file, "-as", "f"); code != exitError || !strings.Contains(errs, "unknown source") {
 		t.Fatalf("unknown source: %d %s", code, errs)
@@ -100,7 +108,14 @@ func TestBlueUsage(t *testing.T) {
 			t.Fatalf("%v: exit %d", args, code)
 		}
 	}
-	if !strings.Contains(helpText, "blue ingest") || !strings.Contains(helpText, "blue alerts") {
+	for _, args := range [][]string{
+		{"blue", "respond", "-as", "x"}, {"blue", "respond", "-id", "r"}, {"blue", "halt"}, {"blue", "resume"}, {"blue", "responses", "extra"},
+	} {
+		if code, _, _ := e.cli("", 2, args...); code != exitUsage {
+			t.Fatalf("%v: exit %d", args, code)
+		}
+	}
+	if !strings.Contains(helpText, "blue ingest") || !strings.Contains(helpText, "blue alerts") || !strings.Contains(helpText, "blue halt") {
 		t.Fatal("help does not mention blue")
 	}
 }

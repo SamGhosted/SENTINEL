@@ -3,10 +3,12 @@
 // access control of the instance.
 //
 // This version provides monitoring (palier C1: collection and correlation,
-// internal/blue/monitor) and detection (palier C2: rules and alerts,
-// internal/blue/detect), bound to the shared foundations of the instance
-// (mandates, assets, kill switches, audit ledger). The module owns no
-// assessment engine and modifies no monitored system; response is C3.
+// internal/blue/monitor), detection (palier C2: rules and alerts,
+// internal/blue/detect) and response (palier C3, internal/blue/respond),
+// bound to the shared foundations of the instance (mandates, assets, kill
+// switches, decision point, approvals, audit ledger). Its one engine,
+// blue-response, applies defensive responses; it runs only through the
+// authorized path of the core, like every engine.
 package blue
 
 import (
@@ -15,22 +17,61 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
 
-// Module implements modules.Module.
-type Module struct{}
+// Module implements modules.Module. Response wires the response engine; a
+// zero Module builds an engine that refuses everything (no guard, no
+// executor: fail closed).
+type Module struct {
+	Response ResponseWiring
+}
+
+// ResponseWiring is what the response engine needs from the instance.
+type ResponseWiring struct {
+	// Guard is the emergency stop shared with the responder.
+	Guard *respond.Guard
+	// Executor builds the executor of the engine, given the egress
+	// controller all its traffic must go through. Nil refuses every order.
+	Executor func(*egress.Controller) respond.Executor
+}
 
 func (Module) Name() modules.Name { return modules.Blue }
 
-// Engines is empty: monitoring is not an engine and never goes through the
-// assessment path (it sends nothing to a monitored system).
-func (Module) Engines() []string { return nil }
+// Engines lists the response engine. Monitoring and detection are not
+// engines: they send nothing to a monitored system.
+func (Module) Engines() []string { return []string{respond.EngineName} }
 
 // Activate reports that the module can run.
 func (Module) Activate() error { return nil }
+
+// Register declares the response types to the decision point, at L5.
+func (Module) Register(stores *policy.MemStore) { respond.Register(stores) }
+
+// Factories builds the response engine.
+func (m Module) Factories() []app.EngineFactory {
+	return []app.EngineFactory{func(c *egress.Controller) orchestrator.Engine {
+		var exec respond.Executor
+		if m.Response.Executor != nil {
+			exec = m.Response.Executor(c)
+		}
+		return respond.NewEngine(m.Response.Guard, exec)
+	}}
+}
+
+// Findings is empty: a response produces evidence of an action, not
+// findings about a weakness.
+func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
+	return map[string]func([]byte) (finding.Batch, error){}
+}
 
 // Monitor is the running blue pipeline: every accepted event goes to the
 // correlator, then to the detection engine, then to any extra sink, in
@@ -41,6 +82,9 @@ type Monitor struct {
 	Correlator *monitor.Correlator
 	Detector   *detect.Engine
 	Alerts     *detect.Store
+	// Responder plans and submits the responses of journaled alerts; nil
+	// when the administrator configured none.
+	Responder *respond.Responder
 }
 
 // MonitorConfig assembles a Monitor. Collector.Sinks are appended after the
@@ -54,6 +98,8 @@ type MonitorConfig struct {
 	Emitters []detect.Emitter
 	// AlertsKept bounds the alert store (default 1000).
 	AlertsKept int
+	// Responder handles the journaled alerts (optional).
+	Responder *respond.Responder
 }
 
 // NewMonitor builds the pipeline. Every authorization input of the collector
@@ -77,14 +123,15 @@ func (Module) NewMonitor(cfg MonitorConfig) (*Monitor, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Monitor{Collector: col, Correlator: corr, Detector: det, Alerts: store}, nil
+	return &Monitor{Collector: col, Correlator: corr, Detector: det, Alerts: store, Responder: cfg.Responder}, nil
 }
 
 // IngestResult is what one batch produced.
 type IngestResult struct {
 	Batch         monitor.BatchResult `json:"batch"`
-	Alerts        []detect.Alert      `json:"alerts"`         // alerts journaled and emitted after this batch
-	PendingAlerts int                 `json:"pending_alerts"` // alerts still waiting for the ledger
+	Alerts        []detect.Alert      `json:"alerts"`              // alerts journaled and emitted after this batch
+	PendingAlerts int                 `json:"pending_alerts"`      // alerts still waiting for the ledger
+	Responses     []respond.Response  `json:"responses,omitempty"` // responses planned for those alerts
 }
 
 // ErrAlertsPending reports alerts raised but not yet journaled: they are
@@ -101,21 +148,36 @@ func (m *Monitor) Ingest(ctx context.Context, sourceID, actor string, records []
 		return IngestResult{Batch: res, PendingAlerts: m.Detector.Pending()}, err
 	}
 	out := IngestResult{Batch: res}
-	out.Alerts, err = m.FlushAlerts(ctx)
+	out.Alerts, out.Responses, err = m.FlushAlerts(ctx)
 	out.PendingAlerts = m.Detector.Pending()
 	return out, err
 }
 
-// FlushAlerts journals and emits the pending alerts.
-func (m *Monitor) FlushAlerts(ctx context.Context) ([]detect.Alert, error) {
+// ErrResponsesPending reports that planning the responses of journaled
+// alerts failed (the ledger refused a plan): the alerts are kept by the
+// responder and planned again at the next flush.
+var ErrResponsesPending = errors.New("blue: responses not planned yet")
+
+// FlushAlerts journals and emits the pending alerts, then hands those that
+// were journaled to the responder. Only journaled alerts lead to responses.
+func (m *Monitor) FlushAlerts(ctx context.Context) ([]detect.Alert, []respond.Response, error) {
 	alerts, err := m.Detector.Flush(ctx)
 	if alerts == nil {
 		alerts = []detect.Alert{}
 	}
+	var errs []error
 	if err != nil {
-		return alerts, fmt.Errorf("%w: %w", ErrAlertsPending, err)
+		errs = append(errs, fmt.Errorf("%w: %w", ErrAlertsPending, err))
 	}
-	return alerts, nil
+	var resps []respond.Response
+	if m.Responder != nil {
+		var rerr error
+		resps, rerr = m.Responder.Handle(ctx, alerts)
+		if rerr != nil {
+			errs = append(errs, fmt.Errorf("%w: %w", ErrResponsesPending, rerr))
+		}
+	}
+	return alerts, resps, errors.Join(errs...)
 }
 
 // Run pulls src like monitor.Collector.Run, and flushes the alerts after

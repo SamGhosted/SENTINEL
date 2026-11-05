@@ -152,8 +152,9 @@ func TestModulesBlueAlone(t *testing.T) {
 	if !st["blue"].Enabled || !st["blue"].Available || st["red"].Enabled {
 		t.Fatalf("states: %+v", st)
 	}
-	if len(engineNames(t, r, s)) != 0 {
-		t.Fatal("engines without red")
+	// Only the blue response engine (C3): no assessment engine without red.
+	if got := strings.Join(engineNames(t, r, s), ","); got != "blue-response" {
+		t.Fatalf("engines without red: %s", got)
 	}
 	if err := s.RequireModule(context.Background(), modules.Blue, "m-1", "req-x", "alice"); err != nil {
 		t.Fatalf("blue: %v", err)
@@ -183,8 +184,8 @@ func TestModulesBothEnabled(t *testing.T) {
 	if !st["red"].Available || !st["blue"].Available {
 		t.Fatalf("states: %+v", st)
 	}
-	if len(engineNames(t, r, s)) != 3 {
-		t.Fatal("red engines missing")
+	if got := strings.Join(engineNames(t, r, s), ","); got != "blue-response,cbom,discovery,passive" {
+		t.Fatalf("engines: %s", got)
 	}
 	if !r.ran(s, "alice", r.l1Request()) {
 		t.Fatal("red request must run")
