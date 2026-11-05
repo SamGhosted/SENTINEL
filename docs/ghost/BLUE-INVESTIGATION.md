@@ -50,10 +50,11 @@ Le rendu texte remplace tout caractère de contrôle ou de mise en forme bidirec
 
 Une réponse défensive (C3) est une demande comme une autre : elle passe par le même point de décision que les évaluations.
 
-**Déconfliction** (§12.1). Quand le module red exécute une évaluation autorisée, elle est enregistrée côté blue (demande, organisation, mandat, moteur, technique, cibles autorisées, début et fin). Une alerte de la même organisation survenue pendant cette évaluation (à 5 min près, les journaux arrivant avec retard) est **annotée** dans son dossier ; elle indique aussi si une machine des preuves était l'une des cibles de l'évaluation. Le tableau de bord compte ces alertes.
+**Déconfliction** (§12.1). Quand le module red exécute une évaluation autorisée, elle est enregistrée côté blue (demande, organisation, mandat, moteur, technique, cibles autorisées, début et fin). Une alerte de la même organisation survenue pendant cette évaluation (à 5 min près, les journaux arrivant avec retard) est **annotée** dans son dossier ; elle indique aussi si les preuves touchent l'une des cibles de l'évaluation : nom de machine, adresse (machine, source ou destination) ou plage, comparés sous la forme normalisée du point de décision. Le tableau de bord compte ces alertes.
 
 - L'alerte n'est **jamais masquée ni rétrogradée** : l'annotation dit seulement à l'opérateur qu'une évaluation autorisée de GHOST tournait. Ce peut être elle, ou un acteur non autorisé qui en profite.
 - Seules les exécutions des moteurs du module red sont enregistrées ; les réponses du module blue n'en sont pas.
+- Une exécution autorisée qui échoue ou est interrompue est enregistrée aussi (`completed: false`) : elle a pu envoyer une partie de son trafic.
 
 ## 5. Opérations
 

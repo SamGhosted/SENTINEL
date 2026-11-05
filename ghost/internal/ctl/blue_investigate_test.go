@@ -98,10 +98,10 @@ func TestBlueInvestigationChecks(t *testing.T) {
 func TestRecordAssessmentOnlyForRed(t *testing.T) {
 	r, s := startBlue(t)
 	defer r.stop(s)
-	s.recordAssessment(t.Context(), r.l1Request().Action(r.clock.Now(), newID), r.clock.Now())
+	s.recordAssessment(t.Context(), r.l1Request().Action(r.clock.Now(), newID), r.clock.Now(), true)
 	req := r.l1Request().Action(r.clock.Now(), newID)
 	req.Engine = "blue-response"
-	s.recordAssessment(t.Context(), req, r.clock.Now())
+	s.recordAssessment(t.Context(), req, r.clock.Now(), true)
 	if got := s.assessments.Overlapping("acme", r.clock.Now(), r.clock.Now(), 0); len(got) != 1 || got[0].Engine != "passive" {
 		t.Fatalf("%+v", got)
 	}

@@ -64,7 +64,7 @@ Toute modification de la logique ou des valeurs par défaut d'une règle intégr
 ```
 
 - `disable` : règles désactivées ; `tune` : seuil, fenêtre, délai de suppression ou gravité d'une règle, toujours dans les bornes ; `allow` : entités exemptées d'une règle (`"*"` : de toutes), par organisation, sous forme de nom, d'utilisateur, d'adresse ou de plage ; `rules` : règles propres, dans la même forme que les règles intégrées.
-- Tout est vérifié au démarrage : règle inconnue, doublon, valeur hors bornes, champ inconnu → `ghostd` ne démarre pas.
+- Tout est vérifié au démarrage : règle inconnue, doublon, valeur hors bornes, champ inconnu → `ghostd` ne démarre pas. Les durées en secondes sont bornées avant conversion : un nombre démesuré est refusé, il ne peut pas « boucler » vers une valeur d'apparence valide.
 
 ## 4. Maîtriser les faux positifs
 
@@ -75,7 +75,7 @@ Toute modification de la logique ou des valeurs par défaut d'une règle intégr
 
 ## 5. Ne pas se laisser contourner
 
-- **Horloge de GHOST** : les fenêtres utilisent l'heure de réception, pas l'heure annoncée. Des évènements reçus en rafale mais annonçant des heures espacées restent dans la même fenêtre (test dédié).
+- **Horloge de GHOST** : les fenêtres utilisent l'heure de réception, pas l'heure annoncée. Des évènements reçus en rafale mais annonçant des heures espacées restent dans la même fenêtre (test dédié). Si l'horloge de l'instance recule (réglage de l'heure), le moteur garde sa dernière heure : aucun évènement ne sort d'une fenêtre pour cette raison.
 - **Agrégation par organisation** : une règle compte les évènements de toutes les sources d'une organisation. Répartir l'activité sur plusieurs sources ne divise pas le compte. Deux organisations ne sont jamais mélangées.
 - **Casse des utilisateurs** : `Admin`, `ADMIN` et `admin` sont un seul compte. Faire varier la casse ne divise pas un compte, et ne fait pas croire à plusieurs comptes.
 - **Adresses** : forme canonique (une adresse IPv4 transposée en IPv6 est ramenée en IPv4 dès la collecte).

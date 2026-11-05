@@ -32,8 +32,9 @@ type BlueDashboardRequest struct {
 
 // recordAssessment notes an execution of the red module, for the blue
 // module's deconfliction. Only red engines are assessments; the blue
-// response engine is not.
-func (s *Server) recordAssessment(ctx context.Context, req model.ActionRequest, started time.Time) {
+// response engine is not. completed is false for an authorized execution
+// that failed or was interrupted: it may have sent part of its traffic.
+func (s *Server) recordAssessment(ctx context.Context, req model.ActionRequest, started time.Time, completed bool) {
 	if owner, ok := s.registry.Owner(req.Engine); !ok || owner != modules.Red {
 		return
 	}
@@ -43,7 +44,7 @@ func (s *Server) recordAssessment(ctx context.Context, req model.ActionRequest, 
 	}
 	s.assessments.Record(investigate.Assessment{
 		RequestID: req.ID, Org: m.OrgID, MandateID: req.MandateID, Engine: req.Engine, Technique: req.Technique,
-		Targets: req.Targets, Start: started, End: s.clock.Now().UTC(),
+		Targets: req.Targets, Start: started, End: s.clock.Now().UTC(), Completed: completed,
 	})
 }
 

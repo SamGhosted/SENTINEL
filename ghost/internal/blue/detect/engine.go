@@ -44,11 +44,13 @@ type Engine struct {
 	sat    Rule
 	digest string
 
-	mu      sync.Mutex
-	pending []Alert
-	lastSat time.Time
-	satLoss uint64 // losses since the last saturation alert
-	stats   EngineStats
+	mu        sync.Mutex
+	pending   []Alert
+	satQueued int       // saturation alerts in pending
+	clock     time.Time // latest reception time seen: windows never run backwards
+	lastSat   time.Time
+	satLoss   uint64 // losses since the last saturation alert
+	stats     EngineStats
 
 	flushMu sync.Mutex
 }
@@ -139,7 +141,14 @@ func (e *Engine) Rules() []Rule {
 func (e *Engine) Observe(ev monitor.Event) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	now := ev.Received
+	// The windows run on the GHOST clock. Should the wall clock step back,
+	// the engine keeps its latest time: the per-entity history stays in
+	// order, so an adjusted clock cannot make events fall out of a window.
+	if ev.Received.After(e.clock) {
+		e.clock = ev.Received
+	}
+	now := e.clock
+	ev.Received = now
 	for _, rs := range e.rules {
 		r := rs.rule
 		first := r.Filter.Match(ev)
@@ -301,10 +310,8 @@ func (e *Engine) saturation(ev monitor.Event) {
 	if !e.lastSat.IsZero() && now.Before(e.lastSat.Add(e.sat.cooldown())) {
 		return
 	}
-	for _, p := range e.pending {
-		if p.Rule == SaturationRule {
-			return
-		}
+	if e.satQueued > 0 { // one is already waiting for the ledger
+		return
 	}
 	k := monitor.Key{Org: ev.Org, Kind: EntityEngine, Value: "detect"}
 	a := Alert{
@@ -314,6 +321,7 @@ func (e *Engine) saturation(ev monitor.Event) {
 	}
 	a.ID = alertID(a.Rule, a.RuleVersion, k, ev.Seq)
 	e.pending = append(e.pending, a)
+	e.satQueued++
 	e.lastSat = now
 	e.satLoss = 0
 }
@@ -358,6 +366,9 @@ func (e *Engine) Flush(ctx context.Context) ([]Alert, error) {
 		}
 		e.mu.Lock()
 		e.pending = e.pending[1:]
+		if a.Rule == SaturationRule {
+			e.satQueued--
+		}
 		e.stats.Journaled++
 		e.mu.Unlock()
 		for _, em := range e.cfg.Emitters {

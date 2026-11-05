@@ -127,6 +127,11 @@ func (s Settings) Build() (Ruleset, error) {
 		if t.Threshold < 0 || t.WindowSeconds < 0 || t.CooldownSeconds < 0 {
 			return Ruleset{}, fmt.Errorf("detect: tune %q: negative value", t.Rule)
 		}
+		// Checked before the conversion: a huge count of seconds would
+		// overflow and wrap into a valid-looking duration.
+		if t.WindowSeconds > maxRuleSeconds || t.CooldownSeconds > maxRuleSeconds {
+			return Ruleset{}, fmt.Errorf("detect: tune %q: window and cooldown must be at most %d seconds", t.Rule, maxRuleSeconds)
+		}
 		if t.Threshold > 0 {
 			r.Threshold = t.Threshold
 		}
@@ -178,6 +183,10 @@ func (s Settings) Build() (Ruleset, error) {
 	return rs, nil
 }
 
+// maxRuleSeconds is MaxRuleWindow in seconds: the bound of every duration
+// the settings give in seconds.
+const maxRuleSeconds = int(MaxRuleWindow / time.Second)
+
 func seconds(n int) time.Duration { return time.Duration(n) * time.Second }
 
 func (s RuleSpec) rule() (Rule, error) {
@@ -185,8 +194,8 @@ func (s RuleSpec) rule() (Rule, error) {
 	if err != nil {
 		return Rule{}, fmt.Errorf("detect: rule %q: %w", s.ID, err)
 	}
-	if s.WindowSeconds < 0 || s.CooldownSeconds < 0 || s.WindowSeconds > int(MaxRuleWindow/time.Second) || s.CooldownSeconds > int(MaxRuleWindow/time.Second) {
-		return Rule{}, fmt.Errorf("detect: rule %q: window and cooldown must be between 0 and %d seconds", s.ID, int(MaxRuleWindow/time.Second))
+	if s.WindowSeconds < 0 || s.CooldownSeconds < 0 || s.WindowSeconds > maxRuleSeconds || s.CooldownSeconds > maxRuleSeconds {
+		return Rule{}, fmt.Errorf("detect: rule %q: window and cooldown must be between 0 and %d seconds", s.ID, maxRuleSeconds)
 	}
 	return Rule{
 		ID: s.ID, Version: s.Version, Title: s.Title, Severity: sev, Type: s.Type,

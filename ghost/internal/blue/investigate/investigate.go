@@ -18,6 +18,7 @@ package investigate
 
 import (
 	"errors"
+	"net/netip"
 	"sort"
 	"sync"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
 
 // Assessment is one authorized assessment the red module executed.
@@ -37,6 +39,10 @@ type Assessment struct {
 	Targets   []string  `json:"targets"` // asset identifiers, as authorized
 	Start     time.Time `json:"start"`
 	End       time.Time `json:"end"`
+	// Completed: the execution ran to its end. False: it was authorized
+	// and then failed or was interrupted; it may have sent part of its
+	// traffic, so it is recorded all the same.
+	Completed bool `json:"completed"`
 }
 
 // Assessments is a bounded log of the red module's executions.
@@ -159,9 +165,9 @@ func (iv *Investigator) Case(id string, now time.Time) (Case, error) {
 	}
 	var related []monitor.Event
 	keys := map[monitor.Key]bool{}
-	hosts := map[string]bool{}
+	touched := newTargetSet()
 	for _, e := range c.Evidence {
-		hosts[e.Host] = true
+		touched.add(e)
 		for _, k := range monitor.Keys(e) {
 			keys[k] = true
 		}
@@ -213,12 +219,62 @@ func (iv *Investigator) Case(id string, now time.Time) (Case, error) {
 		for _, x := range iv.Assessments.Overlapping(a.Org, a.FirstSeen, a.LastSeen, AssessmentGrace) {
 			n := AssessmentNote{Assessment: x}
 			for _, t := range x.Targets {
-				n.TargetMatch = n.TargetMatch || hosts[t]
+				n.TargetMatch = n.TargetMatch || touched.matches(t)
 			}
 			c.Assessments = append(c.Assessments, n)
 		}
 	}
 	return c, nil
+}
+
+// targetSet holds what the evidence touched: host names and addresses
+// (the host when it is one, the source and the destination).
+type targetSet struct {
+	names map[string]bool
+	addrs []netip.Addr
+}
+
+func newTargetSet() *targetSet { return &targetSet{names: map[string]bool{}} }
+
+func (ts *targetSet) add(e monitor.Event) {
+	if a, err := netip.ParseAddr(e.Host); err == nil {
+		ts.addrs = append(ts.addrs, a.Unmap())
+	} else if e.Host != "" {
+		ts.names[e.Host] = true
+	}
+	for _, a := range []netip.Addr{e.SrcIP, e.DstIP} {
+		if a.IsValid() {
+			ts.addrs = append(ts.addrs, a.Unmap())
+		}
+	}
+}
+
+// matches reports whether an assessment target, in any form the decision
+// point accepts (name, address, range), covers something the evidence
+// touched. Targets are normalized as the decision point does; one that does
+// not normalize matches nothing.
+func (ts *targetSet) matches(target string) bool {
+	n, err := policy.NormalizeTarget(target)
+	if err != nil {
+		return false
+	}
+	if p, err := netip.ParsePrefix(n); err == nil {
+		for _, a := range ts.addrs {
+			if p.Contains(a) {
+				return true
+			}
+		}
+		return false
+	}
+	if a, err := netip.ParseAddr(n); err == nil {
+		for _, x := range ts.addrs {
+			if x == a {
+				return true
+			}
+		}
+		return false
+	}
+	return ts.names[n]
 }
 
 // sameValue compares an entity value of the correlator with one of an

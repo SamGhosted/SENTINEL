@@ -211,10 +211,12 @@ func (d Dashboard) Text() string {
 	return b.String()
 }
 
-// clean replaces control and bidirectional formatting characters.
+// clean replaces control and bidirectional formatting characters, and the
+// Unicode line and paragraph separators (some viewers break lines on them:
+// a value could fake a dashboard line).
 func clean(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) || r == 0x200e || r == 0x200f || r == 0x061c {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) || r == 0x200e || r == 0x200f || r == 0x061c || r == 0x2028 || r == 0x2029 {
 			return '�'
 		}
 		return r
