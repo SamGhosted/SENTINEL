@@ -85,6 +85,9 @@ type Config struct {
 	Clock policy.Clock
 	// Warn receives non-fatal start-up notices (never secrets).
 	Warn func(string)
+	// Getenv reads the environment (the blue connectors, palier D2);
+	// defaults to os.Getenv.
+	Getenv func(string) string
 }
 
 // Server drives the assembled GHOST core for one operator.
@@ -108,6 +111,8 @@ type Server struct {
 	// assessments records the red module's executions, for the blue
 	// module's deconfliction (C4); investigator reads the blue state.
 	store        *store.Store // durable event store (D1); nil when disabled
+	connectors   []*connector // blue source connectors (D2), started by Serve
+	connWG       sync.WaitGroup
 	assessments  *investigate.Assessments
 	investigator *investigate.Investigator
 	clock        policy.Clock
@@ -260,6 +265,10 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 	if err := s.startBlue(ctx, world, warn); err != nil {
 		_ = a.Close(ctx)
+		return nil, err
+	}
+	if err := s.loadConnectors(warn); err != nil {
+		_ = s.Close(ctx)
 		return nil, err
 	}
 	return s, nil
@@ -426,7 +435,14 @@ func (s *Server) Serve(ctx context.Context) error {
 // ServeListener is Serve on an existing listener.
 func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	defer func() {
+		cancel() // stops the connectors, then waits for them
+		s.connWG.Wait()
+	}()
+	if err := s.StartConnectors(ctx); err != nil {
+		_ = ln.Close()
+		return err
+	}
 	go func() { <-ctx.Done(); _ = ln.Close() }()
 	var wg sync.WaitGroup
 	defer wg.Wait()

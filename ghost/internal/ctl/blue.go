@@ -45,6 +45,7 @@ type BlueStatus struct {
 	Detection                detect.EngineStats      `json:"detection"`
 	Response                 BlueResponseStatus      `json:"response"`
 	Store                    *store.Stats            `json:"store,omitempty"` // nil: disabled
+	Connectors               []ConnectorStatus       `json:"connectors"`
 }
 
 // BlueAlertsRequest selects alerts for "blue.alerts" (newest first).
@@ -255,6 +256,7 @@ func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
 		Detection:                mon.Detector.Stats(),
 		Response:                 s.blueResponseStatus(),
 		Store:                    s.storeStats(),
+		Connectors:               s.connectorStatus(),
 	}, nil
 }
 

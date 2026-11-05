@@ -208,6 +208,8 @@ Investigation et vue d'ensemble (C4) : `blue investigate -alert ID -as NOM` (dos
 
 Entrepôt d'évènements (D1) : actif par défaut sous `DATA/blue-events/` (sous-section `"store"` : rétention, budget disque, ou `"disabled": true`) ; `blue query -org ORG -as NOM [...]` interroge l'historique (requête journalisée) ; voir [BLUE-ENTREPOT.md](BLUE-ENTREPOT.md).
 
+Connecteurs de sources (D2) : syslog (UDP/TCP), NetFlow v5, fichiers suivis (Windows, CloudTrail, Zeek, agents de poste…), API d'agent de poste, et un **mode simulé**, configurés par variables d'environnement (`.env.example`) et démarrés avec `serve` ; démarrage et arrêt journalisés, état dans `blue status` ; voir [BLUE-CONNECTEURS.md](BLUE-CONNECTEURS.md).
+
 `blue ingest` envoie le fichier par lots bornés (1 000 évènements, 1 Mio) ; une ligne qui n'est pas du JSON est tout de même envoyée, pour être refusée et comptée côté serveur ; une ligne de plus de 256 Kio arrête l'envoi (les lots précédents restent traités). Le format des évènements, les contrôles et les limites sont décrits dans [BLUE-SOCLE.md](BLUE-SOCLE.md).
 
 ## Secrets
