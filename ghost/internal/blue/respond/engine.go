@@ -31,21 +31,31 @@ func Register(r TechniqueRegistry) {
 
 // Engine is the orchestrator engine that applies authorized responses. It
 // runs only through the orchestrator, after an Allow decision and with the
-// token issued for that request; it checks the emergency stop and the
-// request again before applying anything.
+// token issued for that request; it checks the emergency stop, the request
+// and the administrator's choices again before applying anything, and
+// cancels the order in progress if the emergency stop is engaged meanwhile.
 type Engine struct {
-	guard *Guard
-	exec  Executor
+	guard    *Guard
+	exec     Executor
+	settings *Settings
 }
 
-// NewEngine returns the response engine. A nil executor refuses every
-// order; a nil guard counts as halted.
-func NewEngine(guard *Guard, exec Executor) *Engine {
+// NewEngine returns the response engine. settings are the administrator's
+// validated choices (Settings.Validate): the engine applies only a response
+// the playbook enables for the request's rule, within its duration, on the
+// declared enforcement point, never on a protected subject. A request
+// submitted by hand (operation "submit") is held to the same choices. Nil
+// settings refuse every order (no playbook: nothing is ever applied), as
+// does a nil executor; a nil guard counts as halted.
+func NewEngine(guard *Guard, exec Executor, settings *Settings) *Engine {
 	if exec == nil {
 		exec = NoExecutor{}
 	}
-	return &Engine{guard: guard, exec: exec}
+	return &Engine{guard: guard, exec: exec, settings: settings}
 }
+
+// ErrNotAllowed refuses a response the administrator did not enable.
+var ErrNotAllowed = errors.New("respond: response not allowed by the administrator's playbook")
 
 // Describe lists the response types.
 func (*Engine) Describe() orchestrator.Description {
@@ -66,15 +76,33 @@ var refRE = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
 
 // Execute applies one authorized response.
 func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
-	if e.guard.Halted() {
+	stop, halted := e.guard.watch()
+	if halted {
 		return orchestrator.Result{}, ErrHalted
 	}
 	o, err := orderOf(tok, req)
 	if err != nil {
 		return orchestrator.Result{}, err
 	}
+	if err := e.allowed(req, o); err != nil {
+		return orchestrator.Result{}, err
+	}
+	// The emergency stop cancels the order in progress, like the kill
+	// switch of the core (D20): the executor must honour ctx.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	rc, err := e.exec.Apply(ctx, o)
 	if err != nil {
+		if e.guard.Halted() {
+			err = errors.Join(ErrHalted, err)
+		}
 		return orchestrator.Result{}, fmt.Errorf("respond: %s not applied: %w", o.Action, err)
 	}
 	ref := rc.Ref
@@ -92,6 +120,28 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 		Summary:  fmt.Sprintf("%s applied on the target for %d s (reference %s)", o.Action, int(o.Duration/time.Second), ref),
 		Evidence: evidence,
 	}, nil
+}
+
+// allowed checks the order against the administrator's choices.
+func (e *Engine) allowed(req model.ActionRequest, o Order) error {
+	if e.settings == nil {
+		return fmt.Errorf("%w: no response playbook configured", ErrNotAllowed)
+	}
+	p, _ := proposal(o.Action)
+	play, ok := e.settings.allowed(req.Params[ParamRule], o.Action)
+	switch {
+	case !ok:
+		return fmt.Errorf("%w: %s is not enabled for this rule", ErrNotAllowed, o.Action)
+	case o.Duration > time.Duration(play.DurationMinutes)*time.Minute:
+		return fmt.Errorf("%w: duration above the administrator's choice", ErrNotAllowed)
+	case !p.OnHost && o.Target != e.settings.Enforcement[o.Action]:
+		return fmt.Errorf("%w: target is not the declared enforcement point", ErrNotAllowed)
+	case e.settings.protects(p, o.Subject):
+		return fmt.Errorf("%w: subject is protected", ErrNotAllowed)
+	case req.Params["campaign"] != Campaign:
+		return fmt.Errorf("%w: not in the response campaign", ErrNotAllowed)
+	}
+	return nil
 }
 
 // orderOf checks the request again, independently of the planner: the

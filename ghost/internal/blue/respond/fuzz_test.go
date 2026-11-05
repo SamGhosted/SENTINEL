@@ -45,6 +45,7 @@ func FuzzOrderOf(f *testing.F) {
 func FuzzSettingsValidate(f *testing.F) {
 	f.Add([]byte(`{"responder":"r","enforcement":{"address-block":"fw.acme.example"},"playbook":[{"rule":"auth.failures.source","action":"address-block","mode":"auto"}]}`))
 	f.Add([]byte(`{"responder":"r","playbook":[{"rule":"audit.trail-cleared","action":"host-isolate","mode":"propose","duration_minutes":1440}]}`))
+	f.Add([]byte(`{"responder":"r","protected":{"addresses":["::ffff:10.0.0.0/104","2001:db8::1"],"accounts":["Admin"],"hosts":["JUMP.acme.example"]}}`))
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		var s Settings
 		if json.Unmarshal(raw, &s) != nil {
@@ -62,6 +63,15 @@ func FuzzSettingsValidate(f *testing.F) {
 			}
 			if !prop.OnHost && p.Mode != ModeOff && v.Enforcement[p.Action] == "" {
 				t.Fatal("no enforcement point")
+			}
+		}
+		if len(v.Protected.prefixes) != len(s.Protected.Addresses) || len(v.Protected.Accounts) != len(s.Protected.Accounts) ||
+			len(v.Protected.Hosts) != len(s.Protected.Hosts) {
+			t.Fatal("protected entries lost")
+		}
+		for _, pfx := range v.Protected.prefixes {
+			if !pfx.IsValid() || pfx.Addr().Is4In6() || pfx != pfx.Masked() {
+				t.Fatalf("prefix %v", pfx)
 			}
 		}
 	})

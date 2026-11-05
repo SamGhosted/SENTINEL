@@ -22,16 +22,29 @@ func requestID(alertID string, a Action) string {
 	return "resp-" + hex.EncodeToString(sum[:])[:24]
 }
 
+// Why plan did not build a request.
+type skip int
+
+const (
+	planned skip = iota
+	inapplicable
+	protectedSubject
+)
+
 // plan builds the request of one playbook entry for one alert. It reports
-// false when the response does not apply (the alert is not about the
-// entity the action needs, or the entity value is not usable).
-func plan(s Settings, p Play, prop Proposal, a detect.Alert, now time.Time) (model.ActionRequest, bool) {
+// why not when the response does not apply (the alert is not about the
+// entity the action needs, or the entity value is not usable), or when the
+// subject is protected by the administrator.
+func plan(s Settings, p Play, prop Proposal, a detect.Alert, now time.Time) (model.ActionRequest, skip) {
 	if a.Entity.Kind != prop.Subject || a.MandateID == "" {
-		return model.ActionRequest{}, false
+		return model.ActionRequest{}, inapplicable
 	}
 	subject, ok := checkSubject(prop, a.Entity.Value)
 	if !ok {
-		return model.ActionRequest{}, false
+		return model.ActionRequest{}, inapplicable
+	}
+	if s.protects(prop, subject) {
+		return model.ActionRequest{}, protectedSubject
 	}
 	target := subject
 	if !prop.OnHost {
@@ -51,7 +64,7 @@ func plan(s Settings, p Play, prop Proposal, a detect.Alert, now time.Time) (mod
 		},
 		Justification: fmt.Sprintf("blue alert %s: rule %s, severity %s", a.ID, a.Rule, a.Severity),
 		CreatedAt:     now.UTC().Truncate(time.Second),
-	}, true
+	}, planned
 }
 
 // checkSubject validates and normalizes the entity value for an action. The
@@ -60,27 +73,41 @@ func plan(s Settings, p Play, prop Proposal, a detect.Alert, now time.Time) (mod
 func checkSubject(p Proposal, v string) (string, bool) {
 	switch p.Param {
 	case "address":
-		ip, err := netip.ParseAddr(v)
-		if err != nil || ip.Zone() != "" || ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() {
-			return "", false
-		}
-		return ip.Unmap().String(), true
+		return checkAddress(v)
 	case "account":
-		if v == "" || len(v) > 256 || !utf8.ValidString(v) {
-			return "", false
-		}
-		for _, r := range v {
-			if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
-				return "", false
-			}
-		}
-		return v, true
+		return checkAccount(v)
 	case "host":
-		n, err := policy.NormalizeTarget(v)
-		if err != nil || strings.Contains(n, "/") {
-			return "", false
-		}
-		return n, true
+		return checkHost(v)
 	}
 	return "", false
+}
+
+func checkAddress(v string) (string, bool) {
+	ip, err := netip.ParseAddr(v)
+	if err != nil || ip.Zone() != "" {
+		return "", false
+	}
+	ip = ip.Unmap()
+	// Nothing that designates the local network itself rather than one
+	// remote party: blocking it would cut the client's own traffic.
+	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() || ip.IsLinkLocalUnicast() ||
+		ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+		return "", false
+	}
+	return ip.String(), true
+}
+
+func checkAccount(v string) (string, bool) {
+	if v == "" || len(v) > 256 || !utf8.ValidString(v) || strings.TrimSpace(v) != v || !printable(v) {
+		return "", false
+	}
+	return v, true
+}
+
+func checkHost(v string) (string, bool) {
+	n, err := policy.NormalizeTarget(v)
+	if err != nil || strings.Contains(n, "/") {
+		return "", false
+	}
+	return n, true
 }

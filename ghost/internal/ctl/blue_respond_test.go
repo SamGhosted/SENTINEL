@@ -283,3 +283,54 @@ func TestBlueResponseSettingsValidated(t *testing.T) {
 		t.Error("unknown executor accepted")
 	}
 }
+
+// A response is submitted by hand only by an operator of its mandate or an
+// instance administrator; any other identity is refused, and the refusal is
+// journaled.
+func TestBlueHandSubmissionNeedsAnOperator(t *testing.T) {
+	r := rigRespond(t, []map[string]any{{"rule": "auth.failures.source", "action": "address-block", "mode": "propose"}}, nil)
+	s := startRespond(t, r)
+	defer r.stop(s)
+	res, _ := r.ingestFull(s, "f", r.failures(20, "203.0.113.5")...)
+	id := res.Responses[0].ID
+	for _, who := range []string{"mallory", "bob"} { // unknown; approver, not operator
+		if _, err := r.op(s, OpBlueRespond, who, BlueResponseID{ID: id}); err == nil || !strings.Contains(err.Error(), "not authorized") {
+			t.Fatalf("%s submitted: %v", who, err)
+		}
+	}
+	if !r.ledgerHas(s, respond.JournalRefused) || r.ledgerHas(s, respond.JournalSubmitted) {
+		t.Fatal("refusal not journaled, or submitted anyway")
+	}
+	raw, err := r.op(s, OpBlueRespond, "root-admin", BlueResponseID{ID: id})
+	var got ResponseJSON
+	_ = json.Unmarshal(raw, &got)
+	if err != nil || got.Status != respond.StatusAwaitingApproval {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// The protected list is validated at start-up, and a protected address is
+// never planned.
+func TestBlueProtectedSubjects(t *testing.T) {
+	r := rigRespond(t, autoBlock, nil)
+	var w map[string]any
+	b, _ := os.ReadFile(filepath.Join(r.data, WorldFile))
+	_ = json.Unmarshal(b, &w)
+	resp := w["blue"].(map[string]any)["response"].(map[string]any)
+	resp["protected"] = map[string]any{"addresses": []string{"not-an-address"}}
+	b, _ = json.Marshal(w)
+	_ = os.WriteFile(filepath.Join(r.data, WorldFile), b, 0o600)
+	if s, err := NewServer(context.Background(), r.cfg()); err == nil {
+		_ = s.Close(context.Background())
+		t.Fatal("invalid protected address accepted")
+	}
+	resp["protected"] = map[string]any{"addresses": []string{"203.0.113.0/24"}}
+	b, _ = json.Marshal(w)
+	_ = os.WriteFile(filepath.Join(r.data, WorldFile), b, 0o600)
+	s := startRespond(t, r)
+	defer r.stop(s)
+	res, err := r.ingestFull(s, "f", r.failures(20, "203.0.113.5")...)
+	if err != nil || len(res.Alerts) != 1 || len(res.Responses) != 0 || r.ledgerHas(s, respond.JournalPlanned) {
+		t.Fatalf("%+v %v", res, err)
+	}
+}

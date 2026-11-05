@@ -44,7 +44,10 @@ alerte journalisée ─▶ répondeur ─▶ registre « blue.response.planned �
 - **Pas d'extension de périmètre** : la cible est toujours un **actif du client** couvert par le mandat (le point de filtrage ou la machine). Une adresse extérieure ou un compte n'est qu'un **paramètre** de l'action, appliquée sur le système du client : GHOST n'agit jamais sur un système extérieur. Une cible hors mandat est refusée par le point de décision (test dédié).
 - **Systèmes fragiles** : aucune réponse n'est déclarée sûre pour un actif fragile ; le point de décision la refuse.
 - **Bornée et réversible** : durée de 1 min à 24 h (60 min par défaut), plan de retour arrière dans la demande (exigé en L5), levée automatique à l'échéance.
-- **Le moteur revérifie** la demande avant d'agir, indépendamment du répondeur : type connu, niveau L5, une seule cible, sujet valide (adresse ni boucle locale ni non spécifiée, compte sans caractère de contrôle, machine = cible pour un isolement), durée bornée, jeton de **cette** demande. Il refuse aussi si l'arrêt d'urgence est engagé.
+- **Le moteur revérifie** la demande avant d'agir, indépendamment du répondeur : type connu, niveau L5, une seule cible, sujet valide (adresse ni boucle locale, ni non spécifiée, ni multidiffusion, ni lien local, ni diffusion générale ; compte sans caractère de contrôle ni espace en bordure ; machine = cible pour un isolement), durée bornée, jeton de **cette** demande. Il refuse aussi si l'arrêt d'urgence est engagé.
+- **Le moteur applique les choix de l'administrateur**, y compris pour une demande soumise à la main par l'opération générique `submit` : la réponse doit être activée dans le playbook pour la règle de la demande (mode autre que `off`), sa durée ne doit pas dépasser celle choisie, sa cible doit être le point de filtrage déclaré, son sujet ne doit pas être protégé, et elle doit appartenir à la campagne `blue-response`. Sans playbook, le moteur refuse tout. Une réponse plus intrusive que ce que l'administrateur a permis est donc refusée, même approuvée.
+- **Sujets protégés** : l'administrateur déclare ce qu'aucune réponse ne doit jamais viser (`protected` : adresses ou préfixes, comptes sans distinction de casse, machines). Les alertes viennent de données observées, qu'un tiers peut fabriquer (par exemple de faux échecs de connexion « depuis » l'adresse d'administration) ; une réponse sur un sujet protégé n'est ni planifiée (compteur `protected`) ni appliquée. Les points de filtrage déclarés sont toujours protégés contre l'isolement.
+- **Soumission à la main** (`ghostd blue respond`) : réservée aux opérateurs du mandat de la réponse et aux administrateurs de l'instance. Tout autre demandeur est refusé, et le refus est journalisé (`blue.response.refused`) ; sans cela, le mode `propose` laisserait n'importe quelle identité déclarée décider à la place d'un responsable.
 - **Registre** : le plan, la soumission (avec qui l'a demandée), la décision, le début et le résultat sont journalisés. L'adresse ou le compte visé n'y figure pas : le point de décision ne journalise que l'empreinte de la demande et ses cibles, le résumé du résultat ne nomme que l'action, et les détails restent dans les preuves, dont seule l'empreinte est journalisée.
 
 ### Ce que « auto » veut dire aujourd'hui
@@ -71,7 +74,8 @@ Ce que l'administrateur déclare (`world.json`) :
     "playbook": [
       {"rule": "auth.failures.source", "action": "address-block", "mode": "auto", "duration_minutes": 60},
       {"rule": "auth.success-after-failures", "action": "session-revoke", "mode": "propose"}
-    ]
+    ],
+    "protected": {"addresses": ["198.51.100.0/24"], "accounts": ["admin"], "hosts": ["jump.acme.example"]}
   }
 }
 ```
@@ -84,7 +88,7 @@ Ce que l'administrateur déclare (`world.json`) :
   - `simulated` enregistre les ordres sans rien changer (laboratoire).
   
   Les exécuteurs réels (agent de poste, pare-feu, service d'identité) viendront derrière l'interface `Executor`. Ils devront faire passer tout leur trafic par le contrôleur de sortie reçu à leur construction.
-- **Validation au démarrage** : une règle inconnue (ou désactivée), un mode non proposé par GHOST, un point de filtrage manquant, une durée hors bornes ou un exécuteur inconnu arrêtent le démarrage.
+- **Validation au démarrage** : une règle inconnue (ou désactivée), un mode non proposé par GHOST, un point de filtrage manquant, une durée hors bornes, un sujet protégé invalide ou un exécuteur inconnu arrêtent le démarrage. Les réglages sont validés **avant** la construction du moteur, qui reçoit les mêmes choix que le répondeur.
 
 ## 4. Arrêt d'urgence et question D20
 
@@ -97,6 +101,8 @@ Ce que l'administrateur déclare (`world.json`) :
   - de nouveau par le moteur, juste avant d'agir, même avec un jeton valide.
 - L'arrêt est journalisé **après coup**, dès que le registre l'accepte : les nouvelles tentatives se font à chaque opération blue. C'est sans risque : arrêter ne fait que refuser.
 - Il ne prend aucun verrou (comme le coupe-circuit) : il n'attend jamais une vérification en cours, ni une écriture lente au registre (test dédié).
+- Il **annule l'action en cours** : le contexte d'exécution passé à l'exécuteur est annulé dès l'arrêt, même sans registre ; le résultat (échec, arrêt d'urgence) est journalisé par le cœur comme toute exécution.
+- Il ne demande que le module blue activé, pas la surveillance en marche : un arrêt doit toujours être possible.
 - **Reprise** (`ghostd blue resume`) :
   - réservée aux administrateurs de l'instance ;
   - refusée tant qu'un arrêt n'est pas journalisé ;
@@ -106,7 +112,7 @@ Ce que l'administrateur déclare (`world.json`) :
   Le registre ne montre donc jamais une reprise sans l'arrêt qui la précède.
 - Le coupe-circuit du cœur reste prioritaire et inchangé : quand il est engagé, le point de décision refuse toute réponse (test dédié).
 
-**Ce qui reste ouvert** : un exécuteur réel devra aussi interrompre une action **déjà en cours** sur arrêt d'urgence. Le contexte d'exécution est annulé par le coupe-circuit du cœur ; il faudra l'annuler aussi sur arrêt d'urgence.
+**Ce qui reste ouvert** : un exécuteur réel devra respecter l'annulation de son contexte (coupe-circuit du cœur ou arrêt d'urgence) ; une action déjà appliquée chez le client n'est pas défaite par l'arrêt, elle reste levée à l'échéance ou par une réponse de levée (à faire avec les exécuteurs réels).
 
 ## 5. Décisions à prendre (propositions)
 
@@ -125,6 +131,8 @@ Ce que l'administrateur déclare (`world.json`) :
 ./ghostd blue resume -as ADMIN-INSTANCE                  # reprise, journalisée d'abord
 ./ghostd blue status                                     # état : arrêt, exécuteur, compteurs, règles de réponse, catalogue
 ```
+
+`ghostd blue respond` est réservé aux opérateurs du mandat et aux administrateurs de l'instance.
 
 Statuts d'une réponse : `proposed`, `awaiting_approval`, `denied`, `executed`, `failed` (refus du cœur ou échec de l'exécuteur), `held` (arrêt d'urgence). Une réponse `proposed`, `awaiting_approval`, `failed` ou `held` peut être soumise de nouveau. Deux soumissions simultanées de la même réponse sont refusées.
 
@@ -146,7 +154,8 @@ Statuts d'une réponse : `proposed`, `awaiting_approval`, `denied`, `executed`, 
   - plan non journalisé → rien n'est fait, alertes reprises ; soumission non journalisée → rien n'est soumis ;
   - arrêt d'urgence (refus avant soumission et dans le moteur, reprise) ; arrêt sans registre journalisé après coup ; `Halted` jamais bloqué par une écriture lente ; nouvel arrêt pendant une reprise ;
   - raison d'arrêt nettoyée ; une dizaine de demandes refusées par le moteur, jeton d'une autre demande, pas d'exécuteur ;
-  - preuves ; soumissions simultanées refusées ; bornes de suivi ; copies.
+  - preuves ; soumissions simultanées refusées ; bornes de suivi ; copies ;
+  - revue Opus : le moteur refuse ce que le playbook n'active pas (autre type, autre règle, durée plus longue, autre cible que le point de filtrage, autre campagne, mode `off`, pas de playbook) ; sujets protégés (adresses, préfixes, comptes sans casse, machines, points de filtrage) ni planifiés ni appliqués ; adresses de lien local et de diffusion refusées ; soumission à la main refusée et journalisée pour un demandeur non autorisé ; arrêt d'urgence qui annule l'ordre en cours sans registre ; même alerte traitée deux fois en parallèle → une seule réponse ; identités d'arrêt et de reprise contrôlées.
 - Fuzzing : `FuzzOrderOf` (seules des demandes valides et bornées sont appliquées), `FuzzSettingsValidate` (les réglages acceptés restent dans ce que GHOST propose).
-- `internal/ctl/blue_respond_test.go` : réponse automatique par le **vrai** point de décision (approbations L5 exigées, approbations de développement refusées, rien d'appliqué, adresse absente du registre) ; cible hors mandat refusée ; mode propose ; coupe-circuit ; arrêt d'urgence et reprise réservée à l'administrateur ; module désactivé ; absence de règles de réponse ; réglages refusés au démarrage.
+- `internal/ctl/blue_respond_test.go` : réponse automatique par le **vrai** point de décision (approbations L5 exigées, approbations de développement refusées, rien d'appliqué, adresse absente du registre) ; cible hors mandat refusée ; mode propose ; soumission refusée et journalisée pour un non-opérateur, acceptée pour un administrateur ; sujets protégés validés au démarrage et jamais planifiés ; coupe-circuit ; arrêt d'urgence et reprise réservée à l'administrateur ; module désactivé ; absence de règles de réponse ; réglages refusés au démarrage.
 - `cmd/ghostd` : arrêt d'urgence par la CLI, reprise refusée à un non-administrateur, usages.

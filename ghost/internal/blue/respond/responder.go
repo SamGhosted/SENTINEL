@@ -21,8 +21,14 @@ import (
 const (
 	JournalPlanned   = "blue.response.planned"
 	JournalSubmitted = "blue.response.submitted"
-	JournalHeld      = "blue.response.held" // not submitted: emergency stop
+	JournalHeld      = "blue.response.held"    // not submitted: emergency stop
+	JournalRefused   = "blue.response.refused" // not submitted: who asked may not
 )
+
+// Authorizer says whether who may submit a response of the mandate by hand
+// (an operator of the mandate, or an instance administrator). A nil error
+// allows.
+type Authorizer func(ctx context.Context, mandateID, who string) error
 
 // Submitter is the one authorized path of the core: module access control,
 // then the orchestrator (decision point, approvals, token, journaled
@@ -63,6 +69,11 @@ type Config struct {
 	Submit   Submitter
 	Guard    *Guard
 	Clock    monitor.Clock
+	// Authorize checks who submits a response by hand (Submit); nil refuses
+	// every such submission (fail closed). The responder's own automatic
+	// submissions are checked by the decision point, which requires the
+	// responder to be an operator.
+	Authorize Authorizer
 	// MaxTracked bounds the responses kept (default 10000); the oldest
 	// finished ones are forgotten first.
 	MaxTracked int
@@ -74,6 +85,7 @@ var (
 	ErrNotSubmittable  = errors.New("respond: response cannot be submitted in its current state")
 	ErrFull            = errors.New("respond: too many responses in progress")
 	ErrBusy            = errors.New("respond: response already being submitted")
+	ErrNotAuthorized   = errors.New("respond: not authorized to submit this response")
 )
 
 // Responder turns journaled alerts into response requests following the
@@ -85,6 +97,7 @@ type Responder struct {
 	mu    sync.Mutex
 	byID  map[string]*Response
 	busy  map[string]bool // responses being submitted
+	plan  map[string]bool // responses being planned (journal in progress)
 	order []string        // planning order
 	retry []detect.Alert  // alerts whose planning could not be journaled
 	stats Stats
@@ -95,6 +108,8 @@ type Stats struct {
 	Planned      uint64 `json:"planned"`
 	Submitted    uint64 `json:"submitted"`
 	Inapplicable uint64 `json:"inapplicable"` // playbook entries that did not apply to an alert
+	Protected    uint64 `json:"protected"`    // not planned: the subject is protected by the administrator
+	Refused      uint64 `json:"refused"`      // submissions refused: who asked may not
 	Held         uint64 `json:"held"`
 	Dropped      uint64 `json:"dropped"` // not planned: too many responses in progress
 	Tracked      int    `json:"tracked"`
@@ -115,7 +130,7 @@ func NewResponder(cfg Config) (*Responder, error) {
 	if cfg.MaxTracked < 1 || cfg.MaxTracked > 1_000_000 {
 		return nil, errors.New("respond: tracked responses must be between 1 and 1000000")
 	}
-	r := &Responder{cfg: cfg, plays: map[string][]Play{}, byID: map[string]*Response{}, busy: map[string]bool{}}
+	r := &Responder{cfg: cfg, plays: map[string][]Play{}, byID: map[string]*Response{}, busy: map[string]bool{}, plan: map[string]bool{}}
 	for _, p := range cfg.Settings.Playbook {
 		if p.Mode != ModeOff {
 			r.plays[p.Rule] = append(r.plays[p.Rule], p)
@@ -159,14 +174,21 @@ func (r *Responder) handleOne(ctx context.Context, a detect.Alert) ([]Response, 
 	var out []Response
 	for _, p := range r.plays[a.Rule] {
 		prop, _ := proposal(p.Action)
-		req, ok := plan(r.cfg.Settings, p, prop, a, r.cfg.Clock.Now())
+		req, why := plan(r.cfg.Settings, p, prop, a, r.cfg.Clock.Now())
 		r.mu.Lock()
-		if !ok {
+		switch why {
+		case inapplicable:
 			r.stats.Inapplicable++
 			r.mu.Unlock()
 			continue
+		case protectedSubject:
+			r.stats.Protected++
+			r.mu.Unlock()
+			continue
 		}
-		if _, dup := r.byID[req.ID]; dup {
+		// One plan per request, even when the same alert is handled twice
+		// at once: the ID is reserved before the plan is journaled.
+		if _, dup := r.byID[req.ID]; dup || r.plan[req.ID] {
 			r.mu.Unlock()
 			continue
 		}
@@ -175,17 +197,22 @@ func (r *Responder) handleOne(ctx context.Context, a detect.Alert) ([]Response, 
 			r.mu.Unlock()
 			return out, ErrFull
 		}
+		r.plan[req.ID] = true
 		r.mu.Unlock()
 		d := req.Digest()
 		if err := r.cfg.Journal(ctx, JournalPlanned, req.MandateID, r.cfg.Settings.Responder, map[string]string{
 			"response": req.ID, "alert": a.ID, "rule": a.Rule, "action": string(p.Action), "mode": string(p.Mode),
 			"request_digest": hex.EncodeToString(d[:]),
 		}); err != nil {
+			r.mu.Lock()
+			delete(r.plan, req.ID)
+			r.mu.Unlock()
 			return out, fmt.Errorf("respond: plan not journaled, nothing done: %w", err)
 		}
 		resp := &Response{ID: req.ID, Alert: a.ID, Rule: a.Rule, Action: p.Action, Mode: p.Mode,
 			Status: StatusProposed, Request: req, Updated: r.cfg.Clock.Now().UTC()}
 		r.mu.Lock()
+		delete(r.plan, req.ID)
 		r.byID[req.ID] = resp
 		r.order = append(r.order, req.ID)
 		r.stats.Planned++
@@ -202,10 +229,10 @@ func (r *Responder) handleOne(ctx context.Context, a detect.Alert) ([]Response, 
 	return out, nil
 }
 
-// makeRoom keeps the tracked responses under MaxTracked by forgetting the
-// oldest finished ones. It needs r.mu.
+// makeRoom keeps the tracked responses (and those being planned) under
+// MaxTracked by forgetting the oldest finished ones. It needs r.mu.
 func (r *Responder) makeRoom() bool {
-	if len(r.byID) < r.cfg.MaxTracked {
+	if len(r.byID)+len(r.plan) < r.cfg.MaxTracked {
 		return true
 	}
 	for i, id := range r.order {
@@ -224,10 +251,36 @@ func (r *Responder) makeRoom() bool {
 
 // Submit sends a proposed response (or one awaiting approval, once the
 // approvals are given, or one that failed) through the core, on behalf of
-// who.
+// who. who must be allowed by Config.Authorize; a refusal is journaled.
 func (r *Responder) Submit(ctx context.Context, id, who string) (Response, error) {
 	if who == "" {
 		return Response{}, errors.New("respond: submitting a response needs the identity of who asks")
+	}
+	r.mu.Lock()
+	resp, ok := r.byID[id]
+	var mandateID string
+	if ok {
+		mandateID = resp.Request.MandateID
+	}
+	r.mu.Unlock()
+	if !ok {
+		return Response{}, ErrUnknownResponse
+	}
+	authorize := r.cfg.Authorize
+	if authorize == nil {
+		authorize = func(context.Context, string, string) error { return errors.New("no submitter is authorized") }
+	}
+	if aerr := authorize(ctx, mandateID, who); aerr != nil {
+		r.mu.Lock()
+		r.stats.Refused++
+		r.mu.Unlock()
+		err := fmt.Errorf("%w: %w", ErrNotAuthorized, aerr)
+		if jerr := r.cfg.Journal(ctx, JournalRefused, mandateID, who, map[string]string{
+			"response": id, "reason": truncate(aerr.Error()),
+		}); jerr != nil {
+			err = errors.Join(err, fmt.Errorf("refusal not journaled: %w", jerr))
+		}
+		return r.copyOf(id), err
 	}
 	return r.submit(ctx, id, who)
 }

@@ -105,6 +105,14 @@ func settings(plays ...Play) Settings {
 	return s
 }
 
+// authorize lets every identity submit but "intruder".
+func authorize(_ context.Context, _, who string) error {
+	if who == "intruder" {
+		return errors.New("not an operator of the mandate")
+	}
+	return nil
+}
+
 type rig struct {
 	t     *testing.T
 	l     *ledger
@@ -119,8 +127,9 @@ func newRig(t *testing.T, plays ...Play) *rig {
 	t.Helper()
 	x := &rig{t: t, l: &ledger{failOn: map[string]bool{}}, exec: NewSimulatedExecutor(clock)}
 	x.g = NewGuard(x.l.fn, clock)
-	x.c = &core{outcome: model.Allow, engine: NewEngine(x.g, x.exec)}
-	r, err := NewResponder(Config{Settings: settings(plays...), Journal: x.l.fn, Submit: x.c.submit, Guard: x.g, Clock: clock})
+	st := settings(plays...)
+	x.c = &core{outcome: model.Allow, engine: NewEngine(x.g, x.exec, &st)}
+	r, err := NewResponder(Config{Settings: st, Journal: x.l.fn, Submit: x.c.submit, Guard: x.g, Clock: clock, Authorize: authorize})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +169,7 @@ func TestCatalog(t *testing.T) {
 			t.Fatalf("%s: %+v %v", p.Action, info, err)
 		}
 	}
-	if d := NewEngine(nil, nil).Describe(); d.Name != EngineName || len(d.Techniques) != len(Catalog()) {
+	if d := NewEngine(nil, nil, nil).Describe(); d.Name != EngineName || len(d.Techniques) != len(Catalog()) {
 		t.Fatalf("%+v", d)
 	}
 }
@@ -504,7 +513,7 @@ func TestEngineChecksTheRequest(t *testing.T) {
 	if err := run(good, &model.ExecutionToken{RequestID: other.ID, RequestDigest: other.Digest()}); err == nil {
 		t.Fatal("token of another request accepted")
 	}
-	if _, err := NewEngine(x.g, nil).Execute(ctx, model.ExecutionToken{RequestID: good.ID, RequestDigest: good.Digest()}, good); !errors.Is(err, ErrNoExecutor) {
+	if _, err := NewEngine(x.g, nil, x.c.engine.settings).Execute(ctx, model.ExecutionToken{RequestID: good.ID, RequestDigest: good.Digest()}, good); !errors.Is(err, ErrNoExecutor) {
 		t.Fatalf("no executor: %v", err)
 	}
 	if _, err := (&Engine{}).Plan(ctx, orchestrator.Objective{}); err == nil {
@@ -559,7 +568,7 @@ func TestConcurrentSubmissionIsRefused(t *testing.T) {
 
 func TestTrackingIsBounded(t *testing.T) {
 	x := newRig(t, Play{Rule: "auth.failures.source", Action: ActionAddressBlock, Mode: ModePropose})
-	r, err := NewResponder(Config{Settings: x.r.cfg.Settings, Journal: x.l.fn, Submit: x.c.submit, Guard: x.g, Clock: clock, MaxTracked: 2})
+	r, err := NewResponder(Config{Settings: x.r.cfg.Settings, Journal: x.l.fn, Submit: x.c.submit, Guard: x.g, Clock: clock, Authorize: authorize, MaxTracked: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -601,8 +610,8 @@ func TestNewResponderChecks(t *testing.T) {
 		{Settings: x.r.cfg.Settings, Submit: x.c.submit, Guard: x.g, Clock: clock},
 		{Settings: x.r.cfg.Settings, Journal: x.l.fn, Guard: x.g, Clock: clock},
 		{Settings: x.r.cfg.Settings, Journal: x.l.fn, Submit: x.c.submit, Clock: clock},
-		{Settings: Settings{}, Journal: x.l.fn, Submit: x.c.submit, Guard: x.g, Clock: clock},
-		{Settings: x.r.cfg.Settings, Journal: x.l.fn, Submit: x.c.submit, Guard: x.g, Clock: clock, MaxTracked: -1},
+		{Settings: Settings{}, Journal: x.l.fn, Submit: x.c.submit, Guard: x.g, Clock: clock, Authorize: authorize},
+		{Settings: x.r.cfg.Settings, Journal: x.l.fn, Submit: x.c.submit, Guard: x.g, Clock: clock, Authorize: authorize, MaxTracked: -1},
 	} {
 		if _, err := NewResponder(c); err == nil {
 			t.Fatalf("accepted %+v", c)
