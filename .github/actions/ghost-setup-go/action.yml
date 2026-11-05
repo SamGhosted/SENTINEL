@@ -1,0 +1,40 @@
+name: Set up Go for GHOST
+description: >
+  Installs the exact Go toolchain pinned by ghost/go.mod (toolchain directive)
+  and fails if the go command in use is any other version.
+runs:
+  using: composite
+  steps:
+    # setup-go's go-version-file was observed to install the version of the
+    # "go" directive (go1.26.0) instead of the "toolchain" one, so the exact
+    # version is read here and passed explicitly.
+    - name: Read the Go version from ghost/go.mod
+      id: gover
+      shell: bash
+      run: |
+        v="$(awk '$1 == "toolchain" { sub(/^go/, "", $2); print $2 }' ghost/go.mod)"
+        if [ -z "$v" ]; then v="$(awk '$1 == "go" { print $2 }' ghost/go.mod)"; fi
+        if ! printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?((rc|beta)[0-9]+)?$'; then
+          echo "::error title=Go version::cannot read a Go version from ghost/go.mod (got '$v')"
+          exit 1
+        fi
+        echo "version=$v" >> "$GITHUB_OUTPUT"
+
+    - name: Install Go
+      # actions/setup-go v7.0.0
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      with:
+        go-version: ${{ steps.gover.outputs.version }}
+        cache-dependency-path: ghost/go.sum
+
+    - name: Check the toolchain matches go.mod
+      shell: bash
+      working-directory: ghost
+      run: |
+        want="$(go mod edit -json | jq -r '.Toolchain // ("go" + .Go)')"
+        got="$(go env GOVERSION)"
+        echo "go.mod toolchain: $want, go in use: $got"
+        if [ "$want" != "$got" ]; then
+          echo "::error title=Toolchain mismatch::go.mod pins $want but CI runs $got"
+          exit 1
+        fi
