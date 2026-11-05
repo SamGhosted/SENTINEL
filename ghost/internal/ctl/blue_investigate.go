@@ -1,0 +1,82 @@
+package ctl
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
+)
+
+// Operations of the investigation and overview (palier C4).
+const (
+	OpBlueInvestigate = "blue.investigate"
+	OpBlueDashboard   = "blue.dashboard"
+)
+
+// JournalInvestigation records that an operator opened the case of an
+// alert: it shows client data (events, entities).
+const JournalInvestigation = "blue.investigation.opened"
+
+// BlueInvestigateRequest names the alert to investigate.
+type BlueInvestigateRequest struct {
+	Alert string `json:"alert"`
+}
+
+// BlueDashboardRequest sets the period of the overview.
+type BlueDashboardRequest struct {
+	WindowMinutes int `json:"window_minutes,omitempty"` // default 60, at most 1440
+}
+
+// recordAssessment notes an execution of the red module, for the blue
+// module's deconfliction. Only red engines are assessments; the blue
+// response engine is not. completed is false for an authorized execution
+// that failed or was interrupted: it may have sent part of its traffic.
+func (s *Server) recordAssessment(ctx context.Context, req model.ActionRequest, started time.Time, completed bool) {
+	if owner, ok := s.registry.Owner(req.Engine); !ok || owner != modules.Red {
+		return
+	}
+	m, err := s.app.Mandates.Mandate(ctx, req.MandateID)
+	if err != nil {
+		return // the assessment ran; without its mandate it cannot be attributed
+	}
+	s.assessments.Record(investigate.Assessment{
+		RequestID: req.ID, Org: m.OrgID, MandateID: req.MandateID, Engine: req.Engine, Technique: req.Technique,
+		Targets: req.Targets, Start: started, End: s.clock.Now().UTC(), Completed: completed,
+	})
+}
+
+// blueInvestigate opens the case of an alert. Opening is journaled before
+// any data is returned; if the ledger refuses, nothing is shown.
+func (s *Server) blueInvestigate(ctx context.Context, who string, r BlueInvestigateRequest) (any, error) {
+	mon, err := s.requireBlue(ctx, who)
+	if err != nil {
+		return nil, err
+	}
+	if who == "" {
+		return nil, errors.New("blue.investigate needs the identity of who investigates (-as)")
+	}
+	a, ok := mon.Alerts.Get(r.Alert)
+	if !ok {
+		return nil, investigate.ErrUnknownAlert
+	}
+	if err := s.journal(ctx, JournalInvestigation, a.MandateID, "", who, map[string]string{"alert": a.ID, "rule": a.Rule}); err != nil {
+		return nil, errors.Join(errors.New("investigation not journaled, nothing shown"), err)
+	}
+	return s.investigator.Case(a.ID, s.clock.Now().UTC())
+}
+
+func (s *Server) blueDashboard(ctx context.Context, who string, r BlueDashboardRequest) (any, error) {
+	if _, err := s.requireBlue(ctx, who); err != nil {
+		return nil, err
+	}
+	if r.WindowMinutes < 0 || r.WindowMinutes > 1440 {
+		return nil, errors.New("blue.dashboard: window must be between 1 and 1440 minutes")
+	}
+	if r.WindowMinutes == 0 {
+		r.WindowMinutes = 60
+	}
+	return s.investigator.Dashboard(s.clock.Now().UTC(), time.Duration(r.WindowMinutes)*time.Minute), nil
+}

@@ -219,3 +219,20 @@ func TestCollectorFeedsCorrelator(t *testing.T) {
 		t.Fatal(n)
 	}
 }
+
+func TestCorrelatorFind(t *testing.T) {
+	c := newCorrelator(t, CorrelatorConfig{Window: time.Minute})
+	a := ev("org-1", "h", "Admin", "198.51.100.7", t0)
+	b := ev("org-1", "h2", "", "", t0.Add(time.Second))
+	o := ev("org-2", "h", "", "", t0)
+	for _, e := range []Event{a, b, o} {
+		c.Observe(e)
+	}
+	got := c.Find("org-1", []uint64{b.Seq, a.Seq, o.Seq, 9999}, t0.Add(2*time.Second))
+	if len(got) != 2 || got[0].Seq != a.Seq || got[1].Seq != b.Seq {
+		t.Fatalf("%+v", got)
+	}
+	if got := c.Find("org-1", []uint64{a.Seq}, t0.Add(2*time.Minute)); len(got) != 0 {
+		t.Fatal("expired event found")
+	}
+}

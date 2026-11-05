@@ -19,6 +19,8 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
@@ -92,12 +94,21 @@ type Server struct {
 	engines []EngineJSON
 	// Module boundary (D21): enabled set, engine ownership, and the
 	// availability of each enabled module (nil error = available).
-	mods     modules.Set
-	registry modules.Registry
-	modState map[modules.Name]error
-	adapters map[string]adapter // findings adapters of the enabled modules
-	blue     *blue.Monitor      // monitoring base, set when the blue module runs
-	clock    policy.Clock
+	mods      modules.Set
+	registry  modules.Registry
+	modState  map[modules.Name]error
+	adapters  map[string]adapter         // findings adapters of the enabled modules
+	blue      *blue.Monitor              // monitoring base, set when the blue module runs
+	guard     *respond.Guard             // emergency stop of the responses
+	respSet   *respond.Settings          // validated response choices, nil when none
+	simulated *respond.SimulatedExecutor // set when the administrator chose it
+	// blueAdmins may lift the emergency stop of the responses.
+	blueAdmins map[string]bool
+	// assessments records the red module's executions, for the blue
+	// module's deconfliction (C4); investigator reads the blue state.
+	assessments  *investigate.Assessments
+	investigator *investigate.Investigator
+	clock        policy.Clock
 
 	// op serialises "verify" (exclusive) with every other operation (shared):
 	// the ledger is checkpointed and read while nothing is appended. "kill"
@@ -156,7 +167,29 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ctl: %w", err)
 	}
-	all := []modules.Module{red.Module{}, blue.Module{}}
+	// The response engine of the blue module shares the emergency stop
+	// with the responder; its ledger writer is set once the ledger is open.
+	guard := respond.NewGuard(nil, clock)
+	// The administrator's response choices are validated before any engine
+	// is built: the response engine applies only what they enable (fail
+	// closed at start-up on an invalid playbook).
+	var respSettings *respond.Settings
+	if world.Blue != nil && mods.Has(modules.Blue) {
+		if respSettings, err = world.Blue.responseSettings(); err != nil {
+			return nil, err
+		}
+	}
+	var simulated *respond.SimulatedExecutor
+	if respSettings != nil && respSettings.Executor == respond.ExecutorSimulated {
+		simulated = respond.NewSimulatedExecutor(clock)
+	}
+	blueMod := blue.Module{Response: blue.ResponseWiring{Guard: guard, Settings: respSettings, Executor: func(*egress.Controller) respond.Executor {
+		if simulated != nil {
+			return simulated // records orders, reaches no system
+		}
+		return respond.NoExecutor{}
+	}}}
+	all := []modules.Module{red.Module{}, blueMod}
 	registry, err := modules.NewRegistry(all...)
 	if err != nil {
 		return nil, fmt.Errorf("ctl: %w", err)
@@ -185,7 +218,9 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 
 	s := &Server{cfg: cfg, keys: keys, clock: clock, stopped: map[string]bool{}, engines: []EngineJSON{},
-		mods: mods, registry: registry, modState: modState, adapters: adapters}
+		mods: mods, registry: registry, modState: modState, adapters: adapters, guard: guard, simulated: simulated, respSet: respSettings,
+		assessments: investigate.NewAssessments(0)}
+	guard.SetJournal(s.blueJournal)
 	capture := func(f app.EngineFactory) app.EngineFactory {
 		return func(c *egress.Controller) orchestrator.Engine {
 			e := f(c)
@@ -469,7 +504,7 @@ func (s *Server) dispatch(ctx context.Context, env Envelope) Response {
 		env.As = n
 	}
 	switch env.Op {
-	case OpKill, OpPing:
+	case OpKill, OpPing, OpBlueHalt:
 		// A stop never waits, not even behind a pending verify (itself
 		// waiting for an engine run): it is what cuts that run.
 	case OpVerify:
@@ -563,6 +598,52 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueIngest(ctx, env.As, r)
 	case OpBlueStatus:
 		return s.blueStatus(ctx, env.As)
+	case OpBlueResponses:
+		var r BlueResponsesRequest
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.blueResponses(ctx, env.As, r)
+	case OpBlueRespond:
+		var r BlueResponseID
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.blueRespond(ctx, env.As, r)
+	case OpBlueHalt:
+		var r BlueHaltRequest
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.blueHalt(ctx, env.As, r)
+	case OpBlueResume:
+		return s.blueResume(ctx, env.As)
+	case OpBlueInvestigate:
+		var r BlueInvestigateRequest
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.blueInvestigate(ctx, env.As, r)
+	case OpBlueDashboard:
+		var r BlueDashboardRequest
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.blueDashboard(ctx, env.As, r)
+	case OpBlueAlerts:
+		var r BlueAlertsRequest
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.blueAlerts(ctx, env.As, r)
 	default:
 		return nil, fmt.Errorf("unknown operation %q", env.Op)
 	}
@@ -576,9 +657,19 @@ func (s *Server) submit(ctx context.Context, in RequestJSON) (any, error) {
 		out.Status = "error"
 		return out, err
 	}
+	started := s.clock.Now().UTC()
 	res, err := s.app.Submit(ctx, req)
 	if res.Decision.RequestID != "" {
 		out.Decision = decisionOf(res.Decision)
+	}
+	// Deconfliction (C4): an executed request is an assessment; so is an
+	// allowed one that then failed or was interrupted, since it may have
+	// sent traffic before it stopped (recorded as not completed).
+	switch {
+	case err == nil && res.Status == orchestrator.StatusExecuted:
+		s.recordAssessment(ctx, req, started, true)
+	case err != nil && res.Decision.Outcome == model.Allow:
+		s.recordAssessment(ctx, req, started, false)
 	}
 	if err != nil {
 		// The refusal or failure is journaled by the core; the decision, when

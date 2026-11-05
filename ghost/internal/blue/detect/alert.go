@@ -1,0 +1,125 @@
+package detect
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+)
+
+// Alert is what a rule raises. Its text is fixed by the rule; the entity is
+// a validated event field. Evidence lists the Seq of the events that made
+// the rule fire (bounded), for the investigation.
+type Alert struct {
+	ID          string      `json:"id"`
+	Rule        string      `json:"rule"`
+	RuleVersion int         `json:"rule_version"`
+	Title       string      `json:"title"`
+	Severity    Severity    `json:"severity"`
+	Org         string      `json:"org"`
+	MandateID   string      `json:"mandate"`
+	Entity      monitor.Key `json:"entity"`
+	Count       int         `json:"count"`
+	Evidence    []uint64    `json:"evidence"`
+	FirstSeen   time.Time   `json:"first_seen"`
+	LastSeen    time.Time   `json:"last_seen"`
+}
+
+// MaxEvidence bounds the event numbers an alert carries: the first ones and
+// the last one are kept.
+const MaxEvidence = 64
+
+// JournalAlert is the ledger kind of an alert.
+const JournalAlert = "blue.alert"
+
+// alertID is deterministic: the same input stream raises the same IDs.
+func alertID(rule string, version int, k monitor.Key, lastSeq uint64) string {
+	h := sha256.New()
+	for _, s := range []string{rule, strconv.Itoa(version), k.Org, string(k.Kind), k.Value, strconv.FormatUint(lastSeq, 10)} {
+		h.Write([]byte(strconv.Itoa(len(s))))
+		h.Write([]byte{':'})
+		h.Write([]byte(s))
+	}
+	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+// journalData is what the ledger keeps of an alert: never the entity value
+// (only its digest) nor any event content (§6.1).
+func (a Alert) journalData() map[string]string {
+	d := sha256.Sum256([]byte(a.Entity.Value))
+	data := map[string]string{
+		"alert": a.ID, "rule": a.Rule, "rule_version": strconv.Itoa(a.RuleVersion),
+		"severity": a.Severity.String(), "org": a.Org,
+		"entity_kind": string(a.Entity.Kind), "entity_digest": hex.EncodeToString(d[:]),
+		"count": strconv.Itoa(a.Count),
+	}
+	if n := len(a.Evidence); n > 0 {
+		data["first_seq"] = strconv.FormatUint(a.Evidence[0], 10)
+		data["last_seq"] = strconv.FormatUint(a.Evidence[n-1], 10)
+	}
+	return data
+}
+
+// Emitter delivers journaled alerts (a console, a ticketing system, a
+// paging service, later). Emit must not block for long.
+type Emitter interface {
+	Emit(ctx context.Context, a Alert) error
+}
+
+// Store keeps the most recent alerts in memory, bounded. It is an Emitter.
+type Store struct {
+	mu   sync.Mutex
+	max  int
+	list []Alert // oldest first
+}
+
+// NewStore keeps at most max alerts (default 1000).
+func NewStore(max int) *Store {
+	if max <= 0 {
+		max = 1000
+	}
+	return &Store{max: max}
+}
+
+// Emit records a.
+func (s *Store) Emit(_ context.Context, a Alert) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.list = append(s.list, a)
+	if over := len(s.list) - s.max; over > 0 {
+		s.list = append([]Alert(nil), s.list[over:]...)
+	}
+	return nil
+}
+
+// List returns up to limit alerts of at least min severity, newest first.
+func (s *Store) List(min Severity, limit int) []Alert {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []Alert{}
+	for i := len(s.list) - 1; i >= 0 && (limit <= 0 || len(out) < limit); i-- {
+		if s.list[i].Severity >= min {
+			a := s.list[i]
+			a.Evidence = append([]uint64(nil), a.Evidence...)
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Get returns the alert with id, if still kept.
+func (s *Store) Get(id string) (Alert, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, a := range s.list {
+		if a.ID == id {
+			a.Evidence = append([]uint64(nil), a.Evidence...)
+			return a, true
+		}
+	}
+	return Alert{}, false
+}

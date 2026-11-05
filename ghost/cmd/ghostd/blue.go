@@ -9,8 +9,11 @@ import (
 	"io"
 	"os"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
 )
 
 const (
@@ -24,10 +27,63 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|investigate|dashboard|responses|respond|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
+	case "investigate":
+		fs := newFlags("blue investigate", stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "who investigates (journaled before anything is shown)")
+		alert := fs.String("alert", "", "alert `id` (ghostd blue alerts)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *alert == "" || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueInvestigate, *as, ctl.BlueInvestigateRequest{Alert: *alert}, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
+	case "dashboard":
+		fs := newFlags("blue dashboard", stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "who asks (journaled if refused)")
+		window := fs.Int("window", 60, "period in minutes (1 to 1440)")
+		asJSON := fs.Bool("json", false, "print JSON instead of text")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueDashboard, *as, ctl.BlueDashboardRequest{WindowMinutes: *window}, stdout, stderr)
+		if code != exitOK {
+			return code
+		}
+		if *asJSON {
+			printJSON(stdout, data)
+			return exitOK
+		}
+		var d investigate.Dashboard
+		if err := json.Unmarshal(data, &d); err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprint(stdout, d.Text())
+		return exitOK
+	case "responses", "respond", "halt", "resume":
+		return cmdBlueResponse(ctx, args[0], args[1:], stdout, stderr)
+	case "alerts":
+		fs := newFlags("blue alerts", stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "who asks (journaled if refused)")
+		minSev := fs.String("min", "", "minimum severity: info, low, medium, high, critical")
+		limit := fs.Int("limit", 100, "at most this many alerts, newest first (1 to 1000)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueAlerts, *as, ctl.BlueAlertsRequest{MinSeverity: *minSev, Limit: *limit}, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
 	case "status":
 		fs := newFlags("blue status", stderr)
 		c := addCommon(fs)
@@ -43,7 +99,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|investigate|dashboard|responses|respond|halt|resume ...")
 		return exitUsage
 	}
 }
@@ -76,7 +132,7 @@ func cmdBlueIngest(ctx context.Context, args []string, stdin io.Reader, stdout, 
 
 	var batch []json.RawMessage
 	size, line := 0, 0
-	total := monitor.BatchResult{Source: *source, Rejected: map[monitor.Reason]int{}}
+	total := blue.IngestResult{Batch: monitor.BatchResult{Source: *source, Rejected: map[monitor.Reason]int{}}, Alerts: []detect.Alert{}}
 	send := func() int {
 		if len(batch) == 0 {
 			return exitOK
@@ -85,15 +141,17 @@ func cmdBlueIngest(ctx context.Context, args []string, stdin io.Reader, stdout, 
 		if code != exitOK {
 			return code
 		}
-		var res monitor.BatchResult
+		var res blue.IngestResult
 		if err := json.Unmarshal(data, &res); err != nil {
 			return fail(stderr, err)
 		}
-		total.Received += res.Received
-		total.Accepted += res.Accepted
-		for k, v := range res.Rejected {
-			total.Rejected[k] += v
+		total.Batch.Received += res.Batch.Received
+		total.Batch.Accepted += res.Batch.Accepted
+		for k, v := range res.Batch.Rejected {
+			total.Batch.Rejected[k] += v
 		}
+		total.Alerts = append(total.Alerts, res.Alerts...)
+		total.PendingAlerts = res.PendingAlerts
 		batch, size = nil, 0
 		return exitOK
 	}
@@ -141,4 +199,47 @@ func trimSpace(b []byte) []byte {
 		b = b[:len(b)-1]
 	}
 	return b
+}
+
+// cmdBlueResponse drives the responses (palier C3).
+func cmdBlueResponse(ctx context.Context, sub string, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("blue "+sub, stderr)
+	c := addCommon(fs)
+	as := fs.String("as", "", "who asks (journaled)")
+	var op string
+	var payload any
+	switch sub {
+	case "responses":
+		status := fs.String("status", "", "only this status: proposed, awaiting_approval, denied, executed, failed, held")
+		limit := fs.Int("limit", 100, "at most this many responses, most recent first (1 to 1000)")
+		if fs.Parse(args) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op, payload = ctl.OpBlueResponses, ctl.BlueResponsesRequest{Status: *status, Limit: *limit}
+	case "respond":
+		id := fs.String("id", "", "response `id` (ghostd blue responses)")
+		if fs.Parse(args) != nil || fs.NArg() != 0 || *id == "" || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op, payload = ctl.OpBlueRespond, ctl.BlueResponseID{ID: *id}
+	case "halt":
+		reason := fs.String("reason", "", "why (journaled)")
+		if fs.Parse(args) != nil || fs.NArg() != 0 || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op, payload = ctl.OpBlueHalt, ctl.BlueHaltRequest{Reason: *reason}
+	default: // resume
+		if fs.Parse(args) != nil || fs.NArg() != 0 || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op = ctl.OpBlueResume
+	}
+	data, code := call(ctx, c, op, *as, payload, stdout, stderr)
+	if code == exitOK {
+		printJSON(stdout, data)
+	}
+	return code
 }

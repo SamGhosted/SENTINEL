@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
 )
 
 // TestBlueEndToEnd pushes a JSON Lines file through "ghostd blue ingest" to a
@@ -53,12 +55,25 @@ func TestBlueEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := e.must("", 2, "blue", "ingest", "-source", "fw-1", "-in", file, "-as", "forwarder-1")
-	var total monitor.BatchResult
-	if err := json.Unmarshal([]byte(out), &total); err != nil {
+	var res blue.IngestResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
+	total := res.Batch
 	if total.Received != 1502 || total.Accepted != 1500 || total.Rejected[monitor.ReasonOutOfScope] != 1 || total.Rejected[monitor.ReasonMalformed] != 1 {
 		t.Fatalf("%+v", total)
+	}
+
+	// 1500 failures from one address: one alert, then suppressed.
+	if len(res.Alerts) != 1 || res.Alerts[0].Rule != "auth.failures.source" || res.PendingAlerts != 0 {
+		t.Fatalf("alerts: %+v", res.Alerts)
+	}
+	var listed []detect.Alert
+	if err := json.Unmarshal([]byte(e.must("", 2, "blue", "alerts", "-min", "medium")), &listed); err != nil || len(listed) != 1 || listed[0].ID != res.Alerts[0].ID {
+		t.Fatalf("listed: %v %+v", err, listed)
+	}
+	if code, _, _ := e.cli("", 2, "blue", "alerts", "-min", "urgent"); code != exitError {
+		t.Fatalf("bad severity: exit %d", code)
 	}
 
 	var st ctl.BlueStatus
@@ -67,6 +82,26 @@ func TestBlueEndToEnd(t *testing.T) {
 	}
 	if len(st.Sources) != 1 || st.Sources[0].Batches != 2 || st.Sources[0].Accepted != 1500 || st.Correlation.Observed != 1500 {
 		t.Fatalf("%+v", st)
+	}
+
+	// Investigation and overview.
+	inv := e.must("", 2, "blue", "investigate", "-alert", res.Alerts[0].ID, "-as", "analyst")
+	if !strings.Contains(inv, `"evidence"`) || !strings.Contains(inv, res.Alerts[0].ID) {
+		t.Fatalf("investigate: %s", inv)
+	}
+	if dash := e.must("", 2, "blue", "dashboard", "-window", "120"); !strings.Contains(dash, "Organisation acme : 1 alerte(s)") || !strings.Contains(dash, "Source fw-1") {
+		t.Fatalf("dashboard: %s", dash)
+	}
+	if code, _, _ := e.cli("", 2, "blue", "investigate", "-alert", "x"); code != exitUsage {
+		t.Fatal("investigate without identity")
+	}
+
+	// Emergency stop of the responses, from the command line.
+	if out := e.must("", 2, "blue", "halt", "-as", "soc-lead", "-reason", "drill"); !strings.Contains(out, `"halted": true`) {
+		t.Fatalf("halt: %s", out)
+	}
+	if code, _, errs := e.cli("", 2, "blue", "resume", "-as", "soc-lead"); code != exitError || !strings.Contains(errs, "instance administrator") {
+		t.Fatalf("resume by a non-administrator: %d %s", code, errs)
 	}
 
 	// Unknown source: refused by the server, exit 1.
@@ -85,7 +120,14 @@ func TestBlueUsage(t *testing.T) {
 			t.Fatalf("%v: exit %d", args, code)
 		}
 	}
-	if !strings.Contains(helpText, "blue ingest") {
+	for _, args := range [][]string{
+		{"blue", "respond", "-as", "x"}, {"blue", "respond", "-id", "r"}, {"blue", "halt"}, {"blue", "resume"}, {"blue", "responses", "extra"},
+	} {
+		if code, _, _ := e.cli("", 2, args...); code != exitUsage {
+			t.Fatalf("%v: exit %d", args, code)
+		}
+	}
+	if !strings.Contains(helpText, "blue ingest") || !strings.Contains(helpText, "blue alerts") || !strings.Contains(helpText, "blue halt") {
 		t.Fatal("help does not mention blue")
 	}
 }

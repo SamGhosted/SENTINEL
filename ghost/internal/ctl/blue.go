@@ -9,7 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
@@ -19,6 +22,7 @@ import (
 const (
 	OpBlueIngest = "blue.ingest"
 	OpBlueStatus = "blue.status"
+	OpBlueAlerts = "blue.alerts"
 )
 
 // JournalBlueStarted is the ledger entry written when monitoring starts.
@@ -37,6 +41,14 @@ type BlueStatus struct {
 	Sources                  []monitor.SourceStats   `json:"sources"`
 	Correlation              monitor.CorrelatorStats `json:"correlation"`
 	CorrelationWindowSeconds int64                   `json:"correlation_window_seconds"`
+	Detection                detect.EngineStats      `json:"detection"`
+	Response                 BlueResponseStatus      `json:"response"`
+}
+
+// BlueAlertsRequest selects alerts for "blue.alerts" (newest first).
+type BlueAlertsRequest struct {
+	MinSeverity string `json:"min_severity,omitempty"` // default: every severity
+	Limit       int    `json:"limit,omitempty"`        // default 100, at most 1000
 }
 
 // anyEngaged reads every kill switch store; a read error or any engaged
@@ -71,7 +83,32 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		cfg = &WorldBlue{}
 	}
 	minutes := func(n int) time.Duration { return time.Duration(n) * time.Minute }
+	rules, err := cfg.ruleset()
+	if err != nil {
+		return err
+	}
+	s.blueAdmins = map[string]bool{}
+	for _, a := range world.InstanceAdmins {
+		if n, ok := policy.NormalizeSubject(a); ok {
+			s.blueAdmins[n] = true
+		}
+	}
+	// Validated once at start-up, before the engines were built: the
+	// responder plans and the engine applies the same choices.
+	respSettings := s.respSet
+	var responder *respond.Responder
+	if respSettings != nil {
+		responder, err = respond.NewResponder(respond.Config{
+			Settings: *respSettings, Journal: s.blueJournal, Submit: s.blueSubmit, Guard: s.guard, Clock: s.clock,
+			Authorize: s.blueMaySubmit,
+		})
+		if err != nil {
+			return fmt.Errorf("ctl: blue module: %w", err)
+		}
+	}
 	mon, err := blue.Module{}.NewMonitor(blue.MonitorConfig{
+		Detection: rules,
+		Responder: responder,
 		Collector: monitor.Config{
 			Clock:    s.clock,
 			Limits:   monitor.Limits{MaxAge: minutes(cfg.MaxEventAgeMinutes)},
@@ -93,11 +130,21 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 	data := map[string]string{
 		"sources":                    strings.Join(sources, ","),
 		"correlation_window_seconds": strconv.FormatInt(int64(mon.Correlator.Window()/time.Second), 10),
+		"detection_rules":            strconv.Itoa(len(mon.Detector.Rules())),
+		"detection_ruleset":          mon.Detector.Digest(),
+	}
+	if respSettings != nil {
+		data["response_plays"] = strconv.Itoa(len(responder.Plays()))
+		data["response_executor"] = s.blueResponseStatus().Executor
 	}
 	if err := s.journal(ctx, JournalBlueStarted, "", "", actor, data); err != nil {
 		return fmt.Errorf("ctl: blue module: start not journaled: %w", err)
 	}
 	s.blue = mon
+	s.investigator = &investigate.Investigator{
+		Correlator: mon.Correlator, Alerts: mon.Alerts, Responder: mon.Responder, Assessments: s.assessments,
+		Collector: mon.Collector, Detector: mon.Detector, Guard: s.guard,
+	}
 	return nil
 }
 
@@ -106,11 +153,13 @@ func (s *Server) blueJournal(ctx context.Context, kind, mandateID, who string, d
 }
 
 // requireBlue is the access control of every blue operation: the refusal of
-// a disabled or unavailable module is journaled (RequireModule).
+// a disabled or unavailable module is journaled (RequireModule). It also
+// journals any emergency stop the ledger could not record before.
 func (s *Server) requireBlue(ctx context.Context, who string) (*blue.Monitor, error) {
 	if err := s.RequireModule(ctx, modules.Blue, "", "", who); err != nil {
 		return nil, err
 	}
+	_ = s.guard.RetryJournal(ctx) // best effort; the stop is in force either way
 	if s.blue == nil {
 		return nil, errors.New("blue module: monitoring is not running")
 	}
@@ -129,7 +178,34 @@ func (s *Server) blueIngest(ctx context.Context, who string, r BlueIngestRequest
 	for i, rec := range r.Records {
 		records[i] = rec
 	}
-	return mon.Collector.Ingest(ctx, r.Source, who, records)
+	res, err := mon.Ingest(ctx, r.Source, who, records)
+	if err != nil && !errors.Is(err, blue.ErrAlertsPending) && !errors.Is(err, blue.ErrResponsesPending) {
+		return nil, err // refused batch: nothing was processed
+	}
+	return res, err // with pending alerts, the batch result still holds
+}
+
+func (s *Server) blueAlerts(ctx context.Context, who string, r BlueAlertsRequest) (any, error) {
+	mon, err := s.requireBlue(ctx, who)
+	if err != nil {
+		return nil, err
+	}
+	min := detect.Severity(0)
+	if r.MinSeverity != "" {
+		if min, err = detect.ParseSeverity(r.MinSeverity); err != nil {
+			return nil, err
+		}
+	}
+	if r.Limit < 0 || r.Limit > 1000 {
+		return nil, errors.New("blue.alerts: limit must be between 1 and 1000")
+	}
+	if r.Limit == 0 {
+		r.Limit = 100
+	}
+	// Alerts still waiting for the ledger are delivered first; if they
+	// cannot be, the listing says so rather than hiding them.
+	_, _, ferr := mon.FlushAlerts(ctx)
+	return mon.Alerts.List(min, r.Limit), ferr
 }
 
 func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
@@ -141,5 +217,7 @@ func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
 		Sources:                  mon.Collector.Stats(),
 		Correlation:              mon.Correlator.Stats(),
 		CorrelationWindowSeconds: int64(mon.Correlator.Window() / time.Second),
+		Detection:                mon.Detector.Stats(),
+		Response:                 s.blueResponseStatus(),
 	}, nil
 }
