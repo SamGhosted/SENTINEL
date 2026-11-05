@@ -38,7 +38,7 @@ Règle en cas d'échec d'une cible :
 - elle a **écrit une entrée fautive** dans `testdata/fuzz/<Cible>/` : c'est une faiblesse reproductible → échec immédiat, sans nouvelle tentative ;
 - elle a échoué **sans entrée fautive** (processus de fuzzing bloqué ou arrêté, problème intermittent connu du moteur de fuzzing de Go sous charge) : **une seule** nouvelle tentative, signalée par un avertissement ; si elle échoue encore → échec.
 
-En cas d'échec, les entrées fautives et les journaux sont joints à l'exécution (artefact `fuzz-failures-shard-N`, conservé 14 jours). Pour rejouer en local : copier le fichier dans `ghost/<paquet>/testdata/fuzz/<Cible>/` puis `go test -run '<Cible>' ./<paquet>`. Si la faiblesse est corrigée, garder l'entrée dans le dépôt comme cas de non-régression.
+En cas d'échec, ou si une relance a été nécessaire, les entrées fautives et les journaux sont joints à l'exécution (artefact `fuzz-failures-shard-N`, conservé 14 jours) ; l'annotation d'avertissement ou d'erreur reprend aussi les lignes clés du message. Une relance réussie reste visible : si elle revient souvent sur la même cible, elle mérite une investigation. Pour rejouer en local : copier le fichier dans `ghost/<paquet>/testdata/fuzz/<Cible>/` puis `go test -run '<Cible>' ./<paquet>`. Si la faiblesse est corrigée, garder l'entrée dans le dépôt comme cas de non-régression.
 
 ## Reproduire la CI en local
 

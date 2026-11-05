@@ -12,6 +12,15 @@
 # target fails, after running all of them, so that every failure is reported.
 set -euo pipefail
 
+# Key lines of a failed attempt, encoded for a GitHub annotation message.
+failure_excerpt() {
+	local lines
+	lines="$(grep -E -m 8 'fuzzing process|panic:|--- FAIL|\.go:[0-9]+:|deadline|hung|terminated|signal|exit status|Error|error' "$1" | cut -c1-300 || true)"
+	lines="${lines//'%'/'%25'}"
+	lines="${lines//$'\r'/'%0D'}"
+	printf '%s' "${lines//$'\n'/'%0A'}"
+}
+
 GHOST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../ghost" && pwd)"
 cd "$GHOST_DIR"
 
@@ -75,10 +84,13 @@ run)
 				echo "::error title=Fuzz finding::$target in $pkg wrote a failing input under testdata/fuzz/$target"
 				break
 			fi
+			excerpt="$(failure_excerpt "$log")"
 			if (( attempt == 1 )); then
-				echo "::warning title=Fuzz retry::$target in $pkg failed without a failing input; retrying once"
+				echo "::warning title=Fuzz retry::$target in $pkg failed without a failing input; retrying once%0A$excerpt"
+				# Lets the workflow keep the logs even if the retry passes.
+				if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "retried=true" >>"$GITHUB_OUTPUT"; fi
 			else
-				echo "::error title=Fuzz failure::$target in $pkg failed twice without a failing input"
+				echo "::error title=Fuzz failure::$target in $pkg failed twice without a failing input%0A$excerpt"
 			fi
 		done
 		(( ok )) || failed+=("$pkg $target")
