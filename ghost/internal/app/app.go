@@ -57,11 +57,16 @@ type Config struct {
 	// InstanceAdmins may engage the instance-wide kill switch. None by
 	// default: nobody can.
 	InstanceAdmins []string
-	// Verifier checks approval signatures. Nil selects the development
-	// verifier: unsigned approvals up to L3, none for L4 and L5, which need a
-	// strong signature (§7); no strong verifier exists yet.
-	// App.UnsignedApprovals reports it.
+	// Verifier checks approval signatures. When nil and ApproverKeys is set,
+	// a real Ed25519 verifier (approval.KeyedVerifier) is built from the keys.
+	// When both are nil, the development verifier is used: unsigned approvals
+	// up to L3, none for L4 and L5, which need a strong signature (§7).
+	// App.UnsignedApprovals reports whether the development verifier is in use.
 	Verifier approval.SignatureVerifier
+	// ApproverKeys are the approvers' registered signing keys, used to build
+	// the strong verifier when Verifier is nil. Nil leaves the development
+	// verifier in place (L4/L5 refused).
+	ApproverKeys approval.KeyRegistry
 	// Dialer is the base dialer of the egress controller.
 	Dialer net.Dialer
 	// Resolver and Clock default to the demo resolver and the system clock.
@@ -194,7 +199,15 @@ func New(cfg Config) (*App, error) {
 	}
 	verifier := cfg.Verifier
 	if verifier == nil {
-		verifier = unsignedUpToL3{}
+		if cfg.ApproverKeys != nil {
+			v, err := approval.NewKeyedVerifier(cfg.ApproverKeys, model.L4)
+			if err != nil {
+				return fail(fmt.Errorf("app: approval verifier: %w", err))
+			}
+			verifier = v
+		} else {
+			verifier = unsignedUpToL3{}
+		}
 	}
 	var data approval.Data = approval.NewMemStore()
 	var issuances policy.IssuanceStore = stores
@@ -263,7 +276,7 @@ func New(cfg Config) (*App, error) {
 	return &App{
 		Engine: eng, Orchestrator: orch, Approvals: svc, Egress: ctl, Ledger: ledger, Stores: stores,
 		Mandates: book, ApprovalData: data, PubPath: pubPath, Dir: dir,
-		UnsignedApprovals: cfg.Verifier == nil, closers: closers,
+		UnsignedApprovals: cfg.Verifier == nil && cfg.ApproverKeys == nil, closers: closers,
 	}, nil
 }
 
