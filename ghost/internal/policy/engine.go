@@ -102,6 +102,9 @@ type scopeAsset struct {
 	identifier string       // normalized
 	prefix     netip.Prefix // valid when the identifier is an address or range
 	proofUntil time.Time    // latest expiry of a valid proof; zero if none
+	// proofUntilStrict is the same, under the tighter L3 freshness window
+	// (L3ProofAge): the cutoff used for actions at L3 or above.
+	proofUntilStrict time.Time
 }
 
 // evaluation is the outcome of one pass over the rules, before journaling.
@@ -441,6 +444,7 @@ func (e *Engine) gather(ctx context.Context, req model.ActionRequest, ev *evalua
 			return "store_error: ownership proofs unavailable", err
 		}
 		sa.proofUntil = bestProof(proofs, a.ID, now, e.cfg.Durations.ProofAge())
+		sa.proofUntilStrict = bestProof(proofs, a.ID, now, e.cfg.Durations.L3ProofAge())
 		ev.scope = append(ev.scope, sa)
 	}
 
@@ -480,7 +484,14 @@ func (e *Engine) gather(ctx context.Context, req model.ActionRequest, ev *evalua
 			until := time.Time{}
 			for _, s := range ev.scope {
 				if s.asset.ID == a.ID {
-					until = s.proofUntil
+					// L3 and above require a fresher proof (A3): an
+					// intrusive action never relies on a proof older than
+					// the L3 window, even if the general one is longer.
+					if req.Level >= model.L3 {
+						until = s.proofUntilStrict
+					} else {
+						until = s.proofUntil
+					}
 				}
 			}
 			if until.IsZero() {

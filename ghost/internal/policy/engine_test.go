@@ -206,6 +206,28 @@ func TestRules(t *testing.T) {
 		{"unverified proof", func(f *fixture, r *model.ActionRequest) {
 			f.store.proofs = map[string][]model.OwnershipProof{"a-dom": {{AssetID: "a-dom", VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(time.Hour), Valid: false}}}
 		}, model.Deny, "ownership_proof_missing"},
+		{"L3 blocked by a stale proof the general window still accepts (A3)", func(f *fixture, r *model.ActionRequest) {
+			f.store.RecordNotification("m1", "r1", NotifySOC)
+			f.store.proofs = map[string][]model.OwnershipProof{
+				"a-dom": {{AssetID: "a-dom", VerifiedAt: t0.Add(-48 * time.Hour), ExpiresAt: t0.Add(time.Hour), Valid: true}},
+				"a-web": {{AssetID: "a-web", VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(100 * time.Hour), Valid: true}},
+			}
+			r.Technique, r.Level = "pentest", model.L3
+		}, model.Deny, "ownership_proof_missing"},
+		{"L2 still accepts that older proof (A3)", func(f *fixture, r *model.ActionRequest) {
+			f.store.proofs = map[string][]model.OwnershipProof{
+				"a-dom": {{AssetID: "a-dom", VerifiedAt: t0.Add(-48 * time.Hour), ExpiresAt: t0.Add(time.Hour), Valid: true}},
+				"a-web": {{AssetID: "a-web", VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(100 * time.Hour), Valid: true}},
+			}
+		}, model.Allow, "allow"},
+		{"L3 accepts a fresh proof (A3)", func(f *fixture, r *model.ActionRequest) {
+			f.store.RecordNotification("m1", "r1", NotifySOC)
+			f.store.proofs = map[string][]model.OwnershipProof{
+				"a-dom": {{AssetID: "a-dom", VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(100 * time.Hour), Valid: true}},
+				"a-web": {{AssetID: "a-web", VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(100 * time.Hour), Valid: true}},
+			}
+			r.Technique, r.Level = "pentest", model.L3
+		}, model.NeedsApproval, "approval_l3"},
 		{"no proof needed at L1", func(f *fixture, r *model.ActionRequest) {
 			f.store.proofs = map[string][]model.OwnershipProof{}
 			r.Technique, r.Level = "passive", model.L1
