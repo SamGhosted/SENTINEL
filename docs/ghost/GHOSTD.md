@@ -204,6 +204,8 @@ Détection (C2) : une sous-section `"detection"` désactive, ajuste ou complète
 
 Réponse (C3) : une sous-section `"response"` choisit, règle par règle, les réponses que GHOST prépare (`propose`) ou soumet lui-même (`auto`), toujours par le point de décision (niveau L5, approbations) ; voir [BLUE-REPONSE.md](BLUE-REPONSE.md). Commandes : `blue responses`, `blue respond -id ID -as NOM`, `blue halt -as NOM` (arrêt d'urgence immédiat), `blue resume -as ADMIN`.
 
+Investigation et vue d'ensemble (C4) : `blue investigate -alert ID -as NOM` (dossier d'une alerte, consultation journalisée avant) et `blue dashboard [-window MIN] [-json]` ; voir [BLUE-INVESTIGATION.md](BLUE-INVESTIGATION.md).
+
 `blue ingest` envoie le fichier par lots bornés (1 000 évènements, 1 Mio) ; une ligne qui n'est pas du JSON est tout de même envoyée, pour être refusée et comptée côté serveur ; une ligne de plus de 256 Kio arrête l'envoi (les lots précédents restent traités). Le format des évènements, les contrôles et les limites sont décrits dans [BLUE-SOCLE.md](BLUE-SOCLE.md).
 
 ## Secrets

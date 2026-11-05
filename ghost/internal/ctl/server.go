@@ -19,6 +19,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
@@ -103,7 +104,11 @@ type Server struct {
 	simulated *respond.SimulatedExecutor // set when the administrator chose it
 	// blueAdmins may lift the emergency stop of the responses.
 	blueAdmins map[string]bool
-	clock      policy.Clock
+	// assessments records the red module's executions, for the blue
+	// module's deconfliction (C4); investigator reads the blue state.
+	assessments  *investigate.Assessments
+	investigator *investigate.Investigator
+	clock        policy.Clock
 
 	// op serialises "verify" (exclusive) with every other operation (shared):
 	// the ledger is checkpointed and read while nothing is appended. "kill"
@@ -213,7 +218,8 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 
 	s := &Server{cfg: cfg, keys: keys, clock: clock, stopped: map[string]bool{}, engines: []EngineJSON{},
-		mods: mods, registry: registry, modState: modState, adapters: adapters, guard: guard, simulated: simulated, respSet: respSettings}
+		mods: mods, registry: registry, modState: modState, adapters: adapters, guard: guard, simulated: simulated, respSet: respSettings,
+		assessments: investigate.NewAssessments(0)}
 	guard.SetJournal(s.blueJournal)
 	capture := func(f app.EngineFactory) app.EngineFactory {
 		return func(c *egress.Controller) orchestrator.Engine {
@@ -616,6 +622,20 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueHalt(ctx, env.As, r)
 	case OpBlueResume:
 		return s.blueResume(ctx, env.As)
+	case OpBlueInvestigate:
+		var r BlueInvestigateRequest
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.blueInvestigate(ctx, env.As, r)
+	case OpBlueDashboard:
+		var r BlueDashboardRequest
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.blueDashboard(ctx, env.As, r)
 	case OpBlueAlerts:
 		var r BlueAlertsRequest
 		if len(env.Data) > 0 {
@@ -637,9 +657,13 @@ func (s *Server) submit(ctx context.Context, in RequestJSON) (any, error) {
 		out.Status = "error"
 		return out, err
 	}
+	started := s.clock.Now().UTC()
 	res, err := s.app.Submit(ctx, req)
 	if res.Decision.RequestID != "" {
 		out.Decision = decisionOf(res.Decision)
+	}
+	if err == nil && res.Status == orchestrator.StatusExecuted {
+		s.recordAssessment(ctx, req, started)
 	}
 	if err != nil {
 		// The refusal or failure is journaled by the core; the decision, when

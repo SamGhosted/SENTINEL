@@ -84,6 +84,18 @@ func TestBlueEndToEnd(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 
+	// Investigation and overview.
+	inv := e.must("", 2, "blue", "investigate", "-alert", res.Alerts[0].ID, "-as", "analyst")
+	if !strings.Contains(inv, `"evidence"`) || !strings.Contains(inv, res.Alerts[0].ID) {
+		t.Fatalf("investigate: %s", inv)
+	}
+	if dash := e.must("", 2, "blue", "dashboard", "-window", "120"); !strings.Contains(dash, "Organisation acme : 1 alerte(s)") || !strings.Contains(dash, "Source fw-1") {
+		t.Fatalf("dashboard: %s", dash)
+	}
+	if code, _, _ := e.cli("", 2, "blue", "investigate", "-alert", "x"); code != exitUsage {
+		t.Fatal("investigate without identity")
+	}
+
 	// Emergency stop of the responses, from the command line.
 	if out := e.must("", 2, "blue", "halt", "-as", "soc-lead", "-reason", "drill"); !strings.Contains(out, `"halted": true`) {
 		t.Fatalf("halt: %s", out)
