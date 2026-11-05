@@ -125,6 +125,76 @@ côté client et plan de retour arrière.
 
 ---
 
+## Palier D — renforcement du module blue team (niveau marché)
+
+*Objectif : faire du module blue un vrai centre de défense de niveau marché —
+fonctionnant sur n'importe quel réseau et équipement, avec surveillance
+permanente, détection intelligente, réponse de qualité, chasse aux menaces,
+investigation numérique et amélioration continue. Dépend du palier C fusionné
+(socle monitor/detect/respond/investigate). Toute action de défense reste dans
+le modèle d'autorisation de GHOST (D18/D20). Un sous-chantier = une branche =
+une pull request, relus par Opus avant fusion. Les intégrations externes réelles
+sont derrière des variables d'environnement documentées, avec un mode
+test/simulé ; aucun secret dans Git.*
+
+### D1. Persistance et mise à l'échelle de l'entrepôt d'évènements
+- **[CLOUD]** Stockage durable des évènements et de la corrélation (aujourd'hui
+  en mémoire), rétention configurable, requêtes efficaces sur l'historique,
+  bornes mémoire/disque. Prérequis au threat hunting (D4).
+- **[REVUE]** Intégrité, pas de perte, performance raisonnable, fail closed.
+
+### D2. Connecteurs de sources réels (derrière les interfaces de C1)
+- **[CLOUD]** Syslog, journaux Windows, agents de poste (EDR), journaux cloud
+  (AWS/Azure/GCP), flux réseau. Chaque connecteur derrière une variable
+  d'environnement, avec mode simulé pour les tests. Entrées traitées comme non
+  fiables.
+- **[REVUE]** Robustesse face à des entrées hostiles, pas d'injection, aucun
+  secret dans Git, bornage.
+
+### D3. Détection intelligente
+- **[CLOUD]** Cartographie **MITRE ATT&CK** des détections ; détection
+  **comportementale / par anomalie** ; intégration de **renseignement sur les
+  menaces** (indicateurs, listes). En plus des règles de C2, pas à leur place.
+- **[REVUE]** Faux positifs maîtrisés, pas de contournement, reproductibilité.
+
+### D4. Chasse aux menaces (threat hunting)
+- **[CLOUD]** Moteur de requêtes sur l'historique (D1), hypothèses et chasses
+  sauvegardées, résultats reproductibles reliés aux constats (§13).
+- **[REVUE]** Périmètre respecté, pas d'effet de bord, performances.
+
+### D5. Réponse avancée (playbooks + exécution réelle)
+- **[CLOUD]** **Playbooks** (enchaînements de réponses, type SOAR) et connecteurs
+  d'exécution réels (pare-feu, EDR, gestion des identités) pour que « isoler » ou
+  « couper un accès » agisse vraiment. **Chaque action** passe par le modèle
+  d'autorisation (mandat, point de décision, journalisation avant action,
+  coupe-circuit) ; niveaux proposés par GHOST, choisis par l'admin (D18) ;
+  traiter D20 (arrêt d'urgence).
+- **[REVUE]** Aucune action hors du cadre choisi, fail closed, traçabilité,
+  connecteurs en mode simulé pour les tests.
+
+### D6. Investigation numérique
+- **[CLOUD]** Chronologie des évènements, collecte d'artefacts, **chaîne de
+  preuve**, gestion de cas. Au-delà du tableau de bord de C4.
+- **[REVUE]** Intégrité des preuves, pas de donnée sensible exposée.
+
+### D7. Amélioration continue
+- **[CLOUD]** Ajustement des détections, **mesure de couverture** (relier à la
+  vérification de la détection §15.2 côté red), boucle de retour, rapports et
+  conformité.
+- **[REVUE]** Cohérence, pas de régression de détection.
+
+### D8. Exploitation (niveau marché)
+- **[CLOUD]** Intégrations d'alerte (courriel, messagerie, astreinte),
+  multi-client, haute disponibilité, performance, rétention/journaux
+  d'exploitation.
+- **[REVUE]** Pas de secret en clair, robustesse, dégradation maîtrisée.
+
+**Ordre conseillé :** D1 → D2 → D3 → D4 → D5 → D6 → D7 → D8 (D4 dépend de D1 ;
+D5 est le plus sensible, à relire seul). Gros palier : plusieurs semaines, à
+confier au collaborateur externe, revues Opus avant fusion.
+
+---
+
 ## Hors développement — prérequis externes (porteur de projet)
 - Clés matérielles **FIDO2** (débloque L4/L5 en usage réel).
 - **Validation juridique** du modèle de mandat (juriste), pays par pays.

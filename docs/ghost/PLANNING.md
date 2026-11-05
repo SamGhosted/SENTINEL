@@ -97,7 +97,8 @@ fonctionnement **en laboratoire**.
 | **J1** | Red team MVP durci (lab) — palier A | ~2–3 semaines |
 | **J2** | Red team complet — palier B | ~3–4 mois |
 | **J3** | Blue team complet — module C | ~5–7 mois |
-| **100 %** | Red + blue validés en lab (hors prérequis externes) | **~5–7 mois à ce rythme** |
+| **J4** | Blue team niveau marché — palier D (persistance, connecteurs réels, détection intelligente/ATT&CK, threat hunting, playbooks, forensics, amélioration continue, exploitation) ; voir TODO-DETAILLE.md | +2–4 mois après J3 |
+| **100 %** | Red + blue de niveau marché, validés en lab (hors prérequis externes) | **~7–11 mois à ce rythme** |
 
 > « 100 % fonctionnel » ici = les deux modules marchent et sont testés en
 > laboratoire. L'usage **réel en production** exige en plus les prérequis
