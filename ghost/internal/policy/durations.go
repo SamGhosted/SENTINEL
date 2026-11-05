@@ -92,3 +92,20 @@ func (d Durations) ProofAge() time.Duration {
 	}
 	return d.ProofTTL
 }
+
+// MaxL3ProofAge caps how old a proof of ownership may be to authorize an action
+// at L3 or above (controlled evaluation and beyond). Even when the
+// administrator accepts older proofs in general (ProofAge), an intrusive action
+// requires a proof verified within this window — re-checked at every decision
+// and again at token issuance (palier A3).
+const MaxL3ProofAge = 24 * time.Hour
+
+// L3ProofAge is the oldest proof accepted for an action at L3 or above: the
+// general ProofAge, further capped at MaxL3ProofAge (never longer, so a
+// shorter administrator setting still applies).
+func (d Durations) L3ProofAge() time.Duration {
+	if a := d.ProofAge(); a < MaxL3ProofAge {
+		return a
+	}
+	return MaxL3ProofAge
+}
