@@ -55,6 +55,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd blue dashboard [-window MIN] [-json]          overview per organization, sources, pressure
   ghostd blue responses [-status S] [-limit N]          planned responses and the exact request to approve
   ghostd blue respond -id ID -as NAME                   submit a response (again, once approved)
+  ghostd blue release -id ID -as NAME                   lift an applied response before its term (L5, journaled)
   ghostd blue halt -as NAME [-reason TEXT]              emergency stop of every response, at once
   ghostd blue resume -as ADMIN                          lift it (instance administrator, journaled first)
   ghostd demo     [-data DIR] [-key FILE | -ephemeral-key] [-anchors FILE]

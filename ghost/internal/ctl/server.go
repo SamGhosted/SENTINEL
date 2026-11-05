@@ -99,14 +99,15 @@ type Server struct {
 	engines []EngineJSON
 	// Module boundary (D21): enabled set, engine ownership, and the
 	// availability of each enabled module (nil error = available).
-	mods      modules.Set
-	registry  modules.Registry
-	modState  map[modules.Name]error
-	adapters  map[string]adapter         // findings adapters of the enabled modules
-	blue      *blue.Monitor              // monitoring base, set when the blue module runs
-	guard     *respond.Guard             // emergency stop of the responses
-	respSet   *respond.Settings          // validated response choices, nil when none
-	simulated *respond.SimulatedExecutor // set when the administrator chose it
+	mods        modules.Set
+	registry    modules.Registry
+	modState    map[modules.Name]error
+	adapters    map[string]adapter         // findings adapters of the enabled modules
+	blue        *blue.Monitor              // monitoring base, set when the blue module runs
+	guard       *respond.Guard             // emergency stop of the responses
+	respSet     *respond.Settings          // validated response choices, nil when none
+	simulated   *respond.SimulatedExecutor // set when the administrator chose it
+	apiExecutor bool                       // the enforcement APIs are configured (D5)
 	// blueAdmins may lift the emergency stop of the responses.
 	blueAdmins map[string]bool
 	// assessments records the red module's executions, for the blue
@@ -193,9 +194,35 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	if respSettings != nil && respSettings.Executor == respond.ExecutorSimulated {
 		simulated = respond.NewSimulatedExecutor(clock)
 	}
-	blueMod := blue.Module{Response: blue.ResponseWiring{Guard: guard, Settings: respSettings, Executor: func(*egress.Controller) respond.Executor {
+	// The enforcement APIs (palier D5): their tokens come from the
+	// environment; a missing token or CA file refuses the start.
+	var apiCfg *respond.APIConfig
+	if respSettings != nil && respSettings.Executor == respond.ExecutorAPI {
+		getenv := cfg.Getenv
+		if getenv == nil {
+			getenv = os.Getenv
+		}
+		c := respond.APIConfig{Settings: *respSettings, Tokens: map[respond.Action]string{}, Clock: clock}
+		for a := range respSettings.Endpoints {
+			c.Tokens[a] = getenv(respond.TokenEnv(a))
+		}
+		check := c
+		check.Egress = respond.EgressOpener(nil)
+		if _, err := respond.NewAPIExecutor(check); err != nil {
+			return nil, fmt.Errorf("ctl: blue response executor: %w", err)
+		}
+		apiCfg = &c
+	}
+	blueMod := blue.Module{Response: blue.ResponseWiring{Guard: guard, Settings: respSettings, Executor: func(ec *egress.Controller) respond.Executor {
 		if simulated != nil {
 			return simulated // records orders, reaches no system
+		}
+		if apiCfg != nil && ec != nil {
+			c := *apiCfg
+			c.Egress = respond.EgressOpener(ec) // every call through the token's egress
+			if x, err := respond.NewAPIExecutor(c); err == nil {
+				return x
+			}
 		}
 		return respond.NoExecutor{}
 	}}}
@@ -228,7 +255,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 
 	s := &Server{cfg: cfg, keys: keys, clock: clock, stopped: map[string]bool{}, engines: []EngineJSON{},
-		mods: mods, registry: registry, modState: modState, adapters: adapters, guard: guard, simulated: simulated, respSet: respSettings,
+		mods: mods, registry: registry, modState: modState, adapters: adapters, guard: guard, simulated: simulated, respSet: respSettings, apiExecutor: apiCfg != nil,
 		assessments: investigate.NewAssessments(0)}
 	guard.SetJournal(s.blueJournal)
 	capture := func(f app.EngineFactory) app.EngineFactory {
@@ -663,6 +690,12 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueCoverage(ctx, env.As)
 	case OpBlueIntelReload:
 		return s.blueIntelReload(ctx, env.As)
+	case OpBlueRelease:
+		var r BlueResponseID
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.blueRelease(ctx, env.As, r)
 	case OpBlueQuery:
 		var q BlueQueryRequest
 		if err := decode(env.Data, &q); err != nil {

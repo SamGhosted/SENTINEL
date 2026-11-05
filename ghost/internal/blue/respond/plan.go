@@ -3,6 +3,7 @@ package respond
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/netip"
 	"strconv"
@@ -61,10 +62,44 @@ func plan(s Settings, p Play, prop Proposal, a detect.Alert, now time.Time) (mod
 			ParamAlert:               a.ID,
 			ParamRule:                a.Rule,
 			prop.Param:               subject,
+			// The token covers the enforcement API's port only.
+			"ports":     strconv.Itoa(s.port(p.Action)),
+			"protocols": "tcp",
 		},
 		Justification: fmt.Sprintf("blue alert %s: rule %s, severity %s", a.ID, a.Rule, a.Severity),
 		CreatedAt:     now.UTC().Truncate(time.Second),
 	}, planned
+}
+
+// releaseRequest builds the request lifting an applied response: same
+// mandate, target and subject, L5, asked by who.
+func releaseRequest(s Settings, o Response, id, who string, now time.Time) (model.ActionRequest, error) {
+	p, ok := proposal(o.Action)
+	if !ok {
+		return model.ActionRequest{}, ErrUnknownResponse
+	}
+	subject := o.Request.Params[p.Param]
+	if len(o.Request.Targets) != 1 || subject == "" {
+		return model.ActionRequest{}, errors.New("respond: the applied response has no single target or subject")
+	}
+	return model.ActionRequest{
+		ID: id, MandateID: o.Request.MandateID, Engine: EngineName, Technique: ReleaseTechnique,
+		RequestedBy: who, Targets: []string{o.Request.Targets[0]}, Level: model.L5,
+		Params: map[string]string{
+			"campaign":               Campaign,
+			policy.ParamRollbackPlan: "the response can be applied again by a new alert or by hand",
+			ParamReleases:            o.ID,
+			ParamReleasedAction:      string(o.Action),
+			ParamRef:                 o.Ref,
+			ParamRule:                o.Rule,
+			ParamAlert:               o.Alert,
+			p.Param:                  subject,
+			"ports":                  strconv.Itoa(s.port(o.Action)),
+			"protocols":              "tcp",
+		},
+		Justification: fmt.Sprintf("release of response %s (%s) before its term", o.ID, o.Action),
+		CreatedAt:     now.UTC().Truncate(time.Second),
+	}, nil
 }
 
 // checkSubject validates and normalizes the entity value for an action. The

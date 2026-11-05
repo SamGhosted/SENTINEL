@@ -30,7 +30,7 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|coverage|intel|investigate|dashboard|responses|respond|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
@@ -90,7 +90,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		}
 		fmt.Fprint(stdout, d.Text())
 		return exitOK
-	case "responses", "respond", "halt", "resume":
+	case "responses", "respond", "release", "halt", "resume":
 		return cmdBlueResponse(ctx, args[0], args[1:], stdout, stderr)
 	case "alerts":
 		fs := newFlags("blue alerts", stderr)
@@ -121,7 +121,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|coverage|intel|investigate|dashboard|responses|respond|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 }
@@ -245,6 +245,13 @@ func cmdBlueResponse(ctx context.Context, sub string, args []string, stdout, std
 			return exitUsage
 		}
 		op, payload = ctl.OpBlueRespond, ctl.BlueResponseID{ID: *id}
+	case "release":
+		id := fs.String("id", "", "applied response `id` to lift before its term")
+		if fs.Parse(args) != nil || fs.NArg() != 0 || *id == "" || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op, payload = ctl.OpBlueRelease, ctl.BlueResponseID{ID: *id}
 	case "halt":
 		reason := fs.String("reason", "", "why (journaled)")
 		if fs.Parse(args) != nil || fs.NArg() != 0 || *as == "" {

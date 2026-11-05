@@ -155,7 +155,7 @@ func TestBlueUsage(t *testing.T) {
 		{"blue", "respond", "-as", "x"}, {"blue", "respond", "-id", "r"}, {"blue", "halt"}, {"blue", "resume"}, {"blue", "responses", "extra"},
 		{"blue", "hunt"}, {"blue", "hunt", "what"}, {"blue", "hunt", "save", "-in", "x"}, {"blue", "hunt", "run", "-id", "x"},
 		{"blue", "hunt", "run", "-id", "x", "-as", "a", "-from", "yesterday"}, {"blue", "intel"}, {"blue", "intel", "reload"},
-		{"blue", "coverage", "extra"},
+		{"blue", "coverage", "extra"}, {"blue", "release", "-as", "x"}, {"blue", "release", "-id", "r"},
 	} {
 		if code, _, _ := e.cli("", 2, args...); code != exitUsage {
 			t.Fatalf("%v: exit %d", args, code)

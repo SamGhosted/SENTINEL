@@ -85,9 +85,8 @@ Ce que l'administrateur déclare (`world.json`) :
 - La **campagne** `blue-response` est enregistrée comme notifiée : l'équipe du client sait que GHOST peut lancer des réponses défensives (déconfliction, §12.1).
 - **Exécuteur** :
   - sans exécuteur (par défaut), toute exécution est refusée ;
-  - `simulated` enregistre les ordres sans rien changer (laboratoire).
-  
-  Les exécuteurs réels (agent de poste, pare-feu, service d'identité) viendront derrière l'interface `Executor`. Ils devront faire passer tout leur trafic par le contrôleur de sortie reçu à leur construction.
+  - `simulated` enregistre les ordres sans rien changer (laboratoire) ;
+  - `api` (palier D5) applique les réponses par l'API d'application du client, à travers le contrôleur de sortie : voir [BLUE-REPONSE-AVANCEE.md](BLUE-REPONSE-AVANCEE.md).
 - **Validation au démarrage** : une règle inconnue (ou désactivée), un mode non proposé par GHOST, un point de filtrage manquant, une durée hors bornes, un sujet protégé invalide ou un exécuteur inconnu arrêtent le démarrage. Les réglages sont validés **avant** la construction du moteur, qui reçoit les mêmes choix que le répondeur.
 
 ## 4. Arrêt d'urgence et question D20
@@ -138,8 +137,7 @@ Statuts d'une réponse : `proposed`, `awaiting_approval`, `denied`, `executed`, 
 
 ## 7. Limites
 
-- Aucun exécuteur réel : seulement l'interface, le refus par défaut et la simulation.
-- Pas de levée anticipée par une commande dédiée : la levée est automatique à l'échéance (le plan de retour arrière le dit). Une réponse de levée passerait elle aussi par le point de décision (à faire avec les exécuteurs réels).
+- Depuis D5 : exécuteur réel (`api`), levée anticipée (`blue release`, L5) et playbooks enchaînés : voir [BLUE-REPONSE-AVANCEE.md](BLUE-REPONSE-AVANCEE.md).
 - L'état des réponses est en mémoire (10 000 au plus, les terminées oubliées d'abord) ; chaque étape est au registre.
 - Une réponse ne s'applique qu'aux alertes dont l'entité correspond : `address-block` aux alertes sur une adresse source, `session-revoke` et `account-disable` aux alertes sur un compte, `host-isolate` aux alertes sur une machine. Les autres sont comptées (`inapplicable`).
 

@@ -23,10 +23,14 @@ type TechniqueRegistry interface {
 // Register declares every response type to the decision point, at its
 // proposed level. None is safe for fragile assets: the decision point
 // refuses a response on one.
+//
+// The token of a response covers the enforcement point's API port (the
+// "ports" parameter the planner sets, 443 by default).
 func Register(r TechniqueRegistry) {
 	for _, p := range Catalog() {
-		r.PutTechnique(EngineName, string(p.Action), policy.TechniqueInfo{MinLevel: p.Level})
+		r.PutTechnique(EngineName, string(p.Action), policy.TechniqueInfo{MinLevel: p.Level, DefaultPorts: []int{DefaultAPIPort}})
 	}
+	r.PutTechnique(EngineName, ReleaseTechnique, policy.TechniqueInfo{MinLevel: model.L5, DefaultPorts: []int{DefaultAPIPort}})
 }
 
 // Engine is the orchestrator engine that applies authorized responses. It
@@ -63,6 +67,7 @@ func (*Engine) Describe() orchestrator.Description {
 	for _, p := range Catalog() {
 		d.Techniques = append(d.Techniques, orchestrator.Technique{Name: string(p.Action), MinLevel: p.Level, Impact: p.Impact})
 	}
+	d.Techniques = append(d.Techniques, orchestrator.Technique{Name: ReleaseTechnique, MinLevel: model.L5, Impact: ReleaseImpact})
 	return d
 }
 
@@ -76,6 +81,9 @@ var refRE = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
 
 // Execute applies one authorized response.
 func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
+	if req.Technique == ReleaseTechnique {
+		return e.release(ctx, tok, req)
+	}
 	stop, halted := e.guard.watch()
 	if halted {
 		return orchestrator.Result{}, ErrHalted
@@ -87,6 +95,7 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	if err := e.allowed(req, o); err != nil {
 		return orchestrator.Result{}, err
 	}
+	o.Token = tok
 	// The emergency stop cancels the order in progress, like the kill
 	// switch of the core (D20): the executor must honour ctx.
 	ctx, cancel := context.WithCancel(ctx)
@@ -120,6 +129,76 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 		Summary:  fmt.Sprintf("%s applied on the target for %d s (reference %s)", o.Action, int(o.Duration/time.Second), ref),
 		Evidence: evidence,
 	}, nil
+}
+
+// release lifts a response applied earlier. The emergency stop does not
+// refuse it: a release only undoes what GHOST applied (D20, palier D5); the
+// kill switch of the core still does, at the decision point. The release
+// is held to the declared enforcement point, like the response.
+func (e *Engine) release(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
+	o, err := releaseOrderOf(tok, req)
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	p, _ := proposal(o.Action)
+	switch {
+	case e.settings == nil:
+		return orchestrator.Result{}, fmt.Errorf("%w: no response playbook configured", ErrNotAllowed)
+	case !p.OnHost && o.Target != e.settings.Enforcement[o.Action]:
+		return orchestrator.Result{}, fmt.Errorf("%w: target is not the declared enforcement point", ErrNotAllowed)
+	case req.Params["campaign"] != Campaign:
+		return orchestrator.Result{}, fmt.Errorf("%w: not in the response campaign", ErrNotAllowed)
+	}
+	o.Token = tok
+	if err := e.exec.Release(ctx, o); err != nil {
+		return orchestrator.Result{}, fmt.Errorf("respond: release of %s not applied: %w", o.Action, err)
+	}
+	evidence, _ := json.Marshal(struct {
+		Order Order `json:"order"`
+	}{o})
+	return orchestrator.Result{
+		Summary:  fmt.Sprintf("%s lifted on the target (reference %s)", o.Action, o.Release),
+		Evidence: evidence,
+	}, nil
+}
+
+var responseIDRE = regexp.MustCompile(`^resp-[0-9a-f]{24}$`)
+
+// releaseOrderOf checks a release request.
+func releaseOrderOf(tok model.ExecutionToken, req model.ActionRequest) (Order, error) {
+	fail := func(why string) (Order, error) { return Order{}, errors.New("respond: release refused: " + why) }
+	if req.Engine != EngineName || req.Technique != ReleaseTechnique {
+		return fail("not a release request")
+	}
+	if tok.RequestID != req.ID || tok.RequestDigest != req.Digest() {
+		return fail("token does not match the request")
+	}
+	if req.Level != model.L5 {
+		return fail("a release is L5")
+	}
+	p, ok := proposal(Action(req.Params[ParamReleasedAction]))
+	if !ok {
+		return fail("unknown released action")
+	}
+	if len(req.Targets) != 1 {
+		return fail("a release has exactly one target")
+	}
+	target, err := policy.NormalizeTarget(req.Targets[0])
+	if err != nil || strings.Contains(target, "/") {
+		return fail("target is not one asset identifier")
+	}
+	subject, ok := checkSubject(p, req.Params[p.Param])
+	if !ok {
+		return fail("missing or invalid " + p.Param)
+	}
+	if p.OnHost && subject != target {
+		return fail("the host must be the target")
+	}
+	ref := req.Params[ParamRef]
+	if !refRE.MatchString(ref) || !responseIDRE.MatchString(req.Params[ParamReleases]) {
+		return fail("invalid reference of the released response")
+	}
+	return Order{RequestID: req.ID, Action: p.Action, Target: target, Subject: subject, Release: ref}, nil
 }
 
 // allowed checks the order against the administrator's choices.

@@ -169,7 +169,10 @@ func TestCatalog(t *testing.T) {
 			t.Fatalf("%s: %+v %v", p.Action, info, err)
 		}
 	}
-	if d := NewEngine(nil, nil, nil).Describe(); d.Name != EngineName || len(d.Techniques) != len(Catalog()) {
+	if info, err := s.Technique(ctx, EngineName, ReleaseTechnique); err != nil || info.MinLevel != model.L5 || info.FragileSafe || len(info.DefaultPorts) != 1 {
+		t.Fatalf("release: %+v %v", info, err)
+	}
+	if d := NewEngine(nil, nil, nil).Describe(); d.Name != EngineName || len(d.Techniques) != len(Catalog())+1 {
 		t.Fatalf("%+v", d)
 	}
 }
