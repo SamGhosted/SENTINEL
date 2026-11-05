@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
@@ -26,10 +27,47 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|responses|respond|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|investigate|dashboard|responses|respond|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
+	case "investigate":
+		fs := newFlags("blue investigate", stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "who investigates (journaled before anything is shown)")
+		alert := fs.String("alert", "", "alert `id` (ghostd blue alerts)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *alert == "" || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueInvestigate, *as, ctl.BlueInvestigateRequest{Alert: *alert}, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
+	case "dashboard":
+		fs := newFlags("blue dashboard", stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "who asks (journaled if refused)")
+		window := fs.Int("window", 60, "period in minutes (1 to 1440)")
+		asJSON := fs.Bool("json", false, "print JSON instead of text")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueDashboard, *as, ctl.BlueDashboardRequest{WindowMinutes: *window}, stdout, stderr)
+		if code != exitOK {
+			return code
+		}
+		if *asJSON {
+			printJSON(stdout, data)
+			return exitOK
+		}
+		var d investigate.Dashboard
+		if err := json.Unmarshal(data, &d); err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprint(stdout, d.Text())
+		return exitOK
 	case "responses", "respond", "halt", "resume":
 		return cmdBlueResponse(ctx, args[0], args[1:], stdout, stderr)
 	case "alerts":
@@ -61,7 +99,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|responses|respond|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|investigate|dashboard|responses|respond|halt|resume ...")
 		return exitUsage
 	}
 }

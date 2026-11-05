@@ -264,6 +264,37 @@ func (c *Correlator) Count(k Key, now time.Time, window time.Duration, match fun
 	return n
 }
 
+// Find returns the events of org with the given numbers that are still
+// within the window before now, in Seq order. It scans the index: it is
+// meant for an operator's investigation, not for the event path. Events
+// already out of the window are simply absent.
+func (c *Correlator) Find(org string, seqs []uint64, now time.Time) []Event {
+	want := make(map[uint64]bool, len(seqs))
+	for _, s := range seqs {
+		want[s] = true
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cutoff := now.Add(-c.cfg.Window)
+	found := map[uint64]*Event{}
+	for k, el := range c.entries {
+		if k.Org != org {
+			continue
+		}
+		for _, e := range el.Value.(*entity).events {
+			if want[e.Seq] && e.Received.After(cutoff) && !e.Received.After(now) {
+				found[e.Seq] = e
+			}
+		}
+	}
+	out := make([]*Event, 0, len(found))
+	for _, e := range found {
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
+	return copies(out)
+}
+
 // Related returns the events within the window before now that share at
 // least one entity with ev, other than ev itself, in Seq order.
 func (c *Correlator) Related(ev Event, now time.Time) []Event {

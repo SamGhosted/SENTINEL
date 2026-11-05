@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
@@ -140,6 +141,10 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		return fmt.Errorf("ctl: blue module: start not journaled: %w", err)
 	}
 	s.blue = mon
+	s.investigator = &investigate.Investigator{
+		Correlator: mon.Correlator, Alerts: mon.Alerts, Responder: mon.Responder, Assessments: s.assessments,
+		Collector: mon.Collector, Detector: mon.Detector, Guard: s.guard,
+	}
 	return nil
 }
 

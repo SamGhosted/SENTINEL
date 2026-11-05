@@ -44,6 +44,8 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd blue status [-as NAME]                        monitoring counters (blue module)
   ghostd blue ingest -source ID -in EVENTS.jsonl|- -as NAME   push events of a declared source
   ghostd blue alerts [-min SEVERITY] [-limit N] [-as NAME]      recent alerts, newest first
+  ghostd blue investigate -alert ID -as NAME            case of an alert: evidence, related events, responses
+  ghostd blue dashboard [-window MIN] [-json]          overview per organization, sources, pressure
   ghostd blue responses [-status S] [-limit N]          planned responses and the exact request to approve
   ghostd blue respond -id ID -as NAME                   submit a response (again, once approved)
   ghostd blue halt -as NAME [-reason TEXT]              emergency stop of every response, at once
