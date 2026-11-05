@@ -133,14 +133,17 @@ jobs:
       - uses: ./.github/actions/ghost-setup-go
 
       - name: Short fuzzing pass
+        id: fuzz
         env:
           FUZZTIME: ${{ inputs.fuzztime || '20s' }}
           FUZZ_LOG_DIR: ${{ runner.temp }}/fuzz-logs
           SHARD: ${{ matrix.shard }}
         run: .github/scripts/ghost-fuzz.sh run "$SHARD" 4 "$FUZZTIME"
 
+      # Also kept when a target needed its retry, to diagnose intermittent
+      # failures of the fuzzing engine.
       - name: Collect failing inputs and logs
-        if: failure()
+        if: failure() || steps.fuzz.outputs.retried == 'true'
         env:
           OUT: ${{ runner.temp }}/fuzz-failures
           FUZZ_LOG_DIR: ${{ runner.temp }}/fuzz-logs
@@ -153,7 +156,7 @@ jobs:
               done
           if [ -d "$FUZZ_LOG_DIR" ]; then cp -r "$FUZZ_LOG_DIR" "$OUT/logs"; fi
       - name: Upload failing inputs and logs
-        if: failure()
+        if: failure() || steps.fuzz.outputs.retried == 'true'
         # actions/upload-artifact v7.0.2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
