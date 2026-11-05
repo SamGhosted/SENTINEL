@@ -1,0 +1,145 @@
+package ctl
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
+)
+
+// Operations of the blue module.
+const (
+	OpBlueIngest = "blue.ingest"
+	OpBlueStatus = "blue.status"
+)
+
+// JournalBlueStarted is the ledger entry written when monitoring starts.
+const JournalBlueStarted = "blue.monitor.started"
+
+// BlueIngestRequest is one batch pushed by a forwarder: each record is a JSON
+// object in the GHOST normalized event format (docs/ghost/BLUE-SOCLE.md).
+// Records are untrusted and validated one by one.
+type BlueIngestRequest struct {
+	Source  string            `json:"source"`
+	Records []json.RawMessage `json:"records"`
+}
+
+// BlueStatus is the answer of "blue.status".
+type BlueStatus struct {
+	Sources                  []monitor.SourceStats   `json:"sources"`
+	Correlation              monitor.CorrelatorStats `json:"correlation"`
+	CorrelationWindowSeconds int64                   `json:"correlation_window_seconds"`
+}
+
+// anyEngaged reads every kill switch store; a read error or any engaged
+// store stops (the same rule as the rest of the core).
+type anyEngaged []policy.KillSwitch
+
+func (ks anyEngaged) Engaged(ctx context.Context, orgID string) (bool, error) {
+	for _, k := range ks {
+		if on, err := k.Engaged(ctx, orgID); err != nil || on {
+			return on, err
+		}
+	}
+	return false, nil
+}
+
+// startBlue builds the monitoring base when the blue module is enabled and
+// available. It shares the foundations of the instance: the mandate book,
+// the asset store, the kill switches and the ledger. Its start is journaled;
+// if the ledger cannot record it, the server does not start (fail closed).
+func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) error {
+	if !s.mods.Has(modules.Blue) {
+		if world.Blue != nil {
+			warn("world.json declares a blue section but the blue module is not enabled: it is ignored")
+		}
+		return nil
+	}
+	if s.modState[modules.Blue] != nil {
+		return nil
+	}
+	cfg := world.Blue
+	if cfg == nil {
+		cfg = &WorldBlue{}
+	}
+	minutes := func(n int) time.Duration { return time.Duration(n) * time.Minute }
+	mon, err := blue.Module{}.NewMonitor(blue.MonitorConfig{
+		Collector: monitor.Config{
+			Clock:    s.clock,
+			Limits:   monitor.Limits{MaxAge: minutes(cfg.MaxEventAgeMinutes)},
+			Mandates: s.app.Mandates,
+			Assets:   s.app.Stores,
+			Kill:     anyEngaged{s.app.ApprovalData, s.app.Stores},
+			Journal:  s.blueJournal,
+			Sources:  cfg.specs(),
+		},
+		Correlation: monitor.CorrelatorConfig{Window: minutes(cfg.CorrelationWindowMinutes)},
+	})
+	if err != nil {
+		return fmt.Errorf("ctl: blue module: %w", err)
+	}
+	sources := mon.Collector.Sources()
+	if len(sources) == 0 {
+		warn("module blue is enabled but declares no monitoring source: nothing can be ingested")
+	}
+	data := map[string]string{
+		"sources":                    strings.Join(sources, ","),
+		"correlation_window_seconds": strconv.FormatInt(int64(mon.Correlator.Window()/time.Second), 10),
+	}
+	if err := s.journal(ctx, JournalBlueStarted, "", "", actor, data); err != nil {
+		return fmt.Errorf("ctl: blue module: start not journaled: %w", err)
+	}
+	s.blue = mon
+	return nil
+}
+
+func (s *Server) blueJournal(ctx context.Context, kind, mandateID, who string, data map[string]string) error {
+	return s.journal(ctx, kind, mandateID, "", who, data)
+}
+
+// requireBlue is the access control of every blue operation: the refusal of
+// a disabled or unavailable module is journaled (RequireModule).
+func (s *Server) requireBlue(ctx context.Context, who string) (*blue.Monitor, error) {
+	if err := s.RequireModule(ctx, modules.Blue, "", "", who); err != nil {
+		return nil, err
+	}
+	if s.blue == nil {
+		return nil, errors.New("blue module: monitoring is not running")
+	}
+	return s.blue, nil
+}
+
+func (s *Server) blueIngest(ctx context.Context, who string, r BlueIngestRequest) (any, error) {
+	mon, err := s.requireBlue(ctx, who)
+	if err != nil {
+		return nil, err
+	}
+	if who == "" {
+		return nil, errors.New("blue.ingest needs the identity of the forwarder (-as)")
+	}
+	records := make([][]byte, len(r.Records))
+	for i, rec := range r.Records {
+		records[i] = rec
+	}
+	return mon.Collector.Ingest(ctx, r.Source, who, records)
+}
+
+func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
+	mon, err := s.requireBlue(ctx, who)
+	if err != nil {
+		return nil, err
+	}
+	return BlueStatus{
+		Sources:                  mon.Collector.Stats(),
+		Correlation:              mon.Correlator.Stats(),
+		CorrelationWindowSeconds: int64(mon.Correlator.Window() / time.Second),
+	}, nil
+}

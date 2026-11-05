@@ -126,6 +126,12 @@ func isHostname(normalized string) bool {
 // covers reports whether exclusion x (normalized) covers target t
 // (normalized): same identifier, a sub-domain of an excluded domain, or an
 // address range overlapping an excluded range.
+// Covers reports whether the normalized exclusion x covers the normalized
+// target t, with the rules of the decision point: the same identifier, an
+// overlapping range, or a sub-domain of a name. Exported so that the blue
+// module applies exactly the same exclusions (docs/ghost/BLUE-SOCLE.md §4).
+func Covers(x, t string) bool { return covers(x, t) }
+
 func covers(x, t string) bool {
 	if x == t {
 		return true

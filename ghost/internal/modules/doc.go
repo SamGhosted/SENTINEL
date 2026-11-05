@@ -6,9 +6,10 @@
 //     logging. Lives in internal/app, policy, audit, approval, egress, ...
 //   - Module red (internal/modules/red): the authorized assessment engines
 //     (passive, cbom, discovery) and their registration. Enabled by default.
-//   - Module blue (internal/modules/blue): continuous defense (D18). Not
-//     implemented: only the contract exists, and enabling it is refused
-//     cleanly with ErrNotAvailable.
+//   - Module blue (internal/modules/blue): continuous defense (D18). This
+//     version provides the monitoring base (collection and correlation,
+//     internal/blue/monitor); it owns no assessment engine. A module with no
+//     implementation would answer ErrNotAvailable.
 //
 // An instance declares its enabled modules (world.json "modules"). A request
 // that belongs to a module that is not enabled, or not available, is refused

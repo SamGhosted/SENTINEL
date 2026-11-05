@@ -41,6 +41,8 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd kill     -scope mandate|organisation|instance [-id ID] -as NAME
   ghostd checkpoint [-anchors FILE]
   ghostd verify                                        checks the ledger like ghost-verify
+  ghostd blue status [-as NAME]                        monitoring counters (blue module)
+  ghostd blue ingest -source ID -in EVENTS.jsonl|- -as NAME   push events of a declared source
   ghostd demo     [-data DIR] [-key FILE | -ephemeral-key] [-anchors FILE]
 
 Every command takes -data DIR (default $GHOST_DATA_DIR or .ghost-dev) and,
@@ -49,7 +51,7 @@ except sign, demo and serve's own use, -sock FILE (default DIR/ghostd.sock).
 
 var subcommands = map[string]bool{
 	"serve": true, "mandate": true, "engines": true, "modules": true, "submit": true, "approval": true, "findings": true,
-	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true,
+	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -81,6 +83,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdKill(ctx, rest, stdout, stderr)
 	case "checkpoint":
 		return cmdCheckpoint(ctx, rest, stdout, stderr)
+	case "blue":
+		return cmdBlue(ctx, rest, stdin, stdout, stderr)
 	default: // verify
 		return cmdVerify(ctx, rest, stdout, stderr)
 	}

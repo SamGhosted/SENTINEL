@@ -142,41 +142,45 @@ func TestModulesRedDisabledRefusesAndJournals(t *testing.T) {
 	}
 }
 
-// Blue enabled without red: starts, reports blue unavailable, refuses cleanly.
-func TestModulesBlueEnabledIsNotAvailable(t *testing.T) {
+// Blue enabled without red: blue is available (monitoring base, C1), owns no
+// engine, and red requests are refused and journaled.
+func TestModulesBlueAlone(t *testing.T) {
 	r := rigWithModules(t, []string{"blue"})
 	s := r.start()
 	defer r.stop(s)
 	st := moduleStates(t, r, s)
-	if !st["blue"].Enabled || st["blue"].Available || !strings.Contains(st["blue"].Detail, "not available in this version") {
-		t.Fatalf("blue: %+v", st["blue"])
+	if !st["blue"].Enabled || !st["blue"].Available || st["red"].Enabled {
+		t.Fatalf("states: %+v", st)
 	}
 	if len(engineNames(t, r, s)) != 0 {
 		t.Fatal("engines without red")
 	}
-	err := s.RequireModule(context.Background(), modules.Blue, "m-1", "req-x", "alice")
-	if !errors.Is(err, modules.ErrNotAvailable) {
-		t.Fatalf("got %v", err)
+	if err := s.RequireModule(context.Background(), modules.Blue, "m-1", "req-x", "alice"); err != nil {
+		t.Fatalf("blue: %v", err)
+	}
+	err := s.RequireModule(context.Background(), modules.Red, "m-1", "req-x", "alice")
+	if !errors.Is(err, modules.ErrDisabled) {
+		t.Fatalf("red: %v", err)
 	}
 	if !r.ledgerHas(s, "module.refused") {
-		t.Fatal("blue refusal not journaled")
+		t.Fatal("red refusal not journaled")
 	}
 	warned := false
 	for _, w := range r.warns {
-		warned = warned || strings.Contains(w, "module blue")
+		warned = warned || strings.Contains(w, "declares no monitoring source")
 	}
 	if !warned {
-		t.Fatal("no start-up warning for blue")
+		t.Fatal("no start-up warning for a blue module without source")
 	}
 }
 
-// Both enabled: red works, blue refuses cleanly.
+// Both enabled: both available, red works.
 func TestModulesBothEnabled(t *testing.T) {
 	r := rigWithModules(t, []string{"red", "blue"})
 	s := r.startWithM1()
 	defer r.stop(s)
 	st := moduleStates(t, r, s)
-	if !st["red"].Available || st["blue"].Available {
+	if !st["red"].Available || !st["blue"].Available {
 		t.Fatalf("states: %+v", st)
 	}
 	if len(engineNames(t, r, s)) != 3 {
@@ -185,11 +189,10 @@ func TestModulesBothEnabled(t *testing.T) {
 	if !r.ran(s, "alice", r.l1Request()) {
 		t.Fatal("red request must run")
 	}
-	if err := s.RequireModule(context.Background(), modules.Blue, "", "", "alice"); !errors.Is(err, modules.ErrNotAvailable) {
-		t.Fatalf("blue: %v", err)
-	}
-	if err := s.RequireModule(context.Background(), modules.Red, "", "", "alice"); err != nil {
-		t.Fatalf("red: %v", err)
+	for _, m := range []modules.Name{modules.Red, modules.Blue} {
+		if err := s.RequireModule(context.Background(), m, "", "", "alice"); err != nil {
+			t.Fatalf("%s: %v", m, err)
+		}
 	}
 }
 

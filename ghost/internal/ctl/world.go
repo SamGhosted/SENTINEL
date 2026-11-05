@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/mandate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
@@ -68,6 +69,58 @@ type World struct {
 	ApprovalL3Minutes int `json:"approval_l3_minutes"` // at most 1440 (24 h)
 	ApprovalL4Minutes int `json:"approval_l4_minutes"` // at most 1440 (24 h)
 	ApprovalL5Minutes int `json:"approval_l5_minutes"` // at most 240 (4 h)
+	// Blue configures the monitoring of the blue module (D18). It is read
+	// only when the module is enabled; otherwise the server warns that it is
+	// ignored. It is checked at load either way.
+	Blue *WorldBlue `json:"blue,omitempty"`
+}
+
+// WorldBlue declares the monitoring sources and bounds. Zero values keep the
+// defaults; values above the ceilings are refused at load.
+type WorldBlue struct {
+	Sources                  []WorldBlueSource `json:"sources"`
+	CorrelationWindowMinutes int               `json:"correlation_window_minutes"` // default 15, at most 1440
+	MaxEventAgeMinutes       int               `json:"max_event_age_minutes"`      // default 1440, at most 10080
+}
+
+// WorldBlueSource declares one source: the organization and mandate it
+// reports for, and its budget (records per second, burst).
+type WorldBlueSource struct {
+	ID            string `json:"id"`
+	Org           string `json:"org"`
+	Mandate       string `json:"mandate"`
+	RatePerSecond int    `json:"rate_per_second,omitempty"`
+	Burst         int    `json:"burst,omitempty"`
+}
+
+// specs converts the declared sources.
+func (b *WorldBlue) specs() []monitor.SourceSpec {
+	out := make([]monitor.SourceSpec, 0, len(b.Sources))
+	for _, s := range b.Sources {
+		out = append(out, monitor.SourceSpec{ID: s.ID, Org: s.Org, MandateID: s.Mandate, RatePerSecond: s.RatePerSecond, Burst: s.Burst})
+	}
+	return out
+}
+
+// check validates the blue section.
+func (b *WorldBlue) check() error {
+	if b.CorrelationWindowMinutes < 0 || b.CorrelationWindowMinutes > int(monitor.MaxWindow/time.Minute) {
+		return fmt.Errorf("world: blue: correlation_window_minutes must be between 1 and %d (0 keeps the default)", int(monitor.MaxWindow/time.Minute))
+	}
+	if b.MaxEventAgeMinutes < 0 || b.MaxEventAgeMinutes > int(monitor.MaxAgeCeiling/time.Minute) {
+		return fmt.Errorf("world: blue: max_event_age_minutes must be between 1 and %d (0 keeps the default)", int(monitor.MaxAgeCeiling/time.Minute))
+	}
+	seen := map[string]bool{}
+	for _, s := range b.specs() {
+		if err := monitor.CheckSourceSpec(s); err != nil {
+			return fmt.Errorf("world: blue: %w", err)
+		}
+		if seen[s.ID] {
+			return fmt.Errorf("world: blue: source %q declared twice", s.ID)
+		}
+		seen[s.ID] = true
+	}
+	return nil
 }
 
 type WorldAsset struct {
@@ -235,6 +288,11 @@ func validSubject(s string) bool {
 func (w World) check() error {
 	if _, err := modules.Parse(w.Modules); err != nil {
 		return fmt.Errorf("world: %w", err)
+	}
+	if w.Blue != nil {
+		if err := w.Blue.check(); err != nil {
+			return err
+		}
 	}
 	if w.ProofTTLHours < 0 || w.ProofTTLHours > maxProofTTLHours {
 		return fmt.Errorf("world: proof_ttl_hours must be between 1 and %d (0 keeps the default)", maxProofTTLHours)
