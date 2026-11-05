@@ -384,3 +384,60 @@ func TestBatchDigestSeparatesRecords(t *testing.T) {
 		t.Fatal("digest ignores record boundaries")
 	}
 }
+
+type fakeStore struct {
+	got  []Event
+	fail error
+	saw  int // sink events at Append time
+	sink *recSink
+}
+
+func (f *fakeStore) Append(_ context.Context, evs []Event) error {
+	f.saw = f.sink.len()
+	if f.fail != nil {
+		return f.fail
+	}
+	f.got = append(f.got, evs...)
+	return nil
+}
+
+func TestIngestStoresAfterJournalBeforeSinks(t *testing.T) {
+	r := newRig(t)
+	st := &fakeStore{sink: r.sink}
+	c, err := NewCollector(Config{Clock: r.clock, Mandates: r.mandates, Assets: r.assets, Kill: r.kill,
+		Journal: r.journal.fn, Sinks: []Sink{r.sink}, Store: st, StartSeq: 41,
+		Sources: []SourceSpec{{ID: "s-1", Org: "org-1", MandateID: "m-1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Ingest(ctx, "s-1", "a", recs(rec("web-1.example.test"), rec("192.0.2.9"), rec("nope.example.test")))
+	if err != nil || res.FirstSeq != 42 || res.LastSeq != 43 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if len(st.got) != 2 || st.got[0].Seq != 42 || st.got[1].Seq != 43 || st.saw != 0 || r.sink.len() != 2 {
+		t.Fatalf("stored %+v, sinks saw %d before the store", st.got, st.saw)
+	}
+	if r.sink.evs[1].Seq != 43 {
+		t.Fatal("sink numbering")
+	}
+}
+
+func TestIngestNotStoredIsNotProcessed(t *testing.T) {
+	r := newRig(t, SourceSpec{ID: "s-1", Org: "org-1", MandateID: "m-1", RatePerSecond: 1, Burst: 2})
+	st := &fakeStore{sink: r.sink, fail: errBoom}
+	c, _ := NewCollector(Config{Clock: r.clock, Mandates: r.mandates, Assets: r.assets, Kill: r.kill,
+		Journal: r.journal.fn, Sinks: []Sink{r.sink}, Store: st,
+		Sources: []SourceSpec{{ID: "s-1", Org: "org-1", MandateID: "m-1", RatePerSecond: 1, Burst: 2}}})
+	batch := recs(rec("web-1.example.test", `"id":"e1"`), rec("web-1.example.test", `"id":"e2"`))
+	if _, err := c.Ingest(ctx, "s-1", "a", batch); !errors.Is(err, ErrNotStored) || !errors.Is(err, errBoom) {
+		t.Fatal(err)
+	}
+	if r.sink.len() != 0 || c.Stats()[0].Batches != 0 || r.journal.last(t).Kind != JournalIngestUnstored {
+		t.Fatal("unstored batch processed or not journaled")
+	}
+	st.fail = nil
+	res, err := c.Ingest(ctx, "s-1", "a", batch)
+	if err != nil || res.Accepted != 2 || res.FirstSeq != 1 || len(st.got) != 2 {
+		t.Fatalf("redelivery: %+v %v", res, err)
+	}
+}

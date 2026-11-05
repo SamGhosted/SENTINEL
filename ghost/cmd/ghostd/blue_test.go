@@ -84,6 +84,18 @@ func TestBlueEndToEnd(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 
+	// History of the durable event store.
+	var hist struct {
+		Events []map[string]any `json:"events"`
+	}
+	out = e.must("", 2, "blue", "query", "-org", "acme", "-as", "analyst", "-src", "203.0.113.0/24", "-kind", "auth", "-limit", "10", "-newest")
+	if err := json.Unmarshal([]byte(out), &hist); err != nil || len(hist.Events) != 10 {
+		t.Fatalf("query: %v %d", err, len(hist.Events))
+	}
+	if code, _, _ := e.cli("", 2, "blue", "query", "-org", "acme", "-as", "a", "-from", "yesterday"); code != exitUsage {
+		t.Fatal("bad time accepted")
+	}
+
 	// Investigation and overview.
 	inv := e.must("", 2, "blue", "investigate", "-alert", res.Alerts[0].ID, "-as", "analyst")
 	if !strings.Contains(inv, `"evidence"`) || !strings.Contains(inv, res.Alerts[0].ID) {

@@ -13,6 +13,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
@@ -43,6 +44,7 @@ type BlueStatus struct {
 	CorrelationWindowSeconds int64                   `json:"correlation_window_seconds"`
 	Detection                detect.EngineStats      `json:"detection"`
 	Response                 BlueResponseStatus      `json:"response"`
+	Store                    *store.Stats            `json:"store,omitempty"` // nil: disabled
 }
 
 // BlueAlertsRequest selects alerts for "blue.alerts" (newest first).
@@ -106,10 +108,26 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 			return fmt.Errorf("ctl: blue module: %w", err)
 		}
 	}
+	st, err := s.openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	var batchStore monitor.BatchStore
+	var startSeq uint64
+	if st != nil {
+		batchStore, startSeq = st, st.LastSeq()
+	}
+	closeStore := func() {
+		if st != nil {
+			_ = st.Close()
+		}
+	}
 	mon, err := blue.Module{}.NewMonitor(blue.MonitorConfig{
 		Detection: rules,
 		Responder: responder,
 		Collector: monitor.Config{
+			Store:    batchStore,
+			StartSeq: startSeq,
 			Clock:    s.clock,
 			Limits:   monitor.Limits{MaxAge: minutes(cfg.MaxEventAgeMinutes)},
 			Mandates: s.app.Mandates,
@@ -121,7 +139,17 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		Correlation: monitor.CorrelatorConfig{Window: minutes(cfg.CorrelationWindowMinutes)},
 	})
 	if err != nil {
+		closeStore()
 		return fmt.Errorf("ctl: blue module: %w", err)
+	}
+	warmed := 0
+	if st != nil {
+		if warmed, err = warmCorrelator(ctx, st, mon.Correlator, s.clock.Now().UTC()); err != nil {
+			closeStore()
+			return fmt.Errorf("ctl: blue module: event store: %w", err)
+		}
+	} else {
+		warn("the blue event store is disabled: events are kept in memory only and lost at restart")
 	}
 	sources := mon.Collector.Sources()
 	if len(sources) == 0 {
@@ -137,10 +165,17 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		data["response_plays"] = strconv.Itoa(len(responder.Plays()))
 		data["response_executor"] = s.blueResponseStatus().Executor
 	}
+	if st != nil {
+		data["store_last_seq"] = strconv.FormatUint(st.LastSeq(), 10)
+		data["store_warmed_events"] = strconv.Itoa(warmed)
+	} else {
+		data["store"] = "disabled"
+	}
 	if err := s.journal(ctx, JournalBlueStarted, "", "", actor, data); err != nil {
+		closeStore()
 		return fmt.Errorf("ctl: blue module: start not journaled: %w", err)
 	}
-	s.blue = mon
+	s.blue, s.store = mon, st
 	s.investigator = &investigate.Investigator{
 		Correlator: mon.Correlator, Alerts: mon.Alerts, Responder: mon.Responder, Assessments: s.assessments,
 		Collector: mon.Collector, Detector: mon.Detector, Guard: s.guard,
@@ -219,5 +254,14 @@ func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
 		CorrelationWindowSeconds: int64(mon.Correlator.Window() / time.Second),
 		Detection:                mon.Detector.Stats(),
 		Response:                 s.blueResponseStatus(),
+		Store:                    s.storeStats(),
 	}, nil
+}
+
+func (s *Server) storeStats() *store.Stats {
+	if s.store == nil {
+		return nil
+	}
+	st := s.store.Stats()
+	return &st
 }

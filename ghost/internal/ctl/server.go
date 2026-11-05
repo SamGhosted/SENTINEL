@@ -21,6 +21,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
@@ -106,6 +107,7 @@ type Server struct {
 	blueAdmins map[string]bool
 	// assessments records the red module's executions, for the blue
 	// module's deconfliction (C4); investigator reads the blue state.
+	store        *store.Store // durable event store (D1); nil when disabled
 	assessments  *investigate.Assessments
 	investigator *investigate.Investigator
 	clock        policy.Clock
@@ -389,7 +391,13 @@ func (s *Server) SocketPath() string {
 }
 
 // Close signs a final checkpoint and releases the ledger.
-func (s *Server) Close(ctx context.Context) error { return s.app.Close(ctx) }
+func (s *Server) Close(ctx context.Context) error {
+	var serr error
+	if s.store != nil {
+		serr = s.store.Close()
+	}
+	return errors.Join(s.app.Close(ctx), serr)
+}
 
 func (s *Server) journal(ctx context.Context, kind, mandateID, requestID, who string, data map[string]string) error {
 	_, err := s.app.Ledger.Append(ctx, audit.Event{
@@ -622,6 +630,12 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueHalt(ctx, env.As, r)
 	case OpBlueResume:
 		return s.blueResume(ctx, env.As)
+	case OpBlueQuery:
+		var q BlueQueryRequest
+		if err := decode(env.Data, &q); err != nil {
+			return nil, err
+		}
+		return s.blueQuery(ctx, env.As, q)
 	case OpBlueInvestigate:
 		var r BlueInvestigateRequest
 		if err := decode(env.Data, &r); err != nil {

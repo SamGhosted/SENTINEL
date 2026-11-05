@@ -1,0 +1,321 @@
+package store
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/persist"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
+)
+
+// Query selects stored events. Org is required: a query never crosses
+// organizations. Empty criteria match everything; within a list, any value
+// matches.
+type Query struct {
+	Org      string            `json:"org"`
+	From     time.Time         `json:"from,omitempty"` // reception time, inclusive; zero: no lower bound
+	To       time.Time         `json:"to,omitempty"`   // reception time, inclusive; zero: now
+	Kinds    []monitor.Kind    `json:"kinds,omitempty"`
+	Actions  []string          `json:"actions,omitempty"`
+	Outcomes []monitor.Outcome `json:"outcomes,omitempty"`
+	Source   string            `json:"source,omitempty"`
+	Host     string            `json:"host,omitempty"`   // normalized identifier
+	User     string            `json:"user,omitempty"`   // compared without regard to case
+	SrcIP    string            `json:"src_ip,omitempty"` // address or prefix
+	DstIP    string            `json:"dst_ip,omitempty"` // address or prefix
+	Limit    int               `json:"limit,omitempty"`  // default 1000, at most 10000
+	Newest   bool              `json:"newest,omitempty"` // most recent first
+}
+
+// Result is the answer to a Query.
+type Result struct {
+	Events          []monitor.Event `json:"events"`
+	Truncated       bool            `json:"truncated"`        // more events matched than Limit
+	Incomplete      bool            `json:"incomplete"`       // the scan budget stopped the search
+	SegmentsRead    int             `json:"segments_read"`    // segments that could match and were read
+	EventsScanned   int             `json:"events_scanned"`   // events examined
+	OldestAvailable time.Time       `json:"oldest_available"` // older events are expired
+}
+
+// Query bounds.
+const (
+	DefaultLimit = 1000
+	MaxLimit     = 10_000
+	// MaxScan bounds the events one query examines.
+	MaxScan = 2_000_000
+)
+
+var orgRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// ErrQuery refuses a malformed query.
+var ErrQuery = errors.New("store: invalid query")
+
+type matcher struct {
+	q        Query
+	host     string
+	user     string
+	src, dst netip.Prefix
+}
+
+func compile(q Query, now time.Time) (matcher, Query, error) {
+	bad := func(why string) (matcher, Query, error) { return matcher{}, q, fmt.Errorf("%w: %s", ErrQuery, why) }
+	if !orgRE.MatchString(q.Org) {
+		return bad("an organization is required")
+	}
+	if q.Limit == 0 {
+		q.Limit = DefaultLimit
+	}
+	if q.Limit < 0 || q.Limit > MaxLimit {
+		return bad(fmt.Sprintf("limit must be between 1 and %d", MaxLimit))
+	}
+	if q.To.IsZero() {
+		q.To = now
+	}
+	if !q.From.IsZero() && q.To.Before(q.From) {
+		return bad("the period ends before it starts")
+	}
+	if len(q.Kinds) > 32 || len(q.Actions) > 32 || len(q.Outcomes) > 3 {
+		return bad("too many criteria")
+	}
+	m := matcher{q: q}
+	if q.Host != "" {
+		n, err := policy.NormalizeTarget(q.Host)
+		if err != nil || strings.Contains(n, "/") {
+			return bad("host must be one identifier")
+		}
+		m.host = n
+	}
+	if q.User != "" {
+		if len(q.User) > 256 {
+			return bad("user too long")
+		}
+		m.user = strings.ToLower(q.User)
+	}
+	var err error
+	if m.src, err = prefixOf(q.SrcIP); err != nil {
+		return bad("src_ip must be an address or a prefix")
+	}
+	if m.dst, err = prefixOf(q.DstIP); err != nil {
+		return bad("dst_ip must be an address or a prefix")
+	}
+	return m, q, nil
+}
+
+func prefixOf(s string) (netip.Prefix, error) {
+	if s == "" {
+		return netip.Prefix{}, nil
+	}
+	if p, err := netip.ParsePrefix(s); err == nil {
+		if p.Addr().Is4In6() && p.Bits() >= 96 {
+			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+		}
+		return p.Masked(), nil
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil || a.Zone() != "" {
+		return netip.Prefix{}, errors.New("bad address")
+	}
+	a = a.Unmap()
+	return netip.PrefixFrom(a, a.BitLen()), nil
+}
+
+func (m matcher) match(e monitor.Event) bool {
+	q := m.q
+	switch {
+	case e.Org != q.Org,
+		!q.From.IsZero() && e.Received.Before(q.From),
+		e.Received.After(q.To),
+		len(q.Kinds) > 0 && !has(q.Kinds, e.Kind),
+		len(q.Actions) > 0 && !has(q.Actions, e.Action),
+		len(q.Outcomes) > 0 && !has(q.Outcomes, e.Outcome),
+		q.Source != "" && e.Source != q.Source,
+		m.host != "" && e.Host != m.host,
+		m.user != "" && strings.ToLower(e.User) != m.user,
+		m.src.IsValid() && !(e.SrcIP.IsValid() && m.src.Contains(e.SrcIP)),
+		m.dst.IsValid() && !(e.DstIP.IsValid() && m.dst.Contains(e.DstIP)):
+		return false
+	}
+	return true
+}
+
+func has[T comparable](list []T, v T) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// Query runs q. Sealed segments that can match are re-verified as they are
+// read: a segment whose chain, count or head hash no longer matches its
+// sealed manifest makes the query fail (ErrIntegrity). A segment expired
+// while the query ran is skipped.
+func (s *Store) Query(ctx context.Context, q Query) (Result, error) {
+	m, q, err := compile(q, s.cfg.Clock.Now().UTC())
+	if err != nil {
+		return Result{}, err
+	}
+	s.mu.Lock()
+	sealed := append([]*segment(nil), s.sealed...)
+	var active *segment
+	var recent []monitor.Event
+	if s.active != nil {
+		// A copy: Append keeps updating the active segment.
+		a := *s.active
+		a.orgs = make(map[string]bool, len(s.active.orgs))
+		for o := range s.active.orgs {
+			a.orgs[o] = true
+		}
+		active, recent = &a, s.recent
+	}
+	s.mu.Unlock()
+
+	res := Result{Events: []monitor.Event{}}
+	if len(sealed) > 0 {
+		res.OldestAvailable = sealed[0].MinReceived
+	} else if active != nil {
+		res.OldestAvailable = active.MinReceived
+	}
+	type part struct {
+		seg    *segment
+		events []monitor.Event // nil: read from disk
+	}
+	parts := make([]part, 0, len(sealed)+1)
+	for _, seg := range sealed {
+		parts = append(parts, part{seg: seg})
+	}
+	if active != nil {
+		parts = append(parts, part{seg: active, events: recent})
+	}
+	if q.Newest {
+		for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
+			parts[i], parts[j] = parts[j], parts[i]
+		}
+	}
+	for _, p := range parts {
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
+		seg := p.seg
+		if !seg.orgs[q.Org] || seg.MinReceived.After(q.To) || (!q.From.IsZero() && seg.MaxReceived.Before(q.From)) {
+			continue
+		}
+		evs := p.events
+		if evs == nil {
+			evs, err = s.readSealed(seg)
+			if errors.Is(err, os.ErrNotExist) && s.expired(seg) {
+				continue
+			}
+			if err != nil {
+				return Result{}, err
+			}
+		}
+		res.SegmentsRead++
+		for k := range evs {
+			i := k
+			if q.Newest {
+				i = len(evs) - 1 - k
+			}
+			if res.EventsScanned >= MaxScan {
+				res.Incomplete = true
+				return res, nil
+			}
+			res.EventsScanned++
+			if !m.match(evs[i]) {
+				continue
+			}
+			if len(res.Events) == q.Limit {
+				res.Truncated = true
+				return res, nil
+			}
+			res.Events = append(res.Events, evs[i])
+		}
+	}
+	return res, nil
+}
+
+// expired reports whether seg left the store (removed by retention).
+func (s *Store) expired(seg *segment) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.sealed {
+		if x == seg {
+			return false
+		}
+	}
+	return true
+}
+
+// readSealed reads and re-verifies a sealed segment against its manifest.
+func (s *Store) readSealed(seg *segment) ([]monitor.Event, error) {
+	payloads, n, head, err := persist.ReadVerified(filepath.Join(s.cfg.Dir, seg.Segment+".jsonl"), label(seg.Segment))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrIntegrity, err)
+	}
+	if n != uint64(seg.Count) || hex.EncodeToString(head[:]) != seg.Head { // #nosec G115 -- Count >= 1
+		return nil, fmt.Errorf("%w: segment %s no longer matches its sealed head", ErrIntegrity, seg.Segment)
+	}
+	out := make([]monitor.Event, 0, len(payloads))
+	for i, p := range payloads {
+		e, err := decode(p)
+		if err != nil || e.Seq != seg.First+uint64(i) { // #nosec G115 -- i >= 0
+			return nil, fmt.Errorf("%w: segment %s has a bad record", ErrIntegrity, seg.Segment)
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+// Recent returns the events received after since, oldest first, at most
+// limit: what a restarted correlator needs to cover its window again.
+func (s *Store) Recent(ctx context.Context, since time.Time, limit int) ([]monitor.Event, error) {
+	s.mu.Lock()
+	sealed := append([]*segment(nil), s.sealed...)
+	recent := s.recent
+	s.mu.Unlock()
+	var out []monitor.Event
+	add := func(evs []monitor.Event) bool {
+		for _, e := range evs {
+			if e.Received.After(since) {
+				if len(out) == limit {
+					return false
+				}
+				out = append(out, e)
+			}
+		}
+		return true
+	}
+	for _, seg := range sealed {
+		if !seg.MaxReceived.After(since) {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		evs, err := s.readSealed(seg)
+		if errors.Is(err, os.ErrNotExist) && s.expired(seg) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !add(evs) {
+			return out, nil
+		}
+	}
+	add(recent)
+	return out, nil
+}

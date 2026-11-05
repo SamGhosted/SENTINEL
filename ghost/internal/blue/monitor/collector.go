@@ -75,7 +75,27 @@ type Config struct {
 	// DedupSize bounds the source event IDs remembered to drop replays
 	// (default 65536 per source).
 	DedupSize int
+	// Store, when set, durably records every accepted batch after it is
+	// journaled and before any sink sees it (palier D1). If it fails, the
+	// batch is not processed and the collector's state is left as it was.
+	Store BatchStore
+	// StartSeq is the last event number already used (the store's, after a
+	// restart): numbering resumes after it.
+	StartSeq uint64
 }
+
+// BatchStore durably records accepted events, in Seq order. Append must
+// return an error unless every event is recorded.
+type BatchStore interface {
+	Append(ctx context.Context, events []Event) error
+}
+
+// JournalIngestUnstored records a journaled batch the store refused: it was
+// not processed, and the source may deliver it again.
+const JournalIngestUnstored = "blue.ingest.unstored"
+
+// ErrNotStored refuses a batch the store could not record.
+var ErrNotStored = errors.New("monitor: batch not stored, nothing processed")
 
 var (
 	// ErrBatchTooLarge refuses a batch above Config.MaxBatch.
@@ -156,7 +176,7 @@ func NewCollector(cfg Config) (*Collector, error) {
 	if cfg.DedupSize < 0 || cfg.DedupSize > 1<<20 {
 		return nil, errors.New("monitor: dedup size must be between 1 and 1048576")
 	}
-	c := &Collector{cfg: cfg, lim: cfg.Limits.WithDefaults(), sources: map[string]*sourceState{}}
+	c := &Collector{cfg: cfg, lim: cfg.Limits.WithDefaults(), sources: map[string]*sourceState{}, seq: cfg.StartSeq}
 	for _, s := range cfg.Sources {
 		if err := CheckSourceSpec(s); err != nil {
 			return nil, err
@@ -280,6 +300,17 @@ func (c *Collector) Ingest(ctx context.Context, sourceID, actor string, records 
 	if err := c.cfg.Journal(ctx, JournalIngest, src.spec.MandateID, actor, data); err != nil {
 		return BatchResult{}, fmt.Errorf("monitor: batch not journaled, nothing processed: %w", err)
 	}
+	for i := range accepted {
+		accepted[i].Seq = c.seq + uint64(i) + 1 // #nosec G115 -- i >= 0
+	}
+	if c.cfg.Store != nil && len(accepted) > 0 {
+		if err := c.cfg.Store.Append(ctx, accepted); err != nil {
+			jerr := c.cfg.Journal(ctx, JournalIngestUnstored, src.spec.MandateID, actor, map[string]string{
+				"source": sourceID, "digest": res.Digest, "reason": "store refused the batch",
+			})
+			return BatchResult{}, errors.Join(fmt.Errorf("%w: %w", ErrNotStored, err), jerr)
+		}
+	}
 
 	// Commit.
 	src.tokens, src.last = tokens, now
@@ -296,8 +327,7 @@ func (c *Collector) Ingest(ctx context.Context, sourceID, actor string, records 
 	}
 	src.stats.LastBatch = now
 	for i := range accepted {
-		c.seq++
-		accepted[i].Seq = c.seq
+		c.seq = accepted[i].Seq
 		for _, s := range c.cfg.Sinks {
 			s.Observe(accepted[i])
 		}

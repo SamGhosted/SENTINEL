@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
@@ -27,10 +29,12 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|investigate|dashboard|responses|respond|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|investigate|dashboard|responses|respond|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
+	case "query":
+		return cmdBlueQuery(ctx, args[1:], stdout, stderr)
 	case "investigate":
 		fs := newFlags("blue investigate", stderr)
 		c := addCommon(fs)
@@ -99,7 +103,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|investigate|dashboard|responses|respond|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|investigate|dashboard|responses|respond|halt|resume ...")
 		return exitUsage
 	}
 }
@@ -242,4 +246,64 @@ func cmdBlueResponse(ctx context.Context, sub string, args []string, stdout, std
 		printJSON(stdout, data)
 	}
 	return code
+}
+
+// cmdBlueQuery queries the durable event store (palier D1).
+func cmdBlueQuery(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("blue query", stderr)
+	c := addCommon(fs)
+	as := fs.String("as", "", "who queries (journaled)")
+	org := fs.String("org", "", "organization (required)")
+	from := fs.String("from", "", "reception time from, RFC 3339")
+	to := fs.String("to", "", "reception time to, RFC 3339 (default now)")
+	host := fs.String("host", "", "host identifier")
+	user := fs.String("user", "", "account (any case)")
+	src := fs.String("src", "", "source address or prefix")
+	dst := fs.String("dst", "", "destination address or prefix")
+	kinds := fs.String("kind", "", "kinds, comma-separated")
+	actions := fs.String("action", "", "actions, comma-separated")
+	outcomes := fs.String("outcome", "", "outcomes, comma-separated")
+	limit := fs.Int("limit", 100, "at most this many events (1 to 10000)")
+	newest := fs.Bool("newest", false, "most recent first")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || *org == "" || *as == "" {
+		fs.Usage()
+		return exitUsage
+	}
+	q := ctl.BlueQueryRequest{Org: *org, Host: *host, User: *user, SrcIP: *src, DstIP: *dst, Limit: *limit, Newest: *newest}
+	for _, t := range []struct {
+		raw string
+		dst *time.Time
+	}{{*from, &q.From}, {*to, &q.To}} {
+		if t.raw == "" {
+			continue
+		}
+		v, err := time.Parse(time.RFC3339, t.raw)
+		if err != nil {
+			fmt.Fprintln(stderr, "error: -from and -to are RFC 3339 times")
+			return exitUsage
+		}
+		*t.dst = v
+	}
+	for _, k := range splitList(*kinds) {
+		q.Kinds = append(q.Kinds, monitor.Kind(k))
+	}
+	q.Actions = splitList(*actions)
+	for _, o := range splitList(*outcomes) {
+		q.Outcomes = append(q.Outcomes, monitor.Outcome(o))
+	}
+	data, code := call(ctx, c, ctl.OpBlueQuery, *as, q, stdout, stderr)
+	if code == exitOK {
+		printJSON(stdout, data)
+	}
+	return code
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

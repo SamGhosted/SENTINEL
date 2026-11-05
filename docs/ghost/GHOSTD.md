@@ -206,6 +206,8 @@ Réponse (C3) : une sous-section `"response"` choisit, règle par règle, les r�
 
 Investigation et vue d'ensemble (C4) : `blue investigate -alert ID -as NOM` (dossier d'une alerte, consultation journalisée avant) et `blue dashboard [-window MIN] [-json]` ; voir [BLUE-INVESTIGATION.md](BLUE-INVESTIGATION.md).
 
+Entrepôt d'évènements (D1) : actif par défaut sous `DATA/blue-events/` (sous-section `"store"` : rétention, budget disque, ou `"disabled": true`) ; `blue query -org ORG -as NOM [...]` interroge l'historique (requête journalisée) ; voir [BLUE-ENTREPOT.md](BLUE-ENTREPOT.md).
+
 `blue ingest` envoie le fichier par lots bornés (1 000 évènements, 1 Mio) ; une ligne qui n'est pas du JSON est tout de même envoyée, pour être refusée et comptée côté serveur ; une ligne de plus de 256 Kio arrête l'envoi (les lots précédents restent traités). Le format des évènements, les contrôles et les limites sont décrits dans [BLUE-SOCLE.md](BLUE-SOCLE.md).
 
 ## Secrets
