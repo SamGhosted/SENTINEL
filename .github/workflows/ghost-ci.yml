@@ -164,7 +164,11 @@ jobs:
 
   ghost-ci-ok:
     name: GHOST CI ok
-    if: always()
+    # Runs even when a check failed (that must fail it), but not when the
+    # whole run was cancelled because a newer run superseded it: a cancelled
+    # run proves nothing either way, and its summary would show a red check
+    # next to the newer run's result.
+    if: always() && !cancelled()
     needs: [build-test, static-analysis, vulncheck, fuzz]
     runs-on: ubuntu-latest
     timeout-minutes: 5
