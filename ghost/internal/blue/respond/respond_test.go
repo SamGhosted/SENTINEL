@@ -17,10 +17,10 @@ import (
 )
 
 var (
-	ctx   = context.Background()
-	t0    = time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
-	clock = policy.FixedClock{T: t0}
-	errBoom  = errors.New("ledger down")
+	ctx     = context.Background()
+	t0      = time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
+	clock   = policy.FixedClock{T: t0}
+	errBoom = errors.New("ledger down")
 )
 
 type entry struct {
