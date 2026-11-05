@@ -7,7 +7,7 @@ Workflow GitHub Actions : [`.github/workflows/ghost-ci.yml`](../../.github/workf
 - à chaque **push** (toutes branches) et chaque **pull request** qui touche `ghost/` ou les fichiers de la CI elle-même ;
 - à la main (onglet *Actions* → *GHOST CI* → *Run workflow*), avec une durée de fuzzing par cible au choix (par défaut 20 s).
 
-Une exécution remplacée par un push plus récent sur la même branche est annulée, sauf sur `main` où chaque commit est vérifié.
+Une exécution remplacée par un push plus récent sur la même branche est annulée, sauf sur `main` où chaque commit est vérifié. Une exécution annulée n'a pas de synthèse `GHOST CI ok` : elle ne prouve rien, c'est l'exécution qui la remplace qui compte.
 
 ## Ce qui est vérifié
 
