@@ -29,12 +29,27 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|investigate|dashboard|responses|respond|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|coverage|intel|investigate|dashboard|responses|respond|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
 	case "query":
 		return cmdBlueQuery(ctx, args[1:], stdout, stderr)
+	case "coverage":
+		return cmdBlueCoverage(ctx, args[1:], stdout, stderr)
+	case "intel":
+		fs := newFlags("blue intel reload", stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "instance administrator (journaled)")
+		if len(args) < 2 || args[1] != "reload" || fs.Parse(args[2:]) != nil || fs.NArg() != 0 || *as == "" {
+			fmt.Fprintln(stderr, "usage: ghostd blue intel reload -as ADMIN")
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueIntelReload, *as, nil, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
 	case "investigate":
 		fs := newFlags("blue investigate", stderr)
 		c := addCommon(fs)
@@ -103,7 +118,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|investigate|dashboard|responses|respond|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|coverage|intel|investigate|dashboard|responses|respond|halt|resume ...")
 		return exitUsage
 	}
 }
@@ -306,4 +321,43 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// cmdBlueCoverage prints the MITRE ATT&CK coverage of the rules in use.
+func cmdBlueCoverage(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("blue coverage", stderr)
+	c := addCommon(fs)
+	as := fs.String("as", "", "who asks (journaled if refused)")
+	asJSON := fs.Bool("json", false, "print JSON instead of text")
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return exitUsage
+	}
+	data, code := call(ctx, c, ctl.OpBlueCoverage, *as, nil, stdout, stderr)
+	if code != exitOK {
+		return code
+	}
+	if *asJSON {
+		printJSON(stdout, data)
+		return exitOK
+	}
+	var cov detect.Coverage
+	if err := json.Unmarshal(data, &cov); err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, "MITRE ATT&CK coverage of the rules in use")
+	for _, ta := range cov.Tactics {
+		fmt.Fprintf(stdout, "  %s %-22s %2d technique(s), %2d rule(s)\n", ta.ID, ta.Name, len(ta.Techniques), ta.Rules)
+	}
+	fmt.Fprintln(stdout, "Techniques:")
+	for _, t := range cov.Techniques {
+		name := t.Name
+		if !t.Listed {
+			name = "(not in GHOST's catalogue)"
+		}
+		fmt.Fprintf(stdout, "  %-10s %-40s %s\n", t.ID, name, strings.Join(t.Rules, ", "))
+	}
+	if len(cov.Unmapped) > 0 {
+		fmt.Fprintf(stdout, "Rules without technique: %s\n", strings.Join(cov.Unmapped, ", "))
+	}
+	return exitOK
 }

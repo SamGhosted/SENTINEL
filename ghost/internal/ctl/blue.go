@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/intel"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
@@ -46,6 +47,7 @@ type BlueStatus struct {
 	Response                 BlueResponseStatus      `json:"response"`
 	Store                    *store.Stats            `json:"store,omitempty"` // nil: disabled
 	Connectors               []ConnectorStatus       `json:"connectors"`
+	Intel                    []intel.Stats           `json:"intel"`
 }
 
 // BlueAlertsRequest selects alerts for "blue.alerts" (newest first).
@@ -143,11 +145,18 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		closeStore()
 		return fmt.Errorf("ctl: blue module: %w", err)
 	}
-	warmed := 0
+	warmed, learned, learnTruncated := 0, 0, false
 	if st != nil {
 		if warmed, err = warmCorrelator(ctx, st, mon.Correlator, s.clock.Now().UTC()); err != nil {
 			closeStore()
 			return fmt.Errorf("ctl: blue module: event store: %w", err)
+		}
+		if learned, learnTruncated, err = warmBaselines(ctx, st, mon.Detector, s.clock.Now().UTC()); err != nil {
+			closeStore()
+			return fmt.Errorf("ctl: blue module: event store: %w", err)
+		}
+		if learnTruncated {
+			warn(fmt.Sprintf("blue detection: only the oldest %d stored events restored the behavioural baselines", learned))
 		}
 	} else {
 		warn("the blue event store is disabled: events are kept in memory only and lost at restart")
@@ -169,9 +178,17 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 	if st != nil {
 		data["store_last_seq"] = strconv.FormatUint(st.LastSeq(), 10)
 		data["store_warmed_events"] = strconv.Itoa(warmed)
+		data["detect_learned_events"] = strconv.Itoa(learned)
 	} else {
 		data["store"] = "disabled"
 	}
+	if cfg.Detection != nil {
+		if err := s.startIntel(ctx, mon.Detector, cfg.Detection.Intel, warn); err != nil {
+			closeStore()
+			return fmt.Errorf("ctl: blue module: %w", err)
+		}
+	}
+	data["attack_techniques"] = strconv.Itoa(len(detect.CoverageOf(mon.Detector.Rules()).Techniques))
 	if err := s.journal(ctx, JournalBlueStarted, "", "", actor, data); err != nil {
 		closeStore()
 		return fmt.Errorf("ctl: blue module: start not journaled: %w", err)
@@ -257,6 +274,7 @@ func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
 		Response:                 s.blueResponseStatus(),
 		Store:                    s.storeStats(),
 		Connectors:               s.connectorStatus(),
+		Intel:                    s.intelStats(),
 	}, nil
 }
 

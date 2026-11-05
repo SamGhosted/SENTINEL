@@ -112,6 +112,7 @@ type Server struct {
 	// module's deconfliction (C4); investigator reads the blue state.
 	store        *store.Store // durable event store (D1); nil when disabled
 	connectors   []*connector // blue source connectors (D2), started by Serve
+	intel        intelState   // indicator lists in use (D3)
 	connWG       sync.WaitGroup
 	assessments  *investigate.Assessments
 	investigator *investigate.Investigator
@@ -646,6 +647,10 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueHalt(ctx, env.As, r)
 	case OpBlueResume:
 		return s.blueResume(ctx, env.As)
+	case OpBlueCoverage:
+		return s.blueCoverage(ctx, env.As)
+	case OpBlueIntelReload:
+		return s.blueIntelReload(ctx, env.As)
 	case OpBlueQuery:
 		var q BlueQueryRequest
 		if err := decode(env.Data, &q); err != nil {

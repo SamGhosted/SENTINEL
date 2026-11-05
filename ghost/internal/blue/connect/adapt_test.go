@@ -230,6 +230,15 @@ func TestEDRAdapter(t *testing.T) {
 	if ev := decoded(t, adaptEDR, `{"hostname":"h.acme.example","category":"weird","action":"x"}`, Context{}); ev.Kind != monitor.KindOther || ev.Outcome != monitor.OutcomeUnknown {
 		t.Fatalf("%+v", ev)
 	}
+	sum := strings.Repeat("AB", 32)
+	ev = decoded(t, adaptEDR, `{"hostname":"h.acme.example","category":"network","action":"dns.query","domain":"Bad.Example.","sha256":"`+sum+`"}`, Context{Now: t0})
+	if ev.Attrs["domain"] != "bad.example" || ev.Attrs["sha256"] != strings.ToLower(sum) {
+		t.Fatalf("%+v", ev.Attrs)
+	}
+	ev = decoded(t, adaptEDR, `{"hostname":"h.acme.example","action":"x","domain":"a b","sha256":"xyz"}`, Context{Now: t0})
+	if _, ok := ev.Attrs["domain"]; ok || ev.Attrs["sha256"] != "" {
+		t.Fatalf("invalid domain or digest kept: %+v", ev.Attrs)
+	}
 	refused(t, adaptEDR, `{"hostname":"h"}`)
 	refused(t, adaptEDR, `{"hostname":"h","action":"x","timestamp":"yesterday"}`)
 }

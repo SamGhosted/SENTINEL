@@ -72,11 +72,15 @@ const (
 	FieldDstPort Field = "dst_port"
 	FieldProcess Field = "process"
 	FieldAction  Field = "action"
+	// FieldDomain and FieldSHA256 read the "domain" and "sha256" attributes
+	// (D3: what threat intelligence indicators are compared with).
+	FieldDomain Field = "domain"
+	FieldSHA256 Field = "sha256"
 )
 
 func validField(f Field) bool {
 	switch f {
-	case FieldHost, FieldUser, FieldSrcIP, FieldDstIP, FieldDstPort, FieldProcess, FieldAction:
+	case FieldHost, FieldUser, FieldSrcIP, FieldDstIP, FieldDstPort, FieldProcess, FieldAction, FieldDomain, FieldSHA256:
 		return true
 	}
 	return false
@@ -106,6 +110,12 @@ func value(ev monitor.Event, f Field) (string, bool) {
 		return ev.Process, ev.Process != ""
 	case FieldAction:
 		return ev.Action, ev.Action != ""
+	case FieldDomain:
+		d := strings.TrimSuffix(strings.ToLower(ev.Attrs["domain"]), ".")
+		return d, d != ""
+	case FieldSHA256:
+		h := strings.ToLower(ev.Attrs["sha256"])
+		return h, h != ""
 	}
 	return "", false
 }
@@ -212,6 +222,20 @@ const (
 	// TypeSequence fires when an event passing Then follows at least
 	// Threshold events passing Filter for the same entity within Window.
 	TypeSequence Type = "sequence"
+	// TypeNewValue (behavioural, D3) fires when an entity shows a value of
+	// Distinct it did not show within Window (the memory), once the entity
+	// has been observed for Learn: an account authenticating from an
+	// address never seen for it, for instance.
+	TypeNewValue Type = "new_value"
+	// TypeSpike (anomaly, D3) counts the events passing Filter per entity
+	// in buckets of Window, keeps a moving baseline of these counts, and
+	// fires when the current bucket reaches Threshold and exceeds the
+	// baseline mean by Sigma standard deviations, once Learn of history has
+	// been observed.
+	TypeSpike Type = "spike"
+	// TypeIndicator (threat intelligence, D3) fires when one of the Lookup
+	// fields of an event passing Filter is in the indicator list List.
+	TypeIndicator Type = "indicator"
 )
 
 // Rule is one detection rule. Durations are whole seconds in JSON.
@@ -232,12 +256,27 @@ type Rule struct {
 	// Cooldown is the minimum time between two alerts of this rule for one
 	// entity. Zero means Window, or 10 minutes for a match rule.
 	Cooldown time.Duration `json:"-"`
+	// Attack lists the MITRE ATT&CK techniques the rule detects (D3).
+	Attack []string `json:"attack,omitempty"`
+	// Learn is the history needed before a behavioural rule may fire
+	// (new_value, spike).
+	Learn time.Duration `json:"-"`
+	// Sigma is the deviation factor of a spike rule (1 to 20).
+	Sigma int `json:"sigma,omitempty"`
+	// List and Lookup: the indicator list and the fields compared with it
+	// (indicator rules).
+	List   string  `json:"list,omitempty"`
+	Lookup []Field `json:"lookup,omitempty"`
 }
 
 // Bounds of a rule.
 const (
-	MaxThreshold      = 10_000
-	MaxRuleWindow     = 24 * time.Hour
+	MaxThreshold  = 10_000
+	MaxRuleWindow = 24 * time.Hour
+	// MaxBaselineWindow bounds the memory and learning time of the
+	// behavioural rules (new_value, spike).
+	MaxBaselineWindow = 90 * 24 * time.Hour
+	maxSigma          = 20
 	DefaultCooldown   = 10 * time.Minute
 	reservedPrefix    = "ghost."
 	maxTitleBytes     = 160
@@ -249,7 +288,7 @@ func (r Rule) cooldown() time.Duration {
 	switch {
 	case r.Cooldown > 0:
 		return r.Cooldown
-	case r.Type == TypeMatch:
+	case r.Type == TypeMatch, r.Type == TypeNewValue, r.Type == TypeIndicator:
 		return DefaultCooldown
 	default:
 		return r.Window
@@ -286,9 +325,53 @@ func (r Rule) validate(reserved bool) error {
 	if r.Cooldown < 0 || r.Cooldown > MaxRuleWindow {
 		return fail("cooldown must be between 0 and %v", MaxRuleWindow)
 	}
-	if r.Type == TypeMatch {
+	if err := validateAttack(r.Attack); err != nil {
+		return fail("%v", err)
+	}
+	if r.Type != TypeSpike && r.Sigma != 0 {
+		return fail("only a spike rule takes sigma")
+	}
+	if r.Type != TypeNewValue && r.Type != TypeSpike && r.Learn != 0 {
+		return fail("only a new_value or spike rule takes learn")
+	}
+	if r.Type != TypeIndicator && (r.List != "" || len(r.Lookup) > 0) {
+		return fail("only an indicator rule takes list and lookup")
+	}
+	switch r.Type {
+	case TypeMatch, TypeIndicator:
 		if r.Then != nil || r.Distinct != "" || r.Threshold != 0 || r.Window != 0 {
-			return fail("a match rule takes no then, distinct, threshold or window")
+			return fail("a %s rule takes no then, distinct, threshold or window", r.Type)
+		}
+		if r.Type == TypeIndicator {
+			return r.validateIndicator()
+		}
+		return nil
+	case TypeNewValue:
+		if r.Then != nil || r.Threshold != 0 || !validField(r.Distinct) || r.Distinct == r.GroupBy {
+			return fail("a new_value rule needs a distinct field other than group_by, and no then or threshold")
+		}
+		if r.Window < time.Hour || r.Window > MaxBaselineWindow {
+			return fail("the memory (window) of a new_value rule must be between 1 h and %v", MaxBaselineWindow)
+		}
+		if r.Learn < 0 || r.Learn > r.Window {
+			return fail("learn must be between 0 and the window")
+		}
+		return nil
+	case TypeSpike:
+		if r.Then != nil || r.Distinct != "" {
+			return fail("a spike rule takes no then or distinct")
+		}
+		if r.Threshold < 1 || r.Threshold > MaxThreshold {
+			return fail("threshold must be between 1 and %d", MaxThreshold)
+		}
+		if r.Window < time.Minute || r.Window > MaxRuleWindow {
+			return fail("the bucket (window) of a spike rule must be between 1 min and %v", MaxRuleWindow)
+		}
+		if r.Learn < 2*r.Window || r.Learn > MaxBaselineWindow {
+			return fail("learn must cover at least two buckets and at most %v", MaxBaselineWindow)
+		}
+		if r.Sigma < 1 || r.Sigma > maxSigma {
+			return fail("sigma must be between 1 and %d", maxSigma)
 		}
 		return nil
 	}
@@ -319,6 +402,26 @@ func (r Rule) validate(reserved bool) error {
 		}
 	default:
 		return fail("unknown type %q", r.Type)
+	}
+	return nil
+}
+
+// ListIDRE is the form of an indicator list identifier.
+var ListIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
+
+func (r Rule) validateIndicator() error {
+	if !ListIDRE.MatchString(r.List) {
+		return fmt.Errorf("detect: rule %q: invalid indicator list %q", r.ID, r.List)
+	}
+	if len(r.Lookup) == 0 || len(r.Lookup) > 8 {
+		return fmt.Errorf("detect: rule %q: lookup needs 1 to 8 fields", r.ID)
+	}
+	seen := map[Field]bool{}
+	for _, f := range r.Lookup {
+		if !validField(f) || seen[f] {
+			return fmt.Errorf("detect: rule %q: invalid or repeated lookup field %q", r.ID, f)
+		}
+		seen[f] = true
 	}
 	return nil
 }

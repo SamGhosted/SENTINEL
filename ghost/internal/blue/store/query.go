@@ -282,18 +282,30 @@ func (s *Store) readSealed(seg *segment) ([]monitor.Event, error) {
 // Recent returns the events received after since, oldest first, at most
 // limit: what a restarted correlator needs to cover its window again.
 func (s *Store) Recent(ctx context.Context, since time.Time, limit int) ([]monitor.Event, error) {
+	var out []monitor.Event
+	err := s.Scan(ctx, since, func(e monitor.Event) bool {
+		if len(out) == limit {
+			return false
+		}
+		out = append(out, e)
+		return true
+	})
+	return out, err
+}
+
+// Scan hands fn the events received after since, oldest first, one segment
+// in memory at a time, until fn returns false: what restores the learned
+// baselines of the detection after a restart (D3). Sealed segments are
+// verified as for any read.
+func (s *Store) Scan(ctx context.Context, since time.Time, fn func(monitor.Event) bool) error {
 	s.mu.Lock()
 	sealed := append([]*segment(nil), s.sealed...)
-	recent := s.recent
+	recent := append([]monitor.Event(nil), s.recent...)
 	s.mu.Unlock()
-	var out []monitor.Event
-	add := func(evs []monitor.Event) bool {
+	feed := func(evs []monitor.Event) bool {
 		for _, e := range evs {
-			if e.Received.After(since) {
-				if len(out) == limit {
-					return false
-				}
-				out = append(out, e)
+			if e.Received.After(since) && !fn(e) {
+				return false
 			}
 		}
 		return true
@@ -303,19 +315,19 @@ func (s *Store) Recent(ctx context.Context, since time.Time, limit int) ([]monit
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
 		evs, err := s.readSealed(seg)
 		if errors.Is(err, os.ErrNotExist) && s.expired(seg) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if !add(evs) {
-			return out, nil
+		if !feed(evs) {
+			return nil
 		}
 	}
-	add(recent)
-	return out, nil
+	feed(recent)
+	return nil
 }

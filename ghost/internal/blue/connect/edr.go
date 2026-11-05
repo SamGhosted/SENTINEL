@@ -3,6 +3,7 @@ package connect
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -26,8 +27,15 @@ type edrEvent struct {
 	Detection string `json:"detection"` // the agent's own detection name, if any
 	Severity  string `json:"severity"`
 	File      string `json:"file"`
+	SHA256    string `json:"sha256"` // digest of File
+	Domain    string `json:"domain"` // domain name resolved or contacted
 	Message   string `json:"message"`
 }
+
+var (
+	sha256RE = regexp.MustCompile(`^[0-9A-Fa-f]{64}$`)
+	domainRE = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_.-]{0,251}[A-Za-z0-9_])?\.?$`)
+)
 
 var edrKinds = map[string]string{
 	"process": "process", "file": "file", "network": "network", "auth": "auth", "authentication": "auth",
@@ -66,6 +74,12 @@ func adaptEDR(raw []byte, c Context) ([]byte, bool) {
 	}
 	if r.File != "" {
 		e.Attrs["file"] = field(r.File)
+	}
+	if sha256RE.MatchString(r.SHA256) {
+		e.Attrs["sha256"] = strings.ToLower(r.SHA256)
+	}
+	if domainRE.MatchString(r.Domain) {
+		e.Attrs["domain"] = strings.TrimSuffix(strings.ToLower(r.Domain), ".")
 	}
 	if len(r.ID) <= 120 && r.ID != "" && !strings.ContainsAny(r.ID, " \t\n") {
 		e.ID = "edr-" + r.ID

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"sync"
 	"time"
@@ -34,11 +35,22 @@ type Config struct {
 	MaxEntities int
 	// MaxPending bounds the alerts waiting to be journaled (default 10000).
 	MaxPending int
+	// Intel holds the indicator lists of the indicator rules (D3); nil:
+	// they match nothing until SetIntel.
+	Intel Indicators
+}
+
+// Indicators answers whether a value of an event field is in a list of
+// threat intelligence indicators. It must be safe for concurrent use and
+// fast: it is asked for every event.
+type Indicators interface {
+	Contains(list string, f Field, v string) bool
 }
 
 // Engine evaluates the rules on each event. It implements monitor.Sink.
 type Engine struct {
 	cfg    Config
+	intel  Indicators // guarded by mu
 	rules  []*ruleState
 	allow  []Allow
 	sat    Rule
@@ -69,11 +81,33 @@ type hit struct {
 
 type entityState struct {
 	key       string
-	hits      []hit          // threshold, sequence: most recent first-step events
+	hits      []hit          // threshold, sequence: most recent first-step events; spike: the current bucket's
 	distinct  map[string]hit // distinct: last event per distinct value
 	lastAlert time.Time
 	last      time.Time
+	first     time.Time // new_value, spike: when the entity was first observed
+
+	known map[string]time.Time // new_value: value -> last seen
+
+	// spike: current bucket and the moving baseline of past buckets.
+	bucket     time.Time
+	count      int
+	buckets    int64
+	mean, vari float64
 }
+
+// Bounds of the behavioural state.
+const (
+	// maxKnownValues bounds the values a new_value rule remembers per
+	// entity; beyond, the least recently seen are forgotten.
+	maxKnownValues = 1024
+	// spikeAlpha weighs the latest bucket in the moving baseline (about
+	// the last 20 buckets count).
+	spikeAlpha = 0.1
+	// maxIdleBuckets bounds the empty buckets folded into a baseline at
+	// once; after a longer silence the baseline has decayed to nothing.
+	maxIdleBuckets = 10_000
+)
 
 // RuleStats are the counters of one rule.
 type RuleStats struct {
@@ -110,7 +144,7 @@ func NewEngine(cfg Config) (*Engine, error) {
 	if cfg.MaxEntities < 1 || cfg.MaxEntities > maxCeiling || cfg.MaxPending < 1 || cfg.MaxPending > maxCeiling {
 		return nil, fmt.Errorf("detect: entity and pending bounds must be between 1 and %d", maxCeiling)
 	}
-	e := &Engine{cfg: cfg, allow: cfg.Ruleset.Allow, sat: saturationRule(), digest: cfg.Ruleset.Digest()}
+	e := &Engine{cfg: cfg, intel: cfg.Intel, allow: cfg.Ruleset.Allow, sat: saturationRule(), digest: cfg.Ruleset.Digest()}
 	seen := map[string]bool{}
 	for _, r := range cfg.Ruleset.Rules {
 		if err := r.validate(true); err != nil {
@@ -137,8 +171,37 @@ func (e *Engine) Rules() []Rule {
 	return out
 }
 
+// SetIntel replaces the indicator lists (a reload): the following events
+// are compared with the new lists.
+func (e *Engine) SetIntel(in Indicators) {
+	e.mu.Lock()
+	e.intel = in
+	e.mu.Unlock()
+}
+
 // Observe evaluates ev against every rule. It implements monitor.Sink.
-func (e *Engine) Observe(ev monitor.Event) {
+func (e *Engine) Observe(ev monitor.Event) { e.observe(ev, false) }
+
+// Learn feeds the baselines of the behavioural rules (new_value, spike)
+// with a past event, without raising anything: after a restart, the stored
+// history restores what the engine had learned. Other rules ignore it
+// (replaying them would raise again alerts already raised). Events must be
+// given oldest first, before live ones.
+func (e *Engine) Learn(ev monitor.Event) { e.observe(ev, true) }
+
+// Baseline reports whether a rule needs a history (new_value, spike), and
+// how far back.
+func (r Rule) Baseline() (time.Duration, bool) {
+	switch r.Type {
+	case TypeNewValue:
+		return r.Window, true
+	case TypeSpike:
+		return r.Learn, true
+	}
+	return 0, false
+}
+
+func (e *Engine) observe(ev monitor.Event, learning bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	// The windows run on the GHOST clock. Should the wall clock step back,
@@ -151,6 +214,9 @@ func (e *Engine) Observe(ev monitor.Event) {
 	ev.Received = now
 	for _, rs := range e.rules {
 		r := rs.rule
+		if _, baseline := r.Baseline(); learning && !baseline {
+			continue
+		}
 		first := r.Filter.Match(ev)
 		closing := r.Type == TypeSequence && !first && r.Then.Match(ev)
 		if !first && !closing {
@@ -160,9 +226,19 @@ func (e *Engine) Observe(ev monitor.Event) {
 		if !ok {
 			continue
 		}
-		rs.stats.Matched++
+		var matched Field
+		if r.Type == TypeIndicator {
+			if matched = e.indicator(r, ev); matched == "" {
+				continue
+			}
+		}
+		if !learning {
+			rs.stats.Matched++
+		}
 		if e.allowed(r, ev.Org, gv) {
-			rs.stats.Allowed++
+			if !learning {
+				rs.stats.Allowed++
+			}
 			continue
 		}
 		st := e.entity(rs, ev, gv)
@@ -195,8 +271,125 @@ func (e *Engine) Observe(ev monitor.Event) {
 					st.hits = nil
 				}
 			}
+		case TypeNewValue:
+			dv, ok := value(ev, r.Distinct)
+			if !ok {
+				break
+			}
+			if st.first.IsZero() {
+				st.first = now
+			}
+			seen, known := st.known[dv]
+			fresh := !known || !seen.After(cutoff)
+			learned := now.Sub(st.first) >= r.Learn
+			st.remember(dv, now, cutoff)
+			if fresh && learned && !learning {
+				e.fire(rs, st, ev, gv, 1, []hit{{now, ev.Seq}})
+			}
+		case TypeSpike:
+			st.advance(now, r.Window)
+			st.count++
+			if len(st.hits) < MaxEvidence {
+				st.hits = append(st.hits, hit{now, ev.Seq})
+			} else {
+				st.hits[MaxEvidence-1] = hit{now, ev.Seq}
+			}
+			if !learning && st.spiking(r) {
+				e.fire(rs, st, ev, gv, st.count, st.hits)
+			}
+		case TypeIndicator:
+			if e.fire(rs, st, ev, gv, 1, []hit{{now, ev.Seq}}) {
+				e.pending[len(e.pending)-1].Matched = matched
+			}
 		}
 	}
+}
+
+// indicator returns the first Lookup field of ev found in the rule's list.
+func (e *Engine) indicator(r Rule, ev monitor.Event) Field {
+	if e.intel == nil {
+		return ""
+	}
+	for _, f := range r.Lookup {
+		if v, ok := value(ev, f); ok && e.intel.Contains(r.List, f, v) {
+			return f
+		}
+	}
+	return ""
+}
+
+// remember records a value of a new_value rule; when the entity remembers
+// too many, the expired ones go first, then the least recently seen.
+func (st *entityState) remember(v string, now, cutoff time.Time) {
+	if st.known == nil {
+		st.known = map[string]time.Time{}
+	}
+	if _, ok := st.known[v]; !ok && len(st.known) >= maxKnownValues {
+		for k, t := range st.known {
+			if !t.After(cutoff) {
+				delete(st.known, k)
+			}
+		}
+		for len(st.known) >= maxKnownValues {
+			var oldK string
+			var old time.Time
+			for k, t := range st.known {
+				if old.IsZero() || t.Before(old) || (t.Equal(old) && k < oldK) {
+					oldK, old = k, t
+				}
+			}
+			delete(st.known, oldK)
+		}
+	}
+	st.known[v] = now
+}
+
+// advance closes the buckets of a spike rule that ended before now and
+// folds their counts (and the empty ones) into the baseline.
+func (st *entityState) advance(now time.Time, width time.Duration) {
+	if st.bucket.IsZero() {
+		st.bucket, st.first = now, now
+		return
+	}
+	if now.Before(st.bucket.Add(width)) {
+		return
+	}
+	n := int64(now.Sub(st.bucket) / width)
+	st.fold(float64(st.count))
+	for i := int64(1); i < n && i < maxIdleBuckets; i++ {
+		st.fold(0)
+	}
+	if n >= maxIdleBuckets {
+		st.mean, st.vari = 0, 0
+	}
+	st.buckets = min(st.buckets+n, math.MaxInt32)
+	st.bucket = st.bucket.Add(time.Duration(n) * width)
+	st.count, st.hits = 0, st.hits[:0]
+}
+
+// fold adds one bucket count to the exponentially weighted mean and
+// variance.
+func (st *entityState) fold(x float64) {
+	if st.buckets == 0 && st.mean == 0 && st.vari == 0 {
+		st.mean = x
+		return
+	}
+	d := x - st.mean
+	inc := spikeAlpha * d
+	st.mean += inc
+	st.vari = (1 - spikeAlpha) * (st.vari + d*inc)
+}
+
+// spiking reports whether the current bucket stands out: enough history,
+// at least Threshold events, and above the mean by Sigma deviations (one
+// event of deviation at least, so a perfectly flat baseline does not make
+// every extra event an anomaly).
+func (st *entityState) spiking(r Rule) bool {
+	if st.buckets < int64(r.Learn/r.Window) || st.count < r.Threshold {
+		return false
+	}
+	sd := math.Max(math.Sqrt(st.vari), 1)
+	return float64(st.count) > st.mean+float64(r.Sigma)*sd
 }
 
 // recent keeps the hits after cutoff, at most the last n.
@@ -262,7 +455,11 @@ func (e *Engine) entity(rs *ruleState, ev monitor.Event, gv string) *entityState
 	if len(rs.entities) >= e.cfg.MaxEntities {
 		back := rs.lru.Back()
 		old := back.Value.(*entityState)
-		live := old.last.After(ev.Received.Add(-rs.rule.Window)) || old.last.After(ev.Received.Add(-rs.rule.cooldown()))
+		// A behavioural baseline is live as long as it is useful: losing it
+		// would silence the rule for its learning time.
+		horizon, _ := rs.rule.Baseline()
+		horizon = max(horizon, rs.rule.Window, rs.rule.cooldown())
+		live := old.last.After(ev.Received.Add(-horizon))
 		delete(rs.entities, old.key)
 		rs.lru.Remove(back)
 		if live {
@@ -294,6 +491,7 @@ func (e *Engine) fire(rs *ruleState, st *entityState, ev monitor.Event, gv strin
 		Org: ev.Org, MandateID: ev.MandateID,
 		Entity: monitor.Key{Org: ev.Org, Kind: monitor.EntityKind(r.GroupBy), Value: gv},
 		Count:  count, Evidence: evidence(hits), FirstSeen: hits[0].t, LastSeen: now,
+		Attack: r.Attack,
 	}
 	a.ID = alertID(a.Rule, a.RuleVersion, a.Entity, hits[len(hits)-1].seq)
 	e.pending = append(e.pending, a)

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +28,10 @@ type Alert struct {
 	Evidence    []uint64    `json:"evidence"`
 	FirstSeen   time.Time   `json:"first_seen"`
 	LastSeen    time.Time   `json:"last_seen"`
+	Attack      []string    `json:"attack,omitempty"` // MITRE ATT&CK techniques of the rule
+	// Matched is, for an indicator rule, the field found in the list (not
+	// its value: the evidence events carry it).
+	Matched Field `json:"matched,omitempty"`
 }
 
 // MaxEvidence bounds the event numbers an alert carries: the first ones and
@@ -56,6 +61,12 @@ func (a Alert) journalData() map[string]string {
 		"severity": a.Severity.String(), "org": a.Org,
 		"entity_kind": string(a.Entity.Kind), "entity_digest": hex.EncodeToString(d[:]),
 		"count": strconv.Itoa(a.Count),
+	}
+	if a.Matched != "" {
+		data["matched"] = string(a.Matched)
+	}
+	if len(a.Attack) > 0 {
+		data["attack"] = strings.Join(a.Attack, ",")
 	}
 	if n := len(a.Evidence); n > 0 {
 		data["first_seq"] = strconv.FormatUint(a.Evidence[0], 10)

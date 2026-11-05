@@ -45,6 +45,8 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd blue ingest -source ID -in EVENTS.jsonl|- -as NAME   push events of a declared source
   ghostd blue alerts [-min SEVERITY] [-limit N] [-as NAME]      recent alerts, newest first
   ghostd blue query -org ORG -as NAME [-from T] [-to T] [-host H] [-user U] [-src IP] [-kind K] [-limit N] [-newest]
+  ghostd blue coverage [-json]                         MITRE ATT&CK coverage of the rules in use
+  ghostd blue intel reload -as ADMIN                    read the indicator lists again (journaled first)
   ghostd blue investigate -alert ID -as NAME            case of an alert: evidence, related events, responses
   ghostd blue dashboard [-window MIN] [-json]          overview per organization, sources, pressure
   ghostd blue responses [-status S] [-limit N]          planned responses and the exact request to approve

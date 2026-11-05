@@ -72,9 +72,10 @@ Chaque agent du marché a son propre format ; plutôt qu'un adaptateur par édit
  "category": "process", "action": "process.start", "outcome": "success",
  "user": "alice", "process": "C:\\Windows\\System32\\cmd.exe",
  "src_ip": "", "dst_ip": "", "dst_port": 0,
- "detection": "Suspicious shell", "severity": "high", "file": "", "message": ""}
+ "detection": "Suspicious shell", "severity": "high", "file": "", "sha256": "", "domain": "", "message": ""}
 ```
 
+- `sha256` (empreinte du fichier) et `domain` (domaine résolu ou contacté) deviennent des attributs comparés aux listes d'indicateurs (D3) ; une valeur mal formée est écartée.
 - Obligatoires : `hostname`, `action`. `category` parmi `process`, `file`, `network`, `auth`/`authentication`, `config`/`registry`, `system` (sinon `other`). `outcome` : `success`, `failure`, sinon `unknown`.
 - L'API interrogée répond à `GET URL?cursor=C` par `{"events": [...], "cursor": "..."}` (10 000 évènements et 8 Mio au plus par réponse). Le curseur avance à chaque page ; les évènements d'une page au-delà d'un lot sont gardés pour le lot suivant (aucune perte).
 
