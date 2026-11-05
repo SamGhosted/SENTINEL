@@ -3,6 +3,7 @@ package respond
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"strings"
 	"time"
@@ -29,7 +30,26 @@ type Settings struct {
 	Enforcement map[Action]string `json:"enforcement,omitempty"`
 	// Playbook maps detection rules to responses.
 	Playbook []Play `json:"playbook,omitempty"`
+	// Protected lists what no response may ever act on, whatever an alert
+	// says (alerts come from observed, possibly forged, data): the
+	// administrator's own addresses, accounts and hosts. The enforcement
+	// points are always protected from isolation.
+	Protected Protected `json:"protected,omitempty"`
 }
+
+// Protected is the administrator's list of subjects no response acts on.
+type Protected struct {
+	// Addresses are IP addresses or prefixes (CIDR).
+	Addresses []string `json:"addresses,omitempty"`
+	// Accounts are compared without regard to case.
+	Accounts []string `json:"accounts,omitempty"`
+	// Hosts are asset identifiers.
+	Hosts []string `json:"hosts,omitempty"`
+
+	prefixes []netip.Prefix
+}
+
+const maxProtected = 1024
 
 // Play is one playbook entry.
 type Play struct {
@@ -98,5 +118,101 @@ func (s Settings) Validate(knownRules map[string]bool) (Settings, error) {
 		}
 		out.Playbook = append(out.Playbook, p)
 	}
+	prot, err := s.Protected.validate()
+	if err != nil {
+		return Settings{}, err
+	}
+	out.Protected = prot
 	return out, nil
+}
+
+func (p Protected) validate() (Protected, error) {
+	if len(p.Addresses) > maxProtected || len(p.Accounts) > maxProtected || len(p.Hosts) > maxProtected {
+		return Protected{}, fmt.Errorf("respond: at most %d protected entries of each kind", maxProtected)
+	}
+	var out Protected
+	for _, a := range p.Addresses {
+		pfx, err := netip.ParsePrefix(a)
+		if err != nil {
+			ip, aerr := netip.ParseAddr(a)
+			if aerr != nil || ip.Zone() != "" {
+				return Protected{}, fmt.Errorf("respond: protected address %q is not an address or a prefix", a)
+			}
+			ip = ip.Unmap()
+			pfx = netip.PrefixFrom(ip, ip.BitLen())
+		}
+		if pfx.Addr().Is4In6() {
+			if pfx.Bits() < 96 {
+				return Protected{}, fmt.Errorf("respond: protected prefix %q mixes address families", a)
+			}
+			pfx = netip.PrefixFrom(pfx.Addr().Unmap(), pfx.Bits()-96)
+		}
+		pfx = pfx.Masked()
+		out.prefixes = append(out.prefixes, pfx)
+		out.Addresses = append(out.Addresses, pfx.String())
+	}
+	for _, a := range p.Accounts {
+		n, ok := checkAccount(a)
+		if !ok {
+			return Protected{}, fmt.Errorf("respond: protected account %q is not a valid account", a)
+		}
+		out.Accounts = append(out.Accounts, n)
+	}
+	for _, h := range p.Hosts {
+		n, ok := checkHost(h)
+		if !ok {
+			return Protected{}, fmt.Errorf("respond: protected host %q must be one asset identifier", h)
+		}
+		out.Hosts = append(out.Hosts, n)
+	}
+	return out, nil
+}
+
+// protects reports whether a response of p on subject (already normalized
+// by checkSubject) is forbidden by the administrator's protected list, or
+// would isolate one of the enforcement points.
+func (s Settings) protects(p Proposal, subject string) bool {
+	switch p.Param {
+	case "address":
+		ip, err := netip.ParseAddr(subject)
+		if err != nil {
+			return true
+		}
+		for _, pfx := range s.Protected.prefixes {
+			if pfx.Contains(ip) {
+				return true
+			}
+		}
+	case "account":
+		for _, a := range s.Protected.Accounts {
+			if strings.EqualFold(a, subject) {
+				return true
+			}
+		}
+	case "host":
+		for _, h := range s.Protected.Hosts {
+			if h == subject {
+				return true
+			}
+		}
+		for _, e := range s.Enforcement {
+			if e == subject {
+				return true
+			}
+		}
+	default:
+		return true
+	}
+	return false
+}
+
+// allowed returns the playbook entry that allows a response of action a for
+// detection rule, if the administrator enabled one (mode other than off).
+func (s Settings) allowed(rule string, a Action) (Play, bool) {
+	for _, p := range s.Playbook {
+		if p.Rule == rule && p.Action == a && p.Mode != ModeOff {
+			return p, true
+		}
+	}
+	return Play{}, false
 }

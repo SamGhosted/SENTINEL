@@ -42,6 +42,9 @@ type ResponseWiring struct {
 	// Executor builds the executor of the engine, given the egress
 	// controller all its traffic must go through. Nil refuses every order.
 	Executor func(*egress.Controller) respond.Executor
+	// Settings are the administrator's validated response choices: the
+	// engine applies nothing they do not enable. Nil refuses every order.
+	Settings *respond.Settings
 }
 
 func (Module) Name() modules.Name { return modules.Blue }
@@ -63,7 +66,7 @@ func (m Module) Factories() []app.EngineFactory {
 		if m.Response.Executor != nil {
 			exec = m.Response.Executor(c)
 		}
-		return respond.NewEngine(m.Response.Guard, exec)
+		return respond.NewEngine(m.Response.Guard, exec, m.Response.Settings)
 	}}
 }
 

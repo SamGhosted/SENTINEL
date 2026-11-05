@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
 
 // Ledger kinds of the emergency stop.
@@ -50,6 +51,7 @@ type Guard struct {
 	by, reason  string
 	since       time.Time
 	unjournaled []map[string]string
+	stop        chan struct{} // closed while halted; replaced on resume
 	journal     monitor.JournalFunc
 	clock       monitor.Clock
 }
@@ -67,7 +69,23 @@ type GuardState struct {
 // (SetJournal); until then every stop stays unjournaled and resuming is
 // refused.
 func NewGuard(journal monitor.JournalFunc, clock monitor.Clock) *Guard {
-	return &Guard{journal: journal, clock: clock}
+	return &Guard{journal: journal, clock: clock, stop: make(chan struct{})}
+}
+
+// watch returns a channel closed when the guard is halted, and whether it
+// is halted now. A nil guard is halted.
+func (g *Guard) watch() (<-chan struct{}, bool) {
+	if g == nil {
+		c := make(chan struct{})
+		close(c)
+		return c, true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.stop == nil {
+		g.stop = make(chan struct{})
+	}
+	return g.stop, g.halted
 }
 
 // SetJournal sets the ledger writer (once the ledger is open).
@@ -100,8 +118,9 @@ func (g *Guard) State() GuardState {
 // the error says so. Halting an already halted guard journals the new
 // request too.
 func (g *Guard) Halt(ctx context.Context, who, reason string) error {
-	if who == "" {
-		return errors.New("respond: an emergency stop needs the identity of who engages it")
+	who, ok := policy.NormalizeSubject(who)
+	if !ok {
+		return errors.New("respond: an emergency stop needs a valid identity of who engages it")
 	}
 	if !utf8.ValidString(reason) || len(reason) > 200 || !printable(reason) {
 		reason = "(reason not recorded: invalid text)"
@@ -110,6 +129,10 @@ func (g *Guard) Halt(ctx context.Context, who, reason string) error {
 	now := g.clock.Now().UTC()
 	if !g.halted {
 		g.halted, g.by, g.reason, g.since = true, who, reason, now
+		if g.stop == nil {
+			g.stop = make(chan struct{})
+		}
+		close(g.stop)
 	}
 	g.gen++
 	entry := map[string]string{"by": who, "reason": reason, "at": now.Format(time.RFC3339Nano)}
@@ -154,8 +177,9 @@ func (g *Guard) retryLocked(ctx context.Context) error {
 // resume is journaled before it takes effect (fail closed: on any error the
 // guard stays halted).
 func (g *Guard) Resume(ctx context.Context, who string) error {
-	if who == "" {
-		return fmt.Errorf("%w: identity required", ErrResumeRefused)
+	who, ok := policy.NormalizeSubject(who)
+	if !ok {
+		return fmt.Errorf("%w: a valid identity is required", ErrResumeRefused)
 	}
 	g.journalMu.Lock()
 	defer g.journalMu.Unlock()
@@ -181,6 +205,7 @@ func (g *Guard) Resume(ctx context.Context, who string) error {
 		return fmt.Errorf("%w: a new stop was engaged meanwhile", ErrResumeRefused)
 	}
 	g.halted, g.by, g.reason, g.since = false, "", "", time.Time{}
+	g.stop = make(chan struct{})
 	return nil
 }
 

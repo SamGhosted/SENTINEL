@@ -100,6 +100,7 @@ type Server struct {
 	adapters  map[string]adapter         // findings adapters of the enabled modules
 	blue      *blue.Monitor              // monitoring base, set when the blue module runs
 	guard     *respond.Guard             // emergency stop of the responses
+	respSet   *respond.Settings          // validated response choices, nil when none
 	simulated *respond.SimulatedExecutor // set when the administrator chose it
 	// blueAdmins may lift the emergency stop of the responses.
 	blueAdmins map[string]bool
@@ -169,11 +170,20 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	// The response engine of the blue module shares the emergency stop
 	// with the responder; its ledger writer is set once the ledger is open.
 	guard := respond.NewGuard(nil, clock)
+	// The administrator's response choices are validated before any engine
+	// is built: the response engine applies only what they enable (fail
+	// closed at start-up on an invalid playbook).
+	var respSettings *respond.Settings
+	if world.Blue != nil && mods.Has(modules.Blue) {
+		if respSettings, err = world.Blue.responseSettings(); err != nil {
+			return nil, err
+		}
+	}
 	var simulated *respond.SimulatedExecutor
-	if world.Blue != nil && world.Blue.Response != nil && world.Blue.Response.Executor == respond.ExecutorSimulated {
+	if respSettings != nil && respSettings.Executor == respond.ExecutorSimulated {
 		simulated = respond.NewSimulatedExecutor(clock)
 	}
-	blueMod := blue.Module{Response: blue.ResponseWiring{Guard: guard, Executor: func(*egress.Controller) respond.Executor {
+	blueMod := blue.Module{Response: blue.ResponseWiring{Guard: guard, Settings: respSettings, Executor: func(*egress.Controller) respond.Executor {
 		if simulated != nil {
 			return simulated // records orders, reaches no system
 		}
@@ -208,7 +218,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 
 	s := &Server{cfg: cfg, keys: keys, clock: clock, stopped: map[string]bool{}, engines: []EngineJSON{},
-		mods: mods, registry: registry, modState: modState, adapters: adapters, guard: guard, simulated: simulated,
+		mods: mods, registry: registry, modState: modState, adapters: adapters, guard: guard, simulated: simulated, respSet: respSettings,
 		assessments: investigate.NewAssessments(0)}
 	guard.SetJournal(s.blueJournal)
 	capture := func(f app.EngineFactory) app.EngineFactory {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
@@ -131,10 +132,33 @@ func (s *Server) blueRespond(ctx context.Context, who string, r BlueResponseID) 
 	return responseOf(resp), err
 }
 
+// blueMaySubmit is the responder's check of who submits a response by
+// hand: an operator of the response's mandate, or an instance
+// administrator. Otherwise the "propose" mode, whose point is that a person
+// in charge decides, would let any declared identity submit.
+func (s *Server) blueMaySubmit(ctx context.Context, mandateID, who string) error {
+	n, ok := policy.NormalizeSubject(who)
+	if !ok {
+		return errors.New("invalid identity")
+	}
+	if s.blueAdmins[n] {
+		return nil
+	}
+	isOp, err := s.app.Stores.IsOperator(ctx, mandateID, n)
+	if err != nil {
+		return err
+	}
+	if !isOp {
+		return errors.New("not an operator of the mandate")
+	}
+	return nil
+}
+
 // blueHalt engages the emergency stop: at once, then journaled (D20). Any
-// declared identity may stop; stopping only refuses.
+// declared identity may stop; stopping only refuses. It needs the module
+// enabled, not the monitoring running: a stop must always be possible.
 func (s *Server) blueHalt(ctx context.Context, who string, r BlueHaltRequest) (any, error) {
-	if _, err := s.requireBlue(ctx, who); err != nil {
+	if err := s.RequireModule(ctx, modules.Blue, "", "", who); err != nil {
 		return nil, err
 	}
 	err := s.guard.Halt(ctx, who, r.Reason)

@@ -93,14 +93,14 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 			s.blueAdmins[n] = true
 		}
 	}
-	respSettings, err := cfg.responseSettings()
-	if err != nil {
-		return err
-	}
+	// Validated once at start-up, before the engines were built: the
+	// responder plans and the engine applies the same choices.
+	respSettings := s.respSet
 	var responder *respond.Responder
 	if respSettings != nil {
 		responder, err = respond.NewResponder(respond.Config{
 			Settings: *respSettings, Journal: s.blueJournal, Submit: s.blueSubmit, Guard: s.guard, Clock: s.clock,
+			Authorize: s.blueMaySubmit,
 		})
 		if err != nil {
 			return fmt.Errorf("ctl: blue module: %w", err)
