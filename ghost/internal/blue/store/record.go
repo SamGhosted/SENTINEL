@@ -75,6 +75,9 @@ func decode(b []byte) (monitor.Event, error) {
 		Host: r.Host, User: r.User, Process: r.Process, SrcPort: r.SrcPort, DstPort: r.DstPort,
 		Message: r.Message, Truncated: r.Truncated, Attrs: r.Attrs,
 	}
+	if len(e.Attrs) == 0 {
+		e.Attrs = nil // "attrs": {} and no attributes are the same event
+	}
 	var err error
 	if r.SrcIP != "" {
 		if e.SrcIP, err = netip.ParseAddr(r.SrcIP); err != nil {

@@ -17,6 +17,9 @@ func FuzzDecodeRecord(f *testing.F) {
 	f.Add(b)
 	f.Add([]byte(`{"seq":1,"org":"o","digest":"00"}`))
 	f.Add([]byte(`{}`))
+	// Found by the CI fuzzing: an empty attribute map was decoded as an
+	// empty map but encoded as no map.
+	f.Add([]byte(`{"seq":1,"org":"o","digest":"0000000000000000000000000000000000000000000000000000000000000000","attrs":{}}`))
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		e, err := decode(raw)
 		if err != nil {
