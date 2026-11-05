@@ -662,8 +662,14 @@ func (s *Server) submit(ctx context.Context, in RequestJSON) (any, error) {
 	if res.Decision.RequestID != "" {
 		out.Decision = decisionOf(res.Decision)
 	}
-	if err == nil && res.Status == orchestrator.StatusExecuted {
-		s.recordAssessment(ctx, req, started)
+	// Deconfliction (C4): an executed request is an assessment; so is an
+	// allowed one that then failed or was interrupted, since it may have
+	// sent traffic before it stopped (recorded as not completed).
+	switch {
+	case err == nil && res.Status == orchestrator.StatusExecuted:
+		s.recordAssessment(ctx, req, started, true)
+	case err != nil && res.Decision.Outcome == model.Allow:
+		s.recordAssessment(ctx, req, started, false)
 	}
 	if err != nil {
 		// The refusal or failure is journaled by the core; the decision, when
