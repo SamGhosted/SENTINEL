@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/active"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
@@ -27,7 +28,7 @@ type Module struct {
 func (Module) Name() modules.Name { return modules.Red }
 
 // Engines are the engine names owned by the module.
-func (Module) Engines() []string { return []string{passive.Name, cbom.Name, discovery.Name} }
+func (Module) Engines() []string { return []string{passive.Name, cbom.Name, discovery.Name, active.Name} }
 
 func (Module) Activate() error { return nil }
 
@@ -36,11 +37,14 @@ func (Module) Register(stores *policy.MemStore) {
 	passive.Register(stores)
 	cbom.Register(stores)
 	discovery.Register(stores)
+	active.Register(stores)
 }
 
 // Factories builds the red engines, in a fixed order.
 func (m Module) Factories() []app.EngineFactory {
-	fs := []app.EngineFactory{passive.Factory, cbom.Factory(cbom.Config{}), discovery.Factory(discovery.Config{})}
+	fs := []app.EngineFactory{
+		passive.Factory, cbom.Factory(cbom.Config{}), discovery.Factory(discovery.Config{}), active.Factory(active.Config{}),
+	}
 	if m.Isolation != nil {
 		opts := make([]json.RawMessage, len(fs)) // per engine, in the order above
 		opts[1], _ = json.Marshal(cbomOptions{RootsPEM: systemRootsPEM()})
@@ -58,5 +62,6 @@ func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
 		passive.Name:   passive.Findings,
 		cbom.Name:      cbom.Findings,
 		discovery.Name: discovery.Findings,
+		active.Name:    active.Findings,
 	}
 }

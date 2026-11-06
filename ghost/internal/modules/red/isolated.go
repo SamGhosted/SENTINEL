@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/active"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
@@ -43,6 +44,9 @@ func ChildRegistry() isolation.Registry {
 		},
 		discovery.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return discovery.New(discovery.Config{Egress: o}), nil
+		},
+		active.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			return active.New(active.Config{Egress: o}), nil
 		},
 	}
 }
