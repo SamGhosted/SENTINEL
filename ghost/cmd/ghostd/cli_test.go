@@ -177,8 +177,9 @@ func TestOperatorEndToEnd(t *testing.T) {
 	}
 
 	var engines []ctl.EngineJSON
-	if err := json.Unmarshal([]byte(e.must("", 1, "engines")), &engines); err != nil || len(engines) != 4 ||
-		engines[0].Name != "active" || engines[1].Name != "cbom" || engines[2].Name != "discovery" || engines[3].Name != "passive" {
+	if err := json.Unmarshal([]byte(e.must("", 1, "engines")), &engines); err != nil || len(engines) != 5 ||
+		engines[0].Name != "active" || engines[1].Name != "cbom" || engines[2].Name != "discovery" ||
+		engines[3].Name != "investigate" || engines[4].Name != "passive" {
 		t.Fatalf("engines: %v %+v", err, engines)
 	}
 

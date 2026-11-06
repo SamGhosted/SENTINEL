@@ -9,6 +9,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/active"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
@@ -28,7 +29,9 @@ type Module struct {
 func (Module) Name() modules.Name { return modules.Red }
 
 // Engines are the engine names owned by the module.
-func (Module) Engines() []string { return []string{passive.Name, cbom.Name, discovery.Name, active.Name} }
+func (Module) Engines() []string {
+	return []string{passive.Name, cbom.Name, discovery.Name, active.Name, investigate.Name}
+}
 
 func (Module) Activate() error { return nil }
 
@@ -38,12 +41,14 @@ func (Module) Register(stores *policy.MemStore) {
 	cbom.Register(stores)
 	discovery.Register(stores)
 	active.Register(stores)
+	investigate.Register(stores)
 }
 
 // Factories builds the red engines, in a fixed order.
 func (m Module) Factories() []app.EngineFactory {
 	fs := []app.EngineFactory{
-		passive.Factory, cbom.Factory(cbom.Config{}), discovery.Factory(discovery.Config{}), active.Factory(active.Config{}),
+		passive.Factory, cbom.Factory(cbom.Config{}), discovery.Factory(discovery.Config{}),
+		active.Factory(active.Config{}), investigate.Factory(investigate.Config{}),
 	}
 	if m.Isolation != nil {
 		opts := make([]json.RawMessage, len(fs)) // per engine, in the order above
@@ -59,9 +64,10 @@ func (m Module) Factories() []app.EngineFactory {
 // (§13). The findings adapters belong to the module, like the engines.
 func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
 	return map[string]func([]byte) (finding.Batch, error){
-		passive.Name:   passive.Findings,
-		cbom.Name:      cbom.Findings,
-		discovery.Name: discovery.Findings,
-		active.Name:    active.Findings,
+		passive.Name:     passive.Findings,
+		cbom.Name:        cbom.Findings,
+		discovery.Name:   discovery.Findings,
+		active.Name:      active.Findings,
+		investigate.Name: investigate.Findings,
 	}
 }
