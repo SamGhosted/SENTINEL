@@ -60,6 +60,7 @@ type World struct {
 	Operators      []WorldMember       `json:"operators"`
 	Approvers      []WorldApprover     `json:"approvers"`
 	Notifications  []WorldNotification `json:"notifications"`   // SOC / client officer warned before an L3 campaign
+	Presence       []WorldPresence     `json:"presence"`        // responsible person present for a maintenance window (§12.2)
 	Resolve        map[string][]string `json:"resolve"`         // fixed addresses, bypassing DNS
 	InstanceAdmins []string            `json:"instance_admins"` // may engage the instance-wide stop
 	ProofTTLHours  int                 `json:"proof_ttl_hours"` // default 24, at most 720
@@ -193,10 +194,32 @@ type WorldMember struct {
 // WorldNotification declares that the SOC (kind "soc", default) or a client
 // officer (kind "client_officer", blind tests) was warned of a campaign
 // (§12.1). A request names its campaign in Params["campaign"].
+//
+// A notification must carry the announced techniques and dates (§12.1):
+// without them it is only a bare flag, which no longer opens L3 (the decision
+// point judges each request against the announced frame).
 type WorldNotification struct {
-	Mandate  string `json:"mandate"`
-	Campaign string `json:"campaign"`
-	Kind     string `json:"kind,omitempty"`
+	Mandate    string    `json:"mandate"`
+	Campaign   string    `json:"campaign"`
+	Kind       string    `json:"kind,omitempty"`
+	Techniques []string  `json:"techniques,omitempty"`
+	NotBefore  time.Time `json:"not_before,omitempty"`
+	NotAfter   time.Time `json:"not_after,omitempty"`
+}
+
+func (n WorldNotification) framed() bool {
+	return len(n.Techniques) > 0 || !n.NotBefore.IsZero() || !n.NotAfter.IsZero()
+}
+
+// WorldPresence records that the person responsible for a fragile system was
+// present on the client's side for one maintenance window of a mandate, from
+// From to Until (§12.2).
+type WorldPresence struct {
+	Mandate     string    `json:"mandate"`
+	Window      string    `json:"window"`
+	Responsible string    `json:"responsible"`
+	From        time.Time `json:"from"`
+	Until       time.Time `json:"until"`
 }
 
 type WorldApprover struct {
@@ -323,7 +346,16 @@ func (w World) Apply(s *policy.MemStore, now time.Time) error {
 		if n.Kind == "client_officer" {
 			kind = policy.NotifyClientOfficer
 		}
-		s.RecordNotification(n.Mandate, n.Campaign, kind)
+		if n.framed() {
+			s.RecordCampaignNotification(model.Campaign{
+				ID: n.Campaign, MandateID: n.Mandate, Techniques: n.Techniques, NotBefore: n.NotBefore, NotAfter: n.NotAfter,
+			}, kind)
+		} else {
+			s.RecordNotification(n.Mandate, n.Campaign, kind)
+		}
+	}
+	for _, p := range w.Presence {
+		s.RecordPresence(p.Mandate, p.Window, p.Responsible, p.From, p.Until)
 	}
 	return nil
 }
@@ -417,6 +449,17 @@ func (w World) check() error {
 		}
 		if n.Kind != "" && n.Kind != "soc" && n.Kind != "client_officer" {
 			return fmt.Errorf("world: unknown notification kind %q", n.Kind)
+		}
+		if n.framed() {
+			c := model.Campaign{ID: n.Campaign, MandateID: n.Mandate, Techniques: n.Techniques, NotBefore: n.NotBefore, NotAfter: n.NotAfter}
+			if !c.ValidCampaign() {
+				return fmt.Errorf("world: notification %q needs techniques and not_before before not_after", n.Campaign)
+			}
+		}
+	}
+	for _, p := range w.Presence {
+		if p.Mandate == "" || p.Window == "" || p.Responsible == "" || !p.From.Before(p.Until) {
+			return errors.New("world: a presence needs mandate, window, responsible and from before until")
 		}
 	}
 	for _, a := range w.InstanceAdmins {

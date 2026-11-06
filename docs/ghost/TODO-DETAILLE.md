@@ -61,6 +61,7 @@ Spéc déjà écrite : `ISOLATION.md`.
 ## Palier B — plateforme d'évaluation complète (red team, phases 6–7)
 
 ### B1. Cadre de conduite des évaluations actives (§12) — prérequis à tout L3
+*Statut : mis en œuvre dans le point de décision, le modèle de mandat et le registre de divulgation (voir ARCHITECTURE §12.4) ; reste la revue.*
 - **[LOCAL]** Spécifier : notification du centre de sécurité du client, fenêtre
   de maintenance, protection des systèmes fragiles, divulgation coordonnée,
   liaison d'une campagne à ses techniques et dates.

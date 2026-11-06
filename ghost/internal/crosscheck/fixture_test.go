@@ -150,7 +150,7 @@ func newFixture(t testing.TB) *fixture {
 	f.pub = pub
 	f.pdp, err = policy.New(policy.Config{
 		Mandates: f.ps, Assets: f.ps, Approvals: f.amem, Approvers: f.ps, Operators: f.ps,
-		Techniques: f.ps, Deconfliction: f.ps, Candidates: f.ps, KillSwitch: f.amem, Issuances: f.ps,
+		Techniques: f.ps, Deconfliction: f.ps, Campaigns: f.ps, Presence: f.ps, Candidates: f.ps, KillSwitch: f.amem, Issuances: f.ps,
 		Resolver: policy.StaticResolver{}, Clock: sysClock{}, Ledger: f.ledger, SigningKey: priv,
 	})
 	if err != nil {

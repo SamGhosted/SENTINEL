@@ -27,6 +27,11 @@ func Clone(m model.Mandate) model.Mandate {
 	c.AssetIDs = append([]string(nil), m.AssetIDs...)
 	c.Exclusions = append([]string(nil), m.Exclusions...)
 	c.Rules.ForbiddenTechniques = append([]string(nil), m.Rules.ForbiddenTechniques...)
+	c.Rules.FragileWindows = make([]model.MaintenanceWindow, len(m.Rules.FragileWindows))
+	for i, w := range m.Rules.FragileWindows {
+		w.AssetIDs = append([]string(nil), w.AssetIDs...)
+		c.Rules.FragileWindows[i] = w
+	}
 	c.Signatories = make([]model.Signature, len(m.Signatories))
 	for i, s := range m.Signatories {
 		s.Signature = append([]byte(nil), s.Signature...)

@@ -325,6 +325,14 @@ Une faille trouvée pendant un test autorisé peut concerner un **logiciel tiers
 - Avec son accord, GHOST signale la faille à l'éditeur selon un processus de divulgation coordonnée (délai standard de 90 jours, contact via le canal de sécurité de l'éditeur ou le CERT national).
 - Chaque étape (signalement, accusé de réception, correctif publié) est un événement du registre.
 
+### 12.4 Mise en œuvre dans le point de décision (palier B1)
+
+Ces règles sont appliquées par le point de décision, en échec fermé : un cadre absent ou illisible refuse la demande.
+
+- **Campagne liée à ses techniques et à ses dates (§12.1).** La notification porte un *cadre* (`model.Campaign` : identifiant, mandat, techniques annoncées, dates) et non plus un simple drapeau. Une demande L3 est refusée si aucun cadre valide n'est enregistré pour sa campagne (`l3_campaign_unframed`), si sa technique n'a pas été annoncée (`l3_technique_not_announced`) ou si elle tombe hors des dates (`l3_outside_campaign_window`). La notification d'une autre campagne du même mandat ne sert pas. Le jeton d'exécution ne dépasse jamais la fin des dates annoncées. Une notification ancienne, sans cadre, n'ouvre plus de L3.
+- **Fenêtre de maintenance des systèmes fragiles (§12.2).** Lever le plafond L1 d'un actif fragile exige, en plus de la mention explicite du mandat (`FragileAllowed`), une fenêtre de maintenance **signée dans le mandat** (`RulesOfEngagement.FragileWindows` : actifs couverts, dates, responsable), ouverte à l'instant de la décision, et la **présence enregistrée du responsable** pendant cette fenêtre. Sinon : `fragile_window_missing`. Un mandat sans fenêtre garde ses actifs fragiles à L1. Le jeton ne dépasse pas la fin de la fenêtre. La technique doit rester déclarée sûre pour un actif fragile.
+- **Divulgation coordonnée (§12.3).** Le paquet `internal/disclosure` tient le registre des étapes : client informé, accord (ou refus, définitif) d'un approbateur côté client du mandat, signalement à l'éditeur, accusé de réception, correctif publié. L'ordre est imposé, chaque étape est un événement du registre écrit **avant** le changement d'état, et le délai de 90 jours court à partir du signalement ; les cas dont le délai est dépassé sans correctif sont signalés (`Overdue`). Le paquet n'envoie rien : le signalement est fait par une personne, puis enregistré.
+
 ---
 
 ## 13. Qualité des résultats

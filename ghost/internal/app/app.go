@@ -231,7 +231,7 @@ func New(cfg Config) (*App, error) {
 
 	eng, err := policy.New(policy.Config{
 		Mandates: book, Assets: stores, Approvals: data, Approvers: stores, Operators: stores,
-		Techniques: stores, Deconfliction: stores, Candidates: stores, KillSwitch: kill, Issuances: issuances,
+		Techniques: stores, Deconfliction: stores, Campaigns: stores, Presence: stores, Candidates: stores, KillSwitch: kill, Issuances: issuances,
 		Resolver: resolver, Clock: clock, Ledger: ledger, SigningKey: tokenKey, Durations: cfg.Durations,
 	})
 	if err != nil {

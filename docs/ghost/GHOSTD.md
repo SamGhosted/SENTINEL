@@ -26,7 +26,9 @@ Les données de décision autres que les mandats sont déclarées dans un fichie
     {"mandate": "m-1", "subject": "bob",   "role": "provider"},
     {"mandate": "m-1", "subject": "carol", "role": "client"}
   ],
-  "notifications": [{"mandate": "m-1", "campaign": "c-1"}],
+  "notifications": [{"mandate": "m-1", "campaign": "c-1", "techniques": ["dns-records"],
+                     "not_before": "2026-11-06T08:00:00Z", "not_after": "2026-11-06T18:00:00Z"}],
+  "presence": [],
   "resolve": {"app.acme.example": ["198.51.100.7"]},
   "instance_admins": [],
   "proof_ttl_hours": 24,
@@ -37,7 +39,8 @@ Les données de décision autres que les mandats sont déclarées dans un fichie
 ```
 
 - `proofs` : **déclaration de développement**. La preuve de propriété est considérée vérifiée au démarrage et expire après `proof_ttl_hours`. Le module `ownership`, qui produit de vraies preuves, n'est pas encore branché ici.
-- `notifications` : déclare que le SOC (ou, avec `"kind": "client_officer"`, un responsable client) a été prévenu d'une campagne L3 (§12.1). Une demande nomme sa campagne dans `params.campaign`.
+- `notifications` : déclare que le SOC (ou, avec `"kind": "client_officer"`, un responsable client) a été prévenu d'une campagne L3 (§12.1). Une demande nomme sa campagne dans `params.campaign`. La notification porte le **cadre annoncé** : `techniques` et dates (`not_before`, `not_after`, RFC 3339). Une demande L3 est refusée si sa technique n'a pas été annoncée ou si elle tombe hors des dates, et le jeton d'exécution ne dépasse jamais la fin de la période annoncée. Une notification sans cadre (simple drapeau, ancien format) est acceptée au chargement mais n'ouvre plus aucun L3 (échec fermé).
+- `presence` : déclare qu'un responsable d'un système fragile était présent côté client pour une fenêtre de maintenance du mandat (`mandate`, `window`, `responsible`, `from`, `until`), condition pour lever le plafond L1 d'un actif fragile (§12.2).
 - `resolve` : adresses fixes (hors DNS), utile hors ligne. Sans entrée, le nom est résolu par le DNS du système ; une plage ou un nom non résolu est refusé.
 - `instance_admins` : seuls ces sujets peuvent engager le coupe-circuit d'instance. Vide par défaut : personne ne le peut.
 - **Durées d'expiration (D17)** : l'administrateur de l'instance règle ici la validité des approbations (`approval_l3_minutes`, `approval_l4_minutes`, `approval_l5_minutes`) et la durée d'une preuve de propriété (`proof_ttl_hours`). Il peut **raccourcir, jamais allonger** : plafonds non dépassables de 1440 min (24 h) pour L3 et L4, 240 min (4 h) pour L5, 720 h pour la preuve. Une valeur absente ou à 0 donne la valeur par défaut : les plafonds pour les approbations, 24 h pour la preuve (comportement inchangé). Une valeur négative ou au-delà du plafond **arrête le démarrage** (aucune correction silencieuse). Le même réglage s'applique au point de décision (âge maximal d'une approbation) et au service d'approbation (durée de vie d'une approbation donnée) ; une approbation plus vieille que la durée configurée est refusée. Pour la preuve de propriété, le point de décision applique lui-même la durée : une preuve plus vieille que `proof_ttl_hours` (ou que 720 h sans réglage) n'est plus retenue, quelle que soit l'échéance qu'elle porte, et une preuve datée dans le futur est ignorée. Un changement demande un redémarrage et n'affecte pas les approbations déjà perdues au redémarrage (elles sont de toute façon à redonner).

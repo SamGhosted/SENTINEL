@@ -44,15 +44,20 @@ type Config struct {
 	Operators     OperatorStore
 	Techniques    TechniqueCatalog
 	Deconfliction DeconflictionStore
-	Candidates    CandidateSink
-	KillSwitch    KillSwitch
-	Issuances     IssuanceStore
-	Resolver      Resolver
-	Clock         Clock
-	Ledger        audit.Ledger
-	SigningKey    ed25519.PrivateKey
-	TokenTTL      time.Duration // default DefaultTokenTTL, at most MaxTokenTTL
-	Durations     Durations     // administrator's expiry durations (D17); zero value = ceilings
+	// Campaigns and Presence are optional but fail closed: without Campaigns
+	// no L3 request is allowed (no campaign frame can be checked); without
+	// Presence no fragile asset is ever lifted above L1.
+	Campaigns  CampaignStore
+	Presence   PresenceStore
+	Candidates CandidateSink
+	KillSwitch KillSwitch
+	Issuances  IssuanceStore
+	Resolver   Resolver
+	Clock      Clock
+	Ledger     audit.Ledger
+	SigningKey ed25519.PrivateKey
+	TokenTTL   time.Duration // default DefaultTokenTTL, at most MaxTokenTTL
+	Durations  Durations     // administrator's expiry durations (D17); zero value = ceilings
 }
 
 // Engine is the single decision point. It holds no state of its own: token
@@ -120,6 +125,12 @@ type evaluation struct {
 	proofUntil time.Time // earliest expiry among the proofs relied on
 	rate       int       // requested rate, 0 when not given
 	candidates []Candidate
+	// fragileUncovered counts fragile assets hit above L1 that no open
+	// maintenance window with the responsible present covers (§12.2).
+	fragileUncovered int
+	// frameUntil is the earliest end of the campaign dates or maintenance
+	// windows the decision relied on; tokens never outlive it. Zero if none.
+	frameUntil time.Time
 	internal   string // infrastructure error detail, journaled but not in Reasons
 }
 
@@ -288,6 +299,8 @@ type facts struct {
 	techniqueMinLevel                                           int
 	rateBudget, requestedRate                                   int
 	rateInvalid, contactSet, deconflicted, rollbackPlanSet      bool
+	campaignFramed, techniqueAnnounced, campaignWindowOpen      bool
+	fragileUncovered                                            int
 	approvals, clientApprovals                                  int
 }
 
@@ -315,6 +328,10 @@ func (f facts) record() cedar.Record {
 		"rateInvalid":          cedar.Boolean(f.rateInvalid),
 		"contactSet":           cedar.Boolean(f.contactSet),
 		"deconflicted":         cedar.Boolean(f.deconflicted),
+		"campaignFramed":       cedar.Boolean(f.campaignFramed),
+		"techniqueAnnounced":   cedar.Boolean(f.techniqueAnnounced),
+		"campaignWindowOpen":   cedar.Boolean(f.campaignWindowOpen),
+		"fragileUncovered":     cedar.Long(f.fragileUncovered),
 		"rollbackPlanSet":      cedar.Boolean(f.rollbackPlanSet),
 		"approvals":            cedar.Long(f.approvals),
 		"clientApprovals":      cedar.Long(f.clientApprovals),
@@ -387,6 +404,7 @@ func (e *Engine) evaluate(ctx context.Context, req model.ActionRequest) (ev eval
 		rollbackPlanSet: strings.TrimSpace(req.Params[ParamRollbackPlan]) != "",
 		// Neutral values for facts not gathered when the gate below is closed.
 		known: true, fragileSafe: true, deconflicted: true,
+		campaignFramed: true, techniqueAnnounced: true, campaignWindowOpen: true,
 	}
 	if reqOK && mandateOK && !killed && !m.Suspended && isOp {
 		if msg, err := e.gather(ctx, req, &ev, &f, now); msg != "" {
@@ -449,6 +467,7 @@ func (e *Engine) gather(ctx context.Context, req model.ActionRequest, ev *evalua
 	}
 
 	// Targets: scope, exclusions, fragility, ownership proofs.
+	fragileHit := map[string]bool{}
 	ev.assets = make([]model.Asset, len(ev.targets))
 	for i, t := range ev.targets {
 		a, err := e.cfg.Assets.AssetByIdentifier(ctx, m.OrgID, t)
@@ -477,8 +496,11 @@ func (e *Engine) gather(ctx context.Context, req model.ActionRequest, ev *evalua
 			continue
 		}
 		ev.assets[i] = a
-		if a.Fragile || overlapsFragile(ev.scope, t) {
+		if ids := fragileIDs(ev.scope, a, t); len(ids) > 0 {
 			f.fragile++
+			for _, id := range ids {
+				fragileHit[id] = true
+			}
 		}
 		if req.Level >= model.L2 {
 			until := time.Time{}
@@ -499,6 +521,15 @@ func (e *Engine) gather(ctx context.Context, req model.ActionRequest, ev *evalua
 			} else if ev.proofUntil.IsZero() || until.Before(ev.proofUntil) {
 				ev.proofUntil = until
 			}
+		}
+	}
+
+	// Fragile assets above L1 need a maintenance window with the responsible
+	// present (§12.2).
+	if req.Level > model.L1 && len(fragileHit) > 0 {
+		var err error
+		if f.fragileUncovered, err = e.fragileCoverage(ctx, m, fragileHit, ev, now); err != nil {
+			return "store_error: presence store unavailable", err
 		}
 	}
 
@@ -532,6 +563,24 @@ func (e *Engine) gather(ctx context.Context, req model.ActionRequest, ev *evalua
 		}
 		if f.deconflicted, err = e.cfg.Deconfliction.Notified(ctx, m.ID, campaignID(req), kind); err != nil {
 			return "store_error: deconfliction store unavailable", err
+		}
+		// The notification must be about this request: the announced
+		// techniques and dates (§12.1), not a bare campaign flag.
+		f.campaignFramed, f.techniqueAnnounced, f.campaignWindowOpen = false, false, false
+		if e.cfg.Campaigns != nil {
+			c, err := e.cfg.Campaigns.Announced(ctx, m.ID, campaignID(req), kind)
+			switch {
+			case errors.Is(err, ErrNotFound):
+			case err != nil:
+				return "store_error: campaign store unavailable", err
+			case c.ID == campaignID(req) && c.MandateID == m.ID && c.ValidCampaign():
+				f.campaignFramed = true
+				f.campaignWindowOpen = !now.Before(c.NotBefore) && now.Before(c.NotAfter)
+				f.techniqueAnnounced = c.Announces(req.Technique, c.NotBefore)
+				if f.campaignWindowOpen {
+					ev.limitFrame(c.NotAfter)
+				}
+			}
 		}
 		list, err := e.cfg.Approvals.Approvals(ctx, ev.decision.RequestDigest)
 		if err != nil {
@@ -570,19 +619,58 @@ func bestProof(proofs []model.OwnershipProof, assetID string, now time.Time, max
 	return best
 }
 
-// overlapsFragile reports whether target (normalized) is an address range
-// that overlaps a fragile asset of the mandate given by address.
-func overlapsFragile(scope []scopeAsset, target string) bool {
-	tp, ok := targetPrefix(target)
-	if !ok {
-		return false
+// limitFrame keeps the earliest end of the frames a decision relies on.
+func (ev *evaluation) limitFrame(until time.Time) {
+	if ev.frameUntil.IsZero() || until.Before(ev.frameUntil) {
+		ev.frameUntil = until
 	}
-	for _, s := range scope {
-		if s.asset.Fragile && s.prefix.IsValid() && s.prefix.Overlaps(tp) {
-			return true
+}
+
+// fragileIDs returns the fragile assets of the mandate that target t (of
+// asset a) touches: the asset itself, or fragile assets given by address
+// whose range overlaps t.
+func fragileIDs(scope []scopeAsset, a model.Asset, t string) []string {
+	var ids []string
+	if a.Fragile {
+		ids = append(ids, a.ID)
+	}
+	if tp, ok := targetPrefix(t); ok {
+		for _, s := range scope {
+			if s.asset.Fragile && s.asset.ID != a.ID && s.prefix.IsValid() && s.prefix.Overlaps(tp) {
+				ids = append(ids, s.asset.ID)
+			}
 		}
 	}
-	return false
+	return ids
+}
+
+// fragileCoverage counts the fragile assets hit that are not covered by a
+// maintenance window of the mandate that is open now and whose responsible
+// person is recorded as present (§12.2). A window that is malformed, a
+// missing presence store, or no presence record leaves the asset uncovered.
+func (e *Engine) fragileCoverage(ctx context.Context, m model.Mandate, hit map[string]bool, ev *evaluation, now time.Time) (int, error) {
+	uncovered := 0
+	for id := range hit {
+		covered := false
+		for _, w := range m.Rules.FragileWindows {
+			if !w.OpenAt(now) || !w.Covers(id) || e.cfg.Presence == nil {
+				continue
+			}
+			ok, err := e.cfg.Presence.Present(ctx, m.ID, w.ID, w.Responsible, now)
+			if err != nil {
+				return 0, err
+			}
+			if ok {
+				covered = true
+				ev.limitFrame(w.NotAfter)
+				break
+			}
+		}
+		if !covered {
+			uncovered++
+		}
+	}
+	return uncovered, nil
 }
 
 // campaignID identifies an L3 campaign: an explicit parameter, else the request.
