@@ -3,6 +3,7 @@ package policy
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,11 +111,22 @@ func (failingFrameStore) Announced(context.Context, string, string, Notification
 	return model.Campaign{}, errors.New("down")
 }
 
+// wrongMandateFrameStore returns a well-formed frame that belongs to another
+// mandate. The engine must reject it (c.MandateID == m.ID), so a frame
+// announced for one mandate can never open an L3 on another.
+type wrongMandateFrameStore struct{ *MemStore }
+
+func (wrongMandateFrameStore) Announced(context.Context, string, string, NotificationKind) (model.Campaign, error) {
+	return model.Campaign{ID: "c1", MandateID: "m2", Techniques: []string{"pentest"},
+		NotBefore: t0.Add(-time.Hour), NotAfter: t0.Add(time.Hour)}, nil
+}
+
 func TestCampaignStoreFailsClosed(t *testing.T) {
 	for name, set := range map[string]func(*Config){
-		"no campaign store":      func(c *Config) { c.Campaigns = nil },
-		"frame of another id":    func(c *Config) { c.Campaigns = wrongFrameStore{c.Deconfliction.(*MemStore)} },
-		"campaign store failure": func(c *Config) { c.Campaigns = failingFrameStore{c.Deconfliction.(*MemStore)} },
+		"no campaign store":        func(c *Config) { c.Campaigns = nil },
+		"frame of another id":      func(c *Config) { c.Campaigns = wrongFrameStore{c.Deconfliction.(*MemStore)} },
+		"frame of another mandate": func(c *Config) { c.Campaigns = wrongMandateFrameStore{c.Deconfliction.(*MemStore)} },
+		"campaign store failure":   func(c *Config) { c.Campaigns = failingFrameStore{c.Deconfliction.(*MemStore)} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
@@ -262,4 +274,119 @@ func TestTokenNeverOutlivesMaintenanceWindow(t *testing.T) {
 	if !tok.ExpiresAt.Equal(t0.Add(time.Minute)) {
 		t.Fatalf("token expires %v, want the end of the maintenance window", tok.ExpiresAt)
 	}
+}
+
+// A blind test warns a client officer in the SOC's place (§12.1): the frame
+// must be the one notified to the client officer, and a SOC frame does not
+// serve it.
+func TestBlindTestRequiresClientOfficerFrame(t *testing.T) {
+	blind := func(f *fixture) { f.setMandate(func(m *model.Mandate) { m.Rules.BlindTest = true }) }
+	frame := func(f *fixture, kind NotificationKind) {
+		f.store.RecordCampaignNotification(model.Campaign{ID: "c1", MandateID: "m1", Techniques: []string{"pentest"},
+			NotBefore: t0.Add(-time.Hour), NotAfter: t0.Add(time.Hour)}, kind)
+	}
+
+	t.Run("SOC frame does not serve a blind test", func(t *testing.T) {
+		f := newFixture(t)
+		blind(f)
+		frame(f, NotifySOC)
+		expect(t, f.decide(l3(f, "c1")), model.Deny, "l3_deconfliction_missing")
+	})
+	t.Run("client-officer frame serves a blind test", func(t *testing.T) {
+		f := newFixture(t)
+		blind(f)
+		frame(f, NotifyClientOfficer)
+		expect(t, f.decide(l3(f, "c1")), model.NeedsApproval, "approval_l3")
+	})
+	t.Run("client-officer frame does not serve a non-blind campaign", func(t *testing.T) {
+		f := newFixture(t) // BlindTest stays false
+		frame(f, NotifyClientOfficer)
+		expect(t, f.decide(l3(f, "c1")), model.Deny, "l3_deconfliction_missing")
+	})
+}
+
+// When several fragile assets are touched, every one of them needs an open
+// window with its responsible present: covering only some of them refuses the
+// whole request (fail closed).
+func TestFragilePartialCoverageRefused(t *testing.T) {
+	f := newFixture(t)
+	f.store.PutAsset(model.Asset{ID: "a-plc2", OrgID: "org1", Kind: model.AssetHost, Identifier: "plc2.example.org", Fragile: true})
+	f.store.PutProof(model.OwnershipProof{AssetID: "a-plc2", Method: model.ProofDNSTXT, VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(time.Hour), Valid: true})
+	f.fragileWindow() // window w1 covers a-plc only, plant-manager present
+	f.setMandate(func(m *model.Mandate) { m.AssetIDs = append(m.AssetIDs, "a-plc2") })
+	f.store.PutTechnique("net", "scan", TechniqueInfo{MinLevel: model.L2, FragileSafe: true, DefaultPorts: []int{502}})
+	r := f.req()
+	r.Targets = []string{"plc.example.org", "plc2.example.org"}
+	expect(t, f.decide(r), model.Deny, "fragile_window_missing")
+}
+
+// An L3 request on a fragile asset is bound by two frames at once: the
+// announced campaign dates and the maintenance window. The token never
+// outlives the earlier of the two.
+func TestTokenBoundedByEarlierOfFrameAndWindow(t *testing.T) {
+	f := newFixture(t)
+	f.store.PutTechnique("net", "pentest", TechniqueInfo{MinLevel: model.L3, FragileSafe: true, DefaultPorts: []int{502}})
+	f.fragileWindow()
+	// Window ends at +2 min, campaign ends earlier at +1 min; both are inside
+	// the default token TTL so the frame, not the TTL, is the bound.
+	f.setMandate(func(m *model.Mandate) { m.Rules.FragileWindows[0].NotAfter = t0.Add(2 * time.Minute) })
+	f.store.RecordCampaignNotification(model.Campaign{ID: "c1", MandateID: "m1", Techniques: []string{"pentest"},
+		NotBefore: t0.Add(-time.Hour), NotAfter: t0.Add(time.Minute)}, NotifySOC)
+	r := l3(f, "c1")
+	r.Technique = "pentest"
+	r.Targets = []string{"plc.example.org"}
+	r.Params["ports"] = "502"
+	f.approve(r, "bob", false)
+	d := f.decide(r)
+	if d.Outcome != model.Allow {
+		t.Fatalf("setup: %v %v", d.Outcome, d.Reasons)
+	}
+	tok, err := f.engine.IssueToken(context.Background(), r, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tok.ExpiresAt.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("token expires %v, want the earlier campaign end", tok.ExpiresAt)
+	}
+}
+
+// FuzzConductFrame stresses the core §12.4 property: an L3 request is never
+// authorized (Allow or NeedsApproval) unless a valid campaign frame covers
+// both the requested technique and the instant of the request. The frame
+// cannot be escaped by a crafted technique name or a degenerate date window.
+func FuzzConductFrame(f *testing.F) {
+	f.Add("pentest", "pentest", int64(-60), int64(60))
+	f.Add("PenTest", "pentest|scan", int64(-60), int64(60))
+	f.Add("exploit.x", "pentest", int64(1), int64(60))
+	f.Add("scan", "", int64(-60), int64(-1))
+	f.Add("pentest", " PenTest ", int64(0), int64(0))
+	f.Fuzz(func(t *testing.T, technique, announced string, fromMin, toMin int64) {
+		// Keep the offsets well within range: no time or duration overflow.
+		if fromMin < -1_000_000 || fromMin > 1_000_000 || toMin < -1_000_000 || toMin > 1_000_000 {
+			return
+		}
+		fx := newFixture(t)
+		c := model.Campaign{
+			ID: "c1", MandateID: "m1", Techniques: strings.Split(announced, "|"),
+			NotBefore: t0.Add(time.Duration(fromMin) * time.Minute),
+			NotAfter:  t0.Add(time.Duration(toMin) * time.Minute),
+		}
+		fx.store.RecordCampaignNotification(c, NotifySOC)
+		r := l3(fx, "c1")
+		r.Technique = technique
+		d := fx.decide(r)
+		if d.Outcome == model.Deny {
+			return
+		}
+		// Not denied ⇒ the frame genuinely covers this request (§12.4).
+		if !c.ValidCampaign() {
+			t.Fatalf("L3 %q authorized against an invalid frame %+v (%v)", technique, c, d.Reasons)
+		}
+		if !c.Announces(technique, c.NotBefore) {
+			t.Fatalf("L3 technique %q authorized but not announced in %q (%v)", technique, announced, d.Reasons)
+		}
+		if t0.Before(c.NotBefore) || !t0.Before(c.NotAfter) {
+			t.Fatalf("L3 %q authorized outside the announced window [%v, %v) (%v)", technique, c.NotBefore, c.NotAfter, d.Reasons)
+		}
+	})
 }
