@@ -34,3 +34,5 @@ func killGroup(pid int) {
 }
 
 func noNewPrivs() error { return nil }
+
+func harden() error { return errors.New("isolation: hardening is only implemented on Linux") }

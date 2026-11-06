@@ -4,6 +4,7 @@ package isolation
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -46,10 +47,9 @@ func MaybeRunChild(reg Registry) {
 
 func runChild(reg Registry) int {
 	os.Clearenv()
-	if err := noNewPrivs(); err != nil {
-		fmt.Fprintln(os.Stderr, "no_new_privs:", err)
-		return 10
-	}
+	// Load what the engines read from the file system before it disappears:
+	// the system trust anchors stay cached in the process.
+	_, _ = x509.SystemCertPool()
 	ch, err := newChannel(os.NewFile(childFD, "control"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "control channel:", err)
@@ -57,6 +57,9 @@ func runChild(reg Registry) int {
 	}
 	defer ch.close()
 
+	// Confine the process: from here on it sees an empty root, has no
+	// capability and cannot gain any.
+	hardenErr := harden()
 	var names []string
 	if ifs, err := net.Interfaces(); err == nil {
 		for _, i := range ifs {
@@ -65,7 +68,7 @@ func runChild(reg Registry) int {
 	} else {
 		names = []string{"unknown"} // fail closed: the parent refuses a non-"lo" name
 	}
-	if err := ch.send(tHello, 0, helloBody{Proto: protoVersion, Interfaces: names}, nil); err != nil {
+	if err := ch.send(tHello, 0, helloBody{Proto: protoVersion, Interfaces: names, Hardened: hardenErr == nil, HardenError: errText(hardenErr)}, nil); err != nil {
 		return 12
 	}
 	f, _, err := ch.recv(false)
@@ -270,3 +273,10 @@ type remoteError struct {
 
 func (e *remoteError) Error() string { return e.msg }
 func (e *remoteError) Unwrap() error { return e.base }
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}

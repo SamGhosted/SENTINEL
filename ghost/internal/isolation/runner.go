@@ -132,6 +132,7 @@ type execution struct {
 	stderr *limitBuffer
 	ch     *channel
 	mode   string
+	root   string        // the child's (empty) root directory
 	exited chan struct{} // closed when the child has been reaped
 
 	killOnce   sync.Once
@@ -273,13 +274,21 @@ func (x *execution) start(exe, mode string) error {
 	stderr := &limitBuffer{max: 4096}
 	cmd := exec.Command(exe)
 	cmd.Env = []string{childEnv + "=1"} // nothing else: no secret can leak by environment
-	cmd.Dir = "/"
+	// The child's working directory is an empty directory it makes its root.
+	root, err := os.MkdirTemp("", "ghost-engine-")
+	if err != nil {
+		_ = pr.Close()
+		_ = cw.Close()
+		return err
+	}
+	cmd.Dir = root
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, stderr
 	cmd.ExtraFiles = []*os.File{cw} // descriptor 3
 	cmd.SysProcAttr = attr
 	if err := cmd.Start(); err != nil {
 		_ = pr.Close()
 		_ = cw.Close()
+		_ = os.Remove(root)
 		return err
 	}
 	_ = cw.Close()
@@ -287,14 +296,17 @@ func (x *execution) start(exe, mode string) error {
 		killGroup(cmd.Process.Pid)
 		_ = cmd.Wait()
 		_ = pr.Close()
+		_ = os.Remove(root)
 		return errNotIsolatedChild
 	}
 	ch, err := newChannel(pr)
 	if err != nil {
 		killGroup(cmd.Process.Pid)
 		_ = cmd.Wait()
+		_ = os.Remove(root)
 		return err
 	}
+	x.root = root
 	x.cmd, x.stderr, x.ch, x.mode = cmd, stderr, ch, mode
 	x.exited = make(chan struct{})
 	go func() {
@@ -319,6 +331,9 @@ func (x *execution) handshake() error {
 		return x.fail(errors.New("isolation: bad hello from the engine process"))
 	}
 	if isolatedMode(x.mode) {
+		if !h.Hardened {
+			return x.fail(fmt.Errorf("%w: engine process could not confine itself: %s", ErrNotIsolated, clean(h.HardenError)))
+		}
 		for _, n := range h.Interfaces {
 			if n != "lo" {
 				return x.fail(fmt.Errorf("isolation: engine process sees network interface %q", clean(n)))
@@ -359,6 +374,7 @@ func (x *execution) cleanup() {
 	}
 	x.ch.close()
 	<-x.exited
+	_ = os.Remove(x.root)
 }
 
 // violation ends the execution on a protocol error.

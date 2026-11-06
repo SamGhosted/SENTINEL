@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+	"unsafe"
 )
 
 // How a child is cut off from the network.
@@ -63,9 +64,49 @@ func killGroup(pid int) {
 	_ = syscall.Kill(pid, syscall.SIGKILL)
 }
 
+// harden confines the child once it runs: the working directory (an empty
+// directory the parent made) becomes the root, so no file of the host — the
+// signing key, the ledger, the data directory — can be opened; every
+// capability is dropped, so the child can neither leave the root nor
+// join another namespace; and it can never gain privileges again. The order
+// matters: chroot needs a capability. Anything that fails is reported, and
+// the parent refuses an isolated child that is not hardened.
+func harden() error {
+	if err := syscall.Chroot("."); err != nil {
+		return fmt.Errorf("chroot: %w", err)
+	}
+	if err := syscall.Chdir("/"); err != nil {
+		return fmt.Errorf("chdir: %w", err)
+	}
+	if err := dropCapabilities(); err != nil {
+		return fmt.Errorf("capabilities: %w", err)
+	}
+	return noNewPrivs()
+}
+
+// dropCapabilities empties the effective, permitted and inheritable sets and
+// the bounding set, on every thread of the process (capabilities are per
+// thread: a single-thread capset would leave the others privileged).
+func dropCapabilities() error {
+	for c := 0; c < 64; c++ { // PR_CAPBSET_DROP; EINVAL past the last capability
+		if _, _, e := syscall.AllThreadsSyscall(syscall.SYS_PRCTL, 24, uintptr(c), 0); e != 0 && e != syscall.EINVAL {
+			return e
+		}
+	}
+	hdr := struct {
+		version uint32
+		pid     int32
+	}{version: 0x20080522} // _LINUX_CAPABILITY_VERSION_3
+	var data [2]struct{ effective, permitted, inheritable uint32 }
+	if _, _, e := syscall.AllThreadsSyscall(syscall.SYS_CAPSET, uintptr(unsafe.Pointer(&hdr)), uintptr(unsafe.Pointer(&data[0])), 0); e != 0 {
+		return e
+	}
+	return nil
+}
+
 // noNewPrivs stops the child from ever gaining privileges (PR_SET_NO_NEW_PRIVS).
 func noNewPrivs() error {
-	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, 38, 1, 0, 0, 0, 0); e != 0 {
+	if _, _, e := syscall.AllThreadsSyscall6(syscall.SYS_PRCTL, 38, 1, 0, 0, 0, 0); e != 0 {
 		return e
 	}
 	return nil
