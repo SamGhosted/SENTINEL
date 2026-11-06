@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/approval"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/investigate"
@@ -106,9 +107,12 @@ func startServer(t *testing.T) *server {
 }
 
 type env struct {
-	t   *testing.T
-	a   *app.App
-	eng *investigate.Engine
+	t *testing.T
+	// approverKeys are the approvers' signing keys: L4 approvals must carry a
+	// real Ed25519 signature (the development verifier refuses L4/L5).
+	approverKeys map[string]ed25519.PrivateKey
+	a            *app.App
+	eng          *investigate.Engine
 }
 
 func newEnv(t *testing.T, now time.Time) *env {
@@ -127,13 +131,25 @@ func newEnv(t *testing.T, now time.Time) *env {
 	st.AddApprover("m1", "carol", policy.ProviderApprover)
 	investigate.Register(st)
 
-	e := &env{t: t}
+	e := &env{t: t, approverKeys: map[string]ed25519.PrivateKey{}}
+	reg := approval.NewMemKeyRegistry()
+	for _, who := range []string{"bob", "carol"} {
+		apub, apriv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := reg.Add(who, "k1", apub); err != nil {
+			t.Fatal(err)
+		}
+		e.approverKeys[who] = apriv
+	}
 	dir := t.TempDir()
 	a, err := app.New(app.Config{
 		DataDir: dir, KeyPath: filepath.Join(dir, "k", "dev.key"), Stores: st,
-		MandateKeys: keys{"org1/k1": {OrgID: "org1", Signer: "officer", KeyID: "k1", PublicKey: pub}},
-		Dialer:      net.Dialer{Timeout: time.Second},
-		Clock:       fixedClock(now),
+		MandateKeys:  keys{"org1/k1": {OrgID: "org1", Signer: "officer", KeyID: "k1", PublicKey: pub}},
+		Dialer:       net.Dialer{Timeout: time.Second},
+		Clock:        fixedClock(now),
+		ApproverKeys: reg,
 		Engines: []app.EngineFactory{func(c *egress.Controller) orchestrator.Engine {
 			e.eng = investigate.Factory(investigate.Config{Clock: fixedClock(now)})(c).(*investigate.Engine)
 			return e.eng
@@ -198,7 +214,11 @@ func (e *env) submit(req model.ActionRequest) orchestrator.Outcome {
 
 func (e *env) approve(req model.ActionRequest, who string) {
 	e.t.Helper()
-	if _, err := e.a.Approvals.Approve(context.Background(), req, who, model.Signature{}); err != nil {
+	sig := model.Signature{
+		Signer: who, KeyID: "k1", SignedAt: time.Now().UTC(),
+		Signature: ed25519.Sign(e.approverKeys[who], approval.ApprovalSigningMessage(who, "k1", req.Digest())),
+	}
+	if _, err := e.a.Approvals.Approve(context.Background(), req, who, sig); err != nil {
 		e.t.Fatal(err)
 	}
 }
