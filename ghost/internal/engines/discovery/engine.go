@@ -81,9 +81,9 @@ func (sysClock) Now() time.Time { return time.Now().UTC() }
 
 // Config configures the engine.
 type Config struct {
-	// Egress is the controller every connection goes through (required to
+	// Egress opens the egress session every connection goes through (required to
 	// execute; Factory sets it).
-	Egress *egress.Controller
+	Egress egress.Opener
 	Clock  Clock
 	// ConnectTimeout bounds one connection attempt (default 2 s).
 	ConnectTimeout time.Duration
@@ -137,7 +137,9 @@ func bounded(v, def, hard int) int {
 // engine to the egress controller of the assembly.
 func Factory(cfg Config) func(*egress.Controller) orchestrator.Engine {
 	return func(c *egress.Controller) orchestrator.Engine {
-		cfg.Egress = c
+		if c != nil { // a nil *Controller must not become a non-nil Opener
+			cfg.Egress = c
+		}
 		return New(cfg)
 	}
 }
@@ -260,7 +262,7 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 		return orchestrator.Result{}, err
 	}
 
-	sess, err := e.cfg.Egress.Open(ctx, tok)
+	sess, err := e.cfg.Egress.OpenDialer(ctx, tok)
 	if err != nil {
 		return orchestrator.Result{}, fmt.Errorf("discovery: egress: %w", err)
 	}

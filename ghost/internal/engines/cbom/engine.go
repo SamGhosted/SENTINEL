@@ -65,9 +65,10 @@ func (sysClock) Now() time.Time { return time.Now().UTC() }
 
 // Config configures the engine.
 type Config struct {
-	// Egress is the controller every active handshake goes through. Required
+	// Egress opens the egress session every active handshake goes through (the
+	// controller, or the proxy of an isolated engine process). Required
 	// for TechniqueActive; Factory sets it.
-	Egress *egress.Controller
+	Egress egress.Opener
 	Clock  Clock
 	// Roots are the trust anchors used to report whether a chain is trusted.
 	// Nil means the system's.
@@ -107,7 +108,9 @@ func New(cfg Config) *Engine {
 // engine to the egress controller of the assembly.
 func Factory(cfg Config) func(*egress.Controller) orchestrator.Engine {
 	return func(c *egress.Controller) orchestrator.Engine {
-		cfg.Egress = c
+		if c != nil { // a nil *Controller must not become a non-nil Opener
+			cfg.Egress = c
+		}
 		return New(cfg)
 	}
 }
@@ -322,7 +325,7 @@ func (e *Engine) active(ctx context.Context, tok model.ExecutionToken, req model
 		return nil, err
 	}
 
-	sess, err := e.cfg.Egress.Open(ctx, tok)
+	sess, err := e.cfg.Egress.OpenDialer(ctx, tok)
 	if err != nil {
 		return nil, fmt.Errorf("cbom: egress: %w", err)
 	}

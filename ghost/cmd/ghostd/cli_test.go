@@ -65,7 +65,10 @@ func (e *env) startServer(anchors string) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	var out syncBuf
-	args := []string{"serve", "-data", e.data, "-sock", e.sock, "-key", filepath.Join(e.data, "ledger.key")}
+	args := []string{"serve", "-data", e.data, "-sock", e.sock, "-key", filepath.Join(e.data, "ledger.key"),
+		// The test binary is dynamically linked and has no child hook: the
+		// engines run in the host process here (isolation: internal/isolation).
+		"-engine-isolation", "off"}
 	if anchors != "" {
 		args = append(args, "-anchors", anchors)
 	}
@@ -330,5 +333,15 @@ func TestNoServer(t *testing.T) {
 	code := runCtx(context.Background(), []string{"engines", "-data", d}, strings.NewReader(""), &out, &errb)
 	if code != exitError || !strings.Contains(errb.String(), "ghostd serve") {
 		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+}
+
+// An unknown isolation policy is a usage error, not a silent default.
+func TestServeRejectsUnknownEngineIsolation(t *testing.T) {
+	var out, errb strings.Builder
+	code := runCtx(context.Background(), []string{"serve", "-data", t.TempDir(), "-engine-isolation", "maybe"},
+		strings.NewReader(""), &out, &errb)
+	if code != exitUsage || !strings.Contains(errb.String(), "engine-isolation") {
+		t.Fatalf("code %d, stderr %q", code, errb.String())
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
 )
 
 // Exit codes of "submit": the command worked, the verdict is in the code.
@@ -194,6 +195,7 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	key := fs.String("key", os.Getenv("GHOST_SIGNING_KEY_FILE"), "ledger signing key `file` (created if missing); default DATA/dev-signing.key")
 	sock := fs.String("sock", "", "socket `file` (default DATA/ghostd.sock)")
 	anchors := fs.String("anchors", "", "append the final signed checkpoint to this `file` (JSON Lines, for ghost-verify -anchor)")
+	isol := fs.String("engine-isolation", "required", "network isolation of the engines: required (refuse to run an engine that cannot be isolated), degraded (development: fall back to a child process WITHOUT network isolation, journaled as such) or off (engines in the host process, tests only)")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
@@ -205,8 +207,21 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if keyPath == "" {
 		keyPath = filepath.Join(*data, "dev-signing.key")
 	}
+	var engIso *isolation.Config
+	switch *isol {
+	case "required":
+		engIso = &isolation.Config{}
+	case "degraded":
+		engIso = &isolation.Config{AllowDegraded: true}
+		fmt.Fprintln(stderr, "warning: -engine-isolation=degraded: engines may run WITHOUT network isolation (development only)")
+	case "off":
+		fmt.Fprintln(stderr, "warning: -engine-isolation=off: engines run in the host process, not isolated (tests only)")
+	default:
+		fmt.Fprintf(stderr, "error: -engine-isolation: unknown value %q\n", *isol)
+		return exitUsage
+	}
 	srv, err := ctl.NewServer(ctx, ctl.Config{
-		DataDir: *data, KeyPath: keyPath, Socket: *sock,
+		DataDir: *data, KeyPath: keyPath, Socket: *sock, EngineIsolation: engIso,
 		Warn: func(m string) { fmt.Fprintln(stderr, "warning:", m) },
 	})
 	if err != nil {

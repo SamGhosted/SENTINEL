@@ -23,6 +23,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
@@ -84,6 +85,11 @@ type Config struct {
 	Clock policy.Clock
 	// Warn receives non-fatal start-up notices (never secrets).
 	Warn func(string)
+	// EngineIsolation, when set, runs the red engines in isolated child
+	// processes without network access of their own (ISOLATION.md). The
+	// program must call isolation.MaybeRunChild(red.ChildRegistry()) first
+	// thing. Nil keeps them in the host process.
+	EngineIsolation *isolation.Config
 }
 
 // Server drives the assembled GHOST core for one operator.
@@ -189,7 +195,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		}
 		return respond.NoExecutor{}
 	}}}
-	all := []modules.Module{red.Module{}, blueMod}
+	all := []modules.Module{red.Module{Isolation: cfg.EngineIsolation}, blueMod}
 	registry, err := modules.NewRegistry(all...)
 	if err != nil {
 		return nil, fmt.Errorf("ctl: %w", err)
@@ -245,6 +251,20 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	if err := checkAttribution(s.engines, registry, mods, modState); err != nil {
 		_ = a.Close(ctx)
 		return nil, fmt.Errorf("ctl: %w", err)
+	}
+	// The engines' isolation policy is a property of the instance: it goes in
+	// the ledger, so that engines that ran without network isolation
+	// ("degraded" or "off") can never pass for isolated ones.
+	isoPolicy := "off"
+	if cfg.EngineIsolation != nil {
+		isoPolicy = "required"
+		if cfg.EngineIsolation.AllowDegraded {
+			isoPolicy = "degraded"
+		}
+	}
+	if err := s.journal(ctx, "isolation.policy", "", "", "ghost.isolation", map[string]string{"engine_isolation": isoPolicy}); err != nil {
+		_ = a.Close(ctx)
+		return nil, fmt.Errorf("ctl: journaling the isolation policy: %w", err)
 	}
 	// The identity of every operation (-as) is declared by the client and
 	// taken as is: the socket (mode 0600) is the only barrier.
