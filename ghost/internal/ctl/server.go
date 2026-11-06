@@ -19,8 +19,13 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/cases"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/hunt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/improve"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
@@ -85,6 +90,9 @@ type Config struct {
 	Clock policy.Clock
 	// Warn receives non-fatal start-up notices (never secrets).
 	Warn func(string)
+	// Getenv reads the environment (the blue connectors, palier D2);
+	// defaults to os.Getenv.
+	Getenv func(string) string
 	// EngineIsolation, when set, runs the red engines in isolated child
 	// processes without network access of their own (ISOLATION.md). The
 	// program must call isolation.MaybeRunChild(red.ChildRegistry()) first
@@ -100,18 +108,28 @@ type Server struct {
 	engines []EngineJSON
 	// Module boundary (D21): enabled set, engine ownership, and the
 	// availability of each enabled module (nil error = available).
-	mods      modules.Set
-	registry  modules.Registry
-	modState  map[modules.Name]error
-	adapters  map[string]adapter         // findings adapters of the enabled modules
-	blue      *blue.Monitor              // monitoring base, set when the blue module runs
-	guard     *respond.Guard             // emergency stop of the responses
-	respSet   *respond.Settings          // validated response choices, nil when none
-	simulated *respond.SimulatedExecutor // set when the administrator chose it
+	mods        modules.Set
+	registry    modules.Registry
+	modState    map[modules.Name]error
+	adapters    map[string]adapter         // findings adapters of the enabled modules
+	blue        *blue.Monitor              // monitoring base, set when the blue module runs
+	guard       *respond.Guard             // emergency stop of the responses
+	respSet     *respond.Settings          // validated response choices, nil when none
+	simulated   *respond.SimulatedExecutor // set when the administrator chose it
+	apiExecutor bool                       // the enforcement APIs are configured (D5)
 	// blueAdmins may lift the emergency stop of the responses.
 	blueAdmins map[string]bool
 	// assessments records the red module's executions, for the blue
 	// module's deconfliction (C4); investigator reads the blue state.
+	store        *store.Store               // durable event store (D1); nil when disabled
+	connectors   []*connector               // blue source connectors (D2), started by Serve
+	intel        intelState                 // indicator lists in use (D3)
+	hunts        *hunt.Book                 // hypotheses (D4); nil when blue is off
+	cases        *cases.Book                // investigation cases (D6); nil when blue is off
+	improve      *improve.Book              // verdicts, exercises, scenarios (D7); nil when blue is off
+	notifier     *notify.Notifier           // alert notifications (D8); nil without routes
+	analysts     map[string]map[string]bool // identity -> readable organizations (D8); nil: no restriction
+	connWG       sync.WaitGroup
 	assessments  *investigate.Assessments
 	investigator *investigate.Investigator
 	clock        policy.Clock
@@ -189,9 +207,35 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	if respSettings != nil && respSettings.Executor == respond.ExecutorSimulated {
 		simulated = respond.NewSimulatedExecutor(clock)
 	}
-	blueMod := blue.Module{Response: blue.ResponseWiring{Guard: guard, Settings: respSettings, Executor: func(*egress.Controller) respond.Executor {
+	// The enforcement APIs (palier D5): their tokens come from the
+	// environment; a missing token or CA file refuses the start.
+	var apiCfg *respond.APIConfig
+	if respSettings != nil && respSettings.Executor == respond.ExecutorAPI {
+		getenv := cfg.Getenv
+		if getenv == nil {
+			getenv = os.Getenv
+		}
+		c := respond.APIConfig{Settings: *respSettings, Tokens: map[respond.Action]string{}, Clock: clock}
+		for a := range respSettings.Endpoints {
+			c.Tokens[a] = getenv(respond.TokenEnv(a))
+		}
+		check := c
+		check.Egress = respond.EgressOpener(nil)
+		if _, err := respond.NewAPIExecutor(check); err != nil {
+			return nil, fmt.Errorf("ctl: blue response executor: %w", err)
+		}
+		apiCfg = &c
+	}
+	blueMod := blue.Module{Response: blue.ResponseWiring{Guard: guard, Settings: respSettings, Executor: func(ec *egress.Controller) respond.Executor {
 		if simulated != nil {
 			return simulated // records orders, reaches no system
+		}
+		if apiCfg != nil && ec != nil {
+			c := *apiCfg
+			c.Egress = respond.EgressOpener(ec) // every call through the token's egress
+			if x, err := respond.NewAPIExecutor(c); err == nil {
+				return x
+			}
 		}
 		return respond.NoExecutor{}
 	}}}
@@ -224,7 +268,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 
 	s := &Server{cfg: cfg, keys: keys, clock: clock, stopped: map[string]bool{}, engines: []EngineJSON{},
-		mods: mods, registry: registry, modState: modState, adapters: adapters, guard: guard, simulated: simulated, respSet: respSettings,
+		mods: mods, registry: registry, modState: modState, adapters: adapters, guard: guard, simulated: simulated, respSet: respSettings, apiExecutor: apiCfg != nil,
 		assessments: investigate.NewAssessments(0)}
 	guard.SetJournal(s.blueJournal)
 	capture := func(f app.EngineFactory) app.EngineFactory {
@@ -278,6 +322,10 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 	if err := s.startBlue(ctx, world, warn); err != nil {
 		_ = a.Close(ctx)
+		return nil, err
+	}
+	if err := s.loadConnectors(warn); err != nil {
+		_ = s.Close(ctx)
 		return nil, err
 	}
 	return s, nil
@@ -409,7 +457,26 @@ func (s *Server) SocketPath() string {
 }
 
 // Close signs a final checkpoint and releases the ledger.
-func (s *Server) Close(ctx context.Context) error { return s.app.Close(ctx) }
+func (s *Server) Close(ctx context.Context) error {
+	if s.notifier != nil {
+		s.notifier.Close()
+	}
+	var serr, herr error
+	if s.store != nil {
+		serr = s.store.Close()
+	}
+	if s.hunts != nil {
+		herr = s.hunts.Close()
+	}
+	var cerr, ierr error
+	if s.cases != nil {
+		cerr = s.cases.Close()
+	}
+	if s.improve != nil {
+		ierr = s.improve.Close()
+	}
+	return errors.Join(s.app.Close(ctx), serr, herr, cerr, ierr)
+}
 
 func (s *Server) journal(ctx context.Context, kind, mandateID, requestID, who string, data map[string]string) error {
 	_, err := s.app.Ledger.Append(ctx, audit.Event{
@@ -438,7 +505,19 @@ func (s *Server) Serve(ctx context.Context) error {
 // ServeListener is Serve on an existing listener.
 func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	defer func() {
+		cancel() // stops the connectors, then waits for them
+		s.connWG.Wait()
+	}()
+	if err := s.StartConnectors(ctx); err != nil {
+		_ = ln.Close()
+		return err
+	}
+	if s.store != nil {
+		// Retention and sealing also run when no event arrives (D1).
+		s.connWG.Add(1)
+		go s.runStoreMaintenance(ctx)
+	}
 	go func() { <-ctx.Done(); _ = ln.Close() }()
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -527,7 +606,8 @@ func (s *Server) dispatch(ctx context.Context, env Envelope) Response {
 	case OpKill, OpPing, OpBlueHalt:
 		// A stop never waits, not even behind a pending verify (itself
 		// waiting for an engine run): it is what cuts that run.
-	case OpVerify:
+	case OpVerify, OpBlueReport, OpBlueExerciseEvaluate:
+		// These read the whole ledger: nothing is appended meanwhile.
 		s.op.Lock()
 		defer s.op.Unlock()
 	default:
@@ -642,6 +722,49 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueHalt(ctx, env.As, r)
 	case OpBlueResume:
 		return s.blueResume(ctx, env.As)
+	case OpBlueHuntSave, OpBlueHuntRetire, OpBlueHuntList, OpBlueHuntRun, OpBlueHuntTemplates:
+		return s.blueHunt(ctx, env.Op, env.As, func(v any) error {
+			if len(env.Data) == 0 && (env.Op == OpBlueHuntList || env.Op == OpBlueHuntTemplates) {
+				return nil // no filter
+			}
+			return decode(env.Data, v)
+		})
+	case OpBlueCaseOpen, OpBlueCaseList, OpBlueCaseShow, OpBlueCaseLink, OpBlueCaseNote, OpBlueCaseStatus,
+		OpBlueCaseCollect, OpBlueCaseVerify, OpBlueCaseTimeline, OpBlueCaseExport:
+		var r BlueCaseRequest
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.blueCase(ctx, env.Op, env.As, r)
+	case OpBlueFeedback, OpBlueTuning, OpBlueExerciseSave, OpBlueExerciseList, OpBlueExerciseEvaluate,
+		OpBlueScenarioSave, OpBlueScenarioList, OpBlueRegress, OpBlueReport:
+		var r BlueImproveRequest
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.blueImprove(ctx, env.Op, env.As, r)
+	case OpBlueHealth:
+		return s.blueHealth(ctx)
+	case OpBlueCoverage:
+		return s.blueCoverage(ctx, env.As)
+	case OpBlueIntelReload:
+		return s.blueIntelReload(ctx, env.As)
+	case OpBlueRelease:
+		var r BlueResponseID
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.blueRelease(ctx, env.As, r)
+	case OpBlueQuery:
+		var q BlueQueryRequest
+		if err := decode(env.Data, &q); err != nil {
+			return nil, err
+		}
+		return s.blueQuery(ctx, env.As, q)
 	case OpBlueInvestigate:
 		var r BlueInvestigateRequest
 		if err := decode(env.Data, &r); err != nil {

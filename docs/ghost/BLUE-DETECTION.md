@@ -106,6 +106,8 @@ Toute modification de la logique ou des valeurs par défaut d'une règle intégr
 
 ## 8. Limites et suite
 
+Depuis le palier D3, les règles sont cartographiées sur MITRE ATT&CK et complétées par des règles comportementales (`new_value`, `spike`) et des listes d'indicateurs : voir [BLUE-DETECTION-AVANCEE.md](BLUE-DETECTION-AVANCEE.md).
+
 - Les alertes sont gardées en mémoire (1 000 dernières) ; elles ne survivent pas à un redémarrage, mais chacune a son entrée au registre. L'état des règles (comptes en cours) repart aussi de zéro.
 - Seul émetteur aujourd'hui : le magasin d'alertes interne. L'interface `Emitter` accueillera ensuite les canaux du centre de sécurité (messagerie, outil de tickets, astreinte) ; une erreur d'émission est comptée (`emit_failures`), sans nouvelle tentative pour l'instant.
 - Pas de corrélation entre règles (une alerte qui en déclenche une autre), ni de score de risque par entité : à étudier en C4.

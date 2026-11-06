@@ -22,7 +22,20 @@ const (
 	ParamDuration = "duration_seconds"
 	ParamAlert    = "alert"
 	ParamRule     = "rule"
+	// Release requests (D5): the response lifted, its action and the
+	// executor's reference of what was applied.
+	ParamReleases       = "releases"
+	ParamReleasedAction = "released_action"
+	ParamRef            = "ref"
 )
+
+// ReleaseTechnique lifts a response applied earlier, before its term
+// (palier D5). It modifies the client's system like the response itself:
+// L5, through the decision point, and only ever submitted by a person.
+const ReleaseTechnique = "response-release"
+
+// ReleaseImpact is shown to approvers of a release.
+const ReleaseImpact = "Lifts a containment GHOST applied earlier (an address block, a disabled account, an isolated host) before its term."
 
 // Action is a type of response.
 type Action string

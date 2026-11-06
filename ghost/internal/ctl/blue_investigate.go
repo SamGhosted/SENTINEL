@@ -62,6 +62,9 @@ func (s *Server) blueInvestigate(ctx context.Context, who string, r BlueInvestig
 	if !ok {
 		return nil, investigate.ErrUnknownAlert
 	}
+	if err := s.mayRead(ctx, who, a.Org); err != nil {
+		return nil, err
+	}
 	if err := s.journal(ctx, JournalInvestigation, a.MandateID, "", who, map[string]string{"alert": a.ID, "rule": a.Rule}); err != nil {
 		return nil, errors.Join(errors.New("investigation not journaled, nothing shown"), err)
 	}
@@ -78,5 +81,20 @@ func (s *Server) blueDashboard(ctx context.Context, who string, r BlueDashboardR
 	if r.WindowMinutes == 0 {
 		r.WindowMinutes = 60
 	}
-	return s.investigator.Dashboard(s.clock.Now().UTC(), time.Duration(r.WindowMinutes)*time.Minute), nil
+	d := s.investigator.Dashboard(s.clock.Now().UTC(), time.Duration(r.WindowMinutes)*time.Minute)
+	if orgs := s.readableOrgs(who); orgs != nil {
+		views, srcs := d.Orgs[:0], d.Sources[:0]
+		for _, v := range d.Orgs {
+			if orgs[v.Org] {
+				views = append(views, v)
+			}
+		}
+		for _, x := range d.Sources {
+			if orgs[x.Org] {
+				srcs = append(srcs, x)
+			}
+		}
+		d.Orgs, d.Sources = views, srcs
+	}
+	return d, nil
 }

@@ -68,3 +68,30 @@ func TestClockStepBackKeepsWindow(t *testing.T) {
 		t.Fatalf("5 failures within a minute of GHOST time: %d alerts", e.Pending())
 	}
 }
+
+// Review (D16, palier D): replaying the stored history into the baselines
+// (Learn) raises nothing, not even the saturation alert when the history
+// holds more entities than the engine keeps; the loss is still counted.
+func TestLearnRaisesNoSaturation(t *testing.T) {
+	rs, err := Settings{}.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := &journal{}
+	e, err := NewEngine(Config{Ruleset: rs, Journal: j.fn, MaxEntities: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < 50; i++ {
+		e.Learn(monitor.Event{Seq: uint64(i + 1), Org: "o", MandateID: "m", Host: "h", User: "u" + string(rune('a'+i%26)) + string(rune('a'+i/26)),
+			SrcIP: netip.AddrFrom4([4]byte{203, 0, 113, byte(i)}), Kind: monitor.KindAuth, Action: "login",
+			Outcome: monitor.OutcomeSuccess, Received: t0.Add(time.Duration(i) * time.Second)})
+	}
+	if e.Pending() != 0 {
+		t.Fatalf("learning raised %d alerts", e.Pending())
+	}
+	if e.Stats().Evicted == 0 {
+		t.Fatal("baselines lost while learning are not counted")
+	}
+}

@@ -45,10 +45,29 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd blue status [-as NAME]                        monitoring counters (blue module)
   ghostd blue ingest -source ID -in EVENTS.jsonl|- -as NAME   push events of a declared source
   ghostd blue alerts [-min SEVERITY] [-limit N] [-as NAME]      recent alerts, newest first
+  ghostd blue query -org ORG -as NAME [-from T] [-to T] [-host H] [-user U] [-src IP] [-kind K] [-limit N] [-newest]
+  ghostd blue hunt templates|list [-org ORG] [-retired]   hunting hypotheses (starting points, saved ones)
+  ghostd blue hunt save -in HYPOTHESIS.json -as NAME    save a hypothesis (new version, journaled first)
+  ghostd blue hunt run -id ID -as NAME [-from T] [-to T]   test it against the stored history (journaled)
+  ghostd blue hunt retire -id ID -as NAME               retire it (kept in the book)
+  ghostd blue case open -org ORG -title T [-severity S] [-alerts ID,…] -as NAME   open an investigation case
+  ghostd blue case list|show|timeline|verify|export [-id ID] -as NAME   read (journaled), verify, export a case
+  ghostd blue case link|note|status|collect -id ID -as NAME [...]      alerts, notes, status, artifacts (custody journaled)
+  ghostd blue case verify-bundle -in BUNDLE.json        check an exported case offline
+  ghostd blue feedback -alert ID -verdict true_positive|false_positive|benign [-comment T] -as NAME
+  ghostd blue tuning -as NAME                           rule quality and tuning suggestions (applied by the administrator)
+  ghostd blue exercise save -in EXERCISE.json|list|evaluate -id ID -as NAME   detection verification (§15.2)
+  ghostd blue scenario save -id ID -case C -artifact A -expect RULES -as NAME | scenario list
+  ghostd blue regress -as NAME                          replay the regression scenarios on the rules in use
+  ghostd blue report -org ORG [-from T] [-to T] [-json] -as NAME   periodic report (reads the ledger, journaled)
+  ghostd blue health                                    ok (exit 0) or degraded (exit 1), for a supervisor
+  ghostd blue coverage [-json]                         MITRE ATT&CK coverage of the rules in use
+  ghostd blue intel reload -as ADMIN                    read the indicator lists again (journaled first)
   ghostd blue investigate -alert ID -as NAME            case of an alert: evidence, related events, responses
   ghostd blue dashboard [-window MIN] [-json]          overview per organization, sources, pressure
   ghostd blue responses [-status S] [-limit N]          planned responses and the exact request to approve
   ghostd blue respond -id ID -as NAME                   submit a response (again, once approved)
+  ghostd blue release -id ID -as NAME                   lift an applied response before its term (L5, journaled)
   ghostd blue halt -as NAME [-reason TEXT]              emergency stop of every response, at once
   ghostd blue resume -as ADMIN                          lift it (instance administrator, journaled first)
   ghostd demo     [-data DIR] [-key FILE | -ephemeral-key] [-anchors FILE]

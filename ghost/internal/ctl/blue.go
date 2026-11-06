@@ -10,9 +10,12 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/intel"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
@@ -43,6 +46,16 @@ type BlueStatus struct {
 	CorrelationWindowSeconds int64                   `json:"correlation_window_seconds"`
 	Detection                detect.EngineStats      `json:"detection"`
 	Response                 BlueResponseStatus      `json:"response"`
+	Store                    *store.Stats            `json:"store,omitempty"` // nil: disabled, or hidden (Scope "orgs")
+	Connectors               []ConnectorStatus       `json:"connectors"`
+	Intel                    []intel.Stats           `json:"intel"`
+	Notify                   []notify.Stats          `json:"notify"`
+	// Scope is "instance" (every client: an instance administrator, or a
+	// single-client instance) or "orgs": an analyst sees the sources and
+	// connectors of the organizations it may read, and not the counters
+	// computed over every client (store, correlation, detection, response,
+	// notifications), which stay at zero (review D16 of palier D).
+	Scope string `json:"scope"`
 }
 
 // BlueAlertsRequest selects alerts for "blue.alerts" (newest first).
@@ -106,10 +119,42 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 			return fmt.Errorf("ctl: blue module: %w", err)
 		}
 	}
+	st, err := s.openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	var batchStore monitor.BatchStore
+	var startSeq uint64
+	if st != nil {
+		batchStore, startSeq = st, st.LastSeq()
+	}
+	closeStore := func() {
+		if st != nil {
+			_ = st.Close()
+		}
+	}
+	if err := s.loadAnalysts(cfg); err != nil {
+		closeStore()
+		return err
+	}
+	notifier, err := s.buildNotifier(cfg, warn)
+	if err != nil {
+		closeStore()
+		return err
+	}
+	var emitters []detect.Emitter
+	if notifier != nil {
+		emitters = append(emitters, notifier)
+		prev := closeStore
+		closeStore = func() { notifier.Close(); prev() }
+	}
 	mon, err := blue.Module{}.NewMonitor(blue.MonitorConfig{
+		Emitters:  emitters,
 		Detection: rules,
 		Responder: responder,
 		Collector: monitor.Config{
+			Store:    batchStore,
+			StartSeq: startSeq,
 			Clock:    s.clock,
 			Limits:   monitor.Limits{MaxAge: minutes(cfg.MaxEventAgeMinutes)},
 			Mandates: s.app.Mandates,
@@ -121,7 +166,24 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		Correlation: monitor.CorrelatorConfig{Window: minutes(cfg.CorrelationWindowMinutes)},
 	})
 	if err != nil {
+		closeStore()
 		return fmt.Errorf("ctl: blue module: %w", err)
+	}
+	warmed, learned, learnTruncated := 0, 0, false
+	if st != nil {
+		if warmed, err = warmCorrelator(ctx, st, mon.Correlator, s.clock.Now().UTC()); err != nil {
+			closeStore()
+			return fmt.Errorf("ctl: blue module: event store: %w", err)
+		}
+		if learned, learnTruncated, err = warmBaselines(ctx, st, mon.Detector, s.clock.Now().UTC()); err != nil {
+			closeStore()
+			return fmt.Errorf("ctl: blue module: event store: %w", err)
+		}
+		if learnTruncated {
+			warn(fmt.Sprintf("blue detection: only the oldest %d stored events restored the behavioural baselines", learned))
+		}
+	} else {
+		warn("the blue event store is disabled: events are kept in memory only and lost at restart")
 	}
 	sources := mon.Collector.Sources()
 	if len(sources) == 0 {
@@ -135,12 +197,58 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 	}
 	if respSettings != nil {
 		data["response_plays"] = strconv.Itoa(len(responder.Plays()))
-		data["response_executor"] = s.blueResponseStatus().Executor
+		data["response_executor"] = s.blueResponseStatus("").Executor
 	}
+	if st != nil {
+		data["store_last_seq"] = strconv.FormatUint(st.LastSeq(), 10)
+		data["store_warmed_events"] = strconv.Itoa(warmed)
+		data["detect_learned_events"] = strconv.Itoa(learned)
+	} else {
+		data["store"] = "disabled"
+	}
+	if cfg.Detection != nil {
+		if err := s.startIntel(ctx, mon.Detector, cfg.Detection.Intel, warn); err != nil {
+			closeStore()
+			return fmt.Errorf("ctl: blue module: %w", err)
+		}
+	}
+	data["attack_techniques"] = strconv.Itoa(len(detect.CoverageOf(mon.Detector.Rules()).Techniques))
+	hunts, err := s.openHunts(st)
+	if err != nil {
+		closeStore()
+		return fmt.Errorf("ctl: blue module: %w", err)
+	}
+	data["hunts"] = strconv.Itoa(len(hunts.List("", true)))
+	caseBook, err := s.openCases()
+	if err != nil {
+		_ = hunts.Close()
+		closeStore()
+		return fmt.Errorf("ctl: blue module: %w", err)
+	}
+	data["cases"] = strconv.Itoa(len(caseBook.List("", "")))
+	imp, err := s.openImprove()
+	if err != nil {
+		_ = hunts.Close()
+		_ = caseBook.Close()
+		closeStore()
+		return fmt.Errorf("ctl: blue module: %w", err)
+	}
+	closeAll := func() {
+		_ = hunts.Close()
+		_ = caseBook.Close()
+		_ = imp.Close()
+		closeStore()
+	}
+	data["regression_scenarios"] = strconv.Itoa(len(imp.Scenarios()))
 	if err := s.journal(ctx, JournalBlueStarted, "", "", actor, data); err != nil {
+		closeAll()
 		return fmt.Errorf("ctl: blue module: start not journaled: %w", err)
 	}
-	s.blue = mon
+	if err := s.startRegression(ctx, imp, mon.Detector, warn); err != nil {
+		closeAll()
+		return fmt.Errorf("ctl: blue module: %w", err)
+	}
+	s.blue, s.store, s.hunts, s.cases, s.improve, s.notifier = mon, st, hunts, caseBook, imp, notifier
 	s.investigator = &investigate.Investigator{
 		Correlator: mon.Correlator, Alerts: mon.Alerts, Responder: mon.Responder, Assessments: s.assessments,
 		Collector: mon.Collector, Detector: mon.Detector, Guard: s.guard,
@@ -205,7 +313,27 @@ func (s *Server) blueAlerts(ctx context.Context, who string, r BlueAlertsRequest
 	// Alerts still waiting for the ledger are delivered first; if they
 	// cannot be, the listing says so rather than hiding them.
 	_, _, ferr := mon.FlushAlerts(ctx)
-	return mon.Alerts.List(min, r.Limit), ferr
+	list := mon.Alerts.List(min, 0)
+	if orgs := s.readableOrgs(who); orgs != nil {
+		kept := list[:0]
+		for _, a := range list {
+			if orgs[a.Org] {
+				kept = append(kept, a)
+			}
+		}
+		list = kept
+	}
+	if len(list) > r.Limit {
+		list = list[:r.Limit]
+	}
+	return list, ferr
+}
+
+func (s *Server) notifyStats() []notify.Stats {
+	if s.notifier == nil {
+		return []notify.Stats{}
+	}
+	return s.notifier.Stats()
 }
 
 func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
@@ -213,11 +341,51 @@ func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return BlueStatus{
+	st := BlueStatus{
 		Sources:                  mon.Collector.Stats(),
 		Correlation:              mon.Correlator.Stats(),
 		CorrelationWindowSeconds: int64(mon.Correlator.Window() / time.Second),
 		Detection:                mon.Detector.Stats(),
-		Response:                 s.blueResponseStatus(),
-	}, nil
+		Response:                 s.blueResponseStatus(who),
+		Store:                    s.storeStats(),
+		Connectors:               s.connectorStatus(),
+		Intel:                    s.intelStats(),
+		Notify:                   s.notifyStats(),
+		Scope:                    "instance",
+	}
+	orgs := s.readableOrgs(who)
+	if orgs == nil {
+		return st, nil
+	}
+	// Multi-client: only the readable organizations' sources and their
+	// connectors; no counter computed over every client.
+	st.Scope = "orgs"
+	sourceOrg := map[string]string{}
+	kept := []monitor.SourceStats{}
+	for _, x := range st.Sources {
+		sourceOrg[x.Source] = x.Org
+		if orgs[x.Org] {
+			kept = append(kept, x)
+		}
+	}
+	st.Sources = kept
+	conns := []ConnectorStatus{}
+	for _, c := range st.Connectors {
+		if o, ok := sourceOrg[c.Source]; ok && orgs[o] {
+			conns = append(conns, c)
+		}
+	}
+	st.Connectors = conns
+	st.Store, st.Correlation, st.Notify = nil, monitor.CorrelatorStats{}, []notify.Stats{}
+	st.Detection = detect.EngineStats{RulesetDigest: st.Detection.RulesetDigest, Rules: []detect.RuleStats{}}
+	st.Response.Stats = respond.Stats{}
+	return st, nil
+}
+
+func (s *Server) storeStats() *store.Stats {
+	if s.store == nil {
+		return nil
+	}
+	st := s.store.Stats()
+	return &st
 }

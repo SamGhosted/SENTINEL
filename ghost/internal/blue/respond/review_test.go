@@ -189,6 +189,8 @@ func TestHandSubmissionNeedsAuthorization(t *testing.T) {
 // blockingExecutor waits for its context: an order in progress.
 type blockingExecutor struct{ entered chan struct{} }
 
+func (b blockingExecutor) Release(context.Context, Order) error { return nil }
+
 func (b blockingExecutor) Apply(ctx context.Context, _ Order) (Receipt, error) {
 	b.entered <- struct{}{}
 	select {

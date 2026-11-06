@@ -3,6 +3,7 @@ package respond
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -23,6 +24,9 @@ const (
 	JournalSubmitted = "blue.response.submitted"
 	JournalHeld      = "blue.response.held"    // not submitted: emergency stop
 	JournalRefused   = "blue.response.refused" // not submitted: who asked may not
+	// JournalReleasePlanned: a person asked to lift an applied response
+	// (palier D5); the release then follows the same path.
+	JournalReleasePlanned = "blue.response.release.planned"
 )
 
 // Authorizer says whether who may submit a response of the mandate by hand
@@ -60,6 +64,17 @@ type Response struct {
 	Request     model.ActionRequest `json:"request"`
 	Submissions int                 `json:"submissions"`
 	Updated     time.Time           `json:"updated"`
+	// Palier D5.
+	After     Action    `json:"after,omitempty"`      // planned once this response of the alert was applied
+	Ref       string    `json:"ref,omitempty"`        // executor's reference, once applied
+	ExpiresAt time.Time `json:"expires_at,omitempty"` // term of the applied response
+	Releases  string    `json:"releases,omitempty"`   // for a release: the response it lifts
+	Released  string    `json:"released,omitempty"`   // the release that lifted this response
+	// Org is the client organization of the alert (multi-client, palier
+	// D8): the control interface shows a response only to who may read it.
+	Org string `json:"org,omitempty"`
+
+	alert detect.Alert // kept to plan the follow-ups
 }
 
 // Config configures a Responder.
@@ -94,26 +109,30 @@ type Responder struct {
 	cfg   Config
 	plays map[string][]Play
 
-	mu    sync.Mutex
-	byID  map[string]*Response
-	busy  map[string]bool // responses being submitted
-	plan  map[string]bool // responses being planned (journal in progress)
-	order []string        // planning order
-	retry []detect.Alert  // alerts whose planning could not be journaled
-	stats Stats
+	mu         sync.Mutex
+	byID       map[string]*Response
+	busy       map[string]bool // responses being submitted
+	plan       map[string]bool // responses being planned (journal in progress)
+	order      []string        // planning order
+	retry      []detect.Alert  // alerts whose planning could not be journaled
+	chainRetry []string        // applied responses whose follow-ups could not be planned
+	stats      Stats
 }
 
 // Stats are the responder's counters.
 type Stats struct {
-	Planned      uint64 `json:"planned"`
-	Submitted    uint64 `json:"submitted"`
-	Inapplicable uint64 `json:"inapplicable"` // playbook entries that did not apply to an alert
-	Protected    uint64 `json:"protected"`    // not planned: the subject is protected by the administrator
-	Refused      uint64 `json:"refused"`      // submissions refused: who asked may not
-	Held         uint64 `json:"held"`
-	Dropped      uint64 `json:"dropped"` // not planned: too many responses in progress
-	Tracked      int    `json:"tracked"`
-	RetryAlerts  int    `json:"retry_alerts"`
+	Planned       uint64 `json:"planned"`
+	Submitted     uint64 `json:"submitted"`
+	Inapplicable  uint64 `json:"inapplicable"` // playbook entries that did not apply to an alert
+	Protected     uint64 `json:"protected"`    // not planned: the subject is protected by the administrator
+	Refused       uint64 `json:"refused"`      // submissions refused: who asked may not
+	Held          uint64 `json:"held"`
+	Dropped       uint64 `json:"dropped"`        // not planned: too many responses in progress
+	BelowSeverity uint64 `json:"below_severity"` // playbook entries not planned: alert below their minimum severity
+	Chained       uint64 `json:"chained"`        // follow-ups planned after a response was applied
+	Releases      uint64 `json:"releases"`       // releases planned
+	Tracked       int    `json:"tracked"`
+	RetryAlerts   int    `json:"retry_alerts"`
 }
 
 // NewResponder checks the configuration.
@@ -150,10 +169,22 @@ func (r *Responder) Handle(ctx context.Context, alerts []detect.Alert) ([]Respon
 	r.mu.Lock()
 	queue := append(r.retry, alerts...)
 	r.retry = nil
+	chains := r.chainRetry
+	r.chainRetry = nil
 	r.mu.Unlock()
 	var out []Response
+	for i, id := range chains {
+		planned, err := r.followUps(ctx, id)
+		out = append(out, planned...)
+		if err != nil {
+			r.mu.Lock()
+			r.chainRetry = append(r.chainRetry, chains[i:]...)
+			r.mu.Unlock()
+			return out, err
+		}
+	}
 	for i, a := range queue {
-		planned, err := r.handleOne(ctx, a)
+		planned, err := r.handleOne(ctx, a, "")
 		out = append(out, planned...)
 		if err != nil {
 			r.mu.Lock()
@@ -170,9 +201,22 @@ func (r *Responder) Handle(ctx context.Context, alerts []detect.Alert) ([]Respon
 	return out, nil
 }
 
-func (r *Responder) handleOne(ctx context.Context, a detect.Alert) ([]Response, error) {
+// handleOne plans the playbook entries of an alert that follow after (""
+// for the first ones: those that follow nothing).
+func (r *Responder) handleOne(ctx context.Context, a detect.Alert, after Action) ([]Response, error) {
 	var out []Response
 	for _, p := range r.plays[a.Rule] {
+		if p.After != after {
+			continue
+		}
+		if p.MinSeverity != "" {
+			if min, err := detect.ParseSeverity(p.MinSeverity); err != nil || a.Severity < min {
+				r.mu.Lock()
+				r.stats.BelowSeverity++
+				r.mu.Unlock()
+				continue
+			}
+		}
 		prop, _ := proposal(p.Action)
 		req, why := plan(r.cfg.Settings, p, prop, a, r.cfg.Clock.Now())
 		r.mu.Lock()
@@ -209,13 +253,16 @@ func (r *Responder) handleOne(ctx context.Context, a detect.Alert) ([]Response, 
 			r.mu.Unlock()
 			return out, fmt.Errorf("respond: plan not journaled, nothing done: %w", err)
 		}
-		resp := &Response{ID: req.ID, Alert: a.ID, Rule: a.Rule, Action: p.Action, Mode: p.Mode,
-			Status: StatusProposed, Request: req, Updated: r.cfg.Clock.Now().UTC()}
+		resp := &Response{ID: req.ID, Alert: a.ID, Rule: a.Rule, Action: p.Action, Mode: p.Mode, After: p.After, Org: a.Org,
+			Status: StatusProposed, Request: req, Updated: r.cfg.Clock.Now().UTC(), alert: a}
 		r.mu.Lock()
 		delete(r.plan, req.ID)
 		r.byID[req.ID] = resp
 		r.order = append(r.order, req.ID)
 		r.stats.Planned++
+		if after != "" {
+			r.stats.Chained++
+		}
 		r.mu.Unlock()
 		if p.Mode == ModeAuto {
 			// A refusal or failure is recorded on the response; only a
@@ -230,15 +277,20 @@ func (r *Responder) handleOne(ctx context.Context, a detect.Alert) ([]Response, 
 }
 
 // makeRoom keeps the tracked responses (and those being planned) under
-// MaxTracked by forgetting the oldest finished ones. It needs r.mu.
+// MaxTracked by forgetting the oldest finished ones. A response still in
+// force is never forgotten: it is what an emergency stop must show and what
+// an operator may need to release (a flood of alerts must not hide an
+// applied containment). It needs r.mu.
 func (r *Responder) makeRoom() bool {
 	if len(r.byID)+len(r.plan) < r.cfg.MaxTracked {
 		return true
 	}
+	now := r.cfg.Clock.Now()
 	for i, id := range r.order {
-		switch r.byID[id].Status {
+		x := r.byID[id]
+		switch x.Status {
 		case StatusExecuted, StatusDenied, StatusFailed, StatusHeld:
-			if r.busy[id] {
+			if r.busy[id] || x.inForce(now) {
 				continue
 			}
 			delete(r.byID, id)
@@ -313,7 +365,9 @@ func (r *Responder) submit(ctx context.Context, id, who string) (Response, error
 		r.mu.Unlock()
 	}()
 
-	if r.cfg.Guard.Halted() {
+	// A release only undoes what GHOST applied: the emergency stop does not
+	// hold it (D20); the kill switch of the core still refuses it.
+	if resp.Releases == "" && r.cfg.Guard.Halted() {
 		r.update(id, func(x *Response) { x.Status, x.Reasons = StatusHeld, []string{ErrHalted.Error()} })
 		r.mu.Lock()
 		r.stats.Held++
@@ -336,6 +390,7 @@ func (r *Responder) submit(ctx context.Context, id, who string) (Response, error
 			x.Status, x.Reasons = StatusFailed, []string{truncate(err.Error())}
 		case out.Status == orchestrator.StatusExecuted:
 			x.Status, x.Summary, x.Reasons = StatusExecuted, out.Result.Summary, nil
+			x.Ref, x.ExpiresAt = receiptOf(out.Result.Evidence)
 		case out.Status == orchestrator.StatusDenied:
 			x.Status, x.Reasons = StatusDenied, append([]string(nil), out.Decision.Reasons...)
 		case out.Status == orchestrator.StatusAwaitingApproval:
@@ -344,7 +399,133 @@ func (r *Responder) submit(ctx context.Context, id, who string) (Response, error
 			x.Status, x.Reasons = StatusFailed, []string{"unknown outcome"}
 		}
 	})
-	return r.copyOf(id), err
+	done := r.copyOf(id)
+	if err != nil || done.Status != StatusExecuted {
+		return done, err
+	}
+	if done.Releases != "" {
+		r.update(done.Releases, func(x *Response) { x.Released = id })
+		return done, nil
+	}
+	// Applied: plan what the playbook chains after it. A follow-up that
+	// cannot be journaled is planned again at the next Handle.
+	if _, ferr := r.followUps(ctx, id); ferr != nil {
+		r.mu.Lock()
+		r.chainRetry = append(r.chainRetry, id)
+		r.mu.Unlock()
+	}
+	return done, nil
+}
+
+// followUps plans the playbook entries chained after an applied response.
+func (r *Responder) followUps(ctx context.Context, id string) ([]Response, error) {
+	r.mu.Lock()
+	x, ok := r.byID[id]
+	var a detect.Alert
+	var action Action
+	if ok {
+		a, action = x.alert, x.Action
+	}
+	r.mu.Unlock()
+	if !ok || a.ID == "" {
+		return nil, nil
+	}
+	return r.handleOne(ctx, a, action)
+}
+
+// receiptOf reads the executor's receipt from the result evidence.
+func receiptOf(evidence []byte) (string, time.Time) {
+	var e struct {
+		Receipt Receipt `json:"receipt"`
+	}
+	if json.Unmarshal(evidence, &e) != nil || !refRE.MatchString(e.Receipt.Ref) {
+		return "", time.Time{}
+	}
+	return e.Receipt.Ref, e.Receipt.ExpiresAt.UTC()
+}
+
+// Release asks to lift an applied response before its term, on behalf of
+// who (an operator of the mandate or an instance administrator, like
+// Submit). The release is a request of its own, L5, journaled when
+// planned, then submitted through the core like any response: approvals,
+// token, journaled execution. It is not held by the emergency stop.
+func (r *Responder) Release(ctx context.Context, id, who string) (Response, error) {
+	if who == "" {
+		return Response{}, errors.New("respond: a release needs the identity of who asks")
+	}
+	r.mu.Lock()
+	orig, ok := r.byID[id]
+	var o Response
+	if ok {
+		o = clone(*orig)
+	}
+	r.mu.Unlock()
+	switch {
+	case !ok:
+		return Response{}, ErrUnknownResponse
+	case o.Releases != "":
+		return o, errors.New("respond: a release cannot be released")
+	case o.Status != StatusExecuted || o.Ref == "":
+		return o, errors.New("respond: only an applied response can be released")
+	case o.Released != "":
+		return o, errors.New("respond: response already released")
+	}
+	relID := requestID(o.ID, ReleaseTechnique)
+	r.mu.Lock()
+	_, exists := r.byID[relID]
+	r.mu.Unlock()
+	if !exists {
+		authorize := r.cfg.Authorize
+		if authorize == nil {
+			authorize = func(context.Context, string, string) error { return errors.New("no submitter is authorized") }
+		}
+		if aerr := authorize(ctx, o.Request.MandateID, who); aerr != nil {
+			return r.Submit(ctx, id, who) // journals and returns the refusal
+		}
+		req, err := releaseRequest(r.cfg.Settings, o, relID, who, r.cfg.Clock.Now())
+		if err != nil {
+			return o, err
+		}
+		d := req.Digest()
+		if err := r.cfg.Journal(ctx, JournalReleasePlanned, req.MandateID, who, map[string]string{
+			"response": relID, "releases": o.ID, "action": string(o.Action), "request_digest": hex.EncodeToString(d[:]),
+		}); err != nil {
+			return o, fmt.Errorf("respond: release not journaled, nothing done: %w", err)
+		}
+		r.mu.Lock()
+		if _, dup := r.byID[relID]; !dup {
+			if !r.makeRoom() {
+				r.mu.Unlock()
+				return o, ErrFull
+			}
+			r.byID[relID] = &Response{ID: relID, Alert: o.Alert, Rule: o.Rule, Action: o.Action, Mode: ModePropose, Org: o.Org,
+				Status: StatusProposed, Request: req, Releases: o.ID, Updated: r.cfg.Clock.Now().UTC()}
+			r.order = append(r.order, relID)
+			r.stats.Releases++
+		}
+		r.mu.Unlock()
+	}
+	return r.Submit(ctx, relID, who)
+}
+
+// Active returns the applied responses still in force at now (not lifted,
+// before their term), most recent first: what an emergency stop leaves in
+// place, and what can be released.
+func (r *Responder) Active(now time.Time) []Response {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []Response{}
+	for i := len(r.order) - 1; i >= 0; i-- {
+		if x := r.byID[r.order[i]]; x.inForce(now) {
+			out = append(out, clone(*x))
+		}
+	}
+	return out
+}
+
+// inForce: applied, not a release, not lifted, before its term.
+func (x *Response) inForce(now time.Time) bool {
+	return x.Status == StatusExecuted && x.Releases == "" && x.Released == "" && x.ExpiresAt.After(now)
 }
 
 func (r *Responder) update(id string, f func(*Response)) {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
 
@@ -28,7 +29,30 @@ type Settings struct {
 	// Rules are the administrator's own rules, in the same form as the
 	// built-in ones.
 	Rules []RuleSpec `json:"rules,omitempty"`
+	// Intel declares the threat intelligence indicator lists (D3); each
+	// list gets an indicator rule "intel.<id>".
+	Intel []IntelSpec `json:"intel,omitempty"`
 }
+
+// IntelSpec declares an indicator list. The file is read by the instance
+// (palier D3, package intel); Path is chosen by the administrator.
+type IntelSpec struct {
+	ID       string   `json:"id"`
+	Path     string   `json:"path"`
+	Format   string   `json:"format"`   // "lines" or "stix"
+	Severity string   `json:"severity"` // of its alerts
+	Attack   []string `json:"attack,omitempty"`
+}
+
+// IntelRulePrefix prefixes the rule generated for each indicator list.
+const IntelRulePrefix = "intel."
+
+// IntelLookup is what an indicator list is compared with: addresses on
+// both ends, domains, file digests.
+var IntelLookup = []Field{FieldSrcIP, FieldDstIP, FieldDomain, FieldSHA256}
+
+// maxIntelLists bounds the indicator lists.
+const maxIntelLists = 64
 
 // Tune changes one rule. Zero fields keep the rule's value.
 type Tune struct {
@@ -37,6 +61,8 @@ type Tune struct {
 	WindowSeconds   int    `json:"window_seconds,omitempty"`
 	CooldownSeconds int    `json:"cooldown_seconds,omitempty"`
 	Severity        string `json:"severity,omitempty"`
+	LearnSeconds    int    `json:"learn_seconds,omitempty"`
+	Sigma           int    `json:"sigma,omitempty"`
 }
 
 // AllowSpec exempts an entity of one organization from a rule ("*" for
@@ -50,18 +76,23 @@ type AllowSpec struct {
 
 // RuleSpec is the configuration form of a Rule.
 type RuleSpec struct {
-	ID              string  `json:"id"`
-	Version         int     `json:"version"`
-	Title           string  `json:"title"`
-	Severity        string  `json:"severity"`
-	Type            Type    `json:"type"`
-	Filter          Filter  `json:"filter"`
-	Then            *Filter `json:"then,omitempty"`
-	GroupBy         Field   `json:"group_by"`
-	Distinct        Field   `json:"distinct,omitempty"`
-	Threshold       int     `json:"threshold,omitempty"`
-	WindowSeconds   int     `json:"window_seconds,omitempty"`
-	CooldownSeconds int     `json:"cooldown_seconds,omitempty"`
+	ID              string   `json:"id"`
+	Version         int      `json:"version"`
+	Title           string   `json:"title"`
+	Severity        string   `json:"severity"`
+	Type            Type     `json:"type"`
+	Filter          Filter   `json:"filter"`
+	Then            *Filter  `json:"then,omitempty"`
+	GroupBy         Field    `json:"group_by"`
+	Distinct        Field    `json:"distinct,omitempty"`
+	Threshold       int      `json:"threshold,omitempty"`
+	WindowSeconds   int      `json:"window_seconds,omitempty"`
+	CooldownSeconds int      `json:"cooldown_seconds,omitempty"`
+	Attack          []string `json:"attack,omitempty"`
+	LearnSeconds    int      `json:"learn_seconds,omitempty"`
+	Sigma           int      `json:"sigma,omitempty"`
+	List            string   `json:"list,omitempty"`
+	Lookup          []Field  `json:"lookup,omitempty"`
 }
 
 var orgRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -85,7 +116,7 @@ const maxCustomRules = 256
 // Build applies the settings to the built-in catalogue and validates the
 // result. Anything unknown, duplicated or out of bounds is refused.
 func (s Settings) Build() (Ruleset, error) {
-	if len(s.Disable) > maxRuleIDsPerList || len(s.Tune) > maxRuleIDsPerList || len(s.Allow) > 4096 || len(s.Rules) > maxCustomRules {
+	if len(s.Disable) > maxRuleIDsPerList || len(s.Tune) > maxRuleIDsPerList || len(s.Allow) > 4096 || len(s.Rules) > maxCustomRules || len(s.Intel) > maxIntelLists {
 		return Ruleset{}, errors.New("detect: settings too large")
 	}
 	byID := map[string]*Rule{}
@@ -119,18 +150,37 @@ func (s Settings) Build() (Ruleset, error) {
 			return Ruleset{}, err
 		}
 	}
+	for _, l := range s.Intel {
+		r, err := l.rule()
+		if err != nil {
+			return Ruleset{}, err
+		}
+		if err := r.validate(false); err != nil {
+			return Ruleset{}, err
+		}
+		if err := add(r); err != nil {
+			return Ruleset{}, err
+		}
+	}
 	for _, t := range s.Tune {
 		r, ok := byID[t.Rule]
 		if !ok {
 			return Ruleset{}, fmt.Errorf("detect: tune: unknown rule %q", t.Rule)
 		}
-		if t.Threshold < 0 || t.WindowSeconds < 0 || t.CooldownSeconds < 0 {
+		if t.Threshold < 0 || t.WindowSeconds < 0 || t.CooldownSeconds < 0 || t.LearnSeconds < 0 || t.Sigma < 0 {
 			return Ruleset{}, fmt.Errorf("detect: tune %q: negative value", t.Rule)
 		}
 		// Checked before the conversion: a huge count of seconds would
-		// overflow and wrap into a valid-looking duration.
-		if t.WindowSeconds > maxRuleSeconds || t.CooldownSeconds > maxRuleSeconds {
-			return Ruleset{}, fmt.Errorf("detect: tune %q: window and cooldown must be at most %d seconds", t.Rule, maxRuleSeconds)
+		// overflow and wrap into a valid-looking duration. The rule's own
+		// bounds are checked after.
+		if t.WindowSeconds > maxBaselineSeconds || t.CooldownSeconds > maxRuleSeconds || t.LearnSeconds > maxBaselineSeconds {
+			return Ruleset{}, fmt.Errorf("detect: tune %q: duration out of bounds", t.Rule)
+		}
+		if t.LearnSeconds > 0 {
+			r.Learn = seconds(t.LearnSeconds)
+		}
+		if t.Sigma > 0 {
+			r.Sigma = t.Sigma
 		}
 		if t.Threshold > 0 {
 			r.Threshold = t.Threshold
@@ -187,6 +237,9 @@ func (s Settings) Build() (Ruleset, error) {
 // the settings give in seconds.
 const maxRuleSeconds = int(MaxRuleWindow / time.Second)
 
+// maxBaselineSeconds is MaxBaselineWindow in seconds.
+const maxBaselineSeconds = int(MaxBaselineWindow / time.Second)
+
 func seconds(n int) time.Duration { return time.Duration(n) * time.Second }
 
 func (s RuleSpec) rule() (Rule, error) {
@@ -194,13 +247,40 @@ func (s RuleSpec) rule() (Rule, error) {
 	if err != nil {
 		return Rule{}, fmt.Errorf("detect: rule %q: %w", s.ID, err)
 	}
-	if s.WindowSeconds < 0 || s.CooldownSeconds < 0 || s.WindowSeconds > maxRuleSeconds || s.CooldownSeconds > maxRuleSeconds {
-		return Rule{}, fmt.Errorf("detect: rule %q: window and cooldown must be between 0 and %d seconds", s.ID, maxRuleSeconds)
+	if s.WindowSeconds < 0 || s.CooldownSeconds < 0 || s.LearnSeconds < 0 ||
+		s.WindowSeconds > maxBaselineSeconds || s.CooldownSeconds > maxRuleSeconds || s.LearnSeconds > maxBaselineSeconds {
+		return Rule{}, fmt.Errorf("detect: rule %q: duration out of bounds", s.ID)
+	}
+	if strings.HasPrefix(s.ID, IntelRulePrefix) {
+		return Rule{}, fmt.Errorf("detect: rule %q: the %q prefix is kept for the indicator lists", s.ID, IntelRulePrefix)
 	}
 	return Rule{
 		ID: s.ID, Version: s.Version, Title: s.Title, Severity: sev, Type: s.Type,
 		Filter: s.Filter, Then: s.Then, GroupBy: s.GroupBy, Distinct: s.Distinct, Threshold: s.Threshold,
-		Window: seconds(s.WindowSeconds), Cooldown: seconds(s.CooldownSeconds),
+		Window: seconds(s.WindowSeconds), Cooldown: seconds(s.CooldownSeconds), Attack: s.Attack,
+		Learn: seconds(s.LearnSeconds), Sigma: s.Sigma, List: s.List, Lookup: s.Lookup,
+	}, nil
+}
+
+// allKinds lets an indicator rule look at every event.
+var allKinds = []monitor.Kind{monitor.KindAuth, monitor.KindProcess, monitor.KindNetwork, monitor.KindFile,
+	monitor.KindConfig, monitor.KindSystem, monitor.KindOther}
+
+func (l IntelSpec) rule() (Rule, error) {
+	if !ListIDRE.MatchString(l.ID) {
+		return Rule{}, fmt.Errorf("detect: intel: invalid list ID %q", l.ID)
+	}
+	if l.Path == "" || (l.Format != "lines" && l.Format != "stix") {
+		return Rule{}, fmt.Errorf("detect: intel %q: a path and a format (lines or stix) are required", l.ID)
+	}
+	sev, err := ParseSeverity(l.Severity)
+	if err != nil {
+		return Rule{}, fmt.Errorf("detect: intel %q: %w", l.ID, err)
+	}
+	return Rule{
+		ID: IntelRulePrefix + l.ID, Version: 1, Title: "Activity involving an indicator of the list " + l.ID,
+		Severity: sev, Type: TypeIndicator, Filter: Filter{Kinds: allKinds}, GroupBy: FieldHost,
+		List: l.ID, Lookup: IntelLookup, Attack: l.Attack,
 	}, nil
 }
 
@@ -273,10 +353,11 @@ func (rs Ruleset) Digest() string {
 		Rule
 		WindowNS   int64 `json:"window_ns"`
 		CooldownNS int64 `json:"cooldown_ns"`
+		LearnNS    int64 `json:"learn_ns,omitempty"`
 	}
 	cs := make([]canon, len(rules))
 	for i, r := range rules {
-		cs[i] = canon{Rule: r, WindowNS: int64(r.Window), CooldownNS: int64(r.cooldown())}
+		cs[i] = canon{Rule: r, WindowNS: int64(r.Window), CooldownNS: int64(r.cooldown()), LearnNS: int64(r.Learn)}
 	}
 	allow := make([]string, len(rs.Allow))
 	for i, a := range rs.Allow {

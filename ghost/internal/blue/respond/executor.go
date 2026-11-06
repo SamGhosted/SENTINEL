@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 )
 
 // Order is an authorized response, ready to be applied on the client's
@@ -17,6 +19,13 @@ type Order struct {
 	Target    string        `json:"target"`
 	Subject   string        `json:"subject"`
 	Duration  time.Duration `json:"duration_ns"`
+	// Release, for a release order (palier D5), is the executor's
+	// reference of the applied response to lift; Action is then the
+	// action being lifted.
+	Release string `json:"release,omitempty"`
+	// Token is the execution token of the request: a real executor opens
+	// its egress session with it (never journaled nor serialized).
+	Token model.ExecutionToken `json:"-"`
 }
 
 // Receipt is what an executor returns once the response is applied.
@@ -29,8 +38,12 @@ type Receipt struct {
 // an identity service). A real executor must send its traffic through the
 // egress controller it is built with, which only lets the token's
 // destinations through, and must honour ctx (cancelled by the kill switch).
+//
+// Release lifts a response applied earlier (o.Release is its reference);
+// lifting a response already gone is not an error.
 type Executor interface {
 	Apply(ctx context.Context, o Order) (Receipt, error)
+	Release(ctx context.Context, o Order) error
 }
 
 // ErrNoExecutor refuses every order: no executor is configured.
@@ -40,6 +53,9 @@ var ErrNoExecutor = errors.New("respond: no executor configured, nothing is appl
 type NoExecutor struct{}
 
 func (NoExecutor) Apply(context.Context, Order) (Receipt, error) { return Receipt{}, ErrNoExecutor }
+
+// Release refuses.
+func (NoExecutor) Release(context.Context, Order) error { return ErrNoExecutor }
 
 // SimulatedExecutor records orders and changes nothing. It serves tests and
 // laboratory demonstrations; it reaches no system.
@@ -72,6 +88,20 @@ func (s *SimulatedExecutor) Apply(ctx context.Context, o Order) (Receipt, error)
 	s.orders = append(s.orders, o)
 	s.n++
 	return Receipt{Ref: fmt.Sprintf("sim-%d", s.n), ExpiresAt: s.clock.Now().UTC().Add(o.Duration)}, nil
+}
+
+// Release records a release order (o.Release names the reference).
+func (s *SimulatedExecutor) Release(ctx context.Context, o Order) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return s.fail
+	}
+	s.orders = append(s.orders, o)
+	return nil
 }
 
 // Orders returns the recorded orders.

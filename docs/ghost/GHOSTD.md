@@ -209,6 +209,22 @@ Réponse (C3) : une sous-section `"response"` choisit, règle par règle, les r�
 
 Investigation et vue d'ensemble (C4) : `blue investigate -alert ID -as NOM` (dossier d'une alerte, consultation journalisée avant) et `blue dashboard [-window MIN] [-json]` ; voir [BLUE-INVESTIGATION.md](BLUE-INVESTIGATION.md).
 
+Entrepôt d'évènements (D1) : actif par défaut sous `DATA/blue-events/` (sous-section `"store"` : rétention, budget disque, ou `"disabled": true`) ; `blue query -org ORG -as NOM [...]` interroge l'historique (requête journalisée) ; voir [BLUE-ENTREPOT.md](BLUE-ENTREPOT.md).
+
+Exploitation (D8) : notifications des alertes journalisées (webhook signé, messagerie, astreinte, courriel STARTTLS ; routes dans `blue.notify`, secrets dans l'environnement ; files bornées, nouvelles tentatives, pertes comptées), rattachement des analystes à leurs organisations (`blue.analysts`, refus journalisés), `blue health` pour un superviseur (actif/passif) ; voir [BLUE-EXPLOITATION.md](BLUE-EXPLOITATION.md).
+
+Amélioration continue (D7) : verdicts d'analystes et propositions de réglage (`blue feedback`, `blue tuning`), vérification de la détection par exercices (§15.2, `blue exercise`), scénarios de non-régression rejoués à chaque démarrage (`blue scenario`, `blue regress`), rapport périodique lu dans le registre avec correspondance ISO 27001 / NIS 2 (`blue report`) ; voir [BLUE-AMELIORATION.md](BLUE-AMELIORATION.md).
+
+Dossiers d'investigation (D6) : dossiers par organisation, pièces figées sous empreinte SHA-256 avec chaîne de conservation journalisée, chronologie, export vérifiable hors ligne (`blue case open|list|show|link|note|status|collect|verify|timeline|export|verify-bundle`) ; voir [BLUE-DOSSIERS.md](BLUE-DOSSIERS.md).
+
+Réponse avancée (D5) : playbooks enchaînés (`after`, `min_severity`), exécuteur réel `api` (API d'application du client, à travers le contrôleur de sortie, jetons dans l'environnement), levée avant terme `blue release -id ID -as NOM` (L5), réponses en vigueur montrées par `blue halt` et `blue status` ; voir [BLUE-REPONSE-AVANCEE.md](BLUE-REPONSE-AVANCEE.md).
+
+Chasse aux menaces (D4) : hypothèses enregistrées dans un livre chaîné et versionné, exécutées sur l'historique avec empilement des valeurs rares (`blue hunt templates|save|list|run|retire`), enregistrement et exécution journalisés avant effet ; voir [BLUE-CHASSE.md](BLUE-CHASSE.md).
+
+Détection intelligente (D3) : cartographie MITRE ATT&CK (`blue coverage`), règles comportementales qui apprennent chaque entité (réapprises depuis l'entrepôt au redémarrage), listes d'indicateurs déclarées sous `detection.intel` et rechargées par `blue intel reload -as ADMIN` ; voir [BLUE-DETECTION-AVANCEE.md](BLUE-DETECTION-AVANCEE.md).
+
+Connecteurs de sources (D2) : syslog (UDP/TCP), NetFlow v5, fichiers suivis (Windows, CloudTrail, Zeek, agents de poste…), API d'agent de poste, et un **mode simulé**, configurés par variables d'environnement (`.env.example`) et démarrés avec `serve` ; démarrage et arrêt journalisés, état dans `blue status` ; voir [BLUE-CONNECTEURS.md](BLUE-CONNECTEURS.md).
+
 `blue ingest` envoie le fichier par lots bornés (1 000 évènements, 1 Mio) ; une ligne qui n'est pas du JSON est tout de même envoyée, pour être refusée et comptée côté serveur ; une ligne de plus de 256 Kio arrête l'envoi (les lots précédents restent traités). Le format des évènements, les contrôles et les limites sont décrits dans [BLUE-SOCLE.md](BLUE-SOCLE.md).
 
 ## Secrets
