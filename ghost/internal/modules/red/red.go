@@ -8,12 +8,19 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
 
 // Module implements modules.Module.
-type Module struct{}
+type Module struct {
+	// Isolation, when set, runs every engine's Execute in an isolated child
+	// process without network access of its own (docs/ghost/ISOLATION.md).
+	// Nil keeps the engines in the host process (tests, tools). A production
+	// assembly sets it, with AllowDegraded false.
+	Isolation *isolation.Config
+}
 
 func (Module) Name() modules.Name { return modules.Red }
 
@@ -30,8 +37,14 @@ func (Module) Register(stores *policy.MemStore) {
 }
 
 // Factories builds the red engines, in a fixed order.
-func (Module) Factories() []app.EngineFactory {
-	return []app.EngineFactory{passive.Factory, cbom.Factory(cbom.Config{}), discovery.Factory(discovery.Config{})}
+func (m Module) Factories() []app.EngineFactory {
+	fs := []app.EngineFactory{passive.Factory, cbom.Factory(cbom.Config{}), discovery.Factory(discovery.Config{})}
+	if m.Isolation != nil {
+		for i, f := range fs {
+			fs[i] = isolation.Factory(f, nil, *m.Isolation)
+		}
+	}
+	return fs
 }
 
 // Findings maps each red engine to its conversion of evidence into findings
