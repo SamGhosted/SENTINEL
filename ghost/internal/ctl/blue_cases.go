@@ -1,0 +1,207 @@
+package ctl
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/cases"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
+)
+
+// Operations of the digital investigation (palier D6).
+const (
+	OpBlueCaseOpen     = "blue.case.open"
+	OpBlueCaseList     = "blue.case.list"
+	OpBlueCaseShow     = "blue.case.show"
+	OpBlueCaseLink     = "blue.case.link"
+	OpBlueCaseNote     = "blue.case.note"
+	OpBlueCaseStatus   = "blue.case.status"
+	OpBlueCaseCollect  = "blue.case.collect"
+	OpBlueCaseVerify   = "blue.case.verify"
+	OpBlueCaseTimeline = "blue.case.timeline"
+	OpBlueCaseExport   = "blue.case.export"
+
+	// JournalCaseViewed: someone read a case (notes, artifacts, timeline):
+	// client data shown, journaled before.
+	JournalCaseViewed = "blue.case.viewed"
+)
+
+// CasesSubdir holds the cases inside the data directory.
+const CasesSubdir = "blue-cases"
+
+// BlueCaseRequest carries every case operation's fields; each operation
+// reads the ones it needs.
+type BlueCaseRequest struct {
+	ID       string       `json:"id,omitempty"`
+	Org      string       `json:"org,omitempty"`
+	Title    string       `json:"title,omitempty"`
+	Severity string       `json:"severity,omitempty"`
+	Alert    string       `json:"alert,omitempty"`
+	Alerts   []string     `json:"alerts,omitempty"`
+	Text     string       `json:"text,omitempty"`
+	Status   cases.Status `json:"status,omitempty"`
+	Reason   string       `json:"reason,omitempty"`
+	Label    string       `json:"label,omitempty"`
+	// Query collects stored events (its organization is the case's).
+	Query *store.Query `json:"query,omitempty"`
+}
+
+func (s *Server) openCases() (*cases.Book, error) {
+	return cases.Open(cases.Config{Dir: filepath.Join(s.cfg.DataDir, CasesSubdir), Journal: s.blueJournal, Clock: s.clock})
+}
+
+// blueCase runs a case operation. Every one needs the identity of who
+// acts; reading a case (show, timeline, export) is journaled before
+// anything is returned.
+func (s *Server) blueCase(ctx context.Context, op, who string, r BlueCaseRequest) (any, error) {
+	mon, err := s.requireBlue(ctx, who)
+	if err != nil {
+		return nil, err
+	}
+	if who == "" {
+		return nil, errors.New(op + " needs the identity of who acts (-as)")
+	}
+	b := s.cases
+	if b == nil {
+		return nil, errors.New("blue investigation is not available")
+	}
+	viewed := func(c cases.Case) error {
+		if err := s.journal(ctx, JournalCaseViewed, "", "", who, map[string]string{"case": c.ID, "org": c.Org, "op": op}); err != nil {
+			return errors.Join(errors.New("access not journaled, nothing shown"), err)
+		}
+		return nil
+	}
+	switch op {
+	case OpBlueCaseList:
+		return b.List(r.Org, r.Status), nil
+	case OpBlueCaseOpen:
+		c, err := b.OpenCase(ctx, r.Org, r.Title, r.Severity, who)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range r.Alerts {
+			if c, err = s.linkAlert(ctx, mon.Alerts, c.ID, a, who); err != nil {
+				return c, err
+			}
+		}
+		return c, nil
+	case OpBlueCaseLink:
+		return s.linkAlert(ctx, mon.Alerts, r.ID, r.Alert, who)
+	case OpBlueCaseNote:
+		return b.AddNote(ctx, r.ID, r.Text, who)
+	case OpBlueCaseStatus:
+		return b.SetStatus(ctx, r.ID, r.Status, r.Reason, who)
+	case OpBlueCaseVerify:
+		return b.Verify(ctx, r.ID, who)
+	case OpBlueCaseCollect:
+		return s.collect(ctx, mon.Alerts, mon.Correlator, r, who)
+	case OpBlueCaseShow:
+		c, ok := b.Get(r.ID)
+		if !ok {
+			return nil, cases.ErrUnknownCase
+		}
+		if err := viewed(c); err != nil {
+			return nil, err
+		}
+		return c, nil
+	case OpBlueCaseTimeline:
+		c, ok := b.Get(r.ID)
+		if !ok {
+			return nil, cases.ErrUnknownCase
+		}
+		if err := viewed(c); err != nil {
+			return nil, err
+		}
+		src := cases.Sources{Alert: mon.Alerts.Get}
+		if mon.Responder != nil {
+			src.Responses = func(alert string) []respond.Response {
+				var out []respond.Response
+				for _, x := range mon.Responder.List("", 0) {
+					if x.Alert == alert {
+						out = append(out, x)
+					}
+				}
+				return out
+			}
+		}
+		return b.Timeline(r.ID, src)
+	case OpBlueCaseExport:
+		return b.Export(ctx, r.ID, who) // journaled (export entry) before returning
+	}
+	return nil, errors.New("unknown case operation")
+}
+
+func (s *Server) linkAlert(ctx context.Context, alerts *detect.Store, id, alert, who string) (cases.Case, error) {
+	a, ok := alerts.Get(alert)
+	if !ok {
+		return cases.Case{}, errors.New("blue.case: unknown alert (only the most recent alerts are kept)")
+	}
+	return s.cases.LinkAlert(ctx, id, a.ID, a.Org, who)
+}
+
+// collect freezes events into an artifact: the evidence of an alert
+// (from the correlation window, completed from the store), or the result
+// of a query of the store, always within the case's organization.
+func (s *Server) collect(ctx context.Context, alerts *detect.Store, corr *monitor.Correlator, r BlueCaseRequest, who string) (any, error) {
+	c, ok := s.cases.Get(r.ID)
+	if !ok {
+		return nil, cases.ErrUnknownCase
+	}
+	switch {
+	case r.Alert != "" && r.Query == nil:
+		a, ok := alerts.Get(r.Alert)
+		if !ok || a.Org != c.Org {
+			return nil, errors.New("blue.case.collect: unknown alert, or of another organization")
+		}
+		now := s.clock.Now().UTC()
+		evs := corr.Find(a.Org, a.Evidence, now)
+		if len(evs) < len(a.Evidence) && s.store != nil {
+			have := map[uint64]bool{}
+			for _, e := range evs {
+				have[e.Seq] = true
+			}
+			want := map[uint64]bool{}
+			for _, seq := range a.Evidence {
+				if !have[seq] {
+					want[seq] = true
+				}
+			}
+			res, err := s.store.Query(ctx, store.Query{Org: a.Org, From: a.FirstSeen.Add(-time.Minute), To: a.LastSeen.Add(time.Minute), Limit: store.MaxLimit})
+			if err != nil {
+				return nil, err
+			}
+			for _, e := range res.Events {
+				if want[e.Seq] {
+					evs = append(evs, e)
+				}
+			}
+		}
+		if r.Label == "" {
+			r.Label = "evidence of alert " + a.ID
+		}
+		return s.cases.Collect(ctx, c.ID, evs, "alert", r.Label, who)
+	case r.Query != nil && r.Alert == "":
+		if s.store == nil {
+			return nil, errors.New("blue.case.collect: the event store is disabled")
+		}
+		q := *r.Query
+		if q.Org != "" && q.Org != c.Org {
+			return nil, errors.New("blue.case.collect: the query must stay in the case's organization")
+		}
+		q.Org = c.Org
+		res, err := s.store.Query(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		if r.Label == "" {
+			r.Label = "query"
+		}
+		return s.cases.Collect(ctx, c.ID, res.Events, "query", r.Label, who)
+	}
+	return nil, errors.New("blue.case.collect: give either an alert or a query")
+}

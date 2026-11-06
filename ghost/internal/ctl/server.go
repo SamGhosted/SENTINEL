@@ -19,6 +19,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/cases"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/hunt"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
@@ -116,6 +117,7 @@ type Server struct {
 	connectors   []*connector // blue source connectors (D2), started by Serve
 	intel        intelState   // indicator lists in use (D3)
 	hunts        *hunt.Book   // hypotheses (D4); nil when blue is off
+	cases        *cases.Book  // investigation cases (D6); nil when blue is off
 	connWG       sync.WaitGroup
 	assessments  *investigate.Assessments
 	investigator *investigate.Investigator
@@ -438,7 +440,11 @@ func (s *Server) Close(ctx context.Context) error {
 	if s.hunts != nil {
 		herr = s.hunts.Close()
 	}
-	return errors.Join(s.app.Close(ctx), serr, herr)
+	var cerr error
+	if s.cases != nil {
+		cerr = s.cases.Close()
+	}
+	return errors.Join(s.app.Close(ctx), serr, herr, cerr)
 }
 
 func (s *Server) journal(ctx context.Context, kind, mandateID, requestID, who string, data map[string]string) error {
@@ -686,6 +692,15 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 			}
 			return decode(env.Data, v)
 		})
+	case OpBlueCaseOpen, OpBlueCaseList, OpBlueCaseShow, OpBlueCaseLink, OpBlueCaseNote, OpBlueCaseStatus,
+		OpBlueCaseCollect, OpBlueCaseVerify, OpBlueCaseTimeline, OpBlueCaseExport:
+		var r BlueCaseRequest
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.blueCase(ctx, env.Op, env.As, r)
 	case OpBlueCoverage:
 		return s.blueCoverage(ctx, env.As)
 	case OpBlueIntelReload:

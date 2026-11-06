@@ -115,6 +115,29 @@ func TestBlueEndToEnd(t *testing.T) {
 		t.Fatalf("coverage: %s", out)
 	}
 
+	// Investigation case (D6): open with the alert, collect its evidence,
+	// export and verify the bundle offline.
+	var opened struct {
+		ID string `json:"id"`
+	}
+	out = e.must("", 3, "blue", "case", "open", "-org", "acme", "-title", "Guessing", "-severity", "high", "-alerts", res.Alerts[0].ID, "-as", "analyst")
+	if err := json.Unmarshal([]byte(out), &opened); err != nil || opened.ID == "" {
+		t.Fatalf("case open: %v %s", err, out)
+	}
+	if out := e.must("", 3, "blue", "case", "collect", "-id", opened.ID, "-alert", res.Alerts[0].ID, "-as", "analyst"); !strings.Contains(out, `"digest"`) {
+		t.Fatalf("collect: %s", out)
+	}
+	bundle := filepath.Join(data, "case.json")
+	e.must("", 3, "blue", "case", "export", "-id", opened.ID, "-out", bundle, "-as", "lead")
+	if out := e.must("", 3, "blue", "case", "verify-bundle", "-in", bundle); !strings.Contains(out, "intact") {
+		t.Fatalf("verify-bundle: %s", out)
+	}
+	raw, _ := os.ReadFile(bundle)
+	_ = os.WriteFile(bundle+".bad", []byte(strings.Replace(string(raw), `"high"`, `"low"`, 1)), 0o600)
+	if code, _, _ := e.cli("", 3, "blue", "case", "verify-bundle", "-in", bundle+".bad"); code != exitError {
+		t.Fatal("tampered bundle verified")
+	}
+
 	// Investigation and overview.
 	inv := e.must("", 2, "blue", "investigate", "-alert", res.Alerts[0].ID, "-as", "analyst")
 	if !strings.Contains(inv, `"evidence"`) || !strings.Contains(inv, res.Alerts[0].ID) {
@@ -155,7 +178,8 @@ func TestBlueUsage(t *testing.T) {
 		{"blue", "respond", "-as", "x"}, {"blue", "respond", "-id", "r"}, {"blue", "halt"}, {"blue", "resume"}, {"blue", "responses", "extra"},
 		{"blue", "hunt"}, {"blue", "hunt", "what"}, {"blue", "hunt", "save", "-in", "x"}, {"blue", "hunt", "run", "-id", "x"},
 		{"blue", "hunt", "run", "-id", "x", "-as", "a", "-from", "yesterday"}, {"blue", "intel"}, {"blue", "intel", "reload"},
-		{"blue", "coverage", "extra"}, {"blue", "release", "-as", "x"}, {"blue", "release", "-id", "r"},
+		{"blue", "coverage", "extra"}, {"blue", "case"}, {"blue", "case", "what"}, {"blue", "case", "show", "-as", "a"},
+		{"blue", "case", "note", "-id", "x", "-as", "a"}, {"blue", "case", "verify-bundle"}, {"blue", "release", "-as", "x"}, {"blue", "release", "-id", "r"},
 	} {
 		if code, _, _ := e.cli("", 2, args...); code != exitUsage {
 			t.Fatalf("%v: exit %d", args, code)

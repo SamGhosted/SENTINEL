@@ -49,6 +49,10 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd blue hunt save -in HYPOTHESIS.json -as NAME    save a hypothesis (new version, journaled first)
   ghostd blue hunt run -id ID -as NAME [-from T] [-to T]   test it against the stored history (journaled)
   ghostd blue hunt retire -id ID -as NAME               retire it (kept in the book)
+  ghostd blue case open -org ORG -title T [-severity S] [-alerts ID,…] -as NAME   open an investigation case
+  ghostd blue case list|show|timeline|verify|export [-id ID] -as NAME   read (journaled), verify, export a case
+  ghostd blue case link|note|status|collect -id ID -as NAME [...]      alerts, notes, status, artifacts (custody journaled)
+  ghostd blue case verify-bundle -in BUNDLE.json        check an exported case offline
   ghostd blue coverage [-json]                         MITRE ATT&CK coverage of the rules in use
   ghostd blue intel reload -as ADMIN                    read the indicator lists again (journaled first)
   ghostd blue investigate -alert ID -as NAME            case of an alert: evidence, related events, responses

@@ -11,10 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/cases"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/hunt"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
 )
@@ -30,7 +32,7 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|case|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
@@ -40,6 +42,8 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return cmdBlueCoverage(ctx, args[1:], stdout, stderr)
 	case "hunt":
 		return cmdBlueHunt(ctx, args[1:], stdin, stdout, stderr)
+	case "case":
+		return cmdBlueCase(ctx, args[1:], stdin, stdout, stderr)
 	case "intel":
 		fs := newFlags("blue intel reload", stderr)
 		c := addCommon(fs)
@@ -121,7 +125,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|case|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 }
@@ -451,4 +455,172 @@ func cmdBlueHunt(ctx context.Context, args []string, stdin io.Reader, stdout, st
 		printJSON(stdout, out)
 	}
 	return code
+}
+
+// cmdBlueCase manages the investigation cases (palier D6).
+func cmdBlueCase(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	usage := "usage: ghostd blue case open|list|show|link|note|status|collect|verify|timeline|export|verify-bundle ..."
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, usage)
+		return exitUsage
+	}
+	sub := args[0]
+	fs := newFlags("blue case "+sub, stderr)
+	if sub == "verify-bundle" { // offline: whoever receives an export
+		_ = addCommon(fs) // accepted like everywhere, unused: no server is needed
+		in := fs.String("in", "", "exported bundle `file`, or - for standard input")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *in == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		raw, err := readBundle(*in, stdin)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if err := cases.VerifyBundle(raw); err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprintln(stdout, "bundle intact: its digest and every artifact digest match")
+		return exitOK
+	}
+	c := addCommon(fs)
+	as := fs.String("as", "", "who acts (journaled)")
+	id := fs.String("id", "", "case `id`")
+	var r ctl.BlueCaseRequest
+	var op string
+	needID := true
+	var out *string
+	switch sub {
+	case "open":
+		org := fs.String("org", "", "organization")
+		title := fs.String("title", "", "title")
+		sev := fs.String("severity", "medium", "info, low, medium, high, critical")
+		alerts := fs.String("alerts", "", "alert IDs to link, comma-separated")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op, needID, r = ctl.OpBlueCaseOpen, false, ctl.BlueCaseRequest{Org: *org, Title: *title, Severity: *sev, Alerts: splitList(*alerts)}
+	case "list":
+		org := fs.String("org", "", "only this organization")
+		st := fs.String("status", "", "only this status: open, contained, closed")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op, needID, r = ctl.OpBlueCaseList, false, ctl.BlueCaseRequest{Org: *org, Status: cases.Status(*st)}
+	case "show", "verify", "timeline":
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op = map[string]string{"show": ctl.OpBlueCaseShow, "verify": ctl.OpBlueCaseVerify, "timeline": ctl.OpBlueCaseTimeline}[sub]
+	case "export":
+		out = fs.String("out", "", "write the bundle to this `file` (created, mode 0600); default standard output")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op = ctl.OpBlueCaseExport
+	case "link":
+		alert := fs.String("alert", "", "alert `id`")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *alert == "" {
+			return exitUsage
+		}
+		op, r.Alert = ctl.OpBlueCaseLink, *alert
+	case "note":
+		text := fs.String("text", "", "the note")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *text == "" {
+			return exitUsage
+		}
+		op, r.Text = ctl.OpBlueCaseNote, *text
+	case "status":
+		st := fs.String("status", "", "open, contained or closed")
+		reason := fs.String("reason", "", "why")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *st == "" {
+			return exitUsage
+		}
+		op, r.Status, r.Reason = ctl.OpBlueCaseStatus, cases.Status(*st), *reason
+	case "collect":
+		alert := fs.String("alert", "", "collect the evidence of this alert")
+		label := fs.String("label", "", "label of the artifact")
+		src := fs.String("src", "", "or collect stored events: source address or prefix")
+		host := fs.String("host", "", "host identifier")
+		user := fs.String("user", "", "account")
+		from := fs.String("from", "", "reception time from, RFC 3339")
+		to := fs.String("to", "", "reception time to, RFC 3339")
+		limit := fs.Int("limit", 1000, "at most this many events (1 to 10000)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op, r.Label = ctl.OpBlueCaseCollect, *label
+		if *alert != "" {
+			r.Alert = *alert
+			break
+		}
+		q := store.Query{SrcIP: *src, Host: *host, User: *user, Limit: *limit}
+		for _, t := range []struct {
+			raw string
+			dst *time.Time
+		}{{*from, &q.From}, {*to, &q.To}} {
+			if t.raw == "" {
+				continue
+			}
+			v, err := time.Parse(time.RFC3339, t.raw)
+			if err != nil {
+				fmt.Fprintln(stderr, "error: -from and -to are RFC 3339 times")
+				return exitUsage
+			}
+			*t.dst = v
+		}
+		r.Query = &q
+	default:
+		fmt.Fprintln(stderr, usage)
+		return exitUsage
+	}
+	if *as == "" || (needID && *id == "") {
+		fs.Usage()
+		return exitUsage
+	}
+	r.ID = *id
+	data, code := call(ctx, c, op, *as, r, stdout, stderr)
+	if code != exitOK {
+		return code
+	}
+	if out != nil && *out != "" {
+		f, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- the operator's file
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if _, err := f.Write(data); err != nil {
+			_ = f.Close()
+			return fail(stderr, err)
+		}
+		if err := f.Close(); err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprintf(stdout, "bundle written to %s\n", *out)
+		return exitOK
+	}
+	printJSON(stdout, data)
+	return exitOK
+}
+
+// readBundle reads an exported bundle (they can be larger than the
+// operations' inputs).
+func readBundle(path string, stdin io.Reader) ([]byte, error) {
+	var r io.Reader = stdin
+	if path != "-" {
+		f, err := os.Open(path) // #nosec G304 -- the operator's file
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = f.Close() }()
+		r = f
+	}
+	const max = 256 << 20
+	b, err := io.ReadAll(io.LimitReader(r, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > max {
+		return nil, fmt.Errorf("bundle larger than %d bytes", max)
+	}
+	return b, nil
 }

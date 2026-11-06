@@ -208,6 +208,8 @@ Investigation et vue d'ensemble (C4) : `blue investigate -alert ID -as NOM` (dos
 
 Entrepôt d'évènements (D1) : actif par défaut sous `DATA/blue-events/` (sous-section `"store"` : rétention, budget disque, ou `"disabled": true`) ; `blue query -org ORG -as NOM [...]` interroge l'historique (requête journalisée) ; voir [BLUE-ENTREPOT.md](BLUE-ENTREPOT.md).
 
+Dossiers d'investigation (D6) : dossiers par organisation, pièces figées sous empreinte SHA-256 avec chaîne de conservation journalisée, chronologie, export vérifiable hors ligne (`blue case open|list|show|link|note|status|collect|verify|timeline|export|verify-bundle`) ; voir [BLUE-DOSSIERS.md](BLUE-DOSSIERS.md).
+
 Réponse avancée (D5) : playbooks enchaînés (`after`, `min_severity`), exécuteur réel `api` (API d'application du client, à travers le contrôleur de sortie, jetons dans l'environnement), levée avant terme `blue release -id ID -as NOM` (L5), réponses en vigueur montrées par `blue halt` et `blue status` ; voir [BLUE-REPONSE-AVANCEE.md](BLUE-REPONSE-AVANCEE.md).
 
 Chasse aux menaces (D4) : hypothèses enregistrées dans un livre chaîné et versionné, exécutées sur l'historique avec empilement des valeurs rares (`blue hunt templates|save|list|run|retire`), enregistrement et exécution journalisés avant effet ; voir [BLUE-CHASSE.md](BLUE-CHASSE.md).
