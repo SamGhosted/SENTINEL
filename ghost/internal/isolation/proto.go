@@ -181,7 +181,7 @@ func (ch *channel) send(t string, id uint64, body any, file *os.File) error {
 		return err
 	}
 	limit := maxSmall
-	if t == tResult {
+	if t == tResult || t == tExec { // evidence, and engine options such as trust anchors
 		limit = maxFrame
 	}
 	if len(payload) > limit {
@@ -280,7 +280,7 @@ func (ch *channel) recv(allowFD bool) (frame, []*os.File, error) {
 	if dec.More() {
 		return fail(errors.New("isolation: trailing data after frame"))
 	}
-	if f.T != tResult && size > maxSmall {
+	if f.T != tResult && f.T != tExec && size > maxSmall {
 		return fail(fmt.Errorf("isolation: %s frame of %d bytes exceeds %d", f.T, size, maxSmall))
 	}
 	return f, files, nil

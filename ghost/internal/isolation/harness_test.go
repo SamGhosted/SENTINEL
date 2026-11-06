@@ -125,6 +125,9 @@ func newEnv(t *testing.T, cfg isolation.Config) *env {
 		st.PutProof(model.OwnershipProof{AssetID: id, Method: model.ProofDNSTXT,
 			VerifiedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), Valid: true})
 	}
+	st.PutAsset(model.Asset{ID: "a-dom", OrgID: "org1", Kind: model.AssetDomain, Identifier: "example.org"})
+	st.PutProof(model.OwnershipProof{AssetID: "a-dom", Method: model.ProofDNSTXT,
+		VerifiedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), Valid: true})
 	st.AddOperator("m1", "alice")
 	red.Module{}.Register(st)
 	st.PutTechnique(probeName, "run", policy.TechniqueInfo{MinLevel: model.L1, DefaultPorts: []int{443}})
@@ -147,7 +150,7 @@ func newEnv(t *testing.T, cfg isolation.Config) *env {
 	}
 	e.a = a
 	m := model.Mandate{
-		ID: "m1", OrgID: "org1", AssetIDs: []string{"a-host", "a-net"}, MaxLevel: model.L2, Version: 1,
+		ID: "m1", OrgID: "org1", AssetIDs: []string{"a-host", "a-net", "a-dom"}, MaxLevel: model.L2, Version: 1,
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
 		Rules: model.RulesOfEngagement{MaxRequestsPerSecond: 200, SOCContact: "soc@client.invalid"},
 	}
@@ -239,3 +242,24 @@ func requireIsolation(t *testing.T) {
 	}
 }
 
+// submit plans through engine, then submits the planned requests.
+func (e *env) submit(eng orchestrator.Engine, obj orchestrator.Objective) []orchestrator.Outcome {
+	e.t.Helper()
+	obj.MandateID, obj.RequestedBy = "m1", "alice"
+	reqs, err := eng.Plan(context.Background(), obj)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out []orchestrator.Outcome
+	for _, r := range reqs {
+		o, err := e.a.Submit(context.Background(), r)
+		if err != nil {
+			e.t.Fatalf("submit %s: %v", r.ID, err)
+		}
+		if o.Status != orchestrator.StatusExecuted {
+			e.t.Fatalf("%s: status %s, %v", r.ID, o.Status, o.Decision.Reasons)
+		}
+		out = append(out, o)
+	}
+	return out
+}

@@ -3,6 +3,8 @@
 package red
 
 import (
+	"encoding/json"
+
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
@@ -40,8 +42,10 @@ func (Module) Register(stores *policy.MemStore) {
 func (m Module) Factories() []app.EngineFactory {
 	fs := []app.EngineFactory{passive.Factory, cbom.Factory(cbom.Config{}), discovery.Factory(discovery.Config{})}
 	if m.Isolation != nil {
+		opts := make([]json.RawMessage, len(fs)) // per engine, in the order above
+		opts[1], _ = json.Marshal(cbomOptions{RootsPEM: systemRootsPEM()})
 		for i, f := range fs {
-			fs[i] = isolation.Factory(f, nil, *m.Isolation)
+			fs[i] = isolation.Factory(f, opts[i], *m.Isolation)
 		}
 	}
 	return fs

@@ -250,3 +250,36 @@ func fmtInt(n int) string {
 	}
 	return string(b)
 }
+
+// When the egress session ends (kill switch), the handed-over socket cannot
+// be closed by the session any more: the child holding it is killed, and the
+// traffic stops within the second the architecture asks for (§4.3, §18).
+func TestKillSwitchCutsHandedOverSocket(t *testing.T) {
+	target := startPong(t, testHost) // waits for "ping", which never comes
+	e := newEnv(t, isolation.Config{AllowDegraded: !isolation.Available()})
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.probe("hold", testHost+"/32", map[string]string{"ports": itoa(target.port), "addr": target.addr})
+		done <- err
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for target.accepted.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the engine never connected")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	start := time.Now()
+	e.a.Egress.Halt()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected the execution to fail")
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Fatalf("took %v to stop", d)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the execution was not cut")
+	}
+}

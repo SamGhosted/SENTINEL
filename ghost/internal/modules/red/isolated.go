@@ -1,7 +1,11 @@
 package red
 
 import (
+	"crypto/x509"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
@@ -22,11 +26,71 @@ func ChildRegistry() isolation.Registry {
 		passive.Name: func(json.RawMessage, egress.Opener) (orchestrator.Engine, error) {
 			return passive.New(), nil
 		},
-		cbom.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
-			return cbom.New(cbom.Config{Egress: o}), nil
+		cbom.Name: func(opts json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			// The child has no file system: the trust anchors the engine
+			// evaluates chains against come from the host, as options.
+			pool := x509.NewCertPool()
+			if len(opts) > 0 {
+				var op cbomOptions
+				if err := json.Unmarshal(opts, &op); err != nil {
+					return nil, err
+				}
+				pool.AppendCertsFromPEM([]byte(op.RootsPEM))
+			}
+			return cbom.New(cbom.Config{Egress: o, Roots: pool}), nil
 		},
 		discovery.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return discovery.New(discovery.Config{Egress: o}), nil
 		},
 	}
+}
+
+// cbomOptions are the settings the host gives the isolated cbom engine.
+type cbomOptions struct {
+	// RootsPEM is the host's trust store (public certificates): the child
+	// cannot read it, and cbom reports whether a chain is trusted.
+	RootsPEM string `json:"roots_pem,omitempty"`
+}
+
+// maxRootsPEM bounds the trust anchors sent to the child.
+const maxRootsPEM = 3 << 20
+
+// systemRootsPEM reads the host's trust store the way the Go standard library
+// finds it (SSL_CERT_FILE, then the usual bundle files, then the usual
+// directories). Public certificates only. Empty when none is found: the
+// engine then trusts nothing, as it would on a host without a store.
+func systemRootsPEM() string {
+	files := []string{
+		os.Getenv("SSL_CERT_FILE"),
+		"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem",
+		"/etc/ssl/cert.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+	}
+	for _, f := range files {
+		if f == "" {
+			continue
+		}
+		if b, err := os.ReadFile(f); err == nil && len(b) > 0 && len(b) <= maxRootsPEM {
+			return string(b)
+		}
+	}
+	var sb strings.Builder
+	for _, dir := range []string{"/etc/ssl/certs", "/etc/pki/tls/certs"} {
+		es, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range es {
+			if e.IsDir() || !(strings.HasSuffix(e.Name(), ".pem") || strings.HasSuffix(e.Name(), ".crt")) {
+				continue
+			}
+			if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && sb.Len()+len(b) <= maxRootsPEM {
+				sb.Write(b)
+				sb.WriteByte('\n')
+			}
+		}
+		if sb.Len() > 0 {
+			break
+		}
+	}
+	return sb.String()
 }

@@ -209,6 +209,19 @@ func (p *Probe) Execute(ctx context.Context, tok model.ExecutionToken, req model
 		if b, err := os.ReadFile("/proc/self/status"); err == nil {
 			rep.Caps = string(b)
 		}
+	case "hold": // connect, then wait on the connection: only a cut ends it
+		d, err := p.Op.OpenDialer(ctx, tok)
+		if err != nil {
+			return orchestrator.Result{}, err
+		}
+		defer d.Close()
+		c, err := d.DialContext(ctx, "tcp", req.Params["addr"])
+		if err != nil {
+			return orchestrator.Result{}, err
+		}
+		defer c.Close()
+		_, err = c.Read(make([]byte, 1)) // never ignores a closed connection
+		return orchestrator.Result{}, fmt.Errorf("connection ended: %v", err)
 	case "hang":
 		<-ctx.Done()
 		return orchestrator.Result{}, ctx.Err()
