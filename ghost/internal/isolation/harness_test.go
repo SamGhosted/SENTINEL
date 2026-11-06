@@ -112,8 +112,8 @@ type env struct {
 	n   int
 }
 
-// newEnv assembles the production core with the probe engine and the three
-// red engines, all behind the isolation runner configured by cfg.
+// newEnv assembles the production core with the probe engine and the red
+// engines, all behind the isolation runner configured by cfg.
 func newEnv(t *testing.T, cfg isolation.Config) *env {
 	t.Helper()
 	now := time.Now().UTC()
