@@ -16,6 +16,7 @@ Règles à ne jamais enfreindre :
 GHOST (`ghost/`, module Go `github.com/SamGhosted/SENTINEL/ghost`) :
 - `internal/model` : types partagés. Ne pas modifier sans nécessité ; si besoin, le signaler dans la PR.
 - `internal/audit` : registre d'audit infalsifiable.
+- `internal/isolation` : exécution des moteurs dans un processus enfant sans réseau (voir `docs/ghost/ISOLATION.md` §9) ; le programme qui assemble GHOST appelle `isolation.MaybeRunChild` en premier et se construit avec `CGO_ENABLED=0`.
 - `internal/policy` : point de décision (Cedar via `github.com/cedar-policy/cedar-go`).
 - Vérifier avant de pousser : `cd ghost && go vet ./... && go test ./...`
 

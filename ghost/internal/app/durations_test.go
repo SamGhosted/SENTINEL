@@ -43,7 +43,7 @@ func TestConfiguredApprovalValidityEndToEnd(t *testing.T) {
 	})
 	ctx := context.Background()
 	req := itRequest("r-d17", model.L3)
-	env.a.Stores.RecordNotification("m1", req.ID, policy.NotifySOC)
+	announce(env.a.Stores, "m1", req.ID, req.Technique, policy.NotifySOC)
 	a, err := env.a.Approvals.Approve(ctx, req, "bob", model.Signature{})
 	if err != nil {
 		t.Fatal(err)

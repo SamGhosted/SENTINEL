@@ -26,10 +26,14 @@ func rigRespond(t *testing.T, playbook []map[string]any, extra map[string]any) *
 			{"id": "a-fw", "org": "acme", "kind": "host", "identifier": "fw.acme.example"},
 			{"id": "a-out", "org": "acme", "kind": "host", "identifier": "other.acme.example"},
 		},
-		"proofs":          []map[string]any{{"asset": "a-dom"}, {"asset": "a-fw"}, {"asset": "a-out"}},
-		"operators":       []map[string]any{{"mandate": "m-1", "subject": "alice"}, {"mandate": "m-1", "subject": "ghost-responder"}},
-		"approvers":       []map[string]any{{"mandate": "m-1", "subject": "bob", "role": "provider"}, {"mandate": "m-1", "subject": "carol", "role": "client"}},
-		"notifications":   []map[string]any{{"mandate": "m-1", "campaign": respond.Campaign}},
+		"proofs":    []map[string]any{{"asset": "a-dom"}, {"asset": "a-fw"}, {"asset": "a-out"}},
+		"operators": []map[string]any{{"mandate": "m-1", "subject": "alice"}, {"mandate": "m-1", "subject": "ghost-responder"}},
+		"approvers": []map[string]any{{"mandate": "m-1", "subject": "bob", "role": "provider"}, {"mandate": "m-1", "subject": "carol", "role": "client"}},
+		"notifications": []map[string]any{{
+			"mandate": "m-1", "campaign": respond.Campaign,
+			"techniques": []string{"address-block", "session-revoke", "account-disable", "host-isolate"},
+			"not_before": "2026-11-01T00:00:00Z", "not_after": "2026-12-01T00:00:00Z",
+		}},
 		"instance_admins": []string{"root-admin"},
 		"blue": map[string]any{
 			"sources": oneSource["sources"],

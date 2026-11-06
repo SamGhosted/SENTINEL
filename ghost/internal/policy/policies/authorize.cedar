@@ -26,11 +26,13 @@ when {
   context.techniqueKnown &&
   context.level >= context.techniqueMinLevel &&
   (context.fragileTargets == 0 ||
-    ((context.level <= 1 || context.fragileAllowed) && context.techniqueFragileSafe)) &&
+    ((context.level <= 1 || (context.fragileAllowed && context.fragileUncovered == 0)) &&
+      context.techniqueFragileSafe)) &&
   context.rateBudget > 0 &&
   !context.rateInvalid &&
   context.requestedRate <= context.rateBudget &&
-  (context.level < 3 || (context.contactSet && context.deconflicted)) &&
+  (context.level < 3 || (context.contactSet && context.deconflicted &&
+    context.campaignFramed && context.techniqueAnnounced && context.campaignWindowOpen)) &&
   (context.level < 5 || context.rollbackPlanSet)
 };
 
@@ -104,6 +106,11 @@ when { context.techniqueKnown && context.level < context.techniqueMinLevel };
 forbid (principal, action == Action::"execute", resource)
 when { context.fragileTargets > 0 && context.level > 1 && !context.fragileAllowed };
 
+@id("fragile_window_missing")
+@reason("fragile asset above L1 needs an open maintenance window with its responsible person present")
+forbid (principal, action == Action::"execute", resource)
+when { context.fragileTargets > 0 && context.level > 1 && context.fragileAllowed && context.fragileUncovered > 0 };
+
 @id("fragile_technique_unsafe")
 @reason("technique is not declared safe for fragile assets")
 forbid (principal, action == Action::"execute", resource)
@@ -123,6 +130,21 @@ when { context.level >= 3 && !context.contactSet };
 @reason("L3 campaign start requires a recorded SOC (or client officer, if blind) notification")
 forbid (principal, action == Action::"execute", resource)
 when { context.level >= 3 && !context.deconflicted };
+
+@id("l3_campaign_unframed")
+@reason("L3 requires a campaign announced with its techniques and dates (none recorded for this campaign)")
+forbid (principal, action == Action::"execute", resource)
+when { context.level >= 3 && !context.campaignFramed };
+
+@id("l3_technique_not_announced")
+@reason("technique was not among those announced for this campaign")
+forbid (principal, action == Action::"execute", resource)
+when { context.level >= 3 && context.campaignFramed && !context.techniqueAnnounced };
+
+@id("l3_outside_campaign_window")
+@reason("request is outside the dates announced for this campaign")
+forbid (principal, action == Action::"execute", resource)
+when { context.level >= 3 && context.campaignFramed && !context.campaignWindowOpen };
 
 @id("l5_rollback_missing")
 @reason("L5 requires a rollback plan (rollback_plan parameter)")

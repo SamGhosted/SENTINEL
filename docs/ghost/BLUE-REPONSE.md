@@ -63,7 +63,9 @@ Ce que l'administrateur déclare (`world.json`) :
 ```json
 "modules": ["red", "blue"],
 "operators": [{"mandate": "m-1", "subject": "ghost-responder"}],
-"notifications": [{"mandate": "m-1", "campaign": "blue-response"}],
+"notifications": [{"mandate": "m-1", "campaign": "blue-response",
+                   "techniques": ["address-block", "session-revoke"],
+                   "not_before": "2026-11-01T00:00:00Z", "not_after": "2027-11-01T00:00:00Z"}],
 "instance_admins": ["admin-instance"],
 "blue": {
   "sources": [ ... ],

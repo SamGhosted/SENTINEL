@@ -59,6 +59,7 @@ type fixture struct {
 	pub      ed25519.PublicKey
 	priv     ed25519.PrivateKey
 	mandate  model.Mandate
+	cfgMut   func(*Config) // optional change of the engine configuration
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -113,11 +114,15 @@ func newFixture(t *testing.T) *fixture {
 
 // build (re)creates the engine; call it after changing the clock or ledger.
 func (f *fixture) build() {
-	e, err := New(Config{
+	cfg := Config{
 		Mandates: f.store, Assets: f.store, Approvals: f.store, Approvers: f.store, Operators: f.store,
-		Techniques: f.store, Deconfliction: f.store, Candidates: f.store, KillSwitch: f.store, Issuances: f.store,
+		Techniques: f.store, Deconfliction: f.store, Campaigns: f.store, Presence: f.store, Candidates: f.store, KillSwitch: f.store, Issuances: f.store,
 		Resolver: f.resolver, Clock: f.clock, Ledger: f.ledger, SigningKey: f.priv,
-	})
+	}
+	if f.cfgMut != nil {
+		f.cfgMut(&cfg)
+	}
+	e, err := New(cfg)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -131,9 +136,19 @@ func (f *fixture) req() model.ActionRequest {
 	}
 }
 
+// announce records the frame an L3 request is judged against (§12.1): the
+// given techniques, a window around t0.
+func (f *fixture) announce(campaign string, kind NotificationKind, techniques ...string) {
+	f.store.RecordCampaignNotification(model.Campaign{
+		ID: campaign, MandateID: "m1", Techniques: techniques,
+		NotBefore: t0.Add(-time.Hour), NotAfter: t0.Add(2 * time.Hour),
+	}, kind)
+}
+
 func (f *fixture) setMandate(mut func(*model.Mandate)) {
 	m := f.mandate
 	mut(&m)
+	f.mandate = m
 	f.store.PutMandate(m)
 }
 
@@ -206,6 +221,28 @@ func TestRules(t *testing.T) {
 		{"unverified proof", func(f *fixture, r *model.ActionRequest) {
 			f.store.proofs = map[string][]model.OwnershipProof{"a-dom": {{AssetID: "a-dom", VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(time.Hour), Valid: false}}}
 		}, model.Deny, "ownership_proof_missing"},
+		{"L3 blocked by a stale proof the general window still accepts (A3)", func(f *fixture, r *model.ActionRequest) {
+			f.announce("r1", NotifySOC, "pentest")
+			f.store.proofs = map[string][]model.OwnershipProof{
+				"a-dom": {{AssetID: "a-dom", VerifiedAt: t0.Add(-48 * time.Hour), ExpiresAt: t0.Add(time.Hour), Valid: true}},
+				"a-web": {{AssetID: "a-web", VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(100 * time.Hour), Valid: true}},
+			}
+			r.Technique, r.Level = "pentest", model.L3
+		}, model.Deny, "ownership_proof_missing"},
+		{"L2 still accepts that older proof (A3)", func(f *fixture, r *model.ActionRequest) {
+			f.store.proofs = map[string][]model.OwnershipProof{
+				"a-dom": {{AssetID: "a-dom", VerifiedAt: t0.Add(-48 * time.Hour), ExpiresAt: t0.Add(time.Hour), Valid: true}},
+				"a-web": {{AssetID: "a-web", VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(100 * time.Hour), Valid: true}},
+			}
+		}, model.Allow, "allow"},
+		{"L3 accepts a fresh proof (A3)", func(f *fixture, r *model.ActionRequest) {
+			f.announce("r1", NotifySOC, "pentest")
+			f.store.proofs = map[string][]model.OwnershipProof{
+				"a-dom": {{AssetID: "a-dom", VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(100 * time.Hour), Valid: true}},
+				"a-web": {{AssetID: "a-web", VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(100 * time.Hour), Valid: true}},
+			}
+			r.Technique, r.Level = "pentest", model.L3
+		}, model.NeedsApproval, "approval_l3"},
 		{"no proof needed at L1", func(f *fixture, r *model.ActionRequest) {
 			f.store.proofs = map[string][]model.OwnershipProof{}
 			r.Technique, r.Level = "passive", model.L1
@@ -236,6 +273,7 @@ func TestRules(t *testing.T) {
 		{"fragile lifted and safe", func(f *fixture, r *model.ActionRequest) {
 			f.setMandate(func(m *model.Mandate) { m.Rules.FragileAllowed = true })
 			f.store.PutTechnique("net", "scan", TechniqueInfo{MinLevel: model.L2, FragileSafe: true})
+			f.fragileWindow()
 			r.Targets = []string{"plc.example.org"}
 		}, model.Allow, ""},
 		{"no rate budget", func(f *fixture, r *model.ActionRequest) {
@@ -247,25 +285,25 @@ func TestRules(t *testing.T) {
 		{"L3 without SOC notification", func(f *fixture, r *model.ActionRequest) { r.Technique, r.Level = "pentest", model.L3 }, model.Deny, "l3_deconfliction_missing"},
 		{"L3 without contact", func(f *fixture, r *model.ActionRequest) {
 			f.setMandate(func(m *model.Mandate) { m.Rules.SOCContact = " " })
-			f.store.RecordNotification("m1", "r1", NotifySOC)
+			f.announce("r1", NotifySOC, "pentest")
 			r.Technique, r.Level = "pentest", model.L3
 		}, model.Deny, "l3_contact_missing"},
 		{"L3 notified but no approval", func(f *fixture, r *model.ActionRequest) {
-			f.store.RecordNotification("m1", "r1", NotifySOC)
+			f.announce("r1", NotifySOC, "pentest")
 			r.Technique, r.Level = "pentest", model.L3
 		}, model.NeedsApproval, "approval_l3"},
 		{"L3 blind test needs client officer, SOC notice is not enough", func(f *fixture, r *model.ActionRequest) {
 			f.setMandate(func(m *model.Mandate) { m.Rules.BlindTest = true })
-			f.store.RecordNotification("m1", "r1", NotifySOC)
+			f.announce("r1", NotifySOC, "pentest")
 			r.Technique, r.Level = "pentest", model.L3
 		}, model.Deny, "l3_deconfliction_missing"},
 		{"L3 blind test with client officer notified", func(f *fixture, r *model.ActionRequest) {
 			f.setMandate(func(m *model.Mandate) { m.Rules.BlindTest = true })
-			f.store.RecordNotification("m1", "r1", NotifyClientOfficer)
+			f.announce("r1", NotifyClientOfficer, "pentest")
 			r.Technique, r.Level = "pentest", model.L3
 		}, model.NeedsApproval, "approval_l3"},
 		{"L3 campaign param is used for notification", func(f *fixture, r *model.ActionRequest) {
-			f.store.RecordNotification("m1", "camp-7", NotifySOC)
+			f.announce("camp-7", NotifySOC, "pentest")
 			r.Technique, r.Level, r.Params = "pentest", model.L3, map[string]string{"campaign": "camp-7"}
 		}, model.NeedsApproval, "approval_l3"},
 	}
@@ -293,7 +331,7 @@ func TestFirstRefusalListedFirst(t *testing.T) {
 }
 
 func approvalReq(f *fixture, tech string, lvl model.Level) model.ActionRequest {
-	f.store.RecordNotification("m1", "r1", NotifySOC)
+	f.announce("r1", NotifySOC, tech)
 	r := f.req()
 	r.Technique, r.Level = tech, lvl
 	if lvl >= model.L5 {

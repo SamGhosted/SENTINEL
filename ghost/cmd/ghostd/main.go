@@ -43,9 +43,14 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/red"
 )
 
 func main() {
+	// An engine child is this same program re-executed by the engine runner
+	// (docs/ghost/ISOLATION.md): it must be recognised before anything else.
+	isolation.MaybeRunChild(red.ChildRegistry())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := runCtx(ctx, args(), os.Stdin, os.Stdout, os.Stderr)
 	stop()
