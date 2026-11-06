@@ -126,7 +126,7 @@ func mint(req model.ActionRequest, at time.Time, ttl time.Duration) (model.Execu
 	st.PutTechnique("echo", EchoTechnique, policy.TechniqueInfo{MinLevel: model.L1, FragileSafe: true, DefaultPorts: []int{443}})
 	e, err := policy.New(policy.Config{
 		Mandates: st, Assets: st, Approvals: st, Approvers: st, Operators: st,
-		Techniques: st, Deconfliction: st, Candidates: st, KillSwitch: st, Issuances: st,
+		Techniques: st, Deconfliction: st, Campaigns: st, Presence: st, Candidates: st, KillSwitch: st, Issuances: st,
 		Resolver: policy.StaticResolver{}, Clock: policy.FixedClock{T: at},
 		Ledger: &fakeLedger{}, SigningKey: testPriv, TokenTTL: ttl,
 	})

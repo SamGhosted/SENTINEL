@@ -55,8 +55,31 @@ type canonical struct {
 		SOCContact           string   `json:"soc_contact"`
 		BlindTest            bool     `json:"blind_test"`
 		FragileAllowed       bool     `json:"fragile_allowed"`
+		// omitempty: a mandate without windows encodes exactly as before
+		// this field existed, so signatures already given stay valid.
+		FragileWindows []canonicalWindow `json:"fragile_windows,omitempty"`
 	} `json:"rules"`
 	Version int `json:"version"`
+}
+
+type canonicalWindow struct {
+	ID          string    `json:"id"`
+	AssetIDs    []string  `json:"asset_ids"` // sorted
+	NotBefore   time.Time `json:"not_before"`
+	NotAfter    time.Time `json:"not_after"`
+	Responsible string    `json:"responsible"`
+}
+
+func canonicalWindows(in []model.MaintenanceWindow) []canonicalWindow {
+	out := make([]canonicalWindow, 0, len(in))
+	for _, w := range in {
+		out = append(out, canonicalWindow{
+			ID: w.ID, AssetIDs: sortedCopy(w.AssetIDs),
+			NotBefore: w.NotBefore.UTC(), NotAfter: w.NotAfter.UTC(), Responsible: w.Responsible,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }
 
 func sortedCopy(in []string) []string {
@@ -88,6 +111,7 @@ func Canonical(m model.Mandate) ([]byte, error) {
 	c.Rules.SOCContact = m.Rules.SOCContact
 	c.Rules.BlindTest = m.Rules.BlindTest
 	c.Rules.FragileAllowed = m.Rules.FragileAllowed
+	c.Rules.FragileWindows = canonicalWindows(m.Rules.FragileWindows)
 	c.Version = m.Version
 	b, err := json.Marshal(c)
 	if err != nil {
@@ -101,6 +125,15 @@ func checkEncodable(m model.Mandate) error {
 	strs = append(strs, m.AssetIDs...)
 	strs = append(strs, m.Exclusions...)
 	strs = append(strs, m.Rules.ForbiddenTechniques...)
+	for _, w := range m.Rules.FragileWindows {
+		strs = append(strs, w.ID, w.Responsible)
+		strs = append(strs, w.AssetIDs...)
+		for _, t := range []time.Time{w.NotBefore, w.NotAfter} {
+			if y := t.UTC().Year(); y < 1 || y > 9999 {
+				return fmt.Errorf("%w: year %d out of range", ErrNotCanonical, y)
+			}
+		}
+	}
 	for _, s := range strs {
 		if !utf8.ValidString(s) {
 			return fmt.Errorf("%w: invalid UTF-8 in %q", ErrNotCanonical, s)
@@ -211,6 +244,8 @@ func (v *Validator) Validate(ctx context.Context, m model.Mandate, now time.Time
 		return fmt.Errorf("%w: version", ErrMissingField)
 	case m.Rules.MaxRequestsPerSecond < 0:
 		return fmt.Errorf("%w: negative rate", ErrInvalidRules)
+	case !validWindows(m):
+		return fmt.Errorf("%w: maintenance window", ErrInvalidRules)
 	case !m.MaxLevel.Valid():
 		return fmt.Errorf("%w: %v", ErrInvalidLevel, m.MaxLevel)
 	case m.NotBefore.IsZero() || m.NotAfter.IsZero() || !m.NotBefore.Before(m.NotAfter):
@@ -235,4 +270,23 @@ func (v *Validator) Validate(ctx context.Context, m model.Mandate, now time.Time
 		return ErrNoValidSignature
 	}
 	return fmt.Errorf("%w (%s)", ErrNoValidSignature, strings.Join(reasons, "; "))
+}
+
+// validWindows checks the maintenance windows of the rules of engagement
+// (§12.2): each is well formed, has a unique ID, and lists only assets of the
+// mandate.
+func validWindows(m model.Mandate) bool {
+	seen := map[string]bool{}
+	for _, w := range m.Rules.FragileWindows {
+		if !w.ValidWindow() || seen[w.ID] {
+			return false
+		}
+		seen[w.ID] = true
+		for _, a := range w.AssetIDs {
+			if !slices.Contains(m.AssetIDs, a) {
+				return false
+			}
+		}
+	}
+	return true
 }

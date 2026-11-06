@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -85,6 +86,111 @@ type RulesOfEngagement struct {
 	SOCContact           string
 	BlindTest            bool // SOC not warned; a client officer is (§12.1)
 	FragileAllowed       bool // lifts the L1 cap on fragile assets (§12.2)
+	// FragileWindows are the maintenance windows during which the L1 cap of
+	// the listed fragile assets may be lifted (§12.2). FragileAllowed alone
+	// is not enough: without a window covering the asset, with its
+	// responsible person present, the cap stays. Empty on older mandates,
+	// which keeps their fragile assets at L1.
+	FragileWindows []MaintenanceWindow
+}
+
+// MaintenanceWindow is a period agreed with the client during which fragile
+// assets may be tested above L1, provided the person responsible for the
+// system is present (architecture §12.2).
+type MaintenanceWindow struct {
+	ID          string
+	AssetIDs    []string // fragile assets the window covers; empty covers none
+	NotBefore   time.Time
+	NotAfter    time.Time
+	Responsible string // subject who must be present at the client's side
+}
+
+// ValidWindow reports whether the window is well formed.
+func (w MaintenanceWindow) ValidWindow() bool {
+	return w.ID != "" && w.Responsible != "" && len(w.AssetIDs) > 0 && w.NotBefore.Before(w.NotAfter)
+}
+
+// OpenAt reports whether t lies inside the window.
+func (w MaintenanceWindow) OpenAt(t time.Time) bool {
+	return w.ValidWindow() && !t.Before(w.NotBefore) && t.Before(w.NotAfter)
+}
+
+// Covers reports whether the window lists the asset.
+func (w MaintenanceWindow) Covers(assetID string) bool {
+	for _, id := range w.AssetIDs {
+		if id == assetID {
+			return true
+		}
+	}
+	return false
+}
+
+// Campaign is what was announced to the client's security centre before an
+// L3 campaign: the techniques and the dates (architecture §12.1). A
+// notification is about this frame, not about a bare campaign identifier.
+type Campaign struct {
+	ID         string
+	MandateID  string
+	Techniques []string
+	NotBefore  time.Time
+	NotAfter   time.Time
+}
+
+// ValidCampaign reports whether the announcement is well formed.
+func (c Campaign) ValidCampaign() bool {
+	if c.ID == "" || c.MandateID == "" || len(c.Techniques) == 0 || !c.NotBefore.Before(c.NotAfter) {
+		return false
+	}
+	for _, t := range c.Techniques {
+		if strings.TrimSpace(t) == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// Announces reports whether technique was announced and t lies inside the
+// announced dates. Technique names compare case-insensitively, like the
+// forbidden list of the rules of engagement.
+func (c Campaign) Announces(technique string, t time.Time) bool {
+	if !c.ValidCampaign() || t.Before(c.NotBefore) || !t.Before(c.NotAfter) {
+		return false
+	}
+	for _, x := range c.Techniques {
+		if strings.EqualFold(strings.TrimSpace(x), strings.TrimSpace(technique)) {
+			return true
+		}
+	}
+	return false
+}
+
+// DisclosureStage is a step of the coordinated disclosure of a weakness found
+// in third-party software (architecture §12.3).
+type DisclosureStage string
+
+const (
+	DisclosureClientInformed DisclosureStage = "client_informed"
+	DisclosureClientConsent  DisclosureStage = "client_consent"
+	DisclosureClientDeclined DisclosureStage = "client_declined" // terminal: nothing leaves GHOST
+	DisclosureReported       DisclosureStage = "reported_to_vendor"
+	DisclosureAcknowledged   DisclosureStage = "vendor_acknowledged"
+	DisclosureFixPublished   DisclosureStage = "fix_published"
+)
+
+// DefaultDisclosureDelay is the standard delay between the report to the
+// vendor and the end of the coordinated period (architecture §12.3).
+const DefaultDisclosureDelay = 90 * 24 * time.Hour
+
+// Disclosure is the state of one coordinated disclosure. Every transition is
+// an event of the audit ledger.
+type Disclosure struct {
+	ID         string
+	MandateID  string
+	FindingID  string
+	Vendor     string // vendor, its security channel or the national CERT
+	Stage      DisclosureStage
+	ReportedAt time.Time // zero until reported
+	Deadline   time.Time // ReportedAt + delay; zero until reported
 }
 
 type Signature struct {

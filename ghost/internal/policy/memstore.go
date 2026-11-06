@@ -19,6 +19,8 @@ type MemStore struct {
 	operators  map[string]map[string]bool // mandate -> subject
 	techniques map[string]TechniqueInfo   // engine + "\x00" + technique
 	notified   map[string]bool
+	campaigns  map[string]model.Campaign // like notified
+	presence   map[string][]presence
 	killed     map[string]bool
 	approvers  map[string]map[string]ApproverRole // mandate -> subject
 	issued     map[[32]byte]bool
@@ -35,6 +37,8 @@ func NewMemStore() *MemStore {
 		operators:  map[string]map[string]bool{},
 		techniques: map[string]TechniqueInfo{},
 		notified:   map[string]bool{},
+		campaigns:  map[string]model.Campaign{},
+		presence:   map[string][]presence{},
 		killed:     map[string]bool{},
 		approvers:  map[string]map[string]ApproverRole{},
 		issued:     map[[32]byte]bool{},
@@ -106,6 +110,54 @@ func (s *MemStore) RecordNotification(mandateID, campaignID string, kind Notific
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.notified[mandateID+"\x00"+campaignID+"\x00"+string(kind)] = true
+}
+
+// RecordCampaignNotification records that the client was warned (kind) of
+// the campaign frame c: its techniques and dates (§12.1). It also records
+// the plain notification, so Notified keeps answering.
+func (s *MemStore) RecordCampaignNotification(c model.Campaign, kind NotificationKind) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := c.MandateID + "\x00" + c.ID + "\x00" + string(kind)
+	s.notified[k] = true
+	c.Techniques = append([]string(nil), c.Techniques...)
+	s.campaigns[k] = c
+}
+
+type presence struct {
+	responsible string
+	from, until time.Time
+}
+
+// RecordPresence records that responsible was present on the client's side
+// for the maintenance window windowID, from from until until (§12.2).
+func (s *MemStore) RecordPresence(mandateID, windowID, responsible string, from, until time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := mandateID + "\x00" + windowID
+	s.presence[k] = append(s.presence[k], presence{responsible: responsible, from: from, until: until})
+}
+
+func (s *MemStore) Announced(_ context.Context, mandateID, campaignID string, kind NotificationKind) (model.Campaign, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	c, ok := s.campaigns[mandateID+"\x00"+campaignID+"\x00"+string(kind)]
+	if !ok {
+		return model.Campaign{}, ErrNotFound
+	}
+	c.Techniques = append([]string(nil), c.Techniques...)
+	return c, nil
+}
+
+func (s *MemStore) Present(_ context.Context, mandateID, windowID, responsible string, at time.Time) (bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, p := range s.presence[mandateID+"\x00"+windowID] {
+		if p.responsible == responsible && !at.Before(p.from) && at.Before(p.until) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (s *MemStore) SetKillSwitch(orgID string, engaged bool) {

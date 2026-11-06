@@ -247,7 +247,7 @@ func TestApprovalRequiredFromL3(t *testing.T) {
 	env := newITEnv(t)
 	ctx := context.Background()
 	req := itRequest("r-l3", model.L3)
-	env.a.Stores.RecordNotification("m1", req.ID, policy.NotifySOC)
+	announce(env.a.Stores, "m1", req.ID, req.Technique, policy.NotifySOC)
 	if out, err := env.a.Submit(ctx, req); err != nil || out.Status != orchestrator.StatusAwaitingApproval {
 		t.Fatalf("before approval: %v %+v", err, out)
 	}
@@ -437,4 +437,13 @@ func TestAssemblyRequiresGuards(t *testing.T) {
 	if err == nil {
 		t.Fatal("orchestrator accepted an empty configuration")
 	}
+}
+
+// announce records the campaign frame (§12.1) an L3 request is judged
+// against: one technique, a wide window.
+func announce(s *policy.MemStore, mandate, campaign, technique string, kind policy.NotificationKind) {
+	s.RecordCampaignNotification(model.Campaign{
+		ID: campaign, MandateID: mandate, Techniques: []string{technique},
+		NotBefore: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC),
+	}, kind)
 }

@@ -76,7 +76,7 @@ func TestApprovalBindsTheExecutedRequest(t *testing.T) {
 	ctx := context.Background()
 	o := f.orchestrator(newNetEngine(f.ctl))
 	req := request("r-l3", model.L3)
-	f.ps.RecordNotification("m1", req.ID, policy.NotifySOC)
+	announce(f.ps, "m1", req.ID, req.Technique, policy.NotifySOC)
 
 	if out, err := o.Submit(ctx, req); err != nil || out.Status != orchestrator.StatusAwaitingApproval {
 		t.Fatalf("before approval: %v %+v", err, out)
@@ -298,7 +298,7 @@ func TestNoRevocationAfterStart(t *testing.T) {
 	ctx := context.Background()
 	o := f.orchestrator(newNetEngine(f.ctl))
 	req := request("r-revoke", model.L3)
-	f.ps.RecordNotification("m1", req.ID, policy.NotifySOC)
+	announce(f.ps, "m1", req.ID, req.Technique, policy.NotifySOC)
 	if _, err := f.svc.Approve(ctx, req, "bob", model.Signature{}); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func TestL5NeedsRollbackPlanAtDecisionPoint(t *testing.T) {
 	ctx := context.Background()
 	req := request("r-l5", model.L5)
 	req.Params = nil
-	f.ps.RecordNotification("m1", req.ID, policy.NotifySOC)
+	announce(f.ps, "m1", req.ID, req.Technique, policy.NotifySOC)
 	now := time.Now().UTC()
 	for _, who := range []string{"bob", "dave"} {
 		// Written to the store directly: the approval service would refuse.
@@ -398,4 +398,13 @@ func TestMalformedRequestFieldsJournaled(t *testing.T) {
 			t.Fatalf("%d: %d refusals journaled", i, n)
 		}
 	}
+}
+
+// announce records the campaign frame (§12.1) an L3 request is judged
+// against: one technique, a wide window.
+func announce(s *policy.MemStore, mandate, campaign, technique string, kind policy.NotificationKind) {
+	s.RecordCampaignNotification(model.Campaign{
+		ID: campaign, MandateID: mandate, Techniques: []string{technique},
+		NotBefore: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC),
+	}, kind)
 }

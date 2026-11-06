@@ -145,7 +145,8 @@ func TestOperatorEndToEnd(t *testing.T) {
 	  "operators": [{"mandate": "m-1", "subject": "alice"}],
 	  "approvers": [{"mandate": "m-1", "subject": "bob", "role": "provider"},
 	                {"mandate": "m-1", "subject": "carol", "role": "client"}],
-	  "notifications": [{"mandate": "m-1", "campaign": "c-1"}],
+	  "notifications": [{"mandate": "m-1", "campaign": "c-1", "techniques": ["dns-records"],
+	                     "not_before": "` + now.Add(-time.Hour).Format(time.RFC3339) + `", "not_after": "` + now.Add(24*time.Hour).Format(time.RFC3339) + `"}],
 	  "resolve": {"app.acme.example": ["198.51.100.7"]}
 	}`
 	if err := os.WriteFile(filepath.Join(data, "world.json"), []byte(world), 0o600); err != nil {

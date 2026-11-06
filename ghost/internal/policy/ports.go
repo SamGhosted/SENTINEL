@@ -61,6 +61,22 @@ type DeconflictionStore interface {
 	Notified(ctx context.Context, mandateID, campaignID string, kind NotificationKind) (bool, error)
 }
 
+// CampaignStore returns the frame announced to the client's security centre
+// for a campaign: techniques and dates (§12.1). A notification recorded
+// without a frame (an older, bare flag) yields ErrNotFound, so it cannot
+// authorize anything: an L3 request needs a campaign frame, and is judged
+// against it.
+type CampaignStore interface {
+	Announced(ctx context.Context, mandateID, campaignID string, kind NotificationKind) (model.Campaign, error)
+}
+
+// PresenceStore reports whether the person responsible for a fragile system
+// was recorded as present at the given instant, for one maintenance window of
+// the mandate (§12.2).
+type PresenceStore interface {
+	Present(ctx context.Context, mandateID, windowID, responsible string, at time.Time) (bool, error)
+}
+
 // GlobalKillSwitch is the KillSwitch key that halts every organisation (§4.2
 // step 1). It is not a valid organisation identifier.
 const GlobalKillSwitch = "*"

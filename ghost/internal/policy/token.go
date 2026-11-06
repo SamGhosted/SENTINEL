@@ -89,6 +89,9 @@ func (e *Engine) IssueToken(ctx context.Context, req model.ActionRequest, d mode
 	if !ev.proofUntil.IsZero() && ev.proofUntil.Before(expires) {
 		expires = ev.proofUntil
 	}
+	if !ev.frameUntil.IsZero() && ev.frameUntil.Before(expires) {
+		expires = ev.frameUntil // never outlive the announced dates or the maintenance window
+	}
 	rate := ev.mandate.Rules.MaxRequestsPerSecond
 	if ev.rate > 0 && ev.rate < rate {
 		rate = ev.rate
@@ -192,7 +195,7 @@ func (e *Engine) resolveTargets(ctx context.Context, req model.ActionRequest, ev
 			excl = append(excl, p)
 		}
 	}
-	fragileOK := (req.Level <= model.L1 || ev.mandate.Rules.FragileAllowed) && ev.info.FragileSafe
+	fragileOK := (req.Level <= model.L1 || (ev.mandate.Rules.FragileAllowed && ev.fragileUncovered == 0)) && ev.info.FragileSafe
 	ranges, fragile, err := e.tokenScope(ctx, ev, !fragileOK)
 	if err != nil {
 		return nil, err

@@ -25,13 +25,13 @@ func TestDecisionPointAgrees(t *testing.T) {
 	f.ps.PutProof(model.OwnershipProof{AssetID: "a-net", Method: model.ProofDNSTXT, VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(10 * time.Hour), Valid: true})
 	f.ps.AddOperator("m1", "alice")
 	f.ps.PutTechnique("net", "remediate", policy.TechniqueInfo{MinLevel: model.L5})
-	f.ps.RecordNotification("m1", "r1", policy.NotifySOC)
+	announce(f.ps, "m1", "r1", "remediate", policy.NotifySOC)
 
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	build := func() *policy.Engine {
 		e, err := policy.New(policy.Config{
 			Mandates: f.ps, Assets: f.ps, Approvals: f.mem, Approvers: f.ps, Operators: f.ps, Techniques: f.ps,
-			Deconfliction: f.ps, Candidates: f.ps, KillSwitch: f.mem, Issuances: f.ps,
+			Deconfliction: f.ps, Campaigns: f.ps, Presence: f.ps, Candidates: f.ps, KillSwitch: f.mem, Issuances: f.ps,
 			Resolver: policy.StaticResolver{"192.0.2.0/24": {"192.0.2.0/24"}}, Clock: f.clock,
 			Ledger: f.ledger, SigningKey: priv,
 		})
@@ -91,4 +91,13 @@ func TestDecisionPointAgrees(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("organisation kill switch", model.Deny)
+}
+
+// announce records the campaign frame (§12.1) an L3 request is judged
+// against: one technique, a wide window.
+func announce(s *policy.MemStore, mandate, campaign, technique string, kind policy.NotificationKind) {
+	s.RecordCampaignNotification(model.Campaign{
+		ID: campaign, MandateID: mandate, Techniques: []string{technique},
+		NotBefore: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC),
+	}, kind)
 }
