@@ -21,6 +21,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/mandate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
@@ -91,6 +92,25 @@ type WorldBlue struct {
 	// which response GHOST prepares or submits for which detection rule,
 	// among the modes GHOST offers. Absent: no response is ever planned.
 	Response *respond.Settings `json:"response,omitempty"`
+	// Store configures the durable event store (palier D1); on by default.
+	Store *WorldBlueStore `json:"store,omitempty"`
+	// Notify routes the journaled alerts to the people on duty (palier
+	// D8); the channels and their secrets come from the environment.
+	Notify *WorldBlueNotify `json:"notify,omitempty"`
+	// Analysts restricts what each identity reads to its organizations
+	// (palier D8, multi-client). Absent: no restriction (single client).
+	Analysts []WorldAnalyst `json:"analysts,omitempty"`
+}
+
+// WorldBlueNotify lists the notification routes.
+type WorldBlueNotify struct {
+	Routes []notify.Route `json:"routes"`
+}
+
+// WorldAnalyst binds an identity to the organizations it may read.
+type WorldAnalyst struct {
+	Subject string   `json:"subject"`
+	Orgs    []string `json:"orgs"`
 }
 
 // responseSettings validates the playbook against the detection rules in
@@ -153,6 +173,11 @@ func (b *WorldBlue) check() error {
 	}
 	if _, err := b.responseSettings(); err != nil {
 		return err
+	}
+	if b.Store != nil {
+		if err := b.Store.check(); err != nil {
+			return err
+		}
 	}
 	if b.CorrelationWindowMinutes < 0 || b.CorrelationWindowMinutes > int(monitor.MaxWindow/time.Minute) {
 		return fmt.Errorf("world: blue: correlation_window_minutes must be between 1 and %d (0 keeps the default)", int(monitor.MaxWindow/time.Minute))

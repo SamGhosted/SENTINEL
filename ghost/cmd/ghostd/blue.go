@@ -8,10 +8,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
+	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/cases"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/hunt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/improve"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
 )
@@ -27,10 +33,49 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|investigate|dashboard|responses|respond|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|health|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
+	case "query":
+		return cmdBlueQuery(ctx, args[1:], stdout, stderr)
+	case "coverage":
+		return cmdBlueCoverage(ctx, args[1:], stdout, stderr)
+	case "health":
+		fs := newFlags("blue health", stderr)
+		c := addCommon(fs)
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueHealth, "", nil, stdout, stderr)
+		if code != exitOK {
+			return code
+		}
+		printJSON(stdout, data)
+		var h ctl.BlueHealth
+		if err := json.Unmarshal(data, &h); err != nil || h.Status != "ok" {
+			return exitError // degraded: a supervisor alerts or fails over
+		}
+		return exitOK
+	case "hunt":
+		return cmdBlueHunt(ctx, args[1:], stdin, stdout, stderr)
+	case "case":
+		return cmdBlueCase(ctx, args[1:], stdin, stdout, stderr)
+	case "feedback", "tuning", "exercise", "scenario", "regress", "report":
+		return cmdBlueImprove(ctx, args, stdin, stdout, stderr)
+	case "intel":
+		fs := newFlags("blue intel reload", stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "instance administrator (journaled)")
+		if len(args) < 2 || args[1] != "reload" || fs.Parse(args[2:]) != nil || fs.NArg() != 0 || *as == "" {
+			fmt.Fprintln(stderr, "usage: ghostd blue intel reload -as ADMIN")
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueIntelReload, *as, nil, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
 	case "investigate":
 		fs := newFlags("blue investigate", stderr)
 		c := addCommon(fs)
@@ -68,7 +113,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		}
 		fmt.Fprint(stdout, d.Text())
 		return exitOK
-	case "responses", "respond", "halt", "resume":
+	case "responses", "respond", "release", "halt", "resume":
 		return cmdBlueResponse(ctx, args[0], args[1:], stdout, stderr)
 	case "alerts":
 		fs := newFlags("blue alerts", stderr)
@@ -99,7 +144,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|investigate|dashboard|responses|respond|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|health|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 }
@@ -223,6 +268,13 @@ func cmdBlueResponse(ctx context.Context, sub string, args []string, stdout, std
 			return exitUsage
 		}
 		op, payload = ctl.OpBlueRespond, ctl.BlueResponseID{ID: *id}
+	case "release":
+		id := fs.String("id", "", "applied response `id` to lift before its term")
+		if fs.Parse(args) != nil || fs.NArg() != 0 || *id == "" || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op, payload = ctl.OpBlueRelease, ctl.BlueResponseID{ID: *id}
 	case "halt":
 		reason := fs.String("reason", "", "why (journaled)")
 		if fs.Parse(args) != nil || fs.NArg() != 0 || *as == "" {
@@ -242,4 +294,479 @@ func cmdBlueResponse(ctx context.Context, sub string, args []string, stdout, std
 		printJSON(stdout, data)
 	}
 	return code
+}
+
+// cmdBlueQuery queries the durable event store (palier D1).
+func cmdBlueQuery(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("blue query", stderr)
+	c := addCommon(fs)
+	as := fs.String("as", "", "who queries (journaled)")
+	org := fs.String("org", "", "organization (required)")
+	from := fs.String("from", "", "reception time from, RFC 3339")
+	to := fs.String("to", "", "reception time to, RFC 3339 (default now)")
+	host := fs.String("host", "", "host identifier")
+	user := fs.String("user", "", "account (any case)")
+	src := fs.String("src", "", "source address or prefix")
+	dst := fs.String("dst", "", "destination address or prefix")
+	kinds := fs.String("kind", "", "kinds, comma-separated")
+	actions := fs.String("action", "", "actions, comma-separated")
+	outcomes := fs.String("outcome", "", "outcomes, comma-separated")
+	limit := fs.Int("limit", 100, "at most this many events (1 to 10000)")
+	newest := fs.Bool("newest", false, "most recent first")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || *org == "" || *as == "" {
+		fs.Usage()
+		return exitUsage
+	}
+	q := ctl.BlueQueryRequest{Org: *org, Host: *host, User: *user, SrcIP: *src, DstIP: *dst, Limit: *limit, Newest: *newest}
+	for _, t := range []struct {
+		raw string
+		dst *time.Time
+	}{{*from, &q.From}, {*to, &q.To}} {
+		if t.raw == "" {
+			continue
+		}
+		v, err := time.Parse(time.RFC3339, t.raw)
+		if err != nil {
+			fmt.Fprintln(stderr, "error: -from and -to are RFC 3339 times")
+			return exitUsage
+		}
+		*t.dst = v
+	}
+	for _, k := range splitList(*kinds) {
+		q.Kinds = append(q.Kinds, monitor.Kind(k))
+	}
+	q.Actions = splitList(*actions)
+	for _, o := range splitList(*outcomes) {
+		q.Outcomes = append(q.Outcomes, monitor.Outcome(o))
+	}
+	data, code := call(ctx, c, ctl.OpBlueQuery, *as, q, stdout, stderr)
+	if code == exitOK {
+		printJSON(stdout, data)
+	}
+	return code
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// cmdBlueCoverage prints the MITRE ATT&CK coverage of the rules in use.
+func cmdBlueCoverage(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("blue coverage", stderr)
+	c := addCommon(fs)
+	as := fs.String("as", "", "who asks (journaled if refused)")
+	asJSON := fs.Bool("json", false, "print JSON instead of text")
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return exitUsage
+	}
+	data, code := call(ctx, c, ctl.OpBlueCoverage, *as, nil, stdout, stderr)
+	if code != exitOK {
+		return code
+	}
+	if *asJSON {
+		printJSON(stdout, data)
+		return exitOK
+	}
+	var cov detect.Coverage
+	if err := json.Unmarshal(data, &cov); err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stdout, "MITRE ATT&CK coverage of the rules in use")
+	for _, ta := range cov.Tactics {
+		fmt.Fprintf(stdout, "  %s %-22s %2d technique(s), %2d rule(s)\n", ta.ID, ta.Name, len(ta.Techniques), ta.Rules)
+	}
+	fmt.Fprintln(stdout, "Techniques:")
+	for _, t := range cov.Techniques {
+		name := t.Name
+		if !t.Listed {
+			name = "(not in GHOST's catalogue)"
+		}
+		fmt.Fprintf(stdout, "  %-10s %-40s %s\n", t.ID, name, strings.Join(t.Rules, ", "))
+	}
+	if len(cov.Unmapped) > 0 {
+		fmt.Fprintf(stdout, "Rules without technique: %s\n", strings.Join(cov.Unmapped, ", "))
+	}
+	return exitOK
+}
+
+// cmdBlueHunt manages and runs the hunting hypotheses (palier D4).
+func cmdBlueHunt(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	usage := "usage: ghostd blue hunt templates|list|save|run|retire ..."
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, usage)
+		return exitUsage
+	}
+	fs := newFlags("blue hunt "+args[0], stderr)
+	c := addCommon(fs)
+	as := fs.String("as", "", "who (journaled)")
+	var (
+		op   string
+		data any
+	)
+	switch args[0] {
+	case "templates":
+		op = ctl.OpBlueHuntTemplates
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+	case "list":
+		org := fs.String("org", "", "only this organization")
+		retired := fs.Bool("retired", false, "include retired hypotheses")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op, data = ctl.OpBlueHuntList, ctl.BlueHuntListRequest{Org: *org, Retired: *retired}
+	case "save":
+		in := fs.String("in", "", "hypothesis JSON `file`, or - for standard input")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *in == "" || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		raw, err := readInput(*in, stdin)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if !json.Valid(raw) {
+			fmt.Fprintln(stderr, "error: the hypothesis is not JSON")
+			return exitUsage
+		}
+		op, data = ctl.OpBlueHuntSave, json.RawMessage(raw)
+	case "run", "retire":
+		id := fs.String("id", "", "hypothesis `id`")
+		from := fs.String("from", "", "run only: period start, RFC 3339 (default: the look-back)")
+		to := fs.String("to", "", "run only: period end, RFC 3339 (default: now)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *id == "" || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		if args[0] == "retire" {
+			op, data = ctl.OpBlueHuntRetire, ctl.BlueHuntRef{ID: *id}
+			break
+		}
+		r := hunt.RunRequest{ID: *id}
+		for _, t := range []struct {
+			raw string
+			dst *time.Time
+		}{{*from, &r.From}, {*to, &r.To}} {
+			if t.raw == "" {
+				continue
+			}
+			v, err := time.Parse(time.RFC3339, t.raw)
+			if err != nil {
+				fmt.Fprintln(stderr, "error: -from and -to are RFC 3339 times")
+				return exitUsage
+			}
+			*t.dst = v
+		}
+		op, data = ctl.OpBlueHuntRun, r
+	default:
+		fmt.Fprintln(stderr, usage)
+		return exitUsage
+	}
+	out, code := call(ctx, c, op, *as, data, stdout, stderr)
+	if code == exitOK {
+		printJSON(stdout, out)
+	}
+	return code
+}
+
+// cmdBlueCase manages the investigation cases (palier D6).
+func cmdBlueCase(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	usage := "usage: ghostd blue case open|list|show|link|note|status|collect|verify|timeline|export|verify-bundle ..."
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, usage)
+		return exitUsage
+	}
+	sub := args[0]
+	fs := newFlags("blue case "+sub, stderr)
+	if sub == "verify-bundle" { // offline: whoever receives an export
+		_ = addCommon(fs) // accepted like everywhere, unused: no server is needed
+		in := fs.String("in", "", "exported bundle `file`, or - for standard input")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *in == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		raw, err := readBundle(*in, stdin)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if err := cases.VerifyBundle(raw); err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprintln(stdout, "bundle intact: its digest and every artifact digest match")
+		return exitOK
+	}
+	c := addCommon(fs)
+	as := fs.String("as", "", "who acts (journaled)")
+	id := fs.String("id", "", "case `id`")
+	var r ctl.BlueCaseRequest
+	var op string
+	needID := true
+	var out *string
+	switch sub {
+	case "open":
+		org := fs.String("org", "", "organization")
+		title := fs.String("title", "", "title")
+		sev := fs.String("severity", "medium", "info, low, medium, high, critical")
+		alerts := fs.String("alerts", "", "alert IDs to link, comma-separated")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op, needID, r = ctl.OpBlueCaseOpen, false, ctl.BlueCaseRequest{Org: *org, Title: *title, Severity: *sev, Alerts: splitList(*alerts)}
+	case "list":
+		org := fs.String("org", "", "only this organization")
+		st := fs.String("status", "", "only this status: open, contained, closed")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op, needID, r = ctl.OpBlueCaseList, false, ctl.BlueCaseRequest{Org: *org, Status: cases.Status(*st)}
+	case "show", "verify", "timeline":
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op = map[string]string{"show": ctl.OpBlueCaseShow, "verify": ctl.OpBlueCaseVerify, "timeline": ctl.OpBlueCaseTimeline}[sub]
+	case "export":
+		out = fs.String("out", "", "write the bundle to this `file` (created, mode 0600); default standard output")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op = ctl.OpBlueCaseExport
+	case "link":
+		alert := fs.String("alert", "", "alert `id`")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *alert == "" {
+			return exitUsage
+		}
+		op, r.Alert = ctl.OpBlueCaseLink, *alert
+	case "note":
+		text := fs.String("text", "", "the note")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *text == "" {
+			return exitUsage
+		}
+		op, r.Text = ctl.OpBlueCaseNote, *text
+	case "status":
+		st := fs.String("status", "", "open, contained or closed")
+		reason := fs.String("reason", "", "why")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *st == "" {
+			return exitUsage
+		}
+		op, r.Status, r.Reason = ctl.OpBlueCaseStatus, cases.Status(*st), *reason
+	case "collect":
+		alert := fs.String("alert", "", "collect the evidence of this alert")
+		label := fs.String("label", "", "label of the artifact")
+		src := fs.String("src", "", "or collect stored events: source address or prefix")
+		host := fs.String("host", "", "host identifier")
+		user := fs.String("user", "", "account")
+		from := fs.String("from", "", "reception time from, RFC 3339")
+		to := fs.String("to", "", "reception time to, RFC 3339")
+		limit := fs.Int("limit", 1000, "at most this many events (1 to 10000)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op, r.Label = ctl.OpBlueCaseCollect, *label
+		if *alert != "" {
+			r.Alert = *alert
+			break
+		}
+		q := store.Query{SrcIP: *src, Host: *host, User: *user, Limit: *limit}
+		for _, t := range []struct {
+			raw string
+			dst *time.Time
+		}{{*from, &q.From}, {*to, &q.To}} {
+			if t.raw == "" {
+				continue
+			}
+			v, err := time.Parse(time.RFC3339, t.raw)
+			if err != nil {
+				fmt.Fprintln(stderr, "error: -from and -to are RFC 3339 times")
+				return exitUsage
+			}
+			*t.dst = v
+		}
+		r.Query = &q
+	default:
+		fmt.Fprintln(stderr, usage)
+		return exitUsage
+	}
+	if *as == "" || (needID && *id == "") {
+		fs.Usage()
+		return exitUsage
+	}
+	r.ID = *id
+	data, code := call(ctx, c, op, *as, r, stdout, stderr)
+	if code != exitOK {
+		return code
+	}
+	if out != nil && *out != "" {
+		f, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- the operator's file
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if _, err := f.Write(data); err != nil {
+			_ = f.Close()
+			return fail(stderr, err)
+		}
+		if err := f.Close(); err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprintf(stdout, "bundle written to %s\n", *out)
+		return exitOK
+	}
+	printJSON(stdout, data)
+	return exitOK
+}
+
+// readBundle reads an exported bundle (they can be larger than the
+// operations' inputs).
+func readBundle(path string, stdin io.Reader) ([]byte, error) {
+	var r io.Reader = stdin
+	if path != "-" {
+		f, err := os.Open(path) // #nosec G304 -- the operator's file
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = f.Close() }()
+		r = f
+	}
+	const max = 256 << 20
+	b, err := io.ReadAll(io.LimitReader(r, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > max {
+		return nil, fmt.Errorf("bundle larger than %d bytes", max)
+	}
+	return b, nil
+}
+
+// cmdBlueImprove runs the continuous improvement commands (palier D7).
+func cmdBlueImprove(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	name := args[0]
+	rest := args[1:]
+	sub := ""
+	if (name == "exercise" || name == "scenario") && len(rest) > 0 {
+		sub, rest = rest[0], rest[1:]
+	}
+	fs := newFlags("blue "+strings.TrimSpace(name+" "+sub), stderr)
+	c := addCommon(fs)
+	as := fs.String("as", "", "who acts (journaled)")
+	var r ctl.BlueImproveRequest
+	var op string
+	text := false
+	parseTimes := func(from, to string) bool {
+		for _, t := range []struct {
+			raw string
+			dst *time.Time
+		}{{from, &r.From}, {to, &r.To}} {
+			if t.raw == "" {
+				continue
+			}
+			v, err := time.Parse(time.RFC3339, t.raw)
+			if err != nil {
+				fmt.Fprintln(stderr, "error: -from and -to are RFC 3339 times")
+				return false
+			}
+			*t.dst = v
+		}
+		return true
+	}
+	switch name + " " + sub {
+	case "feedback ":
+		alert := fs.String("alert", "", "alert `id`")
+		verdict := fs.String("verdict", "", "true_positive, false_positive or benign")
+		comment := fs.String("comment", "", "why (kept in the book, not in the ledger)")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 || *alert == "" || *verdict == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op, r.Alert, r.Verdict, r.Comment = ctl.OpBlueFeedback, *alert, improve.Verdict(*verdict), *comment
+	case "tuning ":
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op = ctl.OpBlueTuning
+	case "regress ":
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op = ctl.OpBlueRegress
+	case "report ":
+		org := fs.String("org", "", "organization")
+		from := fs.String("from", "", "period start, RFC 3339 (default: 30 days before -to)")
+		to := fs.String("to", "", "period end, RFC 3339 (default: now)")
+		asJSON := fs.Bool("json", false, "print JSON instead of text")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 || *org == "" || !parseTimes(*from, *to) {
+			fs.Usage()
+			return exitUsage
+		}
+		op, r.Org, r.Text, text = ctl.OpBlueReport, *org, !*asJSON, !*asJSON
+	case "exercise save":
+		in := fs.String("in", "", "exercise JSON `file`, or - for standard input")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 || *in == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		raw, err := readInput(*in, stdin)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		var x improve.Exercise
+		if err := json.Unmarshal(raw, &x); err != nil {
+			fmt.Fprintln(stderr, "error: the exercise is not valid JSON")
+			return exitUsage
+		}
+		op, r.Exercise = ctl.OpBlueExerciseSave, &x
+	case "exercise list", "scenario list":
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op = map[string]string{"exercise": ctl.OpBlueExerciseList, "scenario": ctl.OpBlueScenarioList}[name]
+	case "exercise evaluate":
+		id := fs.String("id", "", "exercise `id`")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 || *id == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op, r.ID = ctl.OpBlueExerciseEvaluate, *id
+	case "scenario save":
+		id := fs.String("id", "", "scenario `id`")
+		title := fs.String("title", "", "title")
+		caseID := fs.String("case", "", "case holding the events")
+		artifact := fs.String("artifact", "", "artifact of the case")
+		expect := fs.String("expect", "", "rules that must fire, comma-separated")
+		forbid := fs.String("forbid", "", "rules that must not fire, comma-separated")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 || *id == "" || *caseID == "" || *artifact == "" || *expect == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op = ctl.OpBlueScenarioSave
+		r.ID, r.Title, r.Case, r.Artifact, r.Expect, r.Forbid = *id, *title, *caseID, *artifact, splitList(*expect), splitList(*forbid)
+	default:
+		fmt.Fprintln(stderr, "usage: ghostd blue feedback|tuning|regress|report|exercise save|list|evaluate|scenario save|list ...")
+		return exitUsage
+	}
+	if *as == "" {
+		fs.Usage()
+		return exitUsage
+	}
+	data, code := call(ctx, c, op, *as, r, stdout, stderr)
+	if code != exitOK {
+		return code
+	}
+	if text {
+		var res ctl.BlueReportResult
+		if err := json.Unmarshal(data, &res); err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprint(stdout, res.Text)
+		fmt.Fprintf(stdout, "Empreinte du rapport (journalisée) : %s\n", res.Digest)
+		return exitOK
+	}
+	printJSON(stdout, data)
+	return exitOK
 }

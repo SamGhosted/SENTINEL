@@ -1,0 +1,236 @@
+package connect
+
+import (
+	"fmt"
+	"net"
+	"net/netip"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Kind of connector.
+type Kind string
+
+const (
+	KindSyslog    Kind = "syslog"
+	KindNetFlow   Kind = "netflow"
+	KindFile      Kind = "file"
+	KindEDR       Kind = "edr"
+	KindSimulated Kind = "simulated"
+)
+
+// Spec is one connector, as read from the environment. Token is a secret:
+// it is never printed (String omits it).
+type Spec struct {
+	Kind     Kind
+	Source   string
+	Network  string
+	Addr     string
+	Allow    []netip.Prefix
+	Format   Format
+	Path     string
+	Host     string
+	URL      string
+	Token    string
+	Interval time.Duration
+}
+
+// String describes the spec without its secret.
+func (s Spec) String() string {
+	switch s.Kind {
+	case KindSyslog, KindNetFlow:
+		return fmt.Sprintf("%s %s on %s/%s", s.Kind, s.Source, s.Network, s.Addr)
+	case KindFile:
+		return fmt.Sprintf("file %s (%s) %s", s.Source, s.Format, s.Path)
+	case KindEDR:
+		return fmt.Sprintf("edr %s polling %s every %v", s.Source, redact(s.URL), s.Interval)
+	default:
+		return fmt.Sprintf("simulated %s (%s) about %s", s.Source, s.Format, s.Host)
+	}
+}
+
+func redact(raw string) string {
+	if i := strings.IndexAny(raw, "?#"); i >= 0 {
+		return raw[:i]
+	}
+	return raw
+}
+
+// Environment variables (documented in .env.example).
+const (
+	EnvSyslogSource  = "GHOST_BLUE_SYSLOG_SOURCE"
+	EnvSyslogListen  = "GHOST_BLUE_SYSLOG_LISTEN"
+	EnvSyslogNetwork = "GHOST_BLUE_SYSLOG_PROTOCOL"
+	EnvSyslogAllow   = "GHOST_BLUE_SYSLOG_ALLOW"
+	EnvFlowSource    = "GHOST_BLUE_NETFLOW_SOURCE"
+	EnvFlowListen    = "GHOST_BLUE_NETFLOW_LISTEN"
+	EnvFlowAllow     = "GHOST_BLUE_NETFLOW_ALLOW"
+	EnvFlowHost      = "GHOST_BLUE_NETFLOW_HOST"
+	EnvFiles         = "GHOST_BLUE_FILES"
+	EnvEDRSource     = "GHOST_BLUE_EDR_SOURCE"
+	EnvEDRURL        = "GHOST_BLUE_EDR_URL"
+	EnvEDRToken      = "GHOST_BLUE_EDR_TOKEN" // #nosec G101 -- the name of a variable, not a credential
+	EnvEDRPoll       = "GHOST_BLUE_EDR_POLL_SECONDS"
+	EnvSimulate      = "GHOST_BLUE_SIMULATE"
+)
+
+var idRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// FromEnv reads the connectors from the environment. Anything malformed is
+// an error (the instance must not start half configured). A secret never
+// appears in an error.
+func FromEnv(getenv func(string) string) ([]Spec, error) {
+	var specs []Spec
+	if src := getenv(EnvSyslogSource); src != "" || getenv(EnvSyslogListen) != "" {
+		network := getenv(EnvSyslogNetwork)
+		if network == "" {
+			network = "udp"
+		}
+		s, err := listenerSpec(KindSyslog, src, network, getenv(EnvSyslogListen), getenv(EnvSyslogAllow))
+		if err != nil {
+			return nil, err
+		}
+		s.Format = FormatSyslog
+		specs = append(specs, s)
+	}
+	if src := getenv(EnvFlowSource); src != "" || getenv(EnvFlowListen) != "" {
+		s, err := listenerSpec(KindNetFlow, src, "udp", getenv(EnvFlowListen), getenv(EnvFlowAllow))
+		if err != nil {
+			return nil, err
+		}
+		s.Format, s.Host = FormatNetFlow5, getenv(EnvFlowHost)
+		specs = append(specs, s)
+	}
+	if v := getenv(EnvFiles); v != "" {
+		for _, item := range strings.Split(v, ";") {
+			kv, err := pairs(item, EnvFiles, "source", "format", "path", "host")
+			if err != nil {
+				return nil, err
+			}
+			s := Spec{Kind: KindFile, Source: kv["source"], Format: Format(kv["format"]), Path: kv["path"], Host: kv["host"]}
+			if !idRE.MatchString(s.Source) || s.Path == "" {
+				return nil, fmt.Errorf("connect: %s: each file needs source and path", EnvFiles)
+			}
+			if _, ok := AdapterFor(s.Format); !ok {
+				return nil, fmt.Errorf("connect: %s: unknown format %q", EnvFiles, s.Format)
+			}
+			if s.Format == FormatZeek && s.Host == "" {
+				// Flows are attributed to the sensor that observed them.
+				return nil, fmt.Errorf("connect: %s: a zeek file needs host (the sensor's asset identifier)", EnvFiles)
+			}
+			specs = append(specs, s)
+		}
+	}
+	if src, u := getenv(EnvEDRSource), getenv(EnvEDRURL); src != "" || u != "" {
+		s := Spec{Kind: KindEDR, Source: src, URL: u, Token: getenv(EnvEDRToken), Format: FormatEDR, Interval: 30 * time.Second}
+		if !idRE.MatchString(src) || u == "" || s.Token == "" {
+			return nil, fmt.Errorf("connect: %s, %s and %s are all required for the EDR connector", EnvEDRSource, EnvEDRURL, EnvEDRToken)
+		}
+		if p := getenv(EnvEDRPoll); p != "" {
+			n, err := strconv.Atoi(p)
+			if err != nil || n < 5 || n > 3600 {
+				return nil, fmt.Errorf("connect: %s must be between 5 and 3600", EnvEDRPoll)
+			}
+			s.Interval = time.Duration(n) * time.Second
+		}
+		if _, err := NewPoll(PollConfig{URL: u, Token: s.Token, Clock: fixedClock{}}); err != nil {
+			return nil, err
+		}
+		specs = append(specs, s)
+	}
+	if v := getenv(EnvSimulate); v != "" {
+		for _, item := range strings.Split(v, ";") {
+			kv, err := pairs(item, EnvSimulate, "source", "format", "host")
+			if err != nil {
+				return nil, err
+			}
+			s := Spec{Kind: KindSimulated, Source: kv["source"], Format: Format(kv["format"]), Host: kv["host"]}
+			if !idRE.MatchString(s.Source) || s.Host == "" {
+				return nil, fmt.Errorf("connect: %s: each simulation needs source and host", EnvSimulate)
+			}
+			if _, err := NewSimulated(SimConfig{Format: s.Format, Host: s.Host, Clock: fixedClock{}}); err != nil {
+				return nil, err
+			}
+			specs = append(specs, s)
+		}
+	}
+	seen := map[string]bool{}
+	for _, s := range specs {
+		if seen[s.Source] {
+			return nil, fmt.Errorf("connect: source %q fed by two connectors", s.Source)
+		}
+		seen[s.Source] = true
+	}
+	return specs, nil
+}
+
+func listenerSpec(k Kind, src, network, addr, allow string) (Spec, error) {
+	s := Spec{Kind: k, Source: src, Network: network, Addr: addr}
+	if !idRE.MatchString(src) {
+		return Spec{}, fmt.Errorf("connect: %s connector: a declared source ID is required", k)
+	}
+	if network != "udp" && network != "tcp" {
+		return Spec{}, fmt.Errorf("connect: %s connector: protocol must be udp or tcp", k)
+	}
+	host, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return Spec{}, fmt.Errorf("connect: %s connector: listen address must be host:port", k)
+	}
+	if n, err := strconv.Atoi(p); err != nil || n < 0 || n > 65535 {
+		return Spec{}, fmt.Errorf("connect: %s connector: invalid port", k)
+	}
+	if host != "" {
+		if _, err := netip.ParseAddr(host); err != nil {
+			return Spec{}, fmt.Errorf("connect: %s connector: listen on an IP address", k)
+		}
+	}
+	for _, a := range strings.Split(allow, ",") {
+		a = strings.TrimSpace(a)
+		if a == "" {
+			continue
+		}
+		pfx, err := netip.ParsePrefix(a)
+		if err != nil {
+			ip, ierr := netip.ParseAddr(a)
+			if ierr != nil {
+				return Spec{}, fmt.Errorf("connect: %s connector: %q is not an address or a prefix", k, a)
+			}
+			ip = ip.Unmap()
+			pfx = netip.PrefixFrom(ip, ip.BitLen())
+		}
+		s.Allow = append(s.Allow, pfx.Masked())
+	}
+	if len(s.Allow) == 0 {
+		return Spec{}, fmt.Errorf("connect: %s connector: the allowed senders are required", k)
+	}
+	return s, nil
+}
+
+// pairs reads "key=value,key=value" with only the given keys.
+func pairs(item, env string, keys ...string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, p := range strings.Split(item, ",") {
+		k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
+		if !ok {
+			return nil, fmt.Errorf("connect: %s: expected key=value", env)
+		}
+		known := false
+		for _, x := range keys {
+			known = known || x == k
+		}
+		if !known {
+			return nil, fmt.Errorf("connect: %s: unknown key %q", env, k)
+		}
+		if _, dup := out[k]; dup {
+			return nil, fmt.Errorf("connect: %s: key %q given twice", env, k)
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+type fixedClock struct{}
+
+func (fixedClock) Now() time.Time { return time.Time{} }

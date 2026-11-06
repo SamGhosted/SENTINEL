@@ -169,7 +169,10 @@ func TestCatalog(t *testing.T) {
 			t.Fatalf("%s: %+v %v", p.Action, info, err)
 		}
 	}
-	if d := NewEngine(nil, nil, nil).Describe(); d.Name != EngineName || len(d.Techniques) != len(Catalog()) {
+	if info, err := s.Technique(ctx, EngineName, ReleaseTechnique); err != nil || info.MinLevel != model.L5 || info.FragileSafe || len(info.DefaultPorts) != 1 {
+		t.Fatalf("release: %+v %v", info, err)
+	}
+	if d := NewEngine(nil, nil, nil).Describe(); d.Name != EngineName || len(d.Techniques) != len(Catalog())+1 {
 		t.Fatalf("%+v", d)
 	}
 }
@@ -577,6 +580,9 @@ func TestTrackingIsBounded(t *testing.T) {
 	if _, err := r.Handle(ctx, []detect.Alert{a3}); !errors.Is(err, ErrFull) {
 		t.Fatalf("in-progress responses forgotten: %v", err)
 	}
+	x.c.mu.Lock()
+	x.c.outcome = model.Deny
+	x.c.mu.Unlock()
 	if _, err := r.Submit(ctx, out[0].ID, "op"); err != nil {
 		t.Fatal(err)
 	}
@@ -585,6 +591,27 @@ func TestTrackingIsBounded(t *testing.T) {
 	}
 	if _, ok := r.Get(out[0].ID); ok {
 		t.Fatal("the finished response should have been forgotten first")
+	}
+}
+
+// A response still in force is never forgotten to make room: a flood of
+// alerts must not hide an applied containment from the emergency stop, nor
+// make it impossible to release.
+func TestInForceNeverForgotten(t *testing.T) {
+	x := newRig(t, Play{Rule: "auth.failures.source", Action: ActionAddressBlock, Mode: ModePropose})
+	r, err := NewResponder(Config{Settings: x.r.cfg.Settings, Journal: x.l.fn, Submit: x.c.submit, Guard: x.g, Clock: clock, Authorize: authorize, MaxTracked: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := r.Handle(ctx, []detect.Alert{x.srcAlert("203.0.113.1")})
+	if got, err := r.Submit(ctx, out[0].ID, "op"); err != nil || got.Status != StatusExecuted {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if _, err := r.Handle(ctx, []detect.Alert{x.srcAlert("203.0.113.2")}); !errors.Is(err, ErrFull) {
+		t.Fatalf("a response in force was forgotten: %v", err)
+	}
+	if a := r.Active(clock.Now()); len(a) != 1 || a[0].ID != out[0].ID {
+		t.Fatalf("active: %+v", a)
 	}
 }
 

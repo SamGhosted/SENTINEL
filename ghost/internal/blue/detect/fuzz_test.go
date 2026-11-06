@@ -16,6 +16,9 @@ func FuzzSettings(f *testing.F) {
 	f.Add([]byte(`{"disable":["auth.failures.source"],"tune":[{"rule":"auth.failures.account","threshold":3}]}`))
 	f.Add([]byte(`{"allow":[{"rule":"*","org":"o","value":"192.0.2.0/24"}],"rules":[{"id":"a.b","version":1,"title":"t","severity":"low","type":"distinct","filter":{"kinds":["auth"]},"group_by":"src_ip","distinct":"user","threshold":2,"window_seconds":5}]}`))
 	f.Add([]byte(`{"rules":[{"id":"s","version":1,"title":"t","severity":"high","type":"sequence","filter":{"actions":["x"]},"then":{"actions":["y"]},"group_by":"user","threshold":1,"window_seconds":1}]}`))
+	f.Add([]byte(`{"rules":[{"id":"n","version":1,"title":"t","severity":"low","type":"new_value","filter":{"kinds":["auth"]},"group_by":"user","distinct":"host","window_seconds":86400,"learn_seconds":3600,"attack":["T1021"]}]}`))
+	f.Add([]byte(`{"rules":[{"id":"p","version":1,"title":"t","severity":"low","type":"spike","filter":{"kinds":["auth"]},"group_by":"host","threshold":5,"window_seconds":600,"learn_seconds":7200,"sigma":3}]}`))
+	f.Add([]byte(`{"intel":[{"id":"bad","path":"x","format":"stix","severity":"high"}],"tune":[{"rule":"auth.failures-spike.host","sigma":5,"learn_seconds":86400}]}`))
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		var s Settings
 		if json.Unmarshal(raw, &s) != nil {

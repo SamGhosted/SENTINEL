@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
 
@@ -15,6 +16,7 @@ import (
 const (
 	ExecutorNone      = ""          // executions are refused
 	ExecutorSimulated = "simulated" // records orders, changes nothing (laboratory)
+	// ExecutorAPI ("api", api.go): the client's enforcement APIs.
 )
 
 // Settings are the administrator's choices (world.json "blue.response").
@@ -23,8 +25,12 @@ type Settings struct {
 	// operator of the mandates concerned (world.json "operators"): the
 	// decision point checks it like any requester.
 	Responder string `json:"responder"`
-	// Executor applies authorized responses: "" (none) or "simulated".
+	// Executor applies authorized responses: "" (none), "simulated", or
+	// "api" (the client's enforcement APIs, palier D5).
 	Executor string `json:"executor,omitempty"`
+	// Endpoints are the enforcement APIs of the "api" executor, per
+	// response type (their tokens come from the environment, TokenEnv).
+	Endpoints map[Action]Endpoint `json:"endpoints,omitempty"`
 	// Enforcement names, per response type applied on an enforcement point,
 	// the asset identifier of that point (a firewall, an identity service).
 	Enforcement map[Action]string `json:"enforcement,omitempty"`
@@ -35,6 +41,8 @@ type Settings struct {
 	// administrator's own addresses, accounts and hosts. The enforcement
 	// points are always protected from isolation.
 	Protected Protected `json:"protected,omitempty"`
+
+	endpoints map[Action]endpoint
 }
 
 // Protected is the administrator's list of subjects no response acts on.
@@ -57,6 +65,13 @@ type Play struct {
 	Action          Action `json:"action"`
 	Mode            Mode   `json:"mode"`
 	DurationMinutes int    `json:"duration_minutes,omitempty"` // default 60
+	// After chains the entry (palier D5): it is planned only once the
+	// response After of the same alert was applied. Empty: planned with
+	// the alert.
+	After Action `json:"after,omitempty"`
+	// MinSeverity skips alerts below it (info, low, medium, high,
+	// critical). Empty: every alert of the rule.
+	MinSeverity string `json:"min_severity,omitempty"`
 }
 
 // DefaultDuration of a response when the playbook gives none.
@@ -70,14 +85,17 @@ var ruleRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 // rules in use, and returns them normalized. Anything unknown, duplicated,
 // out of bounds or not offered by GHOST is refused.
 func (s Settings) Validate(knownRules map[string]bool) (Settings, error) {
-	out := Settings{Executor: s.Executor, Enforcement: map[Action]string{}}
+	out := Settings{Executor: s.Executor, Enforcement: map[Action]string{}, Endpoints: map[Action]Endpoint{}, endpoints: map[Action]endpoint{}}
 	n, ok := policy.NormalizeSubject(s.Responder)
 	if !ok {
 		return Settings{}, errors.New("respond: responder must be a valid identity (printable ASCII, no space)")
 	}
 	out.Responder = n
-	if s.Executor != ExecutorNone && s.Executor != ExecutorSimulated {
+	if s.Executor != ExecutorNone && s.Executor != ExecutorSimulated && s.Executor != ExecutorAPI {
 		return Settings{}, fmt.Errorf("respond: unknown executor %q", s.Executor)
+	}
+	if s.Executor != ExecutorAPI && len(s.Endpoints) > 0 {
+		return Settings{}, errors.New("respond: endpoints are only used by the api executor")
 	}
 	for a, ident := range s.Enforcement {
 		p, ok := proposal(a)
@@ -108,6 +126,11 @@ func (s Settings) Validate(knownRules map[string]bool) (Settings, error) {
 		case !prop.OnHost && out.Enforcement[p.Action] == "" && p.Mode != ModeOff:
 			return Settings{}, fmt.Errorf("respond: %q needs an enforcement point", p.Action)
 		}
+		if p.MinSeverity != "" {
+			if _, err := detect.ParseSeverity(p.MinSeverity); err != nil {
+				return Settings{}, fmt.Errorf("respond: %q -> %q: %w", p.Rule, p.Action, err)
+			}
+		}
 		k := p.Rule + "\x00" + string(p.Action)
 		if seen[k] {
 			return Settings{}, fmt.Errorf("respond: %q -> %q declared twice", p.Rule, p.Action)
@@ -118,12 +141,69 @@ func (s Settings) Validate(knownRules map[string]bool) (Settings, error) {
 		}
 		out.Playbook = append(out.Playbook, p)
 	}
+	if err := checkChains(out.Playbook); err != nil {
+		return Settings{}, err
+	}
+	for a, e := range s.Endpoints {
+		p, ok := proposal(a)
+		if !ok {
+			return Settings{}, fmt.Errorf("respond: endpoint for unknown response %q", a)
+		}
+		enforce := ""
+		if !p.OnHost {
+			enforce = out.Enforcement[a]
+		}
+		ep, err := parseEndpoint(e, enforce)
+		if err != nil {
+			return Settings{}, fmt.Errorf("respond: endpoint of %q: %w", a, err)
+		}
+		if len(e.CAFile) > 4096 {
+			return Settings{}, fmt.Errorf("respond: endpoint of %q: CA file path too long", a)
+		}
+		out.Endpoints[a], out.endpoints[a] = e, ep
+	}
+	if s.Executor == ExecutorAPI {
+		for _, p := range out.Playbook {
+			if p.Mode != ModeOff && out.Endpoints[p.Action].URL == "" {
+				return Settings{}, fmt.Errorf("respond: the api executor needs an endpoint for %q", p.Action)
+			}
+		}
+	}
 	prot, err := s.Protected.validate()
 	if err != nil {
 		return Settings{}, err
 	}
 	out.Protected = prot
 	return out, nil
+}
+
+// checkChains: a chained entry follows another active entry of the same
+// rule, and no chain loops.
+func checkChains(plays []Play) error {
+	byRule := map[string]map[Action]Play{}
+	for _, p := range plays {
+		if byRule[p.Rule] == nil {
+			byRule[p.Rule] = map[Action]Play{}
+		}
+		byRule[p.Rule][p.Action] = p
+	}
+	for _, p := range plays {
+		if p.After == "" {
+			continue
+		}
+		parent, ok := byRule[p.Rule][p.After]
+		if !ok || parent.Mode == ModeOff || p.After == p.Action {
+			return fmt.Errorf("respond: %q -> %q follows %q, which is not another active entry of the rule", p.Rule, p.Action, p.After)
+		}
+		seen := map[Action]bool{p.Action: true}
+		for cur := parent; cur.After != ""; cur = byRule[p.Rule][cur.After] {
+			if seen[cur.Action] {
+				return fmt.Errorf("respond: the chain of %q loops", p.Rule)
+			}
+			seen[cur.Action] = true
+		}
+	}
+	return nil
 }
 
 func (p Protected) validate() (Protected, error) {

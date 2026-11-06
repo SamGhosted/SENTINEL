@@ -84,6 +84,75 @@ func TestBlueEndToEnd(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 
+	// History of the durable event store.
+	var hist struct {
+		Events []map[string]any `json:"events"`
+	}
+	out = e.must("", 2, "blue", "query", "-org", "acme", "-as", "analyst", "-src", "203.0.113.0/24", "-kind", "auth", "-limit", "10", "-newest")
+	if err := json.Unmarshal([]byte(out), &hist); err != nil || len(hist.Events) != 10 {
+		t.Fatalf("query: %v %d", err, len(hist.Events))
+	}
+	if code, _, _ := e.cli("", 2, "blue", "query", "-org", "acme", "-as", "a", "-from", "yesterday"); code != exitUsage {
+		t.Fatal("bad time accepted")
+	}
+
+	// Threat hunting (D4) and ATT&CK coverage (D3).
+	hyp := filepath.Join(data, "hyp.json")
+	if err := os.WriteFile(hyp, []byte(`{"id":"sources","title":"Failure sources","hypothesis":"Addresses failing to log in may be guessing.","org":"acme","stack":["src_ip"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.must("", 3, "blue", "hunt", "save", "-in", hyp, "-as", "analyst")
+	if out := e.must("", 3, "blue", "hunt", "run", "-id", "sources", "-as", "analyst"); !strings.Contains(out, `"matched"`) || !strings.Contains(out, "203.0.113.") {
+		t.Fatalf("hunt run: %s", out)
+	}
+	if out := e.must("", 3, "blue", "hunt", "list"); !strings.Contains(out, `"sources"`) {
+		t.Fatalf("hunt list: %s", out)
+	}
+	if out := e.must("", 3, "blue", "hunt", "templates"); !strings.Contains(out, "rare-processes") {
+		t.Fatalf("templates: %s", out)
+	}
+	if out := e.must("", 2, "blue", "coverage"); !strings.Contains(out, "TA0006 Credential Access") || !strings.Contains(out, "T1110") {
+		t.Fatalf("coverage: %s", out)
+	}
+
+	// Investigation case (D6): open with the alert, collect its evidence,
+	// export and verify the bundle offline.
+	var opened struct {
+		ID string `json:"id"`
+	}
+	out = e.must("", 3, "blue", "case", "open", "-org", "acme", "-title", "Guessing", "-severity", "high", "-alerts", res.Alerts[0].ID, "-as", "analyst")
+	if err := json.Unmarshal([]byte(out), &opened); err != nil || opened.ID == "" {
+		t.Fatalf("case open: %v %s", err, out)
+	}
+	if out := e.must("", 3, "blue", "case", "collect", "-id", opened.ID, "-alert", res.Alerts[0].ID, "-as", "analyst"); !strings.Contains(out, `"digest"`) {
+		t.Fatalf("collect: %s", out)
+	}
+	bundle := filepath.Join(data, "case.json")
+	e.must("", 3, "blue", "case", "export", "-id", opened.ID, "-out", bundle, "-as", "lead")
+	if out := e.must("", 3, "blue", "case", "verify-bundle", "-in", bundle); !strings.Contains(out, "intact") {
+		t.Fatalf("verify-bundle: %s", out)
+	}
+	raw, _ := os.ReadFile(bundle)
+	_ = os.WriteFile(bundle+".bad", []byte(strings.Replace(string(raw), `"high"`, `"low"`, 1)), 0o600)
+	if code, _, _ := e.cli("", 3, "blue", "case", "verify-bundle", "-in", bundle+".bad"); code != exitError {
+		t.Fatal("tampered bundle verified")
+	}
+
+	// Continuous improvement (D7): a verdict, then the periodic report.
+	if out := e.must("", 2, "blue", "feedback", "-alert", res.Alerts[0].ID, "-verdict", "true_positive", "-as", "analyst"); !strings.Contains(out, "true_positive") {
+		t.Fatalf("feedback: %s", out)
+	}
+	if out := e.must("", 2, "blue", "report", "-org", "acme", "-as", "lead"); !strings.Contains(out, "Rapport de sécurité") || !strings.Contains(out, "A.8.16") {
+		t.Fatalf("report: %s", out)
+	}
+	if out := e.must("", 2, "blue", "tuning", "-as", "lead"); !strings.Contains(out, `"suggestions"`) {
+		t.Fatalf("tuning: %s", out)
+	}
+
+	if out := e.must("", 2, "blue", "health"); !strings.Contains(out, `"status": "ok"`) {
+		t.Fatalf("health: %s", out)
+	}
+
 	// Investigation and overview.
 	inv := e.must("", 2, "blue", "investigate", "-alert", res.Alerts[0].ID, "-as", "analyst")
 	if !strings.Contains(inv, `"evidence"`) || !strings.Contains(inv, res.Alerts[0].ID) {
@@ -122,6 +191,12 @@ func TestBlueUsage(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"blue", "respond", "-as", "x"}, {"blue", "respond", "-id", "r"}, {"blue", "halt"}, {"blue", "resume"}, {"blue", "responses", "extra"},
+		{"blue", "hunt"}, {"blue", "hunt", "what"}, {"blue", "hunt", "save", "-in", "x"}, {"blue", "hunt", "run", "-id", "x"},
+		{"blue", "hunt", "run", "-id", "x", "-as", "a", "-from", "yesterday"}, {"blue", "intel"}, {"blue", "intel", "reload"},
+		{"blue", "coverage", "extra"}, {"blue", "case"}, {"blue", "case", "what"}, {"blue", "case", "show", "-as", "a"},
+		{"blue", "case", "note", "-id", "x", "-as", "a"}, {"blue", "case", "verify-bundle"},
+		{"blue", "feedback", "-alert", "x"}, {"blue", "report", "-as", "a"}, {"blue", "exercise", "what"}, {"blue", "scenario", "save", "-id", "x"},
+		{"blue", "regress"}, {"blue", "release", "-as", "x"}, {"blue", "release", "-id", "r"},
 	} {
 		if code, _, _ := e.cli("", 2, args...); code != exitUsage {
 			t.Fatalf("%v: exit %d", args, code)

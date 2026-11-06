@@ -67,6 +67,8 @@ Les deux sont refusées et journalisées si le module blue n'est pas activé.
 
 ## 6. Limites et suite
 
+- Depuis D6, un dossier d'investigation garde durablement alertes, notes, pièces figées et leur chaîne de conservation : voir [BLUE-DOSSIERS.md](BLUE-DOSSIERS.md).
+
 - Les preuves et évènements liés ne sont disponibles que **dans la fenêtre de corrélation** (15 min par défaut) : au-delà, seules les entrées du registre (comptes, empreintes) restent. Un magasin de preuves chiffré (§6.1 de l'architecture) permettrait une investigation plus longue.
 - Le registre des évaluations est en mémoire (1 000 dernières) : un redémarrage le vide (le registre d'audit garde chaque exécution).
 - Pas d'interface graphique : le tableau de bord est en texte ou en JSON (prêt pour un futur affichage).
