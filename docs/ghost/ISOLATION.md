@@ -95,3 +95,60 @@ vouloir du code du moteur.
 - **Revue Opus 5.5 (une seule)** : vérifie, corrige, complète, lance les outils
   (go vet, go test -race, staticcheck, gosec, govulncheck, fuzzing) ; fusion si
   favorable et tests verts.
+
+## 9. Réalisation (paquet `internal/isolation`)
+
+*Chantier A1, implémenté. Vocabulaire neutre.*
+
+**Principe.** `isolation.Factory` enveloppe la fabrique d'un moteur : `Describe`
+et `Plan` (qui n'exécutent rien) restent dans le processus hôte, sur un moteur
+construit **sans** contrôleur de sortie ; `Execute` tourne dans un processus
+enfant. L'enfant est le même programme relancé (`isolation.MaybeRunChild`, à
+appeler en tout début de `main`/`TestMain`).
+
+**Isolation de l'enfant** (vérifiée de l'extérieur par le parent après le
+démarrage, sinon l'exécution est refusée) :
+
+| Mesure | Effet |
+|---|---|
+| nouveau *network namespace* (`netns`, sinon `userns+netns` sans privilège) | aucune interface sortante, pas de socket de l'hôte (même abstraite) |
+| racine vide (`chroot` fait par le noyau avant l'exécution) | aucun fichier de l'hôte lisible : clé de signature, registre, données |
+| utilisateur sans privilège, aucune capacité après `exec` | ne peut ni sortir de la racine, ni rejoindre un autre espace de noms |
+| environnement vide, un seul descripteur (la socket de contrôle) | ni clé, ni variable, ni registre |
+| jeton **sans signature ni identifiant de clé** | l'enfant ne voit que la portée (adresses, ports, débit, expiration) |
+
+**Canal.** Une socket Unix, trames bornées (1 Mio, 32 Mio pour un résultat),
+typées, décodées strictement ; toute anomalie tue l'enfant (échec fermé). Le
+moteur demande `open` puis `dial` ; le parent ouvre la session et la connexion
+par le contrôleur de sortie existant (`Session.DialHandoff`), puis envoie la
+socket **déjà connectée**. Seul TCP est transféré (un datagramme UDP ne pourrait
+plus être compté). Le résultat revient par le même canal ; le parent journalise.
+
+**Ordre dans le registre** : `request.received` → `decision` → `token.issued` →
+`execution.start` → `isolation.engine.started` → `egress.session.opened` →
+`egress.connect` → `egress.session.closed` → `isolation.engine.exited` →
+`execution.finish`. Un refus d'isolation donne `isolation.refused` (puis
+`execution.failed`).
+
+**Coupe-circuit.** Les sockets transférées échappent à la session : quand la
+session de sortie se termine (coupe-circuit, expiration, mandat arrêté), le
+parent **tue le processus enfant** (< 1 s, testé).
+
+**Repli documenté.** `Config.AllowDegraded` (option `-engine-isolation=degraded`
+de `ghostd serve`) : si aucun espace de noms n'est possible (pas de privilège,
+programme lié dynamiquement), l'enfant tourne **sans** isolation, journalisé
+`isolation.degraded` avec l'avertissement. À n'utiliser qu'en développement. Par
+défaut (`required`) : refus. `off` (moteurs dans le processus hôte) est réservé
+aux tests.
+
+**Contraintes de construction.** Le programme doit être **statique**
+(`CGO_ENABLED=0`) pour tourner dans une racine vide ; sinon le mode isolé est
+refusé. Les ancres de confiance de `cbom` (non lisibles dans l'enfant) lui sont
+transmises par l'hôte (certificats publics).
+
+**Limites connues.** Linux seulement ; pas de limites de ressources (mémoire,
+processus) sur l'enfant ; l'octet compté par le contrôleur ne couvre plus les
+sockets transférées (le résumé de fermeture indique 0 octet) ; le moteur
+`cbom` de l'enfant utilise la configuration par défaut (pas de `Roots`/`Clock`
+personnalisés) ; un enfant entièrement hostile peut encore saturer le parent de
+demandes, bornées par le débit du jeton et par `MaxDials`.
