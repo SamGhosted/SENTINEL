@@ -32,7 +32,10 @@ const (
 // Scenario is one regression scenario. Its events are stored aside, under
 // their SHA-256 digest.
 type Scenario struct {
-	ID     string    `json:"id"`
+	ID string `json:"id"`
+	// Org is the organization of the events (a scenario is collected in
+	// one client's case): only who may read it sees or replaces it.
+	Org    string    `json:"org,omitempty"`
 	Title  string    `json:"title"`
 	Digest string    `json:"digest"`
 	Events int       `json:"events"`
@@ -66,6 +69,12 @@ func (b *Book) SaveScenario(ctx context.Context, id, title string, events []moni
 	case len(expect) == 0 || len(expect) > maxRuleList || len(forbid) > maxRuleList:
 		return bad("at least one expected rule, at most 64 of each")
 	}
+	org := events[0].Org
+	for _, e := range events {
+		if e.Org != org || !orgRE.MatchString(org) {
+			return bad("the events must belong to one organization")
+		}
+	}
 	for _, r := range append(append([]string(nil), expect...), forbid...) {
 		if !ruleRE.MatchString(r) {
 			return bad(fmt.Sprintf("invalid rule %q", r))
@@ -79,19 +88,23 @@ func (b *Book) SaveScenario(ctx context.Context, id, title string, events []moni
 		return bad("too large")
 	}
 	sum := sha256.Sum256(content)
-	s := Scenario{ID: id, Title: title, Digest: hex.EncodeToString(sum[:]), Events: len(events),
+	s := Scenario{ID: id, Org: org, Title: title, Digest: hex.EncodeToString(sum[:]), Events: len(events),
 		Expect: append([]string(nil), expect...), Forbid: append([]string(nil), forbid...), By: who}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, ok := b.scenarios[id]; !ok && len(b.scenarios) >= MaxScenarios {
+	prev, exists := b.scenarios[id]
+	if !exists && len(b.scenarios) >= MaxScenarios {
 		return bad("too many scenarios")
+	}
+	if exists && prev.Org != org {
+		return bad("this identifier belongs to a scenario of another organization")
 	}
 	if err := writeOnce(b.scenarioPath(s.Digest), content, s.Digest); err != nil {
 		return Scenario{}, err
 	}
 	s.Saved = b.cfg.Clock.Now().UTC()
 	if err := b.write(ctx, kindScenario, JournalScenario, who, s, map[string]string{
-		"scenario": id, "digest": s.Digest, "events": strconv.Itoa(s.Events)}); err != nil {
+		"scenario": id, "org": org, "digest": s.Digest, "events": strconv.Itoa(s.Events)}); err != nil {
 		return Scenario{}, err
 	}
 	return s, nil

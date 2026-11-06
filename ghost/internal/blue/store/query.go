@@ -120,6 +120,13 @@ func compile(q Query, now time.Time) (matcher, Query, error) {
 	return m, q, nil
 }
 
+// CheckQuery validates a query without running it (a hunt's saved query:
+// refused when saved rather than at every run).
+func CheckQuery(q Query) error {
+	_, _, err := compile(q, time.Now().UTC())
+	return err
+}
+
 func prefixOf(s string) (netip.Prefix, error) {
 	if s == "" {
 		return netip.Prefix{}, nil
@@ -310,12 +317,20 @@ func (s *Store) readSealed(seg *segment) ([]monitor.Event, error) {
 		return nil, fmt.Errorf("%w: segment %s no longer matches its sealed head", ErrIntegrity, seg.Segment)
 	}
 	out := make([]monitor.Event, 0, len(payloads))
+	got := segment{manifest: manifest{Segment: seg.Segment}, orgs: map[string]bool{}}
 	for i, p := range payloads {
 		e, err := decode(p)
 		if err != nil || e.Seq != seg.First+uint64(i) { // #nosec G115 -- i >= 0
 			return nil, fmt.Errorf("%w: segment %s has a bad record", ErrIntegrity, seg.Segment)
 		}
+		got.note(e)
 		out = append(out, e)
+	}
+	// The manifest decides which segments a query reads and when one
+	// expires: it must describe the segment exactly.
+	if got.Last != seg.Last || !got.MinReceived.Equal(seg.MinReceived) || !got.MaxReceived.Equal(seg.MaxReceived) ||
+		strings.Join(got.Orgs, ",") != strings.Join(seg.Orgs, ",") {
+		return nil, fmt.Errorf("%w: segment %s does not match its manifest", ErrIntegrity, seg.Segment)
 	}
 	return out, nil
 }

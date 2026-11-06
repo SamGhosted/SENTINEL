@@ -26,13 +26,13 @@ lot reçu ─▶ collecteur ─▶ registre « blue.ingest » ─▶ ENTREPÔT (
 
 - `DATA/blue-events/` (mode 0700) contient des **segments** `seg-<premier numéro>.jsonl`. Chaque segment est un journal chaîné : chaque ligne porte l'empreinte SHA-256 de la précédente, et la chaîne est liée au nom du fichier.
 - Le dernier segment est **actif**. Il est **scellé** quand il atteint sa taille (50 000 évènements par défaut) ou sa durée (1 h de réception par défaut). Le scellement :
-  1. inscrit au **registre d'audit** l'empreinte de tête du segment, son nombre d'évènements et sa plage de numéros (`blue.store.sealed`) ;
+  1. inscrit au **registre d'audit** l'empreinte de tête du segment, son nombre d'évènements, sa plage de numéros, ses organisations et sa période de réception (`blue.store.sealed`) : tout le manifeste, pour une comparaison indépendante ;
   2. puis écrit un petit **manifeste** à côté du segment (plage, nombre, heures de réception, organisations, empreinte de tête, taille).
   
   Si le registre refuse, rien n'est scellé et l'écriture du lot est refusée (échec fermé).
 - **Vérifications** :
   - à l'ouverture : manifestes cohérents, taille de chaque segment scellé égale à celle du scellement, continuité des numéros entre segments, segment actif revérifié en entier ;
-  - à **chaque lecture** d'un segment scellé (requête, réchauffement) : chaîne recalculée, nombre et empreinte de tête comparés au manifeste.
+  - à **chaque lecture** d'un segment scellé (requête, réchauffement) : chaîne recalculée, nombre et empreinte de tête comparés au manifeste, et le manifeste lui-même comparé au contenu (organisations, période, numéros). Le manifeste décide quels segments une requête lit et quand un segment expire : un manifeste modifié ne doit pas masquer des évènements en silence (revue D16 passe 2). Il est lu strictement (champ inconnu refusé).
   
   Toute anomalie est une erreur, jamais ignorée en silence.
 - La chaîne seule détecte une modification, un réordonnancement ou une suppression au milieu d'un segment. La **suppression des dernières lignes** d'un segment scellé, qu'elle ne voit pas, est révélée par l'empreinte de tête ancrée au registre (test dédié).
@@ -48,7 +48,7 @@ Les évènements sont des données du client : ils ne sont gardés que le temps 
 - **Taille** : au-delà du budget (10 Gio par défaut), les segments scellés les plus anciens sont supprimés.
 - **Toute suppression est d'abord journalisée** (`blue.store.expired`, avec l'empreinte de tête et la raison : `age` ou `size`). Si le registre refuse, **rien n'est supprimé** et l'erreur est visible dans l'état.
 - Le segment actif n'est jamais supprimé. Le registre d'audit, lui, n'est jamais purgé (§6.4) : il garde la trace de ce qui a existé et de son expiration.
-- La rétention s'applique à chaque scellement.
+- La rétention s'applique à chaque scellement, et aussi **sans nouvel évènement** : une maintenance périodique (toutes les 5 minutes pendant `serve`) scelle le segment actif dont la durée est écoulée puis applique la rétention. Sans elle, une source devenue muette aurait gardé ses évènements au-delà de la durée choisie (revue D16 passe 2). Un échec (registre indisponible) ne supprime rien et figure dans l'état (`expire_error`).
 
 ## 4. Requêtes historiques
 
@@ -59,7 +59,7 @@ Les évènements sont des données du client : ils ne sont gardés que le temps 
   - période sur l'heure de **réception** ;
   - machine (identifiant normalisé), compte (sans tenir compte de la casse), adresses ou plages ;
   - types, actions, issues, source.
-- **Bornée** : 1 000 résultats par défaut et 10 000 au plus (`truncated` si davantage correspondent). Au plus 2 millions d'évènements examinés (`incomplete` au-delà). Seuls les segments dont la période et les organisations peuvent correspondre sont lus.
+- **Bornée** : 1 000 résultats par défaut et 10 000 au plus (`truncated` si davantage correspondent). Au plus 2 millions d'évènements examinés (`incomplete` au-delà). Seuls les segments dont la période et les organisations peuvent correspondre sont lus. L'empilement est en plus borné en mémoire (256 Mio pour tous les champs ensemble ; `overflow` au-delà), les valeurs venant d'évènements non fiables.
 - Depuis D4, une requête peut aussi porter sur le port de destination, le processus et des attributs, et l'entrepôt sait **empiler** un champ (compter ses valeurs sur toute une période, les plus rares d'abord) : c'est la base de la chasse aux menaces ([BLUE-CHASSE.md](BLUE-CHASSE.md)).
 - **Journalisée avant de répondre** (`blue.query` : qui, organisation, période, nombre d'évènements) : si le registre refuse, rien n'est montré. L'identité est obligatoire.
 - La réponse indique la date du plus ancien évènement encore disponible (au-delà, il a expiré).
@@ -88,6 +88,8 @@ Aucune intégration externe ni aucun secret : rien à ajouter à `.env`.
 - `ReadVerified` : relit et revérifie un journal sans l'ouvrir en écriture (segments scellés).
 
 ## 7. Limites et suite
+
+- Le registre d'audit est l'ancre indépendante (scellements, expirations) ; GHOST ne le relit pas à l'ouverture de l'entrepôt. La suppression simultanée d'un segment scellé **et** de son manifeste, ou la modification cohérente d'un manifeste pour un segment jamais lu, se constate en comparant avec le registre (`ghostd verify` et les entrées `blue.store.sealed`), pas automatiquement.
 
 - Chaque requête relit et revérifie les segments concernés : sûr, mais coûteux sur de longues périodes. Un index par entité et un cache de segments vérifiés sont des pistes d'optimisation, à mesurer avant.
 - Les alertes, réponses et évaluations restent en mémoire (leurs étapes sont au registre) ; leur persistance viendra avec D6 (gestion de cas) et D8.

@@ -121,3 +121,28 @@ func (s *Server) blueQuery(ctx context.Context, who string, q BlueQueryRequest) 
 	}
 	return res, nil
 }
+
+// storeMaintenance is the period of the store's upkeep (sealing a segment
+// whose span is over, retention) when no event arrives.
+const storeMaintenance = 5 * time.Minute
+
+// MaintainStore runs the store's upkeep once (under the operation lock:
+// it journals seals and expiries). Without a store, it does nothing.
+func (s *Server) MaintainStore(ctx context.Context) error {
+	s.op.RLock()
+	defer s.op.RUnlock()
+	if s.store == nil {
+		return nil
+	}
+	return s.store.Maintain(ctx) // an error is also in blue.status
+}
+
+func (s *Server) runStoreMaintenance(ctx context.Context) {
+	defer s.connWG.Done()
+	for {
+		_ = s.MaintainStore(ctx)
+		if !sleepCtx(ctx, storeMaintenance) {
+			return
+		}
+	}
+}

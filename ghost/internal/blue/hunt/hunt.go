@@ -136,6 +136,9 @@ func (h *Hypothesis) Validate() error {
 	if h.Query.Limit < 1 || h.Query.Limit > store.MaxLimit {
 		return bad("the query limit must be between 1 and %d", store.MaxLimit)
 	}
+	if err := store.CheckQuery(h.Query); err != nil {
+		return bad("%v", err)
+	}
 	if len(h.Stack) > store.MaxStackFields {
 		return bad("at most %d fields to stack", store.MaxStackFields)
 	}
@@ -187,7 +190,13 @@ func Open(cfg Config) (*Book, error) {
 	b := &Book{cfg: cfg, j: j, hyps: map[string]Hypothesis{}, runs: map[string]RunSummary{}}
 	for i, d := range datas {
 		var h Hypothesis
-		if err := json.Unmarshal(d, &h); err != nil || !idRE.MatchString(h.ID) || h.Version != b.hyps[h.ID].Version+1 {
+		// Re-validated as when saved: the book is chained, not signed, and
+		// a hypothesis never changes organization.
+		if err := json.Unmarshal(d, &h); err != nil || h.Validate() != nil || h.Author == "" {
+			_ = j.Close()
+			return nil, fmt.Errorf("hunt: book entry %d is not a valid hypothesis", i+1)
+		}
+		if prev, exists := b.hyps[h.ID]; h.Version != prev.Version+1 || (exists && prev.Org != h.Org) {
 			_ = j.Close()
 			return nil, fmt.Errorf("hunt: book entry %d is not a valid next version", i+1)
 		}

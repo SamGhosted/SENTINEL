@@ -1,10 +1,13 @@
 package store
 
 import (
+	"encoding/json"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 )
@@ -72,6 +75,36 @@ func FuzzOpenSegment(f *testing.F) {
 		x := &rig{seq: last, clk: &clock{t: t0}}
 		if err := s.Append(ctx, []monitor.Event{x.ev("acme", "h.acme.example", "w")}); err != nil {
 			t.Fatalf("an opened store refused a valid append: %v", err)
+		}
+	})
+}
+
+// FuzzQuery: a query is analyst input (JSON over the control socket, or a
+// saved hunt): it is validated or refused, never a panic, and matching an
+// event with it is total.
+func FuzzQuery(f *testing.F) {
+	f.Add([]byte(`{"org":"acme","host":"web-1.acme.example","src_ip":"203.0.113.0/24","attrs":{"k":"*"}}`))
+	f.Add([]byte(`{"org":"acme","dst_ip":"::ffff:10.0.0.0/104","user":"ALICE","kinds":["auth"],"limit":5}`))
+	f.Add([]byte(`{"org":"acme","from":"2026-11-05T10:00:00Z","to":"2026-11-04T10:00:00Z"}`))
+	e := monitor.Event{Seq: 1, Org: "acme", Host: "web-1.acme.example", User: "alice", Kind: monitor.KindAuth,
+		SrcIP: netip.MustParseAddr("203.0.113.5"), DstIP: netip.MustParseAddr("10.0.0.1"), Attrs: map[string]string{"k": "v"},
+		Received: time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)}
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		var q Query
+		if json.Unmarshal(raw, &q) != nil {
+			return
+		}
+		m, _, err := compile(q, e.Received.Add(time.Hour))
+		if err != nil {
+			if CheckQuery(q) == nil {
+				t.Fatal("refused by compile, accepted by CheckQuery")
+			}
+			return
+		}
+		_ = m.match(e)
+		for _, fl := range []string{"host", "user", "src_ip", "attr:k", "attr:"} {
+			_, _ = StackField(e, fl)
+			_ = ValidStackField(fl)
 		}
 	})
 }

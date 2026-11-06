@@ -33,6 +33,7 @@ Les mêmes évènements collectés deux fois donnent la même pièce : pas de do
 **Chaîne de conservation** :
 - Le livre des dossiers (`DATA/blue-cases/book.jsonl`) est un **journal chaîné** : chaque étape d'un dossier y est ajoutée, jamais réécrite (ouverture, alerte, note, statut, collecte, vérification, export).
 - Chaque étape porte son rang dans l'histoire du dossier. Un livre modifié, ou dont des étapes ont été retirées ou déplacées, **refuse le démarrage**.
+- Chaque étape est aussi **revalidée** à l'ouverture comme à son inscription (organisation, gravité, statut, alerte, empreinte et identifiant d'une pièce, auteur) : le livre est chaîné, pas signé, et l'empreinte d'une pièce nomme un fichier ; une entrée impossible refuse le démarrage (revue D16 passe 2).
 - Chaque étape est **journalisée au registre GHOST avant** d'être écrite : si le registre refuse, rien n'est inscrit. Le registre, signé et ancré, est le témoin indépendant de la conservation : il fixe qui a collecté quelle empreinte, et quand.
 - **Vérifier** un dossier (`blue case verify`) recalcule l'empreinte et la taille de chaque pièce et les compare à leur enregistrement. La vérification est elle-même journalisée (nombre de pièces intactes et en échec).
 - Toute lecture d'une pièce (chronologie, export) revérifie son empreinte : une pièce modifiée fait échouer la lecture, jamais en silence.
@@ -87,6 +88,7 @@ Celui qui reçoit le paquet le vérifie **sans serveur** : `ghostd blue case ver
 - Un export passe par la socket, limitée à 16 Mio par réponse : un dossier plus gros s'exporte pièce par pièce (piste).
 - Pas de suppression de dossier ni de pièce : c'est voulu (pas d'effacement de traces). Une politique de conservation des dossiers clos reste à définir avec le client.
 - L'identité est déclarée (`-as`), comme partout dans `ghostd` (voir GHOSTD.md, « Limites »).
+- La suppression des **dernières** étapes d'un livre garde une chaîne valide : elle se constate en comparant avec le registre d'audit, qui a reçu chaque étape (dossier, rang) avant son écriture, pas automatiquement au démarrage.
 
 ## 8. Tests
 

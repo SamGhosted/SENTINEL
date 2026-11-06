@@ -82,7 +82,7 @@ Le nombre d'évènements relus est journalisé (`detect_learned_events`). La rel
 
 - Les durées suivent l'horloge de GHOST (heure de réception), comme en C2 : un enregistrement antidaté ne fausse ni l'apprentissage ni les tranches.
 - Une entité dont la ligne de base est encore utile (dans sa mémoire ou son apprentissage) et qui doit être évincée, faute de place, déclenche l'alerte de saturation du moteur. Un acteur non autorisé ne peut pas faire oublier en silence ce que GHOST a appris.
-- L'apprentissage ne fait jamais alerter, et les exemptions de l'administrateur s'appliquent comme pour toute règle.
+- L'apprentissage ne fait jamais alerter, et les exemptions de l'administrateur s'appliquent comme pour toute règle. Pendant la relecture de l'historique, une ligne de base perdue faute de place est **comptée** (`evicted`) sans lever l'alerte de saturation : sinon chaque redémarrage relèverait une alerte sur des évènements passés (revue D16 passe 2).
 
 ## 3. Renseignement sur les menaces : listes d'indicateurs
 

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"unicode/utf8"
 
@@ -58,6 +59,8 @@ type Book struct {
 }
 
 const label = "ghost-blue-improve"
+
+var digestRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Bounds.
 const (
@@ -108,6 +111,9 @@ func (b *Book) apply(r record) error {
 		if err := json.Unmarshal(r.Data, &f); err != nil {
 			return err
 		}
+		if f.Alert == "" || !orgRE.MatchString(f.Org) {
+			return errors.New("invalid verdict")
+		}
 		b.byAlert[f.Alert] = len(b.feedback)
 		b.feedback = append(b.feedback, f)
 	case kindExercise:
@@ -115,11 +121,18 @@ func (b *Book) apply(r record) error {
 		if err := json.Unmarshal(r.Data, &x); err != nil {
 			return err
 		}
+		if !idRE.MatchString(x.ID) || !orgRE.MatchString(x.Org) {
+			return errors.New("invalid exercise")
+		}
 		b.exercises[x.ID] = x
 	case kindScenario:
 		var s Scenario
 		if err := json.Unmarshal(r.Data, &s); err != nil {
 			return err
+		}
+		// The digest names a file: it must be one (no path).
+		if !idRE.MatchString(s.ID) || !digestRE.MatchString(s.Digest) || (s.Org != "" && !orgRE.MatchString(s.Org)) {
+			return errors.New("invalid scenario")
 		}
 		b.scenarios[s.ID] = s
 	default:

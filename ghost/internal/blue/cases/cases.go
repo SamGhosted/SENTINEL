@@ -138,6 +138,7 @@ var (
 	orgRE      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	alertRE    = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	caseRE     = regexp.MustCompile(`^case-[0-9a-f]{16}$`)
+	digestRE   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	severities = map[string]bool{"info": true, "low": true, "medium": true, "high": true, "critical": true}
 )
 
@@ -220,17 +221,40 @@ func (b *Book) apply(e Entry) error {
 	} else if !ok || e.N != len(c.History)+1 {
 		return errors.New("entry out of sequence")
 	}
+	// The entries are checked as when they were recorded: the book is
+	// chained, not signed, and an artifact's digest names a file.
+	if e.By == "" {
+		return errors.New("entry without its author")
+	}
 	switch e.Kind {
-	case KindOpened, KindVerified, KindExported:
+	case KindOpened:
+		if !orgRE.MatchString(c.Org) || !severities[c.Severity] || !printable(c.Title, maxTitle, false) {
+			return errors.New("invalid opening")
+		}
+	case KindVerified, KindExported:
 	case KindLinked:
+		if !alertRE.MatchString(e.Data["alert"]) {
+			return errors.New("invalid alert")
+		}
 		c.Alerts = append(c.Alerts, e.Data["alert"])
 	case KindNote:
+		if !printable(e.Data["text"], maxText, true) {
+			return errors.New("invalid note")
+		}
 		c.Notes = append(c.Notes, Note{By: e.By, At: e.At, Text: e.Data["text"]})
 	case KindStatus:
-		c.Status = Status(e.Data["status"])
+		st := Status(e.Data["status"])
+		if st != StatusOpen && st != StatusContained && st != StatusClosed {
+			return errors.New("invalid status")
+		}
+		c.Status = st
 	case KindCollected:
-		size, _ := strconv.ParseInt(e.Data["size"], 10, 64)
-		n, _ := strconv.Atoi(e.Data["events"])
+		size, serr := strconv.ParseInt(e.Data["size"], 10, 64)
+		n, nerr := strconv.Atoi(e.Data["events"])
+		d := e.Data["digest"]
+		if serr != nil || nerr != nil || size < 1 || size > MaxArtifactSize || n < 1 || !digestRE.MatchString(d) || e.Data["artifact"] != "art-"+d[:16] {
+			return errors.New("invalid artifact")
+		}
 		c.Artifacts = append(c.Artifacts, Artifact{ID: e.Data["artifact"], Digest: e.Data["digest"], Size: size, Events: n,
 			Label: e.Data["label"], Source: e.Data["source"], CollectedBy: e.By, CollectedAt: e.At})
 	default:

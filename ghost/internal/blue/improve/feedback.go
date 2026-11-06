@@ -96,11 +96,18 @@ const (
 
 // Tuning measures the rules in use from the latest verdict of each alert,
 // and suggests tunings for the noisy ones.
-func (b *Book) Tuning(rules []detect.Rule) Tuning {
+func (b *Book) Tuning(rules []detect.Rule) Tuning { return b.TuningFor(rules, nil) }
+
+// TuningFor is Tuning over the verdicts of the organizations keep accepts
+// (every one when keep is nil): an analyst of some clients is measured on,
+// and shown, their verdicts only (multi-client).
+func (b *Book) TuningFor(rules []detect.Rule, keep func(org string) bool) Tuning {
 	b.mu.Lock()
 	latest := make([]Feedback, 0, len(b.byAlert))
 	for _, i := range b.byAlert {
-		latest = append(latest, b.feedback[i])
+		if f := b.feedback[i]; keep == nil || keep(f.Org) {
+			latest = append(latest, f)
+		}
 	}
 	b.mu.Unlock()
 	sort.Slice(latest, func(i, j int) bool { return latest[i].Alert < latest[j].Alert })

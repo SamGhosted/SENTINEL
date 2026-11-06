@@ -105,7 +105,11 @@ func (s *Server) blueImprove(ctx context.Context, op, who string, r BlueImproveR
 		}
 		return b.Record(ctx, a, r.Verdict, r.Comment, who)
 	case OpBlueTuning:
-		return b.Tuning(mon.Detector.Rules()), nil
+		orgs := s.readableOrgs(who)
+		if orgs == nil {
+			return b.Tuning(mon.Detector.Rules()), nil
+		}
+		return b.TuningFor(mon.Detector.Rules(), func(o string) bool { return orgs[o] }), nil
 	case OpBlueExerciseSave:
 		if r.Exercise == nil {
 			return nil, errors.New("blue.exercise.save: an exercise is required")
@@ -113,9 +117,24 @@ func (s *Server) blueImprove(ctx context.Context, op, who string, r BlueImproveR
 		if err := s.mayRead(ctx, who, r.Exercise.Org); err != nil {
 			return nil, err
 		}
-		return b.SaveExercise(ctx, *r.Exercise, who)
+		if prev, ok := b.Exercise(r.Exercise.ID); ok {
+			if err := s.mayRead(ctx, who, prev.Org); err != nil {
+				return nil, err
+			}
+		}
+		return b.SaveExercise(ctx, *r.Exercise, who) // refuses a change of organization
 	case OpBlueExerciseList:
-		return b.Exercises(), nil
+		list := b.Exercises()
+		if orgs := s.readableOrgs(who); orgs != nil {
+			kept := list[:0]
+			for _, x := range list {
+				if orgs[x.Org] {
+					kept = append(kept, x)
+				}
+			}
+			list = kept
+		}
+		return list, nil
 	case OpBlueExerciseEvaluate:
 		x, ok := b.Exercise(r.ID)
 		if !ok {
@@ -133,19 +152,82 @@ func (s *Server) blueImprove(ctx context.Context, op, who string, r BlueImproveR
 		if s.cases == nil {
 			return nil, errors.New("blue.scenario.save: investigation cases are not available")
 		}
+		// The evidence of a case is its client's data: only who may read
+		// the case's organization turns it into a scenario.
+		c, ok := s.cases.Get(r.Case)
+		if !ok {
+			return nil, cases.ErrUnknownCase
+		}
+		if err := s.mayRead(ctx, who, c.Org); err != nil {
+			return nil, err
+		}
+		if prev, ok := s.scenario(b, r.ID); ok {
+			if err := s.mayRead(ctx, who, prev.Org); err != nil {
+				return nil, err
+			}
+		}
 		evs, err := s.cases.Content(r.Case, r.Artifact)
 		if err != nil {
 			return nil, err
 		}
 		return b.SaveScenario(ctx, r.ID, r.Title, evs, r.Expect, r.Forbid, who)
 	case OpBlueScenarioList:
-		return b.Scenarios(), nil
+		return s.readableScenarios(b, who), nil
 	case OpBlueRegress:
-		return b.Regress(ctx, mon.Detector.Ruleset(), s.intelSet(), who)
+		reg, err := b.Regress(ctx, mon.Detector.Ruleset(), s.intelSet(), who)
+		if err != nil || s.readableOrgs(who) == nil {
+			return reg, err
+		}
+		mine := map[string]bool{}
+		for _, sc := range s.readableScenarios(b, who) {
+			mine[sc.ID] = true
+		}
+		kept := []improve.ScenarioResult{}
+		reg.Passed, reg.Failed = 0, 0
+		for _, x := range reg.Results {
+			if !mine[x.Scenario] {
+				continue
+			}
+			kept = append(kept, x)
+			if x.Pass {
+				reg.Passed++
+			} else {
+				reg.Failed++
+			}
+		}
+		reg.Results = kept
+		return reg, nil
 	case OpBlueReport:
 		return s.blueReport(ctx, b, mon.Detector, r, who)
 	}
 	return nil, errors.New("unknown improvement operation")
+}
+
+func (s *Server) scenario(b *improve.Book, id string) (improve.Scenario, bool) {
+	for _, sc := range b.Scenarios() {
+		if sc.ID == id {
+			return sc, true
+		}
+	}
+	return improve.Scenario{}, false
+}
+
+// readableScenarios are the scenarios of the organizations who may read
+// (a scenario saved before it carried its organization: administrators
+// only).
+func (s *Server) readableScenarios(b *improve.Book, who string) []improve.Scenario {
+	list := b.Scenarios()
+	orgs := s.readableOrgs(who)
+	if orgs == nil {
+		return list
+	}
+	kept := list[:0]
+	for _, sc := range list {
+		if sc.Org != "" && orgs[sc.Org] {
+			kept = append(kept, sc)
+		}
+	}
+	return kept
 }
 
 // ledgerRead is what a report or an evaluation takes from the ledger.

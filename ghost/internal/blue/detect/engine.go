@@ -248,7 +248,7 @@ func (e *Engine) observe(ev monitor.Event, learning bool) {
 			}
 			continue
 		}
-		st := e.entity(rs, ev, gv)
+		st := e.entity(rs, ev, gv, learning)
 		st.last = now
 		cutoff := now.Add(-r.Window)
 		switch r.Type {
@@ -452,8 +452,9 @@ func (e *Engine) allowed(r Rule, org, v string) bool {
 
 // entity returns the state of (org, value) for a rule, creating it. When the
 // rule tracks too many entities, the least recently active goes; if it was
-// still live, the loss is counted and reported (saturation alert).
-func (e *Engine) entity(rs *ruleState, ev monitor.Event, gv string) *entityState {
+// still live, the loss is counted and, unless learning, reported
+// (saturation alert).
+func (e *Engine) entity(rs *ruleState, ev monitor.Event, gv string, learning bool) *entityState {
 	k := ev.Org + "\x00" + gv
 	if el, ok := rs.entities[k]; ok {
 		rs.lru.MoveToFront(el)
@@ -471,7 +472,12 @@ func (e *Engine) entity(rs *ruleState, ev monitor.Event, gv string) *entityState
 		rs.lru.Remove(back)
 		if live {
 			e.stats.Evicted++
-			e.saturation(ev)
+			// While learning (Learn: the stored history after a restart)
+			// nothing is raised: the loss is counted, not alerted on again
+			// at every restart.
+			if !learning {
+				e.saturation(ev)
+			}
 		}
 	}
 	st := &entityState{key: k}

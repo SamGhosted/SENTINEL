@@ -128,7 +128,7 @@ func (b *Book) Report(in ReportInput, now time.Time) Report {
 			r.TacticsCovered++
 		}
 	}
-	r.TuningSuggestions = len(b.Tuning(in.Rules).Suggestions)
+	r.TuningSuggestions = len(b.TuningFor(in.Rules, func(org string) bool { return org == in.Org }).Suggestions)
 	r.Compliance = r.compliance()
 	return r
 }

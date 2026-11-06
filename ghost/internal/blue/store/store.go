@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -276,8 +278,13 @@ func (s *Store) readManifest(first uint64) (*segment, error) {
 		return nil, err
 	}
 	var m manifest
-	if err := json.Unmarshal(b, &m); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil || dec.More() {
 		return nil, fmt.Errorf("%w: manifest %s unreadable", ErrIntegrity, name)
+	}
+	if !validOrgs(m.Orgs) {
+		return nil, fmt.Errorf("%w: manifest %s inconsistent", ErrIntegrity, name)
 	}
 	fi, err := os.Lstat(filepath.Join(s.cfg.Dir, name+".jsonl"))
 	if err != nil {
@@ -296,6 +303,19 @@ func (s *Store) readManifest(first uint64) (*segment, error) {
 		seg.orgs[o] = true
 	}
 	return seg, nil
+}
+
+// validOrgs: a manifest's organizations are sorted, distinct and valid.
+func validOrgs(orgs []string) bool {
+	if len(orgs) == 0 {
+		return false
+	}
+	for i, o := range orgs {
+		if !orgRE.MatchString(o) || (i > 0 && orgs[i-1] >= o) {
+			return false
+		}
+	}
+	return true
 }
 
 // rebuild verifies a segment file fully and computes its manifest.
@@ -436,6 +456,8 @@ func (s *Store) seal(ctx context.Context, seg *segment, j *persist.Journal) erro
 	if err := s.cfg.Journal(ctx, JournalSealed, "", actor, map[string]string{
 		"segment": seg.Segment, "first_seq": strconv.FormatUint(seg.First, 10), "last_seq": strconv.FormatUint(seg.Last, 10),
 		"count": strconv.Itoa(seg.Count), "head": seg.Head, "bytes": strconv.FormatInt(seg.Bytes, 10),
+		"orgs": strings.Join(seg.Orgs, ","), "min_received": seg.MinReceived.UTC().Format(time.RFC3339Nano),
+		"max_received": seg.MaxReceived.UTC().Format(time.RFC3339Nano),
 	}); err != nil {
 		return fmt.Errorf("store: seal of %s not journaled: %w", seg.Segment, err)
 	}
@@ -487,6 +509,36 @@ func syncDir(dir string) error {
 		return err
 	}
 	return nil
+}
+
+// Maintain is the periodic upkeep of the store, independent of the flow
+// of events: it seals the active segment once its span is over, then
+// applies the retention. Without it, a source falling silent would keep
+// its events beyond the retention (sealing and expiry otherwise run only
+// when a batch arrives). Its errors are also kept in Stats.
+func (s *Store) Maintain(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.closed:
+		return errors.New("store: closed")
+	case s.broken != nil:
+		return fmt.Errorf("%w: %w", ErrBroken, s.broken)
+	}
+	now := s.cfg.Clock.Now().UTC()
+	var err error
+	if s.active != nil && s.active.Count > 0 && now.Sub(s.active.MinReceived) >= s.cfg.SegmentSpan {
+		err = s.seal(ctx, s.active, s.aj)
+	}
+	if err == nil {
+		err = s.expireLocked(ctx, now)
+	}
+	if err != nil {
+		s.stats.ExpireError = err.Error()
+	} else {
+		s.stats.ExpireError = ""
+	}
+	return err
 }
 
 // Expire applies the retention now: sealed segments older than MaxAge go,

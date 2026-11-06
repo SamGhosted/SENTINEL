@@ -46,10 +46,16 @@ type BlueStatus struct {
 	CorrelationWindowSeconds int64                   `json:"correlation_window_seconds"`
 	Detection                detect.EngineStats      `json:"detection"`
 	Response                 BlueResponseStatus      `json:"response"`
-	Store                    *store.Stats            `json:"store,omitempty"` // nil: disabled
+	Store                    *store.Stats            `json:"store,omitempty"` // nil: disabled, or hidden (Scope "orgs")
 	Connectors               []ConnectorStatus       `json:"connectors"`
 	Intel                    []intel.Stats           `json:"intel"`
 	Notify                   []notify.Stats          `json:"notify"`
+	// Scope is "instance" (every client: an instance administrator, or a
+	// single-client instance) or "orgs": an analyst sees the sources and
+	// connectors of the organizations it may read, and not the counters
+	// computed over every client (store, correlation, detection, response,
+	// notifications), which stay at zero (review D16 of palier D).
+	Scope string `json:"scope"`
 }
 
 // BlueAlertsRequest selects alerts for "blue.alerts" (newest first).
@@ -335,7 +341,7 @@ func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return BlueStatus{
+	st := BlueStatus{
 		Sources:                  mon.Collector.Stats(),
 		Correlation:              mon.Correlator.Stats(),
 		CorrelationWindowSeconds: int64(mon.Correlator.Window() / time.Second),
@@ -345,7 +351,35 @@ func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
 		Connectors:               s.connectorStatus(),
 		Intel:                    s.intelStats(),
 		Notify:                   s.notifyStats(),
-	}, nil
+		Scope:                    "instance",
+	}
+	orgs := s.readableOrgs(who)
+	if orgs == nil {
+		return st, nil
+	}
+	// Multi-client: only the readable organizations' sources and their
+	// connectors; no counter computed over every client.
+	st.Scope = "orgs"
+	sourceOrg := map[string]string{}
+	kept := []monitor.SourceStats{}
+	for _, x := range st.Sources {
+		sourceOrg[x.Source] = x.Org
+		if orgs[x.Org] {
+			kept = append(kept, x)
+		}
+	}
+	st.Sources = kept
+	conns := []ConnectorStatus{}
+	for _, c := range st.Connectors {
+		if o, ok := sourceOrg[c.Source]; ok && orgs[o] {
+			conns = append(conns, c)
+		}
+	}
+	st.Connectors = conns
+	st.Store, st.Correlation, st.Notify = nil, monitor.CorrelatorStats{}, []notify.Stats{}
+	st.Detection = detect.EngineStats{RulesetDigest: st.Detection.RulesetDigest, Rules: []detect.RuleStats{}}
+	st.Response.Stats = respond.Stats{}
+	return st, nil
 }
 
 func (s *Server) storeStats() *store.Stats {

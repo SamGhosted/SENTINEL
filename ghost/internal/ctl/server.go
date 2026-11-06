@@ -513,6 +513,11 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 		_ = ln.Close()
 		return err
 	}
+	if s.store != nil {
+		// Retention and sealing also run when no event arrives (D1).
+		s.connWG.Add(1)
+		go s.runStoreMaintenance(ctx)
+	}
 	go func() { <-ctx.Done(); _ = ln.Close() }()
 	var wg sync.WaitGroup
 	defer wg.Wait()

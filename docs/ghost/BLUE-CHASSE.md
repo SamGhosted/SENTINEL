@@ -90,6 +90,7 @@ Une chasse ne fait que lire l'historique. Elle ne modifie aucun système surveil
 - La dernière exécution est gardée en mémoire. L'historique complet des exécutions est au registre.
 - Une exécution est lancée à la main. La planification périodique d'une hypothèse, et sa transformation en règle de détection quand elle s'avère utile, relèvent de l'amélioration continue (D7).
 - Rattacher un résultat de chasse à un dossier d'investigation, avec sa chaîne de conservation, relève de D6.
+- La requête d'une hypothèse est **validée à l'enregistrement** (mêmes règles qu'une requête de l'entrepôt), et le livre est **revalidé à l'ouverture** : une entrée invalide, ou qui ferait passer une hypothèse à une autre organisation, refuse le démarrage (le livre est chaîné, pas signé ; revue D16 passe 2).
 - L'identité de l'analyste est déclarée (`-as`), comme pour toutes les opérations de `ghostd` (voir GHOSTD.md, « Limites »).
 
 ## 8. Tests

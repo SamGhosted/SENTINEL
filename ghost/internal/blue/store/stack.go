@@ -40,7 +40,7 @@ type Stack struct {
 	Field    string       `json:"field"`
 	Distinct int          `json:"distinct"` // values counted
 	Missing  int          `json:"missing"`  // matched events without the field
-	Overflow bool         `json:"overflow"` // more distinct values than counted: "rarest" may miss some
+	Overflow bool         `json:"overflow"` // more distinct values than counted (count or memory bound): "rarest" may miss some
 	Rarest   []ValueCount `json:"rarest"`   // least frequent first
 	Common   []ValueCount `json:"common"`   // most frequent first
 }
@@ -61,6 +61,14 @@ const (
 )
 
 var attrNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+// maxStackBytes bounds the memory of one stacking, every field together
+// (values are hostile input: up to 8 fields of 100 000 values of up to
+// 4 KiB). A value costs its length plus stackValueOverhead. A variable for
+// the tests.
+var maxStackBytes = 256 << 20
+
+const stackValueOverhead = 96
 
 // StackField reads a stackable field of an event ("" and false when the
 // event does not carry it). It is exported for the hunts.
@@ -137,6 +145,7 @@ func (s *Store) Stack(ctx context.Context, sq StackQuery) (StackResult, error) {
 		counts[i] = map[string]*tally{}
 	}
 	var res StackResult
+	budget := maxStackBytes
 	_, err := s.walk(ctx, q, &res.walkStats, func(e monitor.Event) bool {
 		res.Matched++
 		for i, f := range sq.Fields {
@@ -147,10 +156,11 @@ func (s *Store) Stack(ctx context.Context, sq StackQuery) (StackResult, error) {
 			}
 			t, ok := counts[i][v]
 			if !ok {
-				if len(counts[i]) >= MaxDistinctValues {
+				if len(counts[i]) >= MaxDistinctValues || budget < len(v)+stackValueOverhead {
 					overflow[i] = true
 					continue
 				}
+				budget -= len(v) + stackValueOverhead
 				t = &tally{first: e.Received}
 				counts[i][v] = t
 			}

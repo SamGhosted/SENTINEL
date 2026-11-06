@@ -85,8 +85,12 @@ func (b *Book) SaveExercise(ctx context.Context, x Exercise, who string) (Exerci
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, ok := b.exercises[x.ID]; !ok && len(b.exercises) >= MaxExercises {
+	prev, exists := b.exercises[x.ID]
+	if !exists && len(b.exercises) >= MaxExercises {
 		return bad("too many exercises")
+	}
+	if exists && prev.Org != x.Org {
+		return bad("this identifier belongs to an exercise of another organization")
 	}
 	x.By, x.Saved = who, b.cfg.Clock.Now().UTC()
 	x.Start, x.End = x.Start.UTC(), x.End.UTC()

@@ -91,6 +91,8 @@ Le rapport est **journalisé** (qui, organisation, période, empreinte SHA-256 d
 
 Le rapport et l'évaluation d'un exercice lisent tout le registre : ils prennent le **verrou exclusif**, comme `verify`. Pendant ce temps, aucune écriture n'a lieu : les ingestions et les connecteurs attendent.
 
+Plusieurs clients (D8, revue D16 passe 2) : un analyste rattaché à des organisations ne voit la mesure des règles et les propositions de réglage que **sur les verdicts de ses organisations**, ne liste que leurs exercices et scénarios et ne voit que leurs résultats de non-régression. Un scénario porte l'organisation de ses évènements (une pièce d'un seul dossier) ; il ne peut être tiré que d'un dossier que l'analyste peut lire. Un exercice ou un scénario ne change jamais d'organisation : un autre client ne peut pas le remplacer. Le nombre de propositions du rapport ne compte que celles de l'organisation du rapport.
+
 ## 5. Limites et pistes
 
 - Un verdict ne peut être donné que sur une alerte encore en mémoire (les 1 000 dernières). Les alertes plus anciennes sont au registre.
