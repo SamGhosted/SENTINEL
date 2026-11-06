@@ -21,6 +21,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/cases"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/hunt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/improve"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
@@ -113,11 +114,12 @@ type Server struct {
 	blueAdmins map[string]bool
 	// assessments records the red module's executions, for the blue
 	// module's deconfliction (C4); investigator reads the blue state.
-	store        *store.Store // durable event store (D1); nil when disabled
-	connectors   []*connector // blue source connectors (D2), started by Serve
-	intel        intelState   // indicator lists in use (D3)
-	hunts        *hunt.Book   // hypotheses (D4); nil when blue is off
-	cases        *cases.Book  // investigation cases (D6); nil when blue is off
+	store        *store.Store  // durable event store (D1); nil when disabled
+	connectors   []*connector  // blue source connectors (D2), started by Serve
+	intel        intelState    // indicator lists in use (D3)
+	hunts        *hunt.Book    // hypotheses (D4); nil when blue is off
+	cases        *cases.Book   // investigation cases (D6); nil when blue is off
+	improve      *improve.Book // verdicts, exercises, scenarios (D7); nil when blue is off
 	connWG       sync.WaitGroup
 	assessments  *investigate.Assessments
 	investigator *investigate.Investigator
@@ -440,11 +442,14 @@ func (s *Server) Close(ctx context.Context) error {
 	if s.hunts != nil {
 		herr = s.hunts.Close()
 	}
-	var cerr error
+	var cerr, ierr error
 	if s.cases != nil {
 		cerr = s.cases.Close()
 	}
-	return errors.Join(s.app.Close(ctx), serr, herr, cerr)
+	if s.improve != nil {
+		ierr = s.improve.Close()
+	}
+	return errors.Join(s.app.Close(ctx), serr, herr, cerr, ierr)
 }
 
 func (s *Server) journal(ctx context.Context, kind, mandateID, requestID, who string, data map[string]string) error {
@@ -570,7 +575,8 @@ func (s *Server) dispatch(ctx context.Context, env Envelope) Response {
 	case OpKill, OpPing, OpBlueHalt:
 		// A stop never waits, not even behind a pending verify (itself
 		// waiting for an engine run): it is what cuts that run.
-	case OpVerify:
+	case OpVerify, OpBlueReport, OpBlueExerciseEvaluate:
+		// These read the whole ledger: nothing is appended meanwhile.
 		s.op.Lock()
 		defer s.op.Unlock()
 	default:
@@ -701,6 +707,15 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 			}
 		}
 		return s.blueCase(ctx, env.Op, env.As, r)
+	case OpBlueFeedback, OpBlueTuning, OpBlueExerciseSave, OpBlueExerciseList, OpBlueExerciseEvaluate,
+		OpBlueScenarioSave, OpBlueScenarioList, OpBlueRegress, OpBlueReport:
+		var r BlueImproveRequest
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.blueImprove(ctx, env.Op, env.As, r)
 	case OpBlueCoverage:
 		return s.blueCoverage(ctx, env.As)
 	case OpBlueIntelReload:

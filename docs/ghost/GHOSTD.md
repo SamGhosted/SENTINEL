@@ -208,6 +208,8 @@ Investigation et vue d'ensemble (C4) : `blue investigate -alert ID -as NOM` (dos
 
 Entrepôt d'évènements (D1) : actif par défaut sous `DATA/blue-events/` (sous-section `"store"` : rétention, budget disque, ou `"disabled": true`) ; `blue query -org ORG -as NOM [...]` interroge l'historique (requête journalisée) ; voir [BLUE-ENTREPOT.md](BLUE-ENTREPOT.md).
 
+Amélioration continue (D7) : verdicts d'analystes et propositions de réglage (`blue feedback`, `blue tuning`), vérification de la détection par exercices (§15.2, `blue exercise`), scénarios de non-régression rejoués à chaque démarrage (`blue scenario`, `blue regress`), rapport périodique lu dans le registre avec correspondance ISO 27001 / NIS 2 (`blue report`) ; voir [BLUE-AMELIORATION.md](BLUE-AMELIORATION.md).
+
 Dossiers d'investigation (D6) : dossiers par organisation, pièces figées sous empreinte SHA-256 avec chaîne de conservation journalisée, chronologie, export vérifiable hors ligne (`blue case open|list|show|link|note|status|collect|verify|timeline|export|verify-bundle`) ; voir [BLUE-DOSSIERS.md](BLUE-DOSSIERS.md).
 
 Réponse avancée (D5) : playbooks enchaînés (`after`, `min_severity`), exécuteur réel `api` (API d'application du client, à travers le contrôleur de sortie, jetons dans l'environnement), levée avant terme `blue release -id ID -as NOM` (L5), réponses en vigueur montrées par `blue halt` et `blue status` ; voir [BLUE-REPONSE-AVANCEE.md](BLUE-REPONSE-AVANCEE.md).

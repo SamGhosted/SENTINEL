@@ -138,6 +138,17 @@ func TestBlueEndToEnd(t *testing.T) {
 		t.Fatal("tampered bundle verified")
 	}
 
+	// Continuous improvement (D7): a verdict, then the periodic report.
+	if out := e.must("", 2, "blue", "feedback", "-alert", res.Alerts[0].ID, "-verdict", "true_positive", "-as", "analyst"); !strings.Contains(out, "true_positive") {
+		t.Fatalf("feedback: %s", out)
+	}
+	if out := e.must("", 2, "blue", "report", "-org", "acme", "-as", "lead"); !strings.Contains(out, "Rapport de sécurité") || !strings.Contains(out, "A.8.16") {
+		t.Fatalf("report: %s", out)
+	}
+	if out := e.must("", 2, "blue", "tuning", "-as", "lead"); !strings.Contains(out, `"suggestions"`) {
+		t.Fatalf("tuning: %s", out)
+	}
+
 	// Investigation and overview.
 	inv := e.must("", 2, "blue", "investigate", "-alert", res.Alerts[0].ID, "-as", "analyst")
 	if !strings.Contains(inv, `"evidence"`) || !strings.Contains(inv, res.Alerts[0].ID) {
@@ -179,7 +190,9 @@ func TestBlueUsage(t *testing.T) {
 		{"blue", "hunt"}, {"blue", "hunt", "what"}, {"blue", "hunt", "save", "-in", "x"}, {"blue", "hunt", "run", "-id", "x"},
 		{"blue", "hunt", "run", "-id", "x", "-as", "a", "-from", "yesterday"}, {"blue", "intel"}, {"blue", "intel", "reload"},
 		{"blue", "coverage", "extra"}, {"blue", "case"}, {"blue", "case", "what"}, {"blue", "case", "show", "-as", "a"},
-		{"blue", "case", "note", "-id", "x", "-as", "a"}, {"blue", "case", "verify-bundle"}, {"blue", "release", "-as", "x"}, {"blue", "release", "-id", "r"},
+		{"blue", "case", "note", "-id", "x", "-as", "a"}, {"blue", "case", "verify-bundle"},
+		{"blue", "feedback", "-alert", "x"}, {"blue", "report", "-as", "a"}, {"blue", "exercise", "what"}, {"blue", "scenario", "save", "-id", "x"},
+		{"blue", "regress"}, {"blue", "release", "-as", "x"}, {"blue", "release", "-id", "r"},
 	} {
 		if code, _, _ := e.cli("", 2, args...); code != exitUsage {
 			t.Fatalf("%v: exit %d", args, code)

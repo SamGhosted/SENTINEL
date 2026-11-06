@@ -31,6 +31,17 @@ type intelState struct {
 	mu    sync.Mutex
 	specs []detect.IntelSpec
 	stats []intel.Stats
+	set   intel.Set // the lists in use (nil: none)
+}
+
+// intelSet returns the indicator lists in use, for a replay (D7).
+func (s *Server) intelSet() detect.Indicators {
+	s.intel.mu.Lock()
+	defer s.intel.mu.Unlock()
+	if s.intel.set == nil {
+		return nil
+	}
+	return s.intel.set
 }
 
 func (s *Server) intelPath(p string) string {
@@ -107,7 +118,7 @@ func (s *Server) startIntel(ctx context.Context, det *detect.Engine, specs []det
 	}
 	det.SetIntel(set)
 	s.intel.mu.Lock()
-	s.intel.specs, s.intel.stats = specs, stats
+	s.intel.specs, s.intel.stats, s.intel.set = specs, stats, set
 	s.intel.mu.Unlock()
 	return nil
 }
@@ -137,7 +148,7 @@ func (s *Server) blueIntelReload(ctx context.Context, who string) (any, error) {
 		return nil, errors.Join(errors.New("blue.intel.reload: not journaled, the lists in use are kept"), err)
 	}
 	mon.Detector.SetIntel(set)
-	s.intel.stats = stats
+	s.intel.stats, s.intel.set = stats, set
 	return stats, nil
 }
 

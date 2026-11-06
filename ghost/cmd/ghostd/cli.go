@@ -53,6 +53,12 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd blue case list|show|timeline|verify|export [-id ID] -as NAME   read (journaled), verify, export a case
   ghostd blue case link|note|status|collect -id ID -as NAME [...]      alerts, notes, status, artifacts (custody journaled)
   ghostd blue case verify-bundle -in BUNDLE.json        check an exported case offline
+  ghostd blue feedback -alert ID -verdict true_positive|false_positive|benign [-comment T] -as NAME
+  ghostd blue tuning -as NAME                           rule quality and tuning suggestions (applied by the administrator)
+  ghostd blue exercise save -in EXERCISE.json|list|evaluate -id ID -as NAME   detection verification (§15.2)
+  ghostd blue scenario save -id ID -case C -artifact A -expect RULES -as NAME | scenario list
+  ghostd blue regress -as NAME                          replay the regression scenarios on the rules in use
+  ghostd blue report -org ORG [-from T] [-to T] [-json] -as NAME   periodic report (reads the ledger, journaled)
   ghostd blue coverage [-json]                         MITRE ATT&CK coverage of the rules in use
   ghostd blue intel reload -as ADMIN                    read the indicator lists again (journaled first)
   ghostd blue investigate -alert ID -as NAME            case of an alert: evidence, related events, responses

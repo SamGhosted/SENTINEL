@@ -159,6 +159,13 @@ func NewEngine(cfg Config) (*Engine, error) {
 	return e, nil
 }
 
+// Ruleset returns the ruleset in use (rules and allow entries): what a
+// detection regression replays (palier D7).
+func (e *Engine) Ruleset() Ruleset {
+	rs := e.cfg.Ruleset
+	return Ruleset{Rules: append([]Rule(nil), rs.Rules...), Allow: append([]Allow(nil), rs.Allow...)}
+}
+
 // Digest identifies the ruleset in use.
 func (e *Engine) Digest() string { return e.digest }
 

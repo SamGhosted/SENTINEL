@@ -14,6 +14,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/cases"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/hunt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/improve"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
@@ -32,7 +33,7 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|case|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
@@ -44,6 +45,8 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return cmdBlueHunt(ctx, args[1:], stdin, stdout, stderr)
 	case "case":
 		return cmdBlueCase(ctx, args[1:], stdin, stdout, stderr)
+	case "feedback", "tuning", "exercise", "scenario", "regress", "report":
+		return cmdBlueImprove(ctx, args, stdin, stdout, stderr)
 	case "intel":
 		fs := newFlags("blue intel reload", stderr)
 		c := addCommon(fs)
@@ -125,7 +128,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|case|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 }
@@ -623,4 +626,131 @@ func readBundle(path string, stdin io.Reader) ([]byte, error) {
 		return nil, fmt.Errorf("bundle larger than %d bytes", max)
 	}
 	return b, nil
+}
+
+// cmdBlueImprove runs the continuous improvement commands (palier D7).
+func cmdBlueImprove(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	name := args[0]
+	rest := args[1:]
+	sub := ""
+	if (name == "exercise" || name == "scenario") && len(rest) > 0 {
+		sub, rest = rest[0], rest[1:]
+	}
+	fs := newFlags("blue "+strings.TrimSpace(name+" "+sub), stderr)
+	c := addCommon(fs)
+	as := fs.String("as", "", "who acts (journaled)")
+	var r ctl.BlueImproveRequest
+	var op string
+	text := false
+	parseTimes := func(from, to string) bool {
+		for _, t := range []struct {
+			raw string
+			dst *time.Time
+		}{{from, &r.From}, {to, &r.To}} {
+			if t.raw == "" {
+				continue
+			}
+			v, err := time.Parse(time.RFC3339, t.raw)
+			if err != nil {
+				fmt.Fprintln(stderr, "error: -from and -to are RFC 3339 times")
+				return false
+			}
+			*t.dst = v
+		}
+		return true
+	}
+	switch name + " " + sub {
+	case "feedback ":
+		alert := fs.String("alert", "", "alert `id`")
+		verdict := fs.String("verdict", "", "true_positive, false_positive or benign")
+		comment := fs.String("comment", "", "why (kept in the book, not in the ledger)")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 || *alert == "" || *verdict == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op, r.Alert, r.Verdict, r.Comment = ctl.OpBlueFeedback, *alert, improve.Verdict(*verdict), *comment
+	case "tuning ":
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op = ctl.OpBlueTuning
+	case "regress ":
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op = ctl.OpBlueRegress
+	case "report ":
+		org := fs.String("org", "", "organization")
+		from := fs.String("from", "", "period start, RFC 3339 (default: 30 days before -to)")
+		to := fs.String("to", "", "period end, RFC 3339 (default: now)")
+		asJSON := fs.Bool("json", false, "print JSON instead of text")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 || *org == "" || !parseTimes(*from, *to) {
+			fs.Usage()
+			return exitUsage
+		}
+		op, r.Org, r.Text, text = ctl.OpBlueReport, *org, !*asJSON, !*asJSON
+	case "exercise save":
+		in := fs.String("in", "", "exercise JSON `file`, or - for standard input")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 || *in == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		raw, err := readInput(*in, stdin)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		var x improve.Exercise
+		if err := json.Unmarshal(raw, &x); err != nil {
+			fmt.Fprintln(stderr, "error: the exercise is not valid JSON")
+			return exitUsage
+		}
+		op, r.Exercise = ctl.OpBlueExerciseSave, &x
+	case "exercise list", "scenario list":
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op = map[string]string{"exercise": ctl.OpBlueExerciseList, "scenario": ctl.OpBlueScenarioList}[name]
+	case "exercise evaluate":
+		id := fs.String("id", "", "exercise `id`")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 || *id == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op, r.ID = ctl.OpBlueExerciseEvaluate, *id
+	case "scenario save":
+		id := fs.String("id", "", "scenario `id`")
+		title := fs.String("title", "", "title")
+		caseID := fs.String("case", "", "case holding the events")
+		artifact := fs.String("artifact", "", "artifact of the case")
+		expect := fs.String("expect", "", "rules that must fire, comma-separated")
+		forbid := fs.String("forbid", "", "rules that must not fire, comma-separated")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 || *id == "" || *caseID == "" || *artifact == "" || *expect == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		op = ctl.OpBlueScenarioSave
+		r.ID, r.Title, r.Case, r.Artifact, r.Expect, r.Forbid = *id, *title, *caseID, *artifact, splitList(*expect), splitList(*forbid)
+	default:
+		fmt.Fprintln(stderr, "usage: ghostd blue feedback|tuning|regress|report|exercise save|list|evaluate|scenario save|list ...")
+		return exitUsage
+	}
+	if *as == "" {
+		fs.Usage()
+		return exitUsage
+	}
+	data, code := call(ctx, c, op, *as, r, stdout, stderr)
+	if code != exitOK {
+		return code
+	}
+	if text {
+		var res ctl.BlueReportResult
+		if err := json.Unmarshal(data, &res); err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprint(stdout, res.Text)
+		fmt.Fprintf(stdout, "Empreinte du rapport (journalisée) : %s\n", res.Digest)
+		return exitOK
+	}
+	printJSON(stdout, data)
+	return exitOK
 }
