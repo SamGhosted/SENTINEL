@@ -33,7 +33,7 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|health|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
@@ -41,6 +41,22 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return cmdBlueQuery(ctx, args[1:], stdout, stderr)
 	case "coverage":
 		return cmdBlueCoverage(ctx, args[1:], stdout, stderr)
+	case "health":
+		fs := newFlags("blue health", stderr)
+		c := addCommon(fs)
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueHealth, "", nil, stdout, stderr)
+		if code != exitOK {
+			return code
+		}
+		printJSON(stdout, data)
+		var h ctl.BlueHealth
+		if err := json.Unmarshal(data, &h); err != nil || h.Status != "ok" {
+			return exitError // degraded: a supervisor alerts or fails over
+		}
+		return exitOK
 	case "hunt":
 		return cmdBlueHunt(ctx, args[1:], stdin, stdout, stderr)
 	case "case":
@@ -128,7 +144,7 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|health|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/intel"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
@@ -48,6 +49,7 @@ type BlueStatus struct {
 	Store                    *store.Stats            `json:"store,omitempty"` // nil: disabled
 	Connectors               []ConnectorStatus       `json:"connectors"`
 	Intel                    []intel.Stats           `json:"intel"`
+	Notify                   []notify.Stats          `json:"notify"`
 }
 
 // BlueAlertsRequest selects alerts for "blue.alerts" (newest first).
@@ -125,7 +127,23 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 			_ = st.Close()
 		}
 	}
+	if err := s.loadAnalysts(cfg); err != nil {
+		closeStore()
+		return err
+	}
+	notifier, err := s.buildNotifier(cfg, warn)
+	if err != nil {
+		closeStore()
+		return err
+	}
+	var emitters []detect.Emitter
+	if notifier != nil {
+		emitters = append(emitters, notifier)
+		prev := closeStore
+		closeStore = func() { notifier.Close(); prev() }
+	}
 	mon, err := blue.Module{}.NewMonitor(blue.MonitorConfig{
+		Emitters:  emitters,
 		Detection: rules,
 		Responder: responder,
 		Collector: monitor.Config{
@@ -224,7 +242,7 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		closeAll()
 		return fmt.Errorf("ctl: blue module: %w", err)
 	}
-	s.blue, s.store, s.hunts, s.cases, s.improve = mon, st, hunts, caseBook, imp
+	s.blue, s.store, s.hunts, s.cases, s.improve, s.notifier = mon, st, hunts, caseBook, imp, notifier
 	s.investigator = &investigate.Investigator{
 		Correlator: mon.Correlator, Alerts: mon.Alerts, Responder: mon.Responder, Assessments: s.assessments,
 		Collector: mon.Collector, Detector: mon.Detector, Guard: s.guard,
@@ -289,7 +307,27 @@ func (s *Server) blueAlerts(ctx context.Context, who string, r BlueAlertsRequest
 	// Alerts still waiting for the ledger are delivered first; if they
 	// cannot be, the listing says so rather than hiding them.
 	_, _, ferr := mon.FlushAlerts(ctx)
-	return mon.Alerts.List(min, r.Limit), ferr
+	list := mon.Alerts.List(min, 0)
+	if orgs := s.readableOrgs(who); orgs != nil {
+		kept := list[:0]
+		for _, a := range list {
+			if orgs[a.Org] {
+				kept = append(kept, a)
+			}
+		}
+		list = kept
+	}
+	if len(list) > r.Limit {
+		list = list[:r.Limit]
+	}
+	return list, ferr
+}
+
+func (s *Server) notifyStats() []notify.Stats {
+	if s.notifier == nil {
+		return []notify.Stats{}
+	}
+	return s.notifier.Stats()
 }
 
 func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
@@ -306,6 +344,7 @@ func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
 		Store:                    s.storeStats(),
 		Connectors:               s.connectorStatus(),
 		Intel:                    s.intelStats(),
+		Notify:                   s.notifyStats(),
 	}, nil
 }
 

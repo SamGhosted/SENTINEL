@@ -76,9 +76,34 @@ func (s *Server) blueCase(ctx context.Context, op, who string, r BlueCaseRequest
 		}
 		return nil
 	}
+	// Multi-client isolation: a case is read and changed only by who may
+	// read its organization.
 	switch op {
 	case OpBlueCaseList:
-		return b.List(r.Org, r.Status), nil
+	case OpBlueCaseOpen:
+		if err := s.mayRead(ctx, who, r.Org); err != nil {
+			return nil, err
+		}
+	default:
+		if c, ok := b.Get(r.ID); ok {
+			if err := s.mayRead(ctx, who, c.Org); err != nil {
+				return nil, err
+			}
+		}
+	}
+	switch op {
+	case OpBlueCaseList:
+		list := b.List(r.Org, r.Status)
+		if orgs := s.readableOrgs(who); orgs != nil {
+			kept := list[:0]
+			for _, c := range list {
+				if orgs[c.Org] {
+					kept = append(kept, c)
+				}
+			}
+			list = kept
+		}
+		return list, nil
 	case OpBlueCaseOpen:
 		c, err := b.OpenCase(ctx, r.Org, r.Title, r.Severity, who)
 		if err != nil {

@@ -23,6 +23,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/hunt"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/improve"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
@@ -114,12 +115,14 @@ type Server struct {
 	blueAdmins map[string]bool
 	// assessments records the red module's executions, for the blue
 	// module's deconfliction (C4); investigator reads the blue state.
-	store        *store.Store  // durable event store (D1); nil when disabled
-	connectors   []*connector  // blue source connectors (D2), started by Serve
-	intel        intelState    // indicator lists in use (D3)
-	hunts        *hunt.Book    // hypotheses (D4); nil when blue is off
-	cases        *cases.Book   // investigation cases (D6); nil when blue is off
-	improve      *improve.Book // verdicts, exercises, scenarios (D7); nil when blue is off
+	store        *store.Store               // durable event store (D1); nil when disabled
+	connectors   []*connector               // blue source connectors (D2), started by Serve
+	intel        intelState                 // indicator lists in use (D3)
+	hunts        *hunt.Book                 // hypotheses (D4); nil when blue is off
+	cases        *cases.Book                // investigation cases (D6); nil when blue is off
+	improve      *improve.Book              // verdicts, exercises, scenarios (D7); nil when blue is off
+	notifier     *notify.Notifier           // alert notifications (D8); nil without routes
+	analysts     map[string]map[string]bool // identity -> readable organizations (D8); nil: no restriction
 	connWG       sync.WaitGroup
 	assessments  *investigate.Assessments
 	investigator *investigate.Investigator
@@ -435,6 +438,9 @@ func (s *Server) SocketPath() string {
 
 // Close signs a final checkpoint and releases the ledger.
 func (s *Server) Close(ctx context.Context) error {
+	if s.notifier != nil {
+		s.notifier.Close()
+	}
 	var serr, herr error
 	if s.store != nil {
 		serr = s.store.Close()
@@ -716,6 +722,8 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 			}
 		}
 		return s.blueImprove(ctx, env.Op, env.As, r)
+	case OpBlueHealth:
+		return s.blueHealth(ctx)
 	case OpBlueCoverage:
 		return s.blueCoverage(ctx, env.As)
 	case OpBlueIntelReload:

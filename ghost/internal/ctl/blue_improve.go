@@ -100,12 +100,18 @@ func (s *Server) blueImprove(ctx context.Context, op, who string, r BlueImproveR
 		if !ok {
 			return nil, errors.New("blue.feedback: unknown alert (only the most recent alerts are kept)")
 		}
+		if err := s.mayRead(ctx, who, a.Org); err != nil {
+			return nil, err
+		}
 		return b.Record(ctx, a, r.Verdict, r.Comment, who)
 	case OpBlueTuning:
 		return b.Tuning(mon.Detector.Rules()), nil
 	case OpBlueExerciseSave:
 		if r.Exercise == nil {
 			return nil, errors.New("blue.exercise.save: an exercise is required")
+		}
+		if err := s.mayRead(ctx, who, r.Exercise.Org); err != nil {
+			return nil, err
 		}
 		return b.SaveExercise(ctx, *r.Exercise, who)
 	case OpBlueExerciseList:
@@ -114,6 +120,9 @@ func (s *Server) blueImprove(ctx context.Context, op, who string, r BlueImproveR
 		x, ok := b.Exercise(r.ID)
 		if !ok {
 			return nil, fmt.Errorf("blue.exercise.evaluate: unknown exercise %q", r.ID)
+		}
+		if err := s.mayRead(ctx, who, x.Org); err != nil {
+			return nil, err
 		}
 		lr, err := s.readLedger(x.Org, x.Start, x.End.Add(improve.DetectionGrace))
 		if err != nil {
@@ -204,6 +213,9 @@ func (s *Server) readLedger(org string, from, to time.Time) (ledgerRead, error) 
 func (s *Server) blueReport(ctx context.Context, b *improve.Book, det *detect.Engine, r BlueImproveRequest, who string) (any, error) {
 	if r.Org == "" {
 		return nil, errors.New("blue.report: an organization is required")
+	}
+	if err := s.mayRead(ctx, who, r.Org); err != nil {
+		return nil, err
 	}
 	now := s.clock.Now().UTC()
 	if r.To.IsZero() {

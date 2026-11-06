@@ -149,6 +149,10 @@ func TestBlueEndToEnd(t *testing.T) {
 		t.Fatalf("tuning: %s", out)
 	}
 
+	if out := e.must("", 2, "blue", "health"); !strings.Contains(out, `"status": "ok"`) {
+		t.Fatalf("health: %s", out)
+	}
+
 	// Investigation and overview.
 	inv := e.must("", 2, "blue", "investigate", "-alert", res.Alerts[0].ID, "-as", "analyst")
 	if !strings.Contains(inv, `"evidence"`) || !strings.Contains(inv, res.Alerts[0].ID) {

@@ -157,6 +157,9 @@ type Stats struct {
 	Expired       uint64    `json:"expired_segments"`
 	ExpiredEvents uint64    `json:"expired_events"`
 	ExpireError   string    `json:"expire_error,omitempty"`
+	// Broken: a write failed; the store refuses every write until the
+	// next start (palier D8: reported by the health check).
+	Broken string `json:"broken,omitempty"`
 }
 
 var segRE = regexp.MustCompile(`^seg-([0-9]{20})\.(jsonl|manifest\.json)$`)
@@ -549,6 +552,9 @@ func (s *Store) Stats() Stats {
 	defer s.mu.Unlock()
 	st := s.stats
 	st.LastSeq = s.lastSeq
+	if s.broken != nil {
+		st.Broken = s.broken.Error()
+	}
 	segs := append([]*segment(nil), s.sealed...)
 	if s.active != nil {
 		segs = append(segs, s.active)

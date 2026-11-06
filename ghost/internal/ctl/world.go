@@ -21,6 +21,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/mandate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
@@ -92,6 +93,23 @@ type WorldBlue struct {
 	Response *respond.Settings `json:"response,omitempty"`
 	// Store configures the durable event store (palier D1); on by default.
 	Store *WorldBlueStore `json:"store,omitempty"`
+	// Notify routes the journaled alerts to the people on duty (palier
+	// D8); the channels and their secrets come from the environment.
+	Notify *WorldBlueNotify `json:"notify,omitempty"`
+	// Analysts restricts what each identity reads to its organizations
+	// (palier D8, multi-client). Absent: no restriction (single client).
+	Analysts []WorldAnalyst `json:"analysts,omitempty"`
+}
+
+// WorldBlueNotify lists the notification routes.
+type WorldBlueNotify struct {
+	Routes []notify.Route `json:"routes"`
+}
+
+// WorldAnalyst binds an identity to the organizations it may read.
+type WorldAnalyst struct {
+	Subject string   `json:"subject"`
+	Orgs    []string `json:"orgs"`
 }
 
 // responseSettings validates the playbook against the detection rules in

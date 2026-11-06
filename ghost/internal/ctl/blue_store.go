@@ -102,6 +102,9 @@ func (s *Server) blueQuery(ctx context.Context, who string, q BlueQueryRequest) 
 	if s.store == nil {
 		return nil, errors.New("blue.query: the event store is disabled (world.json blue.store)")
 	}
+	if err := s.mayRead(ctx, who, q.Org); err != nil {
+		return nil, err
+	}
 	res, err := s.store.Query(ctx, q)
 	if err != nil {
 		return nil, err

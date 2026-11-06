@@ -65,10 +65,23 @@ func (s *Server) blueHunt(ctx context.Context, op, who string, decodeData func(a
 		if err := decodeData(&r); err != nil {
 			return nil, err
 		}
-		return b.List(r.Org, r.Retired), nil
+		list := b.List(r.Org, r.Retired)
+		if orgs := s.readableOrgs(who); orgs != nil {
+			kept := list[:0]
+			for _, e := range list {
+				if orgs[e.Org] {
+					kept = append(kept, e)
+				}
+			}
+			list = kept
+		}
+		return list, nil
 	case OpBlueHuntSave:
 		var h hunt.Hypothesis
 		if err := decodeData(&h); err != nil {
+			return nil, err
+		}
+		if err := s.mayRead(ctx, who, h.Org); err != nil {
 			return nil, err
 		}
 		return b.Save(ctx, h, who)
@@ -77,11 +90,21 @@ func (s *Server) blueHunt(ctx context.Context, op, who string, decodeData func(a
 		if err := decodeData(&r); err != nil {
 			return nil, err
 		}
+		if h, ok := b.Get(r.ID); ok {
+			if err := s.mayRead(ctx, who, h.Org); err != nil {
+				return nil, err
+			}
+		}
 		return b.Retire(ctx, r.ID, who)
 	case OpBlueHuntRun:
 		var r hunt.RunRequest
 		if err := decodeData(&r); err != nil {
 			return nil, err
+		}
+		if h, ok := b.Get(r.ID); ok {
+			if err := s.mayRead(ctx, who, h.Org); err != nil {
+				return nil, err
+			}
 		}
 		return b.Run(ctx, r, who)
 	}
