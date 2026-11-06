@@ -19,7 +19,7 @@ func isolatedMode(m string) bool { return false }
 // isolated mode, and the fail-closed policy refuses to run engines.
 var defaultModes = []string{}
 
-func sysProcAttr(mode string) (*syscall.SysProcAttr, error) {
+func sysProcAttr(mode, _ string) (*syscall.SysProcAttr, error) {
 	if mode == modeNone {
 		return &syscall.SysProcAttr{Setpgid: true}, nil
 	}
@@ -35,4 +35,8 @@ func killGroup(pid int) {
 
 func noNewPrivs() error { return nil }
 
-func harden() error { return errors.New("isolation: hardening is only implemented on Linux") }
+func confined(int, string) error {
+	return errors.New("isolation: confinement is only implemented on Linux")
+}
+
+func probeAttr(mode string) (*syscall.SysProcAttr, error) { return sysProcAttr(mode, "") }

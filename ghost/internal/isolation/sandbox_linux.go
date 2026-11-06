@@ -3,10 +3,12 @@
 package isolation
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
-	"unsafe"
 )
 
 // How a child is cut off from the network.
@@ -22,26 +24,95 @@ func isolatedMode(m string) bool { return m == modeNetNS || m == modeUserNetNS }
 // defaultModes are tried in order; the first one the kernel grants wins.
 var defaultModes = []string{modeNetNS, modeUserNetNS}
 
-// sysProcAttr builds the process attributes of a child for mode. A new
-// network namespace holds no interface but a down loopback: no socket of the
-// child can reach anything, and abstract unix sockets of the host are out of
-// reach too. IPC and UTS are unshared as well (cheap, and they remove two
-// more ways to talk to the host).
-func sysProcAttr(mode string) (*syscall.SysProcAttr, error) {
+// sysProcAttr builds the process attributes of a child for mode.
+//
+// A new network namespace holds no interface but a down loopback: no socket
+// of the child can reach anything, and abstract unix sockets of the host are
+// out of reach too. IPC and UTS are unshared as well (cheap, and they remove
+// two more ways to talk to the host).
+//
+// The child is also confined, by the kernel and before it runs a line of Go:
+// its root is an empty directory (root) holding only a copy of the program,
+// so no file of the host (signing key, ledger, data directory) can be
+// opened, and it runs as an unprivileged user, so that exec leaves it with
+// no capability: it cannot leave the root, join another namespace, or create
+// sockets elsewhere. (Doing this from inside the Go process would not hold:
+// capabilities are per thread.) For modeNone nothing of this applies.
+func sysProcAttr(mode, root string) (*syscall.SysProcAttr, error) {
 	a := &syscall.SysProcAttr{Setpgid: true}
 	switch mode {
 	case modeNetNS:
 		a.Cloneflags = syscall.CLONE_NEWNET | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS
+		a.Chroot = root
+		a.Credential = &syscall.Credential{Uid: unprivUID, Gid: unprivUID}
 	case modeUserNetNS:
 		a.Cloneflags = syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS
-		a.UidMappings = []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}}
-		a.GidMappings = []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}
+		// Uid 0 of the namespace stays unmapped: nobody in it is root.
+		a.UidMappings = []syscall.SysProcIDMap{{ContainerID: 1, HostID: os.Getuid(), Size: 1}}
+		a.GidMappings = []syscall.SysProcIDMap{{ContainerID: 1, HostID: os.Getgid(), Size: 1}}
 		a.GidMappingsEnableSetgroups = false
+		a.Chroot = root
+		a.Credential = &syscall.Credential{Uid: 1, Gid: 1, NoSetGroups: true}
 	case modeNone:
 	default:
 		return nil, fmt.Errorf("isolation: unknown mode %q", mode)
 	}
 	return a, nil
+}
+
+// probeAttr is sysProcAttr without the confinement: it only asks the kernel
+// for the namespaces.
+func probeAttr(mode string) (*syscall.SysProcAttr, error) {
+	a, err := sysProcAttr(mode, "")
+	if err != nil {
+		return nil, err
+	}
+	a.Chroot, a.Credential = "", nil
+	for i := range a.UidMappings {
+		a.UidMappings[i].ContainerID = 0
+	}
+	for i := range a.GidMappings {
+		a.GidMappings[i].ContainerID = 0
+	}
+	return a, nil
+}
+
+const unprivUID = 65534
+
+// confined checks from the outside that the child, started in an isolated
+// mode, really has its own network namespace, the empty root and no
+// capability. Anything unreadable counts as not confined.
+func confined(pid int, root string) error {
+	if sameNetNS(pid) {
+		return errNotIsolatedChild
+	}
+	want, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	got, err := os.Readlink(fmt.Sprintf("/proc/%d/root", pid))
+	if err != nil || got != want {
+		return fmt.Errorf("child root is %q, want %q (%v)", got, want, err)
+	}
+	st, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		return err
+	}
+	seen := 0
+	for _, line := range strings.Split(string(st), "\n") {
+		for _, k := range []string{"CapInh:", "CapPrm:", "CapEff:", "CapAmb:"} {
+			if strings.HasPrefix(line, k) {
+				seen++
+				if strings.Trim(strings.TrimPrefix(line, k), " \t0") != "" {
+					return fmt.Errorf("child holds capabilities: %s", strings.TrimSpace(line))
+				}
+			}
+		}
+	}
+	if seen != 4 {
+		return errors.New("child capabilities unreadable")
+	}
+	return nil
 }
 
 // sameNetNS reports whether the process pid shares this process's network
@@ -64,49 +135,10 @@ func killGroup(pid int) {
 	_ = syscall.Kill(pid, syscall.SIGKILL)
 }
 
-// harden confines the child once it runs: the working directory (an empty
-// directory the parent made) becomes the root, so no file of the host — the
-// signing key, the ledger, the data directory — can be opened; every
-// capability is dropped, so the child can neither leave the root nor
-// join another namespace; and it can never gain privileges again. The order
-// matters: chroot needs a capability. Anything that fails is reported, and
-// the parent refuses an isolated child that is not hardened.
-func harden() error {
-	if err := syscall.Chroot("."); err != nil {
-		return fmt.Errorf("chroot: %w", err)
-	}
-	if err := syscall.Chdir("/"); err != nil {
-		return fmt.Errorf("chdir: %w", err)
-	}
-	if err := dropCapabilities(); err != nil {
-		return fmt.Errorf("capabilities: %w", err)
-	}
-	return noNewPrivs()
-}
-
-// dropCapabilities empties the effective, permitted and inheritable sets and
-// the bounding set, on every thread of the process (capabilities are per
-// thread: a single-thread capset would leave the others privileged).
-func dropCapabilities() error {
-	for c := 0; c < 64; c++ { // PR_CAPBSET_DROP; EINVAL past the last capability
-		if _, _, e := syscall.AllThreadsSyscall(syscall.SYS_PRCTL, 24, uintptr(c), 0); e != 0 && e != syscall.EINVAL {
-			return e
-		}
-	}
-	hdr := struct {
-		version uint32
-		pid     int32
-	}{version: 0x20080522} // _LINUX_CAPABILITY_VERSION_3
-	var data [2]struct{ effective, permitted, inheritable uint32 }
-	if _, _, e := syscall.AllThreadsSyscall(syscall.SYS_CAPSET, uintptr(unsafe.Pointer(&hdr)), uintptr(unsafe.Pointer(&data[0])), 0); e != 0 {
-		return e
-	}
-	return nil
-}
-
 // noNewPrivs stops the child from ever gaining privileges (PR_SET_NO_NEW_PRIVS).
+// Belt and braces: the kernel already left it without any.
 func noNewPrivs() error {
-	if _, _, e := syscall.AllThreadsSyscall6(syscall.SYS_PRCTL, 38, 1, 0, 0, 0, 0); e != 0 {
+	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, 38, 1, 0, 0, 0, 0); e != 0 {
 		return e
 	}
 	return nil

@@ -5,11 +5,14 @@ package isolation
 import (
 	"bytes"
 	"context"
+	"debug/elf"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -251,19 +254,38 @@ func (x *execution) launch(ctx context.Context) error {
 			return nil
 		}
 		tried = append(tried, fmt.Sprintf("%s: %v", mode, err))
-		if errors.Is(err, errNotIsolatedChild) {
-			// The kernel started it but it shares our network: never retry
-			// this as if it were a transient failure, never run it.
-			return fmt.Errorf("%w: %s", ErrNotIsolated, strings.Join(tried, "; "))
-		}
 	}
 	return fmt.Errorf("%w: %s", ErrNotIsolated, strings.Join(tried, "; "))
 }
 
 var errNotIsolatedChild = errors.New("child shares the host network namespace")
 
-func (x *execution) start(exe, mode string) error {
-	attr, err := sysProcAttr(mode)
+func (x *execution) start(exe, mode string) (err error) {
+	// The child's root: an empty directory (plus a copy of the program for
+	// the isolated modes, which cannot reach the host's file system).
+	root, err := os.MkdirTemp("", "ghost-engine-")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(root)
+		}
+	}()
+	path := exe
+	if isolatedMode(mode) {
+		if !isStatic(exe) {
+			return errors.New("the engine program is dynamically linked and cannot run in an empty root (build it with CGO_ENABLED=0)")
+		}
+		if err := os.Chmod(root, 0o755); err != nil { // the unprivileged child must reach its program
+			return err
+		}
+		if err := installProgram(exe, filepath.Join(root, "engine")); err != nil {
+			return err
+		}
+		path = "/engine" // resolved inside the child's root
+	}
+	attr, err := sysProcAttr(mode, root)
 	if err != nil {
 		return err
 	}
@@ -272,39 +294,37 @@ func (x *execution) start(exe, mode string) error {
 		return err
 	}
 	stderr := &limitBuffer{max: 4096}
-	cmd := exec.Command(exe)
+	cmd := exec.Command(path)
+	cmd.Path = path
 	cmd.Env = []string{childEnv + "=1"} // nothing else: no secret can leak by environment
-	// The child's working directory is an empty directory it makes its root.
-	root, err := os.MkdirTemp("", "ghost-engine-")
-	if err != nil {
-		_ = pr.Close()
-		_ = cw.Close()
-		return err
+	if !isolatedMode(mode) {
+		cmd.Dir = "/"
 	}
-	cmd.Dir = root
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, stderr
 	cmd.ExtraFiles = []*os.File{cw} // descriptor 3
 	cmd.SysProcAttr = attr
 	if err := cmd.Start(); err != nil {
 		_ = pr.Close()
 		_ = cw.Close()
-		_ = os.Remove(root)
 		return err
 	}
 	_ = cw.Close()
-	if isolatedMode(mode) && sameNetNS(cmd.Process.Pid) {
+	abort := func(err error) error {
 		killGroup(cmd.Process.Pid)
 		_ = cmd.Wait()
 		_ = pr.Close()
-		_ = os.Remove(root)
-		return errNotIsolatedChild
+		return err
+	}
+	if isolatedMode(mode) {
+		if err := confined(cmd.Process.Pid, root); err != nil {
+			// Started, but not as isolated as asked: never run, never retry
+			// as if it were a transient failure.
+			return abort(fmt.Errorf("%w: %v", errNotIsolatedChild, err))
+		}
 	}
 	ch, err := newChannel(pr)
 	if err != nil {
-		killGroup(cmd.Process.Pid)
-		_ = cmd.Wait()
-		_ = os.Remove(root)
-		return err
+		return abort(err)
 	}
 	x.root = root
 	x.cmd, x.stderr, x.ch, x.mode = cmd, stderr, ch, mode
@@ -314,6 +334,44 @@ func (x *execution) start(exe, mode string) error {
 		close(x.exited)
 	}()
 	return nil
+}
+
+// isStatic reports whether exe is a statically linked ELF program: it needs
+// no interpreter or library, so it can run in an empty root.
+func isStatic(exe string) bool {
+	f, err := elf.Open(exe)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	for _, p := range f.Progs {
+		if p.Type == elf.PT_INTERP {
+			return false
+		}
+	}
+	return true
+}
+
+// installProgram puts the program in the child's root: a hard link when the
+// file systems allow it, a copy otherwise.
+func installProgram(src, dst string) error {
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 // handshake reads the child's hello and, for an isolated mode, checks again
@@ -331,9 +389,6 @@ func (x *execution) handshake() error {
 		return x.fail(errors.New("isolation: bad hello from the engine process"))
 	}
 	if isolatedMode(x.mode) {
-		if !h.Hardened {
-			return x.fail(fmt.Errorf("%w: engine process could not confine itself: %s", ErrNotIsolated, clean(h.HardenError)))
-		}
 		for _, n := range h.Interfaces {
 			if n != "lo" {
 				return x.fail(fmt.Errorf("isolation: engine process sees network interface %q", clean(n)))
@@ -374,7 +429,7 @@ func (x *execution) cleanup() {
 	}
 	x.ch.close()
 	<-x.exited
-	_ = os.Remove(x.root)
+	_ = os.RemoveAll(x.root)
 }
 
 // violation ends the execution on a protocol error.

@@ -71,10 +71,6 @@ type frame struct {
 type helloBody struct {
 	Proto      int      `json:"proto"`
 	Interfaces []string `json:"interfaces"` // network interfaces visible to the child
-	// Hardened: the child is confined to an empty root, holds no capability
-	// and cannot gain any. HardenError says why not.
-	Hardened    bool   `json:"hardened"`
-	HardenError string `json:"harden_error,omitempty"`
 }
 
 // tokenView is the token as the child sees it: the scope the engine reads,
