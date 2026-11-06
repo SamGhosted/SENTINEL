@@ -28,7 +28,7 @@ sensible déclaré »).
   requête ou d'en-tête. Pas d'actifs fragiles.
 - Le point de décision exige déjà deux approbateurs distincts à L4.
 
-## B4 — moteur L5 « remédiation approuvée » — À FAIRE (session cloud)
+## B4 — moteur L5 « remédiation approuvée » — FAIT
 
 Paquet `internal/engines/remediate`, technique `reversible-config-change`
 (niveau minimum L5, `FragileSafe=false`).
@@ -73,3 +73,25 @@ exactement comme `investigate`, et les tests « doré » de la liste des moteurs
 (`internal/ctl/modules_test.go`, `cmd/ghostd/cli_test.go`) sont mis à jour pour
 le nouveau moteur (ordre alphabétique : …, `investigate`, `passive`,
 `remediate`).
+
+### Notes d'implémentation B4
+
+- Paramètres de la requête (tous dans l'empreinte) : `endpoint`, `method`,
+  `change_body` (absent pour DELETE), `content_type`, `rollback_method`,
+  `rollback_endpoint`, `rollback_body`, `verify_path`, `justification`,
+  `scheme`, `host`, `run_id`. La méthode de retour arrière est aussi dans la
+  liste blanche ; son corps est vide uniquement pour un DELETE.
+- Le point de décision et le service d'approbation exigent `rollback_plan` et
+  affichent `impact` à l'approbateur (`policy.ParamRollbackPlan`,
+  `approval.ParamImpact`) : `Plan` les dérive du plan structuré, et `Execute`
+  refuse une requête dont `rollback_plan` ne correspond pas au plan structuré
+  (ce que l'approbateur a lu est ce qui s'exécute).
+- Le jeton doit désigner exactement une adresse et un port : un changement
+  n'est jamais diffusé.
+- « N'a pas pris effet » : avec `verify_path`, l'état après (statut, empreinte)
+  est identique à l'état avant, ou la vérification ne répond pas. Un changement
+  idempotent est donc aussi annulé : le moteur préfère restaurer l'état déclaré
+  plutôt que le laisser incertain. Sans `verify_path`, seul le statut HTTP juge.
+- Le test de bout en bout utilise de vraies signatures Ed25519 d'approbateurs
+  (`app.Config.ApproverKeys`) : le vérificateur de développement refuse L4/L5.
+  Il est ignoré si 192.0.2.3 n'est pas liable sur la machine.
