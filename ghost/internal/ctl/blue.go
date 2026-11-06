@@ -191,7 +191,7 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 	}
 	if respSettings != nil {
 		data["response_plays"] = strconv.Itoa(len(responder.Plays()))
-		data["response_executor"] = s.blueResponseStatus().Executor
+		data["response_executor"] = s.blueResponseStatus("").Executor
 	}
 	if st != nil {
 		data["store_last_seq"] = strconv.FormatUint(st.LastSeq(), 10)
@@ -340,7 +340,7 @@ func (s *Server) blueStatus(ctx context.Context, who string) (any, error) {
 		Correlation:              mon.Correlator.Stats(),
 		CorrelationWindowSeconds: int64(mon.Correlator.Window() / time.Second),
 		Detection:                mon.Detector.Stats(),
-		Response:                 s.blueResponseStatus(),
+		Response:                 s.blueResponseStatus(who),
 		Store:                    s.storeStats(),
 		Connectors:               s.connectorStatus(),
 		Intel:                    s.intelStats(),

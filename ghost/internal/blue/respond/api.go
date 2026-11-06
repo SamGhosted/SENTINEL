@@ -87,7 +87,7 @@ func parseEndpoint(e Endpoint, enforce string) (endpoint, error) {
 		}
 	}
 	base := strings.TrimSuffix(u.EscapedPath(), "/")
-	if len(base) > 256 || strings.Contains(base, "..") {
+	if len(base) > 256 || strings.Contains(base, "..") || strings.Contains(u.Path, "..") || strings.Contains(u.Path, "\\") {
 		return endpoint{}, errors.New("invalid path")
 	}
 	return endpoint{host: host, port: port, base: base}, nil
@@ -244,11 +244,18 @@ func (x *APIExecutor) Apply(ctx context.Context, o Order) (Receipt, error) {
 	if err := json.Unmarshal(answer, &rc); err != nil || !refRE.MatchString(rc.Ref) {
 		return Receipt{}, fmt.Errorf("%w: the answer has no valid reference", ErrAPI)
 	}
-	// The term is GHOST's: an enforcement point announcing a later one is
-	// shown the earlier, and the release stays possible by reference.
+	// The term shown is the one the enforcement point announces when it
+	// gives one: GHOST asked for expires, but what stays applied is what
+	// the enforcement point does. A later term is kept as announced (the
+	// response then stays in force, visible to the emergency stop and
+	// releasable, until that term), bounded by the longest response; an
+	// earlier one is kept too. A missing or unreadable term is GHOST's.
 	out := Receipt{Ref: rc.Ref, ExpiresAt: expires}
-	if t, err := time.Parse(time.RFC3339, rc.ExpiresAt); err == nil && t.Before(expires) {
+	if t, err := time.Parse(time.RFC3339, rc.ExpiresAt); err == nil && t.After(now) {
 		out.ExpiresAt = t.UTC()
+		if lim := now.Add(MaxDuration); out.ExpiresAt.After(lim) {
+			out.ExpiresAt = lim
+		}
 	}
 	return out, nil
 }

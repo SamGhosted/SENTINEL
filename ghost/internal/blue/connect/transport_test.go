@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -461,5 +462,63 @@ func TestFileResume(t *testing.T) {
 	got, _ = read(&long)
 	if long.FPLen != fpMax || len(got) != 1 {
 		t.Fatalf("%+v %d", long, len(got))
+	}
+}
+
+// A queue is bounded in bytes too: a flood of large records is dropped and
+// counted instead of held in memory; what is taken frees its room.
+func TestQueueBoundedInBytes(t *testing.T) {
+	var c counters
+	q := newQueue(DefaultQueueLen, &c)
+	big := make([]byte, MaxRecord)
+	n := MaxQueueBytes / MaxRecord
+	for i := 0; i < n+10; i++ {
+		q.put(big)
+	}
+	if c.droppedFull.Load() != 10 || q.bytes.Load() != int64(n*MaxRecord) {
+		t.Fatalf("dropped %d, %d bytes waiting", c.droppedFull.Load(), q.bytes.Load())
+	}
+	b, _ := q.next(context.Background())
+	if q.bytes.Load() != int64((n-len(b))*MaxRecord) {
+		t.Fatalf("taken %d, %d bytes waiting", len(b), q.bytes.Load())
+	}
+	q.put(big)
+	if c.droppedFull.Load() != 10 {
+		t.Fatal("room not freed")
+	}
+}
+
+// What is kept of an unreadable record is bounded: the collector refuses
+// it and keeps nothing.
+func TestUnreadableBounded(t *testing.T) {
+	junk := bytes.Repeat([]byte{0x01}, MaxRecord)
+	out := Convert(func([]byte, Context) ([]byte, bool) { return nil, false }, junk, Context{})
+	if len(out) > 6*maxUnreadable+2 {
+		t.Fatalf("%d bytes kept of an unreadable record", len(out))
+	}
+	lim := monitor.Limits{}.WithDefaults()
+	if _, err := monitor.Decode(out, time.Time{}, lim); monitor.ReasonOf(err) != monitor.ReasonMalformed {
+		t.Fatal(err)
+	}
+}
+
+// The poll follows no redirect: the token's API answers at its URL.
+func TestPollNoRedirect(t *testing.T) {
+	var elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		elsewhere.Add(1)
+		fmt.Fprint(w, `{"events":[],"cursor":""}`)
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusFound)
+	}))
+	defer srv.Close()
+	p, err := NewPoll(PollConfig{Source: "edr", URL: srv.URL, Token: "s3cret", Clock: clk{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.poll(context.Background()); !errors.Is(err, ErrPoll) || elsewhere.Load() != 0 {
+		t.Fatalf("redirect followed: %v (%d)", err, elsewhere.Load())
 	}
 }

@@ -143,8 +143,14 @@ func NewChat(rawURL string) (*Chat, error) {
 
 func (*Chat) Name() string { return ChannelChat }
 
+// chatEscape neutralizes the control sequences of the Slack text format
+// (and of the tools reading it): "<!channel>" or "<!here>" would alert a
+// whole channel, "<https://…|label>" would show a disguised link. An alert's
+// title or entity can come from observed, possibly forged, data.
+var chatEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
 func (c *Chat) Send(ctx context.Context, m Message) error {
-	body, _ := json.Marshal(map[string]string{"text": m.Text()})
+	body, _ := json.Marshal(map[string]string{"text": chatEscape.Replace(m.Text())})
 	return post(ctx, c.client, c.url, body, nil)
 }
 

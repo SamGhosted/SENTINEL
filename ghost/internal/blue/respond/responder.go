@@ -70,6 +70,9 @@ type Response struct {
 	ExpiresAt time.Time `json:"expires_at,omitempty"` // term of the applied response
 	Releases  string    `json:"releases,omitempty"`   // for a release: the response it lifts
 	Released  string    `json:"released,omitempty"`   // the release that lifted this response
+	// Org is the client organization of the alert (multi-client, palier
+	// D8): the control interface shows a response only to who may read it.
+	Org string `json:"org,omitempty"`
 
 	alert detect.Alert // kept to plan the follow-ups
 }
@@ -250,7 +253,7 @@ func (r *Responder) handleOne(ctx context.Context, a detect.Alert, after Action)
 			r.mu.Unlock()
 			return out, fmt.Errorf("respond: plan not journaled, nothing done: %w", err)
 		}
-		resp := &Response{ID: req.ID, Alert: a.ID, Rule: a.Rule, Action: p.Action, Mode: p.Mode, After: p.After,
+		resp := &Response{ID: req.ID, Alert: a.ID, Rule: a.Rule, Action: p.Action, Mode: p.Mode, After: p.After, Org: a.Org,
 			Status: StatusProposed, Request: req, Updated: r.cfg.Clock.Now().UTC(), alert: a}
 		r.mu.Lock()
 		delete(r.plan, req.ID)
@@ -274,15 +277,20 @@ func (r *Responder) handleOne(ctx context.Context, a detect.Alert, after Action)
 }
 
 // makeRoom keeps the tracked responses (and those being planned) under
-// MaxTracked by forgetting the oldest finished ones. It needs r.mu.
+// MaxTracked by forgetting the oldest finished ones. A response still in
+// force is never forgotten: it is what an emergency stop must show and what
+// an operator may need to release (a flood of alerts must not hide an
+// applied containment). It needs r.mu.
 func (r *Responder) makeRoom() bool {
 	if len(r.byID)+len(r.plan) < r.cfg.MaxTracked {
 		return true
 	}
+	now := r.cfg.Clock.Now()
 	for i, id := range r.order {
-		switch r.byID[id].Status {
+		x := r.byID[id]
+		switch x.Status {
 		case StatusExecuted, StatusDenied, StatusFailed, StatusHeld:
-			if r.busy[id] {
+			if r.busy[id] || x.inForce(now) {
 				continue
 			}
 			delete(r.byID, id)
@@ -490,7 +498,7 @@ func (r *Responder) Release(ctx context.Context, id, who string) (Response, erro
 				r.mu.Unlock()
 				return o, ErrFull
 			}
-			r.byID[relID] = &Response{ID: relID, Alert: o.Alert, Rule: o.Rule, Action: o.Action, Mode: ModePropose,
+			r.byID[relID] = &Response{ID: relID, Alert: o.Alert, Rule: o.Rule, Action: o.Action, Mode: ModePropose, Org: o.Org,
 				Status: StatusProposed, Request: req, Releases: o.ID, Updated: r.cfg.Clock.Now().UTC()}
 			r.order = append(r.order, relID)
 			r.stats.Releases++
@@ -508,12 +516,16 @@ func (r *Responder) Active(now time.Time) []Response {
 	defer r.mu.Unlock()
 	out := []Response{}
 	for i := len(r.order) - 1; i >= 0; i-- {
-		x := r.byID[r.order[i]]
-		if x.Status == StatusExecuted && x.Releases == "" && x.Released == "" && x.ExpiresAt.After(now) {
+		if x := r.byID[r.order[i]]; x.inForce(now) {
 			out = append(out, clone(*x))
 		}
 	}
 	return out
+}
+
+// inForce: applied, not a release, not lifted, before its term.
+func (x *Response) inForce(now time.Time) bool {
+	return x.Status == StatusExecuted && x.Releases == "" && x.Released == "" && x.ExpiresAt.After(now)
 }
 
 func (r *Responder) update(id string, f func(*Response)) {

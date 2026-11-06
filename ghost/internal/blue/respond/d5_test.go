@@ -470,12 +470,33 @@ func TestAPIExecutorRefusals(t *testing.T) {
 	o := apiOrderFor("example.com")
 	o.Action = ActionSessionRevoke
 	check("no endpoint", o, nil)
-	// A later term announced by the enforcement point is not believed.
+	// A later term announced by the enforcement point is what stays
+	// applied: it is kept (the response stays visible to the emergency
+	// stop and releasable), bounded by the longest response.
 	a.reply = func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"ref":"x1","expires_at":"2030-01-01T00:00:00Z"}`))
 	}
+	if rc, err := a.x.Apply(ctx, ok); err != nil || !rc.ExpiresAt.Equal(t0.Add(MaxDuration)) {
+		t.Fatalf("later term: %+v %v", rc, err)
+	}
+	a.reply = func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"ref":"x1","expires_at":"` + t0.Add(2*time.Hour).Format(time.RFC3339) + `"}`))
+	}
+	if rc, err := a.x.Apply(ctx, ok); err != nil || !rc.ExpiresAt.Equal(t0.Add(2*time.Hour)) {
+		t.Fatalf("later term within bounds: %+v %v", rc, err)
+	}
+	// An earlier term, or one already past, or none.
+	a.reply = func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"ref":"x1","expires_at":"` + t0.Add(10*time.Minute).Format(time.RFC3339) + `"}`))
+	}
+	if rc, err := a.x.Apply(ctx, ok); err != nil || !rc.ExpiresAt.Equal(t0.Add(10*time.Minute)) {
+		t.Fatalf("earlier term: %+v %v", rc, err)
+	}
+	a.reply = func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"ref":"x1","expires_at":"2001-01-01T00:00:00Z"}`))
+	}
 	if rc, err := a.x.Apply(ctx, ok); err != nil || !rc.ExpiresAt.Equal(t0.Add(time.Hour)) {
-		t.Fatalf("%+v %v", rc, err)
+		t.Fatalf("past term: %+v %v", rc, err)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -287,7 +288,17 @@ func NewPoll(cfg PollConfig) (*Poll, error) {
 		cfg.Interval = 30 * time.Second
 	}
 	if cfg.Client == nil {
-		cfg.Client = &http.Client{Timeout: 30 * time.Second}
+		// No redirect followed: the API answers at its URL, or not at all
+		// (a redirect would lead the poll, and its token's host, elsewhere).
+		cfg.Client = &http.Client{
+			Timeout: 30 * time.Second,
+			Transport: &http.Transport{
+				Proxy:                  http.ProxyFromEnvironment,
+				TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
+				MaxResponseHeaderBytes: 64 << 10,
+			},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	if cfg.Sleep == nil {
 		cfg.Sleep = realSleep

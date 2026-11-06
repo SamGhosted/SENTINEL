@@ -58,6 +58,7 @@ type ResponseJSON struct {
 	ExpiresAt   time.Time      `json:"expires_at,omitempty"`
 	Releases    string         `json:"releases,omitempty"`
 	Released    string         `json:"released,omitempty"`
+	Org         string         `json:"org,omitempty"`
 }
 
 func responseOf(r respond.Response) ResponseJSON {
@@ -66,6 +67,7 @@ func responseOf(r respond.Response) ResponseJSON {
 		Reasons: r.Reasons, Summary: r.Summary, Submissions: r.Submissions, Updated: r.Updated,
 		Request: RequestOf(r.Request),
 		After:   r.After, Ref: r.Ref, ExpiresAt: r.ExpiresAt, Releases: r.Releases, Released: r.Released,
+		Org: r.Org,
 	}
 }
 
@@ -113,11 +115,29 @@ func (s *Server) blueRelease(ctx context.Context, who string, r BlueResponseID) 
 	return responseOf(resp), err
 }
 
-func (s *Server) activeResponses() []ResponseJSON {
+// activeResponses lists the responses in force that who may read.
+func (s *Server) activeResponses(who string) []ResponseJSON {
 	if s.blue == nil || s.blue.Responder == nil {
 		return []ResponseJSON{}
 	}
-	return responsesOf(s.blue.Responder.Active(s.clock.Now().UTC()))
+	return responsesOf(s.readableResponses(who, s.blue.Responder.Active(s.clock.Now().UTC()), 0))
+}
+
+// readableResponses keeps the responses of the organizations who may read
+// (multi-client, palier D8: a response names an address, an account or a
+// host of its client), at most limit (all when limit <= 0).
+func (s *Server) readableResponses(who string, rs []respond.Response, limit int) []respond.Response {
+	orgs := s.readableOrgs(who)
+	out := rs[:0:0]
+	for _, r := range rs {
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+		if orgs == nil || orgs[r.Org] {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // blueSubmit is the responder's path into the core: the module access
@@ -153,7 +173,7 @@ func (s *Server) blueResponses(ctx context.Context, who string, r BlueResponsesR
 	if r.Limit == 0 {
 		r.Limit = 100
 	}
-	return responsesOf(rp.List(respond.Status(r.Status), r.Limit)), nil
+	return responsesOf(s.readableResponses(who, rp.List(respond.Status(r.Status), 0), r.Limit)), nil
 }
 
 // blueRespond submits a proposed response, or one whose approvals are now
@@ -203,7 +223,7 @@ func (s *Server) blueHalt(ctx context.Context, who string, r BlueHaltRequest) (a
 		return nil, err
 	}
 	err := s.guard.Halt(ctx, who, r.Reason)
-	return BlueHaltResult{GuardState: s.guard.State(), Active: s.activeResponses()}, err
+	return BlueHaltResult{GuardState: s.guard.State(), Active: s.activeResponses(who)}, err
 }
 
 // blueResume lifts the emergency stop. Only an instance administrator may,
@@ -219,9 +239,11 @@ func (s *Server) blueResume(ctx context.Context, who string) (any, error) {
 	return s.guard.State(), err
 }
 
-func (s *Server) blueResponseStatus() BlueResponseStatus {
+// blueResponseStatus is the response state; Active holds only the
+// responses who may read.
+func (s *Server) blueResponseStatus(who string) BlueResponseStatus {
 	st := BlueResponseStatus{Guard: s.guard.State(), Catalog: respond.Catalog(), Playbook: []respond.Play{}, Executor: "none",
-		Active: s.activeResponses()}
+		Active: s.activeResponses(who)}
 	if s.simulated != nil {
 		st.Executor = respond.ExecutorSimulated
 	}

@@ -79,6 +79,21 @@ func Convert(a Adapter, raw []byte, c Context) []byte {
 	if out, ok := a(raw, c); ok {
 		return out
 	}
+	return unreadable(raw)
+}
+
+// maxUnreadable bounds what is kept of a record no adapter could read: the
+// collector refuses it as malformed and keeps nothing of it, so carrying
+// the whole record (up to MaxRecord, and up to six times more once
+// quoted) would only let a hostile sender fill the queues' memory.
+const maxUnreadable = 256
+
+// unreadable is the JSON string handed to the collector for a record that
+// could not be read: its first bytes, for the ledger count only.
+func unreadable(raw []byte) []byte {
+	if len(raw) > maxUnreadable {
+		raw = raw[:maxUnreadable]
+	}
 	quoted, _ := json.Marshal(strings.ToValidUTF8(string(raw), "\ufffd"))
 	return quoted
 }

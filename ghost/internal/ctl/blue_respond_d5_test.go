@@ -97,3 +97,47 @@ func TestBlueReleaseOperation(t *testing.T) {
 		t.Fatalf("%s %v", raw, err)
 	}
 }
+
+// Multi-client (D8): a response names an address, an account or a host of
+// its client; it is listed, and shown by the status and the emergency stop,
+// only to who may read its organization.
+func TestBlueResponsesPerOrganization(t *testing.T) {
+	r := rigRespond(t, autoBlock, nil)
+	r.patchWorld(func(_, b map[string]any) {
+		b["analysts"] = []map[string]any{{"subject": "ana-acme", "orgs": []string{"acme"}}, {"subject": "ana-other", "orgs": []string{"other"}}}
+	})
+	s := startRespond(t, r)
+	defer r.stop(s)
+	res, err := r.ingestFull(s, "forwarder-1", r.failures(20, "203.0.113.5")...)
+	if err != nil || len(res.Responses) != 1 || res.Responses[0].Org != "acme" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	list := func(who string) []ResponseJSON {
+		t.Helper()
+		raw, err := r.op(s, OpBlueResponses, who, BlueResponsesRequest{})
+		if err != nil {
+			t.Fatalf("%s: %v", who, err)
+		}
+		var out []ResponseJSON
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for _, who := range []string{"ana-other", "stranger"} {
+		if got := list(who); len(got) != 0 {
+			t.Fatalf("%s sees another organization's responses: %+v", who, got)
+		}
+	}
+	for _, who := range []string{"ana-acme", "root-admin"} {
+		if got := list(who); len(got) != 1 {
+			t.Fatalf("%s: %+v", who, got)
+		}
+	}
+	// The active list filters the same way (here through the helper, the
+	// response being only proposed in this rig).
+	rs := s.blue.Responder.List("", 0)
+	if len(s.readableResponses("ana-other", rs, 0)) != 0 || len(s.readableResponses("ana-acme", rs, 0)) != 1 {
+		t.Fatal("readableResponses")
+	}
+}

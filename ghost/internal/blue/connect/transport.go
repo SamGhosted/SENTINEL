@@ -21,8 +21,12 @@ const (
 	MaxBatch        = 1000    // records per batch handed to the collector
 	MaxBatchBytes   = 1 << 20 // bytes per batch
 	DefaultQueueLen = 10_000  // records waiting between a listener and the collector
-	MaxConns        = 64      // TCP connections at once
-	idleTimeout     = 5 * time.Minute
+	// MaxQueueBytes bounds the bytes waiting in one queue, whatever the
+	// record count: a flood of large records (a UDP sender's address can
+	// be forged) is dropped and counted, never held in memory.
+	MaxQueueBytes = 32 << 20
+	MaxConns      = 64 // TCP connections at once
+	idleTimeout   = 5 * time.Minute
 )
 
 // Stats are a connector's counters.
@@ -45,8 +49,9 @@ func (c *counters) snapshot() Stats {
 
 // queue is the bounded buffer between a receiving goroutine and Next.
 type queue struct {
-	ch chan []byte
-	c  *counters
+	ch    chan []byte
+	c     *counters
+	bytes atomic.Int64 // bytes waiting in ch
 }
 
 func newQueue(n int, c *counters) *queue {
@@ -59,9 +64,16 @@ func newQueue(n int, c *counters) *queue {
 // put never blocks: a full queue drops and counts (a flood must not stall
 // the receivers; the loss is visible).
 func (q *queue) put(rec []byte) {
+	n := int64(len(rec))
+	if q.bytes.Add(n) > MaxQueueBytes {
+		q.bytes.Add(-n)
+		q.c.droppedFull.Add(1)
+		return
+	}
 	select {
 	case q.ch <- rec:
 	default:
+		q.bytes.Add(-n)
 		q.c.droppedFull.Add(1)
 	}
 }
@@ -76,6 +88,7 @@ func (q *queue) next(ctx context.Context) ([][]byte, error) {
 		batch = append(batch, r)
 	}
 	size := len(batch[0])
+	defer func() { q.bytes.Add(-int64(size)) }()
 	for len(batch) < MaxBatch && size < MaxBatchBytes {
 		select {
 		case r := <-q.ch:

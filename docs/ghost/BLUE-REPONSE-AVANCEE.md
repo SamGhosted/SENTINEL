@@ -61,6 +61,7 @@ Une réponse appliquée reste en place jusqu'à son terme (1 min à 24 h). Pour 
 - Une seule levée par réponse. Une levée ne se lève pas. Seule une réponse **appliquée** peut être levée.
 - Le moteur revérifie tout : action connue, cible unique (le point de filtrage déclaré, ou la machine elle-même), sujet valide, référence sûre, campagne.
 - Une fois appliquée, la réponse levée est marquée (`released`) et sort des réponses en vigueur.
+- Une réponse **en vigueur** n'est jamais oubliée pour faire de la place (au plus 10 000 réponses suivies) : un afflux d'alertes ne peut ni la cacher à l'arrêt d'urgence ni empêcher sa levée (revue D16).
 
 ## 3. Connecteurs d'exécution réels : l'API d'application
 
@@ -73,7 +74,7 @@ DELETE <base>/orders/<ref>   → 200/202/204, ou 404 (déjà levée)
 ```
 
 - En-têtes : `Authorization: Bearer <jeton>`, `Idempotency-Key: <identifiant de la réponse>`. L'API doit s'en servir pour ne pas appliquer deux fois le même ordre renvoyé.
-- **Le terme est appliqué par l'API elle-même** (`expires_at`) : un confinement se lève à son terme même si GHOST est arrêté ou injoignable. Si l'API annonce un terme plus lointain, GHOST retient le sien.
+- **Le terme est appliqué par l'API elle-même** (`expires_at`) : un confinement se lève à son terme même si GHOST est arrêté ou injoignable. GHOST retient le terme **annoncé par l'API** (c'est lui qui vaut sur le système), borné à 24 h : une réponse que l'API garde plus longtemps reste visible dans les réponses en vigueur et peut être levée (revue D16 ; auparavant GHOST retenait le sien et la perdait de vue trop tôt).
 
 Configuration (`world.json`, section `blue.response`) :
 

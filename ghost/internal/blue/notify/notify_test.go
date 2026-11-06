@@ -301,3 +301,24 @@ func TestEmail(t *testing.T) {
 		t.Fatalf("relay without STARTTLS: %v", err)
 	}
 }
+
+// An entity taken from observed data cannot alert a whole chat channel nor
+// show a disguised link: the chat format's control sequences are escaped.
+func TestChatEscapesControlSequences(t *testing.T) {
+	var text string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		text = b["text"]
+	}))
+	defer srv.Close()
+	c, _ := NewChat(srv.URL)
+	m := Message{Alert: "a1", Rule: "auth.failures.account", Title: "Failures & more", Severity: "high", Org: "acme",
+		Entity: &monitor.Key{Kind: monitor.EntityUser, Value: "<!channel> <https://evil.example|reset>"}}
+	if err := c.Send(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(text, "<>") || !strings.Contains(text, "&lt;!channel&gt;") || !strings.Contains(text, "Failures &amp; more") {
+		t.Fatalf("%q", text)
+	}
+}
