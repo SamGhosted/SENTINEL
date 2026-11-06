@@ -26,7 +26,7 @@ func Available() bool {
 			if err != nil {
 				continue
 			}
-			cmd := exec.Command(path)
+			cmd := exec.Command(path) // #nosec G204 -- the "true" program, no argument
 			cmd.SysProcAttr = attr
 			if err := cmd.Start(); err != nil {
 				continue

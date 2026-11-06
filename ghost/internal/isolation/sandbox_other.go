@@ -4,6 +4,7 @@ package isolation
 
 import (
 	"errors"
+	"os"
 	"syscall"
 )
 
@@ -33,10 +34,26 @@ func killGroup(pid int) {
 	_ = syscall.Kill(pid, syscall.SIGKILL)
 }
 
-func noNewPrivs() error { return nil }
-
 func confined(int, string) error {
 	return errors.New("isolation: confinement is only implemented on Linux")
 }
 
 func probeAttr(mode string) (*syscall.SysProcAttr, error) { return sysProcAttr(mode, "") }
+
+// confineSyscalls: no isolated mode exists here (only the explicit, journaled
+// fallback), so there is nothing to confine.
+func confineSyscalls() error { return nil }
+
+// socketPair creates the control socket; without SOCK_CLOEXEC, the fork lock
+// keeps another start from inheriting it before it is close-on-exec.
+func socketPair() (parent, child *os.File, err error) {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	syscall.CloseOnExec(fds[0])
+	syscall.CloseOnExec(fds[1])
+	return os.NewFile(uintptr(fds[0]), "parent"), os.NewFile(uintptr(fds[1]), "child"), nil
+}

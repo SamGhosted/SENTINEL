@@ -144,9 +144,8 @@ type resultBody struct {
 
 // channel is one end of the control socket.
 type channel struct {
-	c    *net.UnixConn
-	wmu  sync.Mutex
-	rbuf []byte
+	c   *net.UnixConn
+	wmu sync.Mutex
 }
 
 func newChannel(f *os.File) (*channel, error) {
@@ -188,7 +187,7 @@ func (ch *channel) send(t string, id uint64, body any, file *os.File) error {
 		return fmt.Errorf("isolation: %s frame of %d bytes exceeds %d", t, len(payload), limit)
 	}
 	buf := make([]byte, 4+len(payload))
-	binary.BigEndian.PutUint32(buf, uint32(len(payload)))
+	binary.BigEndian.PutUint32(buf, uint32(len(payload))) // #nosec G115 -- bounded by maxFrame above
 	copy(buf[4:], payload)
 
 	ch.wmu.Lock()
@@ -208,7 +207,7 @@ func (ch *channel) send(t string, id uint64, body any, file *os.File) error {
 
 // recv reads one frame. Descriptors that arrive with it are returned (and
 // must be closed by the caller); when allowFD is false any descriptor is an
-// error. maxLen is the largest frame accepted.
+// error, and at most one descriptor is ever accepted per frame.
 func (ch *channel) recv(allowFD bool) (frame, []*os.File, error) {
 	var files []*os.File
 	closeAll := func() {
@@ -242,6 +241,11 @@ func (ch *channel) recv(allowFD bool) (frame, []*os.File, error) {
 			}
 			if flags&syscall.MSG_CTRUNC != 0 {
 				return errors.New("isolation: truncated control data")
+			}
+			// Refuse at once, not at the end of the frame: a peer must not
+			// be able to pile descriptors up in the reader, one per read.
+			if (!allowFD && len(files) > 0) || len(files) > 1 {
+				return errors.New("isolation: unexpected descriptor")
 			}
 			got += n
 			if err != nil {

@@ -112,7 +112,10 @@ démarrage, sinon l'exécution est refusée) :
 | Mesure | Effet |
 |---|---|
 | nouveau *network namespace* (`netns`, sinon `userns+netns` sans privilège) | aucune interface sortante, pas de socket de l'hôte (même abstraite) |
-| racine vide (`chroot` fait par le noyau avant l'exécution) | aucun fichier de l'hôte lisible : clé de signature, registre, données |
+| nouveau *PID namespace* | l'enfant (processus 1 chez lui) ne voit, ne signale ni ne trace aucun processus de l'hôte — ni le parent, ni un autre enfant ; à sa mort, le noyau tue tout ce qu'il a lancé |
+| filtre seccomp (tous les fils, irrévocable, avant tout code du moteur) | seules les sockets Unix peuvent être créées (pas d'AF_VSOCK, AF_INET, AF_PACKET…), pas d'io_uring, appel d'une autre architecture = processus tué |
+| racine vide (`chroot` fait par le noyau avant l'exécution), copie **privée** et en lecture seule du programme (jamais un lien vers celui de l'hôte) | aucun fichier de l'hôte lisible : clé de signature, registre, données ; le programme de l'hôte ne peut pas être modifié |
+| limites `RLIMIT_FSIZE` = `RLIMIT_CORE` = 0 | aucun fichier ne peut grossir (pas de remplissage du disque) |
 | utilisateur sans privilège, aucune capacité après `exec` | ne peut ni sortir de la racine, ni rejoindre un autre espace de noms |
 | environnement vide, un seul descripteur (la socket de contrôle) | ni clé, ni variable, ni registre |
 | jeton **sans signature ni identifiant de clé** | l'enfant ne voit que la portée (adresses, ports, débit, expiration) |
@@ -123,6 +126,9 @@ moteur demande `open` puis `dial` ; le parent ouvre la session et la connexion
 par le contrôleur de sortie existant (`Session.DialHandoff`), puis envoie la
 socket **déjà connectée**. Seul TCP est transféré (un datagramme UDP ne pourrait
 plus être compté). Le résultat revient par le même canal ; le parent journalise.
+Un descripteur inattendu (ou un second) est refusé dès sa réception, sans
+attendre la fin de la trame. Le parent ne croit jamais l'enfant : adresse et port
+sont contrôlés par le contrôleur de sortie au moment de la connexion.
 
 **Ordre dans le registre** : `request.received` → `decision` → `token.issued` →
 `execution.start` → `isolation.engine.started` → `egress.session.opened` →
@@ -132,14 +138,19 @@ plus être compté). Le résultat revient par le même canal ; le parent journal
 
 **Coupe-circuit.** Les sockets transférées échappent à la session : quand la
 session de sortie se termine (coupe-circuit, expiration, mandat arrêté), le
-parent **tue le processus enfant** (< 1 s, testé).
+parent **tue le processus enfant** (< 1 s, testé). Quand l'enfant « ferme » sa
+session, le parent refuse toute nouvelle connexion mais **garde la session
+ouverte** tant que l'enfant vit : un enfant qui garderait ses sockets après
+fermeture reste donc soumis au coupe-circuit. La session n'est fermée qu'une
+fois l'enfant mort et les connexions en cours terminées.
 
 **Repli documenté.** `Config.AllowDegraded` (option `-engine-isolation=degraded`
 de `ghostd serve`) : si aucun espace de noms n'est possible (pas de privilège,
 programme lié dynamiquement), l'enfant tourne **sans** isolation, journalisé
 `isolation.degraded` avec l'avertissement. À n'utiliser qu'en développement. Par
 défaut (`required`) : refus. `off` (moteurs dans le processus hôte) est réservé
-aux tests.
+aux tests. La politique choisie est journalisée au démarrage de `ghostd`
+(`isolation.policy`, `engine_isolation` = `required`, `degraded` ou `off`).
 
 **Contraintes de construction.** Le programme doit être **statique**
 (`CGO_ENABLED=0`) pour tourner dans une racine vide ; sinon le mode isolé est
@@ -151,4 +162,17 @@ processus) sur l'enfant ; l'octet compté par le contrôleur ne couvre plus les
 sockets transférées (le résumé de fermeture indique 0 octet) ; le moteur
 `cbom` de l'enfant utilise la configuration par défaut (pas de `Roots`/`Clock`
 personnalisés) ; un enfant entièrement hostile peut encore saturer le parent de
-demandes, bornées par le débit du jeton et par `MaxDials`.
+demandes, bornées par le débit du jeton et par `MaxDials`, et faire allouer au
+parent jusqu'à 32 Mio par trame ; en mode `userns+netns`, l'enfant possède sa
+racine (vide) et peut y créer des répertoires (fichiers de taille nulle) ; le
+filtre seccomp n'existe que pour amd64 et arm64 (ailleurs l'enfant refuse de
+s'exécuter : échec fermé).
+
+**Revue Opus (D16).** Faiblesses trouvées et corrigées, chacune reproduite par un
+test (`hardening_test.go`, `proto_test.go`) : enfant pouvant signaler le parent et
+tout processus du même utilisateur (absence de PID namespace) ; coupe-circuit
+contourné par un enfant ayant fermé sa session ; lien physique vers le programme
+de l'hôte, modifiable par l'enfant en mode `userns+netns` ; familles de sockets
+non couvertes par le network namespace (AF_VSOCK, io_uring) ; accumulation de
+descripteurs dans le parent ; écriture de fichiers dans la racine ; compilation
+hors Linux.

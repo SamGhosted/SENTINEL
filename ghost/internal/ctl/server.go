@@ -252,6 +252,20 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		_ = a.Close(ctx)
 		return nil, fmt.Errorf("ctl: %w", err)
 	}
+	// The engines' isolation policy is a property of the instance: it goes in
+	// the ledger, so that engines that ran without network isolation
+	// ("degraded" or "off") can never pass for isolated ones.
+	isoPolicy := "off"
+	if cfg.EngineIsolation != nil {
+		isoPolicy = "required"
+		if cfg.EngineIsolation.AllowDegraded {
+			isoPolicy = "degraded"
+		}
+	}
+	if err := s.journal(ctx, "isolation.policy", "", "", "ghost.isolation", map[string]string{"engine_isolation": isoPolicy}); err != nil {
+		_ = a.Close(ctx)
+		return nil, fmt.Errorf("ctl: journaling the isolation policy: %w", err)
+	}
 	// The identity of every operation (-as) is declared by the client and
 	// taken as is: the socket (mode 0600) is the only barrier.
 	warn("identities given with -as are declared, not authenticated: whoever can use the socket (its owner) can act as any operator, approver, signatory or administrator")

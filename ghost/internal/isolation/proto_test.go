@@ -7,7 +7,9 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func pair(t *testing.T) (a, b *channel) {
@@ -136,4 +138,75 @@ func fullToken() (t model.ExecutionToken) {
 	t.KeyID = "k"
 	t.Addresses = []string{"192.0.2.2"}
 	return
+}
+
+// A peer that attaches descriptors to a frame where none is allowed is
+// refused at the first one, before the frame is complete: it cannot pile up
+// descriptors in the reader (one per read, up to the frame's size) and
+// exhaust the parent's descriptor table.
+func TestDescriptorFloodRefusedAtOnce(t *testing.T) {
+	a, b := pair(t)
+	f, _ := os.Open("/dev/null")
+	defer f.Close()
+	hdr := make([]byte, 4)
+	binary.BigEndian.PutUint32(hdr, 1000)
+	if _, _, err := a.c.WriteMsgUnix(hdr, syscall.UnixRights(int(f.Fd())), nil); err != nil {
+		t.Fatal(err)
+	}
+	// The rest of the frame never comes: the reader must not wait for it.
+	done := make(chan error, 1)
+	go func() { _, _, err := b.recv(false); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("accepted")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the reader kept reading after an unexpected descriptor")
+	}
+}
+
+// Where one descriptor is allowed, a second one is refused.
+func TestSecondDescriptorRefused(t *testing.T) {
+	a, b := pair(t)
+	f, _ := os.Open("/dev/null")
+	defer f.Close()
+	payload := []byte(`{"t":"dialed","id":1}`)
+	buf := make([]byte, 4+len(payload))
+	binary.BigEndian.PutUint32(buf, uint32(len(payload)))
+	copy(buf[4:], payload)
+	if _, _, err := a.c.WriteMsgUnix(buf[:4], syscall.UnixRights(int(f.Fd())), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.c.WriteMsgUnix(buf[4:], syscall.UnixRights(int(f.Fd())), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, files, err := b.recv(true); err == nil {
+		closeAllFiles(files)
+		t.Fatal("two descriptors accepted")
+	}
+}
+
+func closeAllFiles(fs []*os.File) {
+	for _, f := range fs {
+		_ = f.Close()
+	}
+}
+
+// Bodies from the peer are decoded strictly whatever they hold: no panic,
+// and an accepted dial body never carries more than the two fields.
+func FuzzDecodeBodies(f *testing.F) {
+	f.Add([]byte(`{"network":"tcp","address":"192.0.2.2:443"}`))
+	f.Add([]byte(`{"summary":"s","evidence":"AAEC","error":""}`))
+	f.Add([]byte(`{"proto":1,"interfaces":["lo"]}`))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		var d dialBody
+		var r resultBody
+		var h helloBody
+		var fb failedBody
+		_ = decode(frame{T: tDial, Body: b}, &d)
+		_ = decode(frame{T: tResult, Body: b}, &r)
+		_ = decode(frame{T: tHello, Body: b}, &h)
+		_ = decode(frame{T: tFailed, Body: b}, &fb)
+	})
 }

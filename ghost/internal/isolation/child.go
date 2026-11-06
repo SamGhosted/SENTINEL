@@ -10,6 +10,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"syscall"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
@@ -46,7 +47,20 @@ func MaybeRunChild(reg Registry) {
 
 func runChild(reg Registry) int {
 	os.Clearenv()
-	_ = noNewPrivs() // the kernel already left the child without privileges
+	// The runner starts the child with no argument: anything else is not the
+	// runner, and the process does nothing.
+	if len(os.Args) != 1 {
+		fmt.Fprintln(os.Stderr, "engine child: unexpected arguments")
+		return 10
+	}
+	// No file can grow, no core can be dumped: in user-namespace mode the
+	// child owns its (empty) root directory, and must not fill the disk.
+	for _, r := range []int{syscall.RLIMIT_FSIZE, syscall.RLIMIT_CORE} {
+		if err := syscall.Setrlimit(r, &syscall.Rlimit{}); err != nil {
+			fmt.Fprintln(os.Stderr, "engine child: limits:", err)
+			return 10
+		}
+	}
 	ch, err := newChannel(os.NewFile(childFD, "control"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "control channel:", err)
@@ -61,6 +75,12 @@ func runChild(reg Registry) int {
 		}
 	} else {
 		names = []string{"unknown"} // fail closed: the parent refuses a non-"lo" name
+	}
+	// From here on, no socket but a unix one (seccomp, every thread): the
+	// interfaces were listed above, the engine code only runs below.
+	if err := confineSyscalls(); err != nil {
+		fmt.Fprintln(os.Stderr, "engine child:", err)
+		return 15
 	}
 	if err := ch.send(tHello, 0, helloBody{Proto: protoVersion, Interfaces: names}, nil); err != nil {
 		return 12

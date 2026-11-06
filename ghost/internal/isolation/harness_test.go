@@ -224,15 +224,6 @@ func kinds(es []audit.Entry, reqID string) []string {
 	return out
 }
 
-func indexOf(ks []string, k string) int {
-	for i, x := range ks {
-		if x == k {
-			return i
-		}
-	}
-	return -1
-}
-
 // requireIsolation skips a test that needs a real network namespace when the
 // environment does not grant one.
 func requireIsolation(t *testing.T) {

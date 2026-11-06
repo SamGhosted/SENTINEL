@@ -3,6 +3,8 @@ package red
 import (
 	"crypto/x509"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,7 +71,7 @@ func systemRootsPEM() string {
 		if f == "" {
 			continue
 		}
-		if b, err := os.ReadFile(f); err == nil && len(b) > 0 && len(b) <= maxRootsPEM {
+		if b, err := readBounded(f); err == nil && len(b) > 0 {
 			return string(b)
 		}
 	}
@@ -83,7 +85,7 @@ func systemRootsPEM() string {
 			if e.IsDir() || !(strings.HasSuffix(e.Name(), ".pem") || strings.HasSuffix(e.Name(), ".crt")) {
 				continue
 			}
-			if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && sb.Len()+len(b) <= maxRootsPEM {
+			if b, err := readBounded(filepath.Join(dir, e.Name())); err == nil && sb.Len()+len(b) <= maxRootsPEM {
 				sb.Write(b)
 				sb.WriteByte('\n')
 			}
@@ -93,4 +95,22 @@ func systemRootsPEM() string {
 		}
 	}
 	return sb.String()
+}
+
+// readBounded reads a trust-store file of at most maxRootsPEM bytes; a larger
+// one is an error (never read whole into memory).
+func readBounded(path string) ([]byte, error) {
+	f, err := os.Open(path) // #nosec G304 G703 -- the usual trust-store locations, or SSL_CERT_FILE as the standard library reads it
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxRootsPEM+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxRootsPEM {
+		return nil, errors.New("red: trust store too large")
+	}
+	return b, nil
 }

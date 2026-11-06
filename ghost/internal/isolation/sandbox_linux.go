@@ -31,6 +31,13 @@ var defaultModes = []string{modeNetNS, modeUserNetNS}
 // out of reach too. IPC and UTS are unshared as well (cheap, and they remove
 // two more ways to talk to the host).
 //
+// The child also gets its own PID namespace: it is process 1 there and sees
+// no process of the host, so it can neither signal nor trace one — not the
+// parent (which, in user-namespace mode, runs under the same user id), not
+// another engine child (in netns mode they all share the unprivileged id).
+// And when it dies, the kernel kills everything it may have started: no
+// descendant can survive it holding a socket.
+//
 // The child is also confined, by the kernel and before it runs a line of Go:
 // its root is an empty directory (root) holding only a copy of the program,
 // so no file of the host (signing key, ledger, data directory) can be
@@ -42,11 +49,11 @@ func sysProcAttr(mode, root string) (*syscall.SysProcAttr, error) {
 	a := &syscall.SysProcAttr{Setpgid: true}
 	switch mode {
 	case modeNetNS:
-		a.Cloneflags = syscall.CLONE_NEWNET | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS
+		a.Cloneflags = syscall.CLONE_NEWNET | syscall.CLONE_NEWPID | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS
 		a.Chroot = root
 		a.Credential = &syscall.Credential{Uid: unprivUID, Gid: unprivUID}
 	case modeUserNetNS:
-		a.Cloneflags = syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS
+		a.Cloneflags = syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET | syscall.CLONE_NEWPID | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS
 		// Uid 0 of the namespace stays unmapped: nobody in it is root.
 		a.UidMappings = []syscall.SysProcIDMap{{ContainerID: 1, HostID: os.Getuid(), Size: 1}}
 		a.GidMappings = []syscall.SysProcIDMap{{ContainerID: 1, HostID: os.Getgid(), Size: 1}}
@@ -86,6 +93,9 @@ func confined(pid int, root string) error {
 	if sameNetNS(pid) {
 		return errNotIsolatedChild
 	}
+	if sameNS(pid, "pid") {
+		return errors.New("child shares the host PID namespace")
+	}
 	want, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return err
@@ -117,12 +127,16 @@ func confined(pid int, root string) error {
 
 // sameNetNS reports whether the process pid shares this process's network
 // namespace. An unreadable answer counts as "same": the caller refuses.
-func sameNetNS(pid int) bool {
-	mine, err := os.Readlink("/proc/self/ns/net")
+func sameNetNS(pid int) bool { return sameNS(pid, "net") }
+
+// sameNS reports whether the process pid shares this process's namespace of
+// the given kind ("net", "pid"...). An unreadable answer counts as "same".
+func sameNS(pid int, kind string) bool {
+	mine, err := os.Readlink("/proc/self/ns/" + kind)
 	if err != nil {
 		return true
 	}
-	theirs, err := os.Readlink(fmt.Sprintf("/proc/%d/ns/net", pid))
+	theirs, err := os.Readlink(fmt.Sprintf("/proc/%d/ns/%s", pid, kind))
 	if err != nil {
 		return true
 	}
@@ -135,11 +149,12 @@ func killGroup(pid int) {
 	_ = syscall.Kill(pid, syscall.SIGKILL)
 }
 
-// noNewPrivs stops the child from ever gaining privileges (PR_SET_NO_NEW_PRIVS).
-// Belt and braces: the kernel already left it without any.
-func noNewPrivs() error {
-	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, 38, 1, 0, 0, 0, 0); e != 0 {
-		return e
+// socketPair creates the control socket, close-on-exec from the start: no
+// other process the host starts meanwhile can inherit it.
+func socketPair() (parent, child *os.File, err error) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, err
 	}
-	return nil
+	return os.NewFile(uintptr(fds[0]), "parent"), os.NewFile(uintptr(fds[1]), "child"), nil
 }

@@ -57,7 +57,8 @@ func TestChannelReachesTargetInOrder(t *testing.T) {
 	}
 	ks := kinds(e.ledger(), "probe-1")
 	t.Log(ks)
-	want := []string{"request.received", "execution.start", "isolation.", "egress.session.opened", "egress.connect", "execution.finish"}
+	want := []string{"request.received", "execution.start", "isolation.", "egress.session.opened", "egress.connect",
+		"egress.session.closed", "isolation.engine.exited", "execution.finish"}
 	last := -1
 	for _, w := range want {
 		i := slices.IndexFunc(ks, func(k string) bool { return strings.HasPrefix(k, w) })

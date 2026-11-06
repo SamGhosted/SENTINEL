@@ -17,7 +17,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -141,13 +140,14 @@ type execution struct {
 	killOnce   sync.Once
 	killReason atomic.Value // string
 
-	mu       sync.Mutex
-	sess     *egress.Session
-	opened   bool
-	dials    map[uint64]context.CancelFunc
-	childEnd atomic.Bool // the child closed the session itself
-	done     chan struct{}
-	ctx      context.Context
+	mu      sync.Mutex
+	sess    *egress.Session
+	opened  bool
+	dials   map[uint64]context.CancelFunc
+	closed  bool           // the child said it will dial no more
+	dialing sync.WaitGroup // the dials in progress
+	done    chan struct{}
+	ctx     context.Context
 }
 
 func (x *execution) journal(ctx context.Context, kind string, data map[string]string) error {
@@ -214,6 +214,7 @@ func (x *execution) run(ctx context.Context) (orchestrator.Result, error) {
 		status = "failed"
 	}
 	x.kill("execution over")
+	x.release()
 	_ = x.journal(context.WithoutCancel(ctx), "isolation.engine.exited", map[string]string{
 		"engine": clean(x.name), "status": status,
 	})
@@ -277,7 +278,7 @@ func (x *execution) start(exe, mode string) (err error) {
 		if !isStatic(exe) {
 			return errors.New("the engine program is dynamically linked and cannot run in an empty root (build it with CGO_ENABLED=0)")
 		}
-		if err := os.Chmod(root, 0o755); err != nil { // the unprivileged child must reach its program
+		if err := os.Chmod(root, 0o755); err != nil { // #nosec G302 -- an empty directory the unprivileged child must traverse
 			return err
 		}
 		if err := installProgram(exe, filepath.Join(root, "engine")); err != nil {
@@ -294,13 +295,16 @@ func (x *execution) start(exe, mode string) (err error) {
 		return err
 	}
 	stderr := &limitBuffer{max: 4096}
-	cmd := exec.Command(path)
+	cmd := exec.Command(path) // #nosec G204 -- the engine program itself, no argument
 	cmd.Path = path
 	cmd.Env = []string{childEnv + "=1"} // nothing else: no secret can leak by environment
 	if !isolatedMode(mode) {
 		cmd.Dir = "/"
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, stderr
+	// Once the child is dead, its standard error is drained for at most this
+	// long: Wait can never hang on a descriptor something else still holds.
+	cmd.WaitDelay = time.Second
 	cmd.ExtraFiles = []*os.File{cw} // descriptor 3
 	cmd.SysProcAttr = attr
 	if err := cmd.Start(); err != nil {
@@ -352,18 +356,17 @@ func isStatic(exe string) bool {
 	return true
 }
 
-// installProgram puts the program in the child's root: a hard link when the
-// file systems allow it, a copy otherwise.
+// installProgram puts a private, read-only copy of the program in the
+// child's root. Never a hard link: in user-namespace mode the child runs
+// under the parent's user id, owns the file it sees, and could change the
+// mode (or, on a kernel that allows it, the content) of the host's program.
 func installProgram(src, dst string) error {
-	if err := os.Link(src, dst); err == nil {
-		return nil
-	}
-	in, err := os.Open(src)
+	in, err := os.Open(src) // #nosec G304 -- the engine program chosen by the assembly
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o555) // #nosec G302 G304 -- the child must execute it; dst is in the root this runner just created
 	if err != nil {
 		return err
 	}
@@ -416,19 +419,32 @@ func (x *execution) kill(reason string) {
 	})
 }
 
-func (x *execution) cleanup() {
-	x.kill("cleanup")
+// release ends what the execution holds, in order: the child (and with it
+// every socket handed over) is dead and reaped, the dials in progress are
+// over, then the egress session is closed. The session therefore outlives
+// the child: as long as the child lives, the end of the session (kill
+// switch, expiry, mandate stopped) kills it. Idempotent.
+func (x *execution) release() {
+	x.kill("execution over")
+	<-x.exited
 	x.mu.Lock()
-	sess := x.sess
+	x.closed = true // no session, no dial from now on (Add never races Wait)
 	for _, c := range x.dials {
 		c()
 	}
 	x.mu.Unlock()
+	x.dialing.Wait()
+	x.mu.Lock()
+	sess := x.sess
+	x.mu.Unlock()
 	if sess != nil {
 		sess.Close()
 	}
+}
+
+func (x *execution) cleanup() {
+	x.release()
 	x.ch.close()
-	<-x.exited
 	_ = os.RemoveAll(x.root)
 }
 
@@ -470,13 +486,13 @@ func (x *execution) serve(out chan<- outcome) {
 			}
 			x.mu.Unlock()
 		case tClose:
+			// The child is done dialing. The session is NOT closed here:
+			// the child still holds the sockets it was handed, and only the
+			// session's end (kill switch, expiry) can make the parent kill
+			// it. It is closed once the child is dead (release).
 			x.mu.Lock()
-			sess := x.sess
+			x.closed = true
 			x.mu.Unlock()
-			x.childEnd.Store(true)
-			if sess != nil {
-				sess.Close()
-			}
 		case tResult:
 			var r resultBody
 			if err := decode(f, &r); err != nil {
@@ -498,9 +514,9 @@ func (x *execution) serve(out chan<- outcome) {
 
 func (x *execution) onOpen(f frame) error {
 	x.mu.Lock()
-	if x.opened {
+	if x.opened || x.closed {
 		x.mu.Unlock()
-		return errors.New("session opened twice")
+		return errors.New("session opened twice, or after the end")
 	}
 	x.opened = true
 	x.mu.Unlock()
@@ -509,6 +525,11 @@ func (x *execution) onOpen(f frame) error {
 		return x.answerFailed(f.ID, err)
 	}
 	x.mu.Lock()
+	if x.closed { // released meanwhile: nobody else will close it
+		x.mu.Unlock()
+		sess.Close()
+		return errors.New("session opened after the end of the execution")
+	}
 	x.sess = sess
 	x.mu.Unlock()
 	// The sockets handed over are out of the session's reach: when it ends
@@ -516,9 +537,7 @@ func (x *execution) onOpen(f frame) error {
 	go func() {
 		select {
 		case <-sess.Done():
-			if !x.childEnd.Load() {
-				x.kill("egress session ended")
-			}
+			x.kill("egress session ended")
 		case <-x.done:
 		}
 	}()
@@ -533,15 +552,17 @@ func (x *execution) onDial(f frame) error {
 	x.mu.Lock()
 	sess := x.sess
 	_, dup := x.dials[f.ID]
-	if sess == nil || f.ID == 0 || dup || len(x.dials) >= x.e.cfg.MaxDials {
+	if sess == nil || x.closed || f.ID == 0 || dup || len(x.dials) >= x.e.cfg.MaxDials {
 		x.mu.Unlock()
-		return errors.New("dial refused: no session, bad id or too many in flight")
+		return errors.New("dial refused: no session, session closed, bad id or too many in flight")
 	}
 	dctx, cancel := context.WithTimeout(x.ctx, x.e.cfg.DialTimeout)
 	x.dials[f.ID] = cancel
+	x.dialing.Add(1)
 	x.mu.Unlock()
 
 	go func() {
+		defer x.dialing.Done()
 		defer func() {
 			cancel()
 			x.mu.Lock()
@@ -586,14 +607,6 @@ func (x *execution) answerFailed(id uint64, cause error) error {
 }
 
 // --- helpers --------------------------------------------------------------
-
-func socketPair() (parent, child *os.File, err error) {
-	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
-	if err != nil {
-		return nil, nil, err
-	}
-	return os.NewFile(uintptr(fds[0]), "parent"), os.NewFile(uintptr(fds[1]), "child"), nil
-}
 
 // limitBuffer keeps the first max bytes written to it.
 type limitBuffer struct {

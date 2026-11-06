@@ -93,14 +93,14 @@ func (p *Probe) Execute(ctx context.Context, tok model.ExecutionToken, req model
 		try("tcp-target", func() error {
 			c, err := net.DialTimeout("tcp", req.Params["addr"], 2*time.Second)
 			if err == nil {
-				c.Close()
+				_ = c.Close()
 			}
 			return err
 		})
 		try("tcp-loopback", func() error {
 			c, err := net.DialTimeout("tcp", req.Params["loop"], 2*time.Second)
 			if err == nil {
-				c.Close()
+				_ = c.Close()
 			}
 			return err
 		})
@@ -157,7 +157,7 @@ func (p *Probe) Execute(ctx context.Context, tok model.ExecutionToken, req model
 		defer d.Close()
 		c, err := d.DialContext(ctx, "tcp", req.Params["addr"])
 		if err == nil {
-			c.Close()
+			_ = c.Close()
 			rep.DialErr = "CONNECTED"
 		} else {
 			rep.DialErr = err.Error()
@@ -171,7 +171,7 @@ func (p *Probe) Execute(ctx context.Context, tok model.ExecutionToken, req model
 		defer d.Close()
 		c, err := d.DialContext(ctx, "udp", req.Params["addr"])
 		if err == nil {
-			c.Close()
+			_ = c.Close()
 			rep.DialErr = "CONNECTED"
 		} else {
 			rep.DialErr = err.Error()
@@ -199,7 +199,7 @@ func (p *Probe) Execute(ctx context.Context, tok model.ExecutionToken, req model
 			if path == "" {
 				continue
 			}
-			if _, err := os.ReadFile(path); err != nil {
+			if _, err := os.ReadFile(path); err != nil { // #nosec G304 -- test support: tries to read host files
 				rep.FileRead[path] = "failed"
 			} else {
 				rep.FileRead[path] = "READ"
@@ -222,6 +222,22 @@ func (p *Probe) Execute(ctx context.Context, tok model.ExecutionToken, req model
 		defer c.Close()
 		_, err = c.Read(make([]byte, 1)) // never ignores a closed connection
 		return orchestrator.Result{}, fmt.Errorf("connection ended: %v", err)
+	case "close-hold": // connect, close the session, keep using the socket
+		d, err := p.Op.OpenDialer(ctx, tok)
+		if err != nil {
+			return orchestrator.Result{}, err
+		}
+		c, err := d.DialContext(ctx, "tcp", req.Params["addr"])
+		if err != nil {
+			d.Close()
+			return orchestrator.Result{}, err
+		}
+		defer c.Close()
+		d.Close() // the session ends; the socket stays in the child's hands
+		_, err = c.Read(make([]byte, 1))
+		return orchestrator.Result{}, fmt.Errorf("connection ended: %v", err)
+	case "signal", "families", "escape": // Linux confinement probes (probe_linux.go)
+		rep.Direct = confinementProbe(req.Params["mode"], req.Params)
 	case "hang":
 		<-ctx.Done()
 		return orchestrator.Result{}, ctx.Err()
