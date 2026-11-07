@@ -24,13 +24,15 @@ dans `docs/DECISIONS.md`. Les chantiers R4 (partie active) et R6 sont donc
 débloqués, sous le contrat de sûreté de B (minimal, réversible, nettoyage
 journalisé, interdits durs).
 
-### R1 — Moteur de rapport (livrable client)
-Génération d'un rapport exploitable : synthèse exécutive, détail technique par
-*finding*, score **CVSS**, recommandations de remédiation, preuve rattachée,
-flux de **re-test**, et paquetage signé. S'appuie sur la représentation §13 et
-SARIF déjà en place. **[LOCAL]** modèle + score + rendu déterministe ;
-**[CLOUD]** gabarits et export ; **[REVUE]**. Sans effet réseau : sûr, haute
-valeur, à faire tôt.
+### R1 — Moteur de rapport (livrable client) — ✅ cœur fait
+Paquet `internal/report` : synthèse exécutive (comptes par gravité, gravité
+maximale), *findings* classés avec **score CVSS v3.1** (calculé depuis un
+vecteur, sinon gravité qualitative), **recommandations de remédiation** par
+règle, **couverture méthodologique** (depuis `internal/catalog`), section de
+**re-test** (depuis `finding.Compare`), rendus en **JSON et Markdown**,
+déterministes. Sans effet réseau. Reste en **incrément** : brancher via
+`ghostd` (sourcer les *findings* réels d'une exécution et écrire le livrable) et
+un export signé.
 
 ### R2 — Bibliothèque de techniques & méthodologie — ✅ cœur fait
 Paquet `internal/catalog` : bibliothèque de techniques ancrée aux référentiels
@@ -64,10 +66,13 @@ cloud via compte en lecture, moteur L2 qui alimente `idgraph`), puis évaluation
 en lecture seule ; **[REVUE]** aucune écriture, périmètre respecté.
 
 ### R6 — Preuve d'impact contrôlée & chaînage *(dépend de R0)*
-Moteurs qui **prouvent** une faiblesse de façon minimale, réversible et nettoyée
-(selon D23), et **composition** des *findings* en scénarios / chemins d'attaque
-vers les actifs critiques (étend `idgraph` au-delà des identités). **[LOCAL]**
-conception + garde-fous ; **[CLOUD]** moteurs ; **[REVUE]** approfondie.
+**Contrat de sûreté écrit** : `docs/ghost/PREUVE-IMPACT.md` (réversibilité,
+empreinte minimale, marqueur témoin, nettoyage journalisé, interdits durs, *fail
+closed*) — fondation obligatoire de tout moteur qui prouve l'impact. Reste :
+les **moteurs** qui prouvent une faiblesse selon ce contrat, et la
+**composition** des *findings* en chemins d'attaque vers les actifs critiques
+(étend `idgraph`). **[CLOUD]** moteurs sous le contrat ; **[REVUE]** approfondie
+et dédiée (chaque moteur de cette classe).
 
 ### R7 — Opérer en réseau segmenté
 Modèle de **relais/pivot encadré** pour évaluer depuis l'intérieur d'un segment,
