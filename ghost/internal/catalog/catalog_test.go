@@ -13,6 +13,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/remediate"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/idgraph"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
@@ -106,6 +107,7 @@ func TestCoveredEntriesAreReal(t *testing.T) {
 	addCatalog(investigate.Name, investigate.Catalog())
 	addCatalog(remediate.Name, remediate.Catalog())
 	addCatalog(detectcheck.Name, detectcheck.Catalog())
+	addCatalog(webcheck.Name, webcheck.Catalog())
 	for _, tech := range []string{passive.TechDNS, passive.TechHeaders, passive.TechCert} {
 		real[[2]string{passive.Name, tech}] = true
 	}

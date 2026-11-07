@@ -81,6 +81,36 @@ var builtin = []Technique{
 		Refs:       []Ref{{FrameworkATTCK, "T1046"}, {FrameworkPTES, "intelligence-gathering"}},
 		Engine:     "fingerprint", EngineTechnique: "service-fingerprint",
 	},
+	{
+		ID: "security-headers-review", Title: "Security-header hardening review of declared endpoints", Domain: DomainApplication, Level: model.L3,
+		Observable: "one idempotent GET per declared path; headers reviewed, a bounded part of the body examined and never stored",
+		Refs:       []Ref{{FrameworkWSTG, "WSTG-CONF-07"}, {FrameworkPTES, "vulnerability-analysis"}},
+		Engine:     "webcheck", EngineTechnique: "web-exposure-check",
+	},
+	{
+		ID: "directory-listing-check", Title: "Directory-listing exposure check", Domain: DomainApplication, Level: model.L3,
+		Observable: "one idempotent GET per declared path; directory-index signature only, body never stored",
+		Refs:       []Ref{{FrameworkWSTG, "WSTG-CONF-04"}, {FrameworkPTES, "vulnerability-analysis"}},
+		Engine:     "webcheck", EngineTechnique: "web-exposure-check",
+	},
+	{
+		ID: "open-redirect-check", Title: "Open-redirect check on declared parameters", Domain: DomainApplication, Level: model.L3,
+		Observable: "one idempotent GET per declared parameter pointed at a non-resolving witness domain; the redirect is never followed",
+		Refs:       []Ref{{FrameworkWSTG, "WSTG-CLNT-04"}, {FrameworkPTES, "vulnerability-analysis"}},
+		Engine:     "webcheck", EngineTechnique: "web-exposure-check",
+	},
+	{
+		ID: "output-encoding-check", Title: "Output-encoding hygiene check on declared parameters", Domain: DomainApplication, Level: model.L3,
+		Observable: "one idempotent GET per declared parameter carrying an inert witness value (no markup); only whether it is echoed unencoded is kept",
+		Refs:       []Ref{{FrameworkWSTG, "WSTG-INPV-01"}, {FrameworkPTES, "vulnerability-analysis"}},
+		Engine:     "webcheck", EngineTechnique: "web-exposure-check",
+	},
+	{
+		ID: "error-disclosure-check", Title: "Verbose error-disclosure check on declared parameters", Domain: DomainApplication, Level: model.L3,
+		Observable: "one idempotent GET per declared parameter carrying a benign malformed value; error-signature labels only, no extraction",
+		Refs:       []Ref{{FrameworkWSTG, "WSTG-ERRH-01"}, {FrameworkPTES, "vulnerability-analysis"}},
+		Engine:     "webcheck", EngineTechnique: "web-exposure-check",
+	},
 
 	// --- Declared gaps (no engine yet) ---
 	{
