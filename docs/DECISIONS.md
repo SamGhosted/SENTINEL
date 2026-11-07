@@ -146,7 +146,14 @@ Remplace l'organisation précédente (une session cloud par chantier, plus une r
 Objectif : faire durer le budget hebdomadaire (réinitialisation le mercredi) sans bâcler le travail.
 
 ### D23 – Posture offensive : preuve d'impact contrôlée (red team)
-*7 novembre 2026 – **Proposé, en attente de validation du porteur de projet***
+*7 novembre 2026 – **Décidé : option B (preuve d'impact contrôlée et réversible)***
+
+Choix retenu : **B**. GHOST pourra prouver l'impact de façon **minimale,
+réversible et sans charge destructrice**, uniquement sous mandat + cadre §12 +
+approbation, avec nettoyage journalisé, minimisation des données et *fail
+closed* ; interdits durs maintenus (destruction, déni de service, propagation
+hors périmètre, persistance, exfiltration réelle, impact sur un tiers). Les
+options A et C ci-dessous sont conservées pour mémoire.
 
 Question : jusqu'où le module red team va-t-il ? Aujourd'hui il **confirme
 l'exposition** (le chemin répond, le contenu correspond à un marqueur) sans

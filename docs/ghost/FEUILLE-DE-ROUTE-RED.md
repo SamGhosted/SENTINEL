@@ -18,11 +18,11 @@ reste en une session, **[REVUE]** une revue Opus avant fusion.
 Priorité aux gains de qualité **sans changer la posture** (R1, R2), en parallèle
 de la décision de posture (R0) qui conditionne R4 et R6.
 
-### R0 — Décision de posture : preuve d'impact contrôlée *(prérequis)*
-Trancher jusqu'où GHOST va : confirmer l'exposition seulement, ou **prouver
-l'impact** de façon contrôlée et réversible. Voir **D23 (proposée)** dans
-`docs/DECISIONS.md`. **[PORTEUR DE PROJET]** — rien d'offensif n'est implémenté
-avant ce choix.
+### R0 — Décision de posture : preuve d'impact contrôlée ✅ *(tranché)*
+**Décidé : option B** (preuve d'impact contrôlée et réversible), voir **D23**
+dans `docs/DECISIONS.md`. Les chantiers R4 (partie active) et R6 sont donc
+débloqués, sous le contrat de sûreté de B (minimal, réversible, nettoyage
+journalisé, interdits durs).
 
 ### R1 — Moteur de rapport (livrable client)
 Génération d'un rapport exploitable : synthèse exécutive, détail technique par
