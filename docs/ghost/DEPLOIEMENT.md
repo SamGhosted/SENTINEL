@@ -125,6 +125,17 @@ l'instance. L'arrêt à l'échelle de l'instance n'est réservé qu'aux
 `kill.jsonl` ; il fait échouer fermé toute exécution en cours (le contrôleur
 d'egress coupe le trafic, §4.3). Il n'y a pas d'effacement de traces.
 
+**Délai du coupe-circuit (mesuré, A3).** Une session déjà ouverte relit les
+coupe-circuits à chaque période d'interrogation (250 ms par défaut, 500 ms au
+plus) : un arrêt posé dans l'état (ce que fait `ghostd kill`) prend donc effet
+sur une session en cours **en au plus une période**, soit de l'ordre de 250 ms.
+Un arrêt déclenché par l'API interne du contrôleur (révocation d'un mandat,
+arrêt global) coupe les sessions concernées de façon **synchrone** (quelques
+dizaines de microsecondes). Ces deux délais sont mesurés et bornés par des tests
+(`internal/egress/kill_latency_test.go`). C'est distinct de la fenêtre de ≤ 15 min
+acceptée en cas de panne du registre (D20), qui concerne la journalisation, pas
+la coupure du trafic.
+
 ## 8. Isolation et droits système
 
 L'isolation des moteurs (A1) place chaque exécution dans un processus enfant
