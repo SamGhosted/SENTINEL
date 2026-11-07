@@ -8,6 +8,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/active"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/detectcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
@@ -31,7 +32,7 @@ func (Module) Name() modules.Name { return modules.Red }
 
 // Engines are the engine names owned by the module.
 func (Module) Engines() []string {
-	return []string{passive.Name, cbom.Name, discovery.Name, active.Name, investigate.Name, remediate.Name}
+	return []string{passive.Name, cbom.Name, discovery.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name}
 }
 
 func (Module) Activate() error { return nil }
@@ -43,6 +44,7 @@ func (Module) Register(stores *policy.MemStore) {
 	discovery.Register(stores)
 	active.Register(stores)
 	investigate.Register(stores)
+	detectcheck.Register(stores)
 	remediate.Register(stores)
 }
 
@@ -51,7 +53,7 @@ func (m Module) Factories() []app.EngineFactory {
 	fs := []app.EngineFactory{
 		passive.Factory, cbom.Factory(cbom.Config{}), discovery.Factory(discovery.Config{}),
 		active.Factory(active.Config{}), investigate.Factory(investigate.Config{}),
-		remediate.Factory(remediate.Config{}),
+		detectcheck.Factory(detectcheck.Config{}), remediate.Factory(remediate.Config{}),
 	}
 	if m.Isolation != nil {
 		opts := make([]json.RawMessage, len(fs)) // per engine, in the order above
@@ -72,6 +74,7 @@ func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
 		discovery.Name:   discovery.Findings,
 		active.Name:      active.Findings,
 		investigate.Name: investigate.Findings,
+		detectcheck.Name: detectcheck.Findings,
 		remediate.Name:   remediate.Findings,
 	}
 }
