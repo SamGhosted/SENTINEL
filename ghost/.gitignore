@@ -1,0 +1,6 @@
+# Build output of the Makefile (ghostd, ghost-verify).
+/bin/
+
+# A development data directory, if an operator points one here. Real instances
+# keep their data directory (keys, ledger, world.json) outside the repository.
+/.ghost-dev/

@@ -1,0 +1,46 @@
+{
+  "instance_admins": ["admin@ghost.example"],
+  "modules": ["red"],
+  "proof_ttl_hours": 24,
+  "approval_l3_minutes": 1440,
+  "approval_l4_minutes": 1440,
+  "approval_l5_minutes": 240,
+
+  "assets": [
+    {
+      "id": "a-web",
+      "org": "acme",
+      "kind": "website",
+      "identifier": "https://app.acme.example",
+      "fragile": false
+    }
+  ],
+
+  "proofs": [
+    { "asset": "a-web", "method": "dns_txt" }
+  ],
+
+  "resolve": {
+    "app.acme.example": ["192.0.2.10"]
+  },
+
+  "operators": [
+    { "mandate": "m-acme-2026", "subject": "operator@ghost.example" }
+  ],
+
+  "approvers": [
+    { "mandate": "m-acme-2026", "subject": "lead@ghost.example", "role": "provider" },
+    { "mandate": "m-acme-2026", "subject": "ciso@acme.example", "role": "client" }
+  ],
+
+  "notifications": [
+    {
+      "mandate": "m-acme-2026",
+      "campaign": "c-acme-q1",
+      "kind": "soc",
+      "techniques": ["exposed-resource-check", "resource-characterization"],
+      "not_before": "2026-02-01T00:00:00Z",
+      "not_after": "2026-02-28T23:59:59Z"
+    }
+  ]
+}
