@@ -184,6 +184,34 @@ Recommandation : **B**. Conditionne les chantiers R4 (partie active) et R6 de
 moteur exploitant n'est implémenté ; R1 (rapport) et R2 (méthodologie)
 avancent sans dépendre de ce choix.
 
+### D24 – Objectif : exploitation autonome encadrée (viser le « solve » de type CTF)
+*7 novembre 2026 – Décidé*
+
+GHOST vise à **enchaîner lui-même** reconnaissance → exploitation → élévation →
+**capture de la preuve** (le « flag » d'un environnement de type CTF), le plus en
+autonome possible — tout en restant **sous le contrat D23 = B** : chaque action
+reste minimale, réversible, sans destruction, sans persistance, sans
+exfiltration de données réelles ; dans un CTF, **lire le flag est la preuve
+minimale** et rentre donc dans B.
+
+Conditions, non négociables :
+- **Cadre maintenu**, même en autonomie : mandat signé bornant les actifs, cadre
+  §12, approbations, jeton, **egress qui confine aux cibles du jeton**,
+  journalisation avant action, *fail closed*. L'orchestrateur autonome ne peut
+  agir que dans le périmètre du mandat — il ne « sort » jamais tout seul.
+- **Par étapes mesurées**, chaque moteur offensif sous le contrat
+  `PREUVE-IMPACT.md` et avec **revue Opus dédiée** (D16) avant fusion.
+- **Validation obligatoire par un banc d'épreuve** (voir
+  `docs/ghost/BANC-EPREUVE.md`) : des environnements de type CTF/vulnérables **à
+  solution connue**, pour mesurer taux de réussite, faux positifs/négatifs,
+  couverture (carte R2), avant toute prétention de niveau.
+
+Honnêteté : l'exploitation autonome fiable est un objectif **de recherche, très
+difficile**, que les meilleurs outils n'atteignent pas pleinement en autonome.
+On ne promet pas un « solveur de CTF » clé en main ; on construit la capacité
+par incréments et on **mesure** en continu. Tant que le banc d'épreuve ne le
+montre pas, on ne revendique pas le niveau.
+
 ---
 
 ## Propositions en attente de validation

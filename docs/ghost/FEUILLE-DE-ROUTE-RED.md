@@ -83,7 +83,28 @@ implémentation.
 ### R8 — Validation externe
 Revue de la **méthodologie par un pentester humain** et **labo d'épreuve**
 (environnements réalistes multi-domaines). Hors code ; à planifier avec l'audit
-externe déjà prévu.
+externe déjà prévu. **Spécifié** : `docs/ghost/BANC-EPREUVE.md`.
+
+### R9 — Orchestration autonome encadrée (D24)
+Un **orchestrateur** qui, pour un objectif déclaré au mandat, compose les moteurs
+(reco → fingerprint → faiblesse → preuve d'impact → élévation → **capture du
+flag**) en une chaîne, **dans le périmètre du mandat uniquement** (egress), *fail
+closed* et réversible (contrat `PREUVE-IMPACT.md`). S'appuie sur le chaînage R6.
+Construit **par étapes mesurées**, chaque étape jugée au **banc d'épreuve**
+(`BANC-EPREUVE.md`). **[LOCAL]** conception + garde-fous ; **[CLOUD]** moteurs ;
+**[REVUE]** dédiée. Dépend des moteurs offensifs R4-vivant / R5 / R6-vivant / R7.
+
+## Direction D24 — viser le « solve » de type CTF
+
+Décision D24 : GHOST vise l'**exploitation autonome encadrée**. Cela réordonne
+les priorités autour de deux axes menés en parallèle :
+1. **Capacité** : finir R4 (vivant), R5, R6 (moteurs de preuve d'impact), R7,
+   puis R9 (orchestration). Chaque moteur offensif sous `PREUVE-IMPACT.md` + revue
+   dédiée.
+2. **Mesure** : mettre en place le **banc d'épreuve** tôt (`BANC-EPREUVE.md`) —
+   des scénarios type CTF à solution connue — pour chiffrer la progression
+   (réussite, rappel, précision, conformité au cadre) et éviter toute régression.
+   On ne revendique aucun niveau tant que le banc ne le montre pas.
 
 ## Invariants communs (rappel)
 - Tout passe par le point de décision ; tout est journalisé avant action.
