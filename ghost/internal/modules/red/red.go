@@ -10,6 +10,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/detectcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/fingerprint"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/remediate"
@@ -32,7 +33,7 @@ func (Module) Name() modules.Name { return modules.Red }
 
 // Engines are the engine names owned by the module.
 func (Module) Engines() []string {
-	return []string{passive.Name, cbom.Name, discovery.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name}
+	return []string{passive.Name, cbom.Name, discovery.Name, fingerprint.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name}
 }
 
 func (Module) Activate() error { return nil }
@@ -42,6 +43,7 @@ func (Module) Register(stores *policy.MemStore) {
 	passive.Register(stores)
 	cbom.Register(stores)
 	discovery.Register(stores)
+	fingerprint.Register(stores)
 	active.Register(stores)
 	investigate.Register(stores)
 	detectcheck.Register(stores)
@@ -52,6 +54,7 @@ func (Module) Register(stores *policy.MemStore) {
 func (m Module) Factories() []app.EngineFactory {
 	fs := []app.EngineFactory{
 		passive.Factory, cbom.Factory(cbom.Config{}), discovery.Factory(discovery.Config{}),
+		fingerprint.Factory(fingerprint.Config{}),
 		active.Factory(active.Config{}), investigate.Factory(investigate.Config{}),
 		detectcheck.Factory(detectcheck.Config{}), remediate.Factory(remediate.Config{}),
 	}
@@ -72,6 +75,7 @@ func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
 		passive.Name:     passive.Findings,
 		cbom.Name:        cbom.Findings,
 		discovery.Name:   discovery.Findings,
+		fingerprint.Name: fingerprint.Findings,
 		active.Name:      active.Findings,
 		investigate.Name: investigate.Findings,
 		detectcheck.Name: detectcheck.Findings,

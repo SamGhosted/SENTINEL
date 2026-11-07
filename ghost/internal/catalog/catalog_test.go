@@ -9,6 +9,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/detectcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/fingerprint"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/remediate"
@@ -100,6 +101,7 @@ func TestCoveredEntriesAreReal(t *testing.T) {
 	}
 	addCatalog(cbom.Name, cbom.Catalog())
 	addCatalog(discovery.Name, discovery.Catalog())
+	addCatalog(fingerprint.Name, fingerprint.Catalog())
 	addCatalog(active.Name, active.Catalog())
 	addCatalog(investigate.Name, investigate.Catalog())
 	addCatalog(remediate.Name, remediate.Catalog())
