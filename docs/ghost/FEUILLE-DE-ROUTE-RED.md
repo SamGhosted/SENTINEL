@@ -1,5 +1,26 @@
 # GHOST — feuille de route du module red team (vers le niveau du marché)
 
+## 🎯 Objectif final (à ne jamais perdre de vue)
+
+GHOST doit être **deux équipes qu'une entreprise embauche réellement** sur son
+infrastructure, 100 % fonctionnelles et dignes de la production :
+- **Red team** : dès réception d'un **mandat**, GHOST agit **en autonomie** comme
+  un hacker éthique qu'on paie — il cherche **toutes** les faiblesses, les
+  **prouve** (preuve d'impact contrôlée, D23=B), et **rend un rapport**, sans
+  jamais **faire tomber l'infrastructure**. Un CTF doit être du « menu fretin » :
+  juste un moyen de vérifier qu'il sait trouver des vulnérabilités.
+- **Blue team** : GHOST **surveille et défend** l'infrastructure **tout seul,
+  sous la surveillance** de l'administrateur (il propose les niveaux, l'admin
+  choisit — D18).
+- **Multidomaine** : réseau, infrastructure, applicatif, cloud/virtualisation,
+  identité ; méthodologie solide ; rapports de qualité. Niveau marché.
+- Le tout **dans le cadre autorisé** (mandat, approbations, egress, journal avant
+  action, *fail closed*) — ce cadre est ce qui **rend l'autonomie sûre** en
+  production, pas une entrave.
+- On ne **revendique** un niveau que **mesuré au banc d'épreuve**
+  (`BANC-EPREUVE.md`). Objectif d'exploitation autonome = cap de recherche, par
+  incréments mesurés (D24).
+
 État : le socle de gouvernance (point de décision, jetons, egress, registre,
 approbations, niveaux L1–L5, cadre §12, kill switch) et une première série de
 moteurs (passive, cbom, discovery, active, investigate, remediate, detectcheck)
