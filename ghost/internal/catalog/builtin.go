@@ -75,12 +75,14 @@ var builtin = []Technique{
 		Engine:     "idgraph", EngineTechnique: "identity-graph",
 	},
 
-	// --- Declared gaps (no engine yet) ---
 	{
 		ID: "service-version-fingerprinting", Title: "Service and version fingerprinting", Domain: DomainNetwork, Level: model.L2,
-		Observable: "active probing to identify a service and its version",
+		Observable: "one short TCP connection per address and port; greeting read, one minimal HEAD request (Server header only) or TLS handshake; read-only, no credentials",
 		Refs:       []Ref{{FrameworkATTCK, "T1046"}, {FrameworkPTES, "intelligence-gathering"}},
+		Engine:     "fingerprint", EngineTechnique: "service-fingerprint",
 	},
+
+	// --- Declared gaps (no engine yet) ---
 	{
 		ID: "smb-share-enumeration", Title: "SMB share and host enumeration", Domain: DomainInfrastructure, Level: model.L3,
 		Observable: "enumeration of exposed SMB shares and hosts",
@@ -160,5 +162,112 @@ var builtin = []Technique{
 		ID: "privilege-escalation-validation", Title: "Controlled privilege-escalation validation", Domain: DomainInfrastructure, Level: model.L5,
 		Observable: "controlled, reversible proof that a weakness grants higher privilege, to the minimal extent that demonstrates it (D23 option B)",
 		Refs:       []Ref{{FrameworkATTCK, "T1068"}, {FrameworkPTES, "exploitation"}},
+	},
+
+	// --- Further declared gaps (R2 widening) ---
+	{
+		ID: "dns-zone-transfer-check", Title: "DNS zone transfer exposure check", Domain: DomainNetwork, Level: model.L3,
+		Observable: "one zone-transfer request per declared name server; only whether the transfer is refused or allowed is recorded, not the zone content",
+		Refs:       []Ref{{FrameworkATTCK, "T1590.002"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "snmp-exposure-review", Title: "SNMP exposure review", Domain: DomainNetwork, Level: model.L3,
+		Observable: "a read-only SNMP query per declared device with operator-declared community strings, within an agreed attempt budget; values not stored",
+		Refs:       []Ref{{FrameworkATTCK, "T1602.001"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "udp-service-discovery", Title: "UDP service discovery", Domain: DomainNetwork, Level: model.L2,
+		Observable: "one UDP probe per address and port from a declared list of well-formed protocol queries; paced by the token",
+		Refs:       []Ref{{FrameworkATTCK, "T1046"}, {FrameworkPTES, "intelligence-gathering"}},
+	},
+	{
+		ID: "smtp-relay-check", Title: "Mail relay configuration check", Domain: DomainNetwork, Level: model.L3,
+		Observable: "one SMTP session per declared server that checks whether relaying for external recipients is refused, without delivering any message",
+		Refs:       []Ref{{FrameworkATTCK, "T1046"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "network-segmentation-validation", Title: "Network segmentation validation", Domain: DomainInfrastructure, Level: model.L3,
+		Observable: "connection attempts from a declared vantage point to declared targets in other segments, to confirm that the expected rules block them",
+		Refs:       []Ref{{FrameworkATTCK, "T1046"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "database-exposure-check", Title: "Database service exposure check", Domain: DomainInfrastructure, Level: model.L2,
+		Observable: "one connection per declared database port to confirm whether the service is reachable from the vantage point; no authentication attempt",
+		Refs:       []Ref{{FrameworkATTCK, "T1046"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "remote-access-exposure-review", Title: "Remote-access service exposure review", Domain: DomainInfrastructure, Level: model.L2,
+		Observable: "one connection per declared remote-administration port (SSH, RDP, VNC) to record reachability and announced protocol version; no login attempt",
+		Refs:       []Ref{{FrameworkATTCK, "T1133"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "patch-level-assessment", Title: "Authenticated patch-level assessment", Domain: DomainInfrastructure, Level: model.L2,
+		Observable: "read-only inventory of installed software and update status on a host through a provided read account, compared with a vulnerability feed",
+		Refs:       []Ref{{FrameworkATTCK, "T1592.002"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "default-credentials-check", Title: "Documented default-account check", Domain: DomainIdentity, Level: model.L3,
+		Observable: "a few documented vendor default accounts tried on a declared device, within an agreed lockout budget",
+		Refs:       []Ref{{FrameworkATTCK, "T1078.001"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "mfa-coverage-review", Title: "Multi-factor authentication coverage review", Domain: DomainIdentity, Level: model.L2,
+		Observable: "read-only review of which accounts and applications enforce multi-factor authentication, through a provided read account",
+		Refs:       []Ref{{FrameworkATTCK, "T1111"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "stale-privileged-account-review", Title: "Stale and over-privileged account review", Domain: DomainIdentity, Level: model.L2,
+		Observable: "read-only enumeration of dormant, shared or over-privileged accounts through a provided read account",
+		Refs:       []Ref{{FrameworkATTCK, "T1078"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "web-session-management", Title: "Web session management testing", Domain: DomainApplication, Level: model.L3,
+		Observable: "requests checking session identifier attributes, expiry and invalidation on a declared test account",
+		Refs:       []Ref{{FrameworkWSTG, "WSTG-SESS-01"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "csrf-testing", Title: "Cross-site request forgery testing", Domain: DomainApplication, Level: model.L3,
+		Observable: "benign requests checking whether state-changing forms enforce anti-forgery protections, on a declared test account",
+		Refs:       []Ref{{FrameworkWSTG, "WSTG-SESS-05"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "file-upload-handling", Title: "File upload handling review", Domain: DomainApplication, Level: model.L3,
+		Observable: "upload of harmless marker files to a declared test endpoint to check type, size and storage controls",
+		Refs:       []Ref{{FrameworkWSTG, "WSTG-BUSL-08"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "business-logic-testing", Title: "Business logic testing", Domain: DomainApplication, Level: model.L3,
+		Observable: "scripted sequences of valid requests checking that workflow and limit rules hold, on a declared test account",
+		Refs:       []Ref{{FrameworkWSTG, "WSTG-BUSL-01"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "cors-policy-review", Title: "Cross-origin resource sharing policy review", Domain: DomainApplication, Level: model.L2,
+		Observable: "a few requests with declared Origin values to record which origins the server accepts; headers only",
+		Refs:       []Ref{{FrameworkWSTG, "WSTG-CLNT-07"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "cloud-network-exposure-review", Title: "Cloud network exposure review", Domain: DomainCloud, Level: model.L2,
+		Observable: "read-only review of security groups, firewall rules and public addresses through a provided read role",
+		Refs:       []Ref{{FrameworkATTCK, "T1580"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "cloud-secrets-exposure-review", Title: "Cloud secrets and key hygiene review", Domain: DomainCloud, Level: model.L2,
+		Observable: "read-only review of key age, rotation and secret-store policies through a provided read role; secret values never read",
+		Refs:       []Ref{{FrameworkATTCK, "T1552"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "cloud-logging-coverage-review", Title: "Cloud audit-logging coverage review", Domain: DomainCloud, Level: model.L2,
+		Observable: "read-only review of whether audit logging is enabled, retained and protected, through a provided read role",
+		Refs:       []Ref{{FrameworkATTCK, "T1562.008"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "ssh-crypto-inventory", Title: "SSH algorithm inventory", Domain: DomainCrypto, Level: model.L2,
+		Observable: "one SSH key-exchange negotiation per declared port to list offered algorithms; no authentication",
+		Refs:       []Ref{{FrameworkWSTG, "WSTG-CRYP-01"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "certificate-transparency-review", Title: "Certificate transparency log review", Domain: DomainCrypto, Level: model.L1,
+		Observable: "offline analysis of public certificate-transparency records for the declared domains; no traffic to the target",
+		Refs:       []Ref{{FrameworkATTCK, "T1596.003"}, {FrameworkPTES, "intelligence-gathering"}},
 	},
 }
