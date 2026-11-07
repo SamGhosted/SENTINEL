@@ -145,6 +145,38 @@ Remplace l'organisation précédente (une session cloud par chantier, plus une r
 
 Objectif : faire durer le budget hebdomadaire (réinitialisation le mercredi) sans bâcler le travail.
 
+### D23 – Posture offensive : preuve d'impact contrôlée (red team)
+*7 novembre 2026 – **Proposé, en attente de validation du porteur de projet***
+
+Question : jusqu'où le module red team va-t-il ? Aujourd'hui il **confirme
+l'exposition** (le chemin répond, le contenu correspond à un marqueur) sans
+jamais exploiter. Un red team de niveau marché **prouve l'impact**. C'est une
+décision de posture (technique, éthique, juridique), pas un simple choix
+d'implémentation. Trois options :
+
+- **A — Confirmation seule (statu quo renforcé).** Jamais d'exploitation : on
+  prouve l'exposition et la sensibilité, pas l'impact. Le plus sûr ; mais ce
+  n'est pas un red team au sens du marché.
+- **B — Preuve d'impact contrôlée et réversible *(recommandé)*.** Exploitation
+  **minimale**, réversible, **sans charge destructrice**, uniquement sous
+  mandat + cadre §12 + approbation (côté client pour le plus sensible), à
+  l'empreinte la plus faible qui démontre la faiblesse (p. ex. lire un
+  enregistrement témoin plutôt qu'exfiltrer une base ; obtenir un jeton sans
+  s'en servir de façon destructrice ; poser puis retirer un marqueur bénin).
+  Interdits durs : destruction, déni de service, propagation hors périmètre,
+  persistance/implant laissé en place, exfiltration de données réelles, impact
+  sur un tiers. Nettoyage **journalisé** (jamais effacé), minimisation des
+  données (§13), *fail closed*. C'est ce qui rapproche du marché en gardant la
+  gouvernance GHOST.
+- **C — Exploitation large (red team offensif classique).** Implants,
+  persistance, exfiltration de preuve. **Déconseillé** : hors de la philosophie
+  GHOST (fail closed, pas d'extension de périmètre, pas d'effacement).
+
+Recommandation : **B**. Conditionne les chantiers R4 (partie active) et R6 de
+`docs/ghost/FEUILLE-DE-ROUTE-RED.md`. Tant que D23 n'est pas tranché, aucun
+moteur exploitant n'est implémenté ; R1 (rapport) et R2 (méthodologie)
+avancent sans dépendre de ce choix.
+
 ---
 
 ## Propositions en attente de validation

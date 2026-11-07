@@ -1,0 +1,83 @@
+# GHOST — feuille de route du module red team (vers le niveau du marché)
+
+État : le socle de gouvernance (point de décision, jetons, egress, registre,
+approbations, niveaux L1–L5, cadre §12, kill switch) et une première série de
+moteurs (passive, cbom, discovery, active, investigate, remediate, detectcheck)
++ l'analyseur d'identités sont faits et au vert. Ce socle est solide ; la
+**largeur et la profondeur offensives** restent à construire pour en faire un
+vrai centre d'expertise d'audit et de test d'intrusion.
+
+Chaque chantier reste dans le chemin gardé (mandat → point de décision → cadre
+§12 → approbation → jeton → egress → isolation), *fail closed*, vocabulaire
+neutre, et produit des preuves et des *findings* §13. Découpage habituel (D22) :
+**[LOCAL]** conception/partie sûre en session de coordination, **[CLOUD]** le
+reste en une session, **[REVUE]** une revue Opus avant fusion.
+
+## Ordre proposé
+
+Priorité aux gains de qualité **sans changer la posture** (R1, R2), en parallèle
+de la décision de posture (R0) qui conditionne R4 et R6.
+
+### R0 — Décision de posture : preuve d'impact contrôlée *(prérequis)*
+Trancher jusqu'où GHOST va : confirmer l'exposition seulement, ou **prouver
+l'impact** de façon contrôlée et réversible. Voir **D23 (proposée)** dans
+`docs/DECISIONS.md`. **[PORTEUR DE PROJET]** — rien d'offensif n'est implémenté
+avant ce choix.
+
+### R1 — Moteur de rapport (livrable client)
+Génération d'un rapport exploitable : synthèse exécutive, détail technique par
+*finding*, score **CVSS**, recommandations de remédiation, preuve rattachée,
+flux de **re-test**, et paquetage signé. S'appuie sur la représentation §13 et
+SARIF déjà en place. **[LOCAL]** modèle + score + rendu déterministe ;
+**[CLOUD]** gabarits et export ; **[REVUE]**. Sans effet réseau : sûr, haute
+valeur, à faire tôt.
+
+### R2 — Bibliothèque de techniques & méthodologie
+Ancrer les moteurs aux référentiels (**MITRE ATT&CK**, **OWASP WSTG**, **PTES**),
+avec une bibliothèque de techniques (identifiant, description, trace attendue,
+niveau requis, référentiel) et un **suivi de couverture**. Transforme le texte
+libre ATT&CK de `detectcheck` en vraie bibliothèque partagée. **[LOCAL]**
+structure + catalogue initial ; **[CLOUD]** élargissement ; **[REVUE]**.
+
+### R3 — Largeur réseau & services
+Au-delà de HTTP/TCP : empreinte de **version/service** fiable, et prise en charge
+d'autres protocoles en lecture seule d'abord (SSH, SMB, LDAP, SNMP, DNS, SMTP,
+bases de données), UDP applicatif. Toujours via l'egress et le jeton.
+**[CLOUD]** moteurs par famille, un par tranche ; **[REVUE]** non-intrusivité au
+niveau déclaré.
+
+### R4 — Sécurité applicative *(dépend de R0 pour la partie active)*
+Tests authentifiés, familles d'injection (SQLi/XSS/SSRF/IDOR) **encadrées et
+bénignes par défaut**, API/GraphQL, logique métier, crawl authentifié. Plusieurs
+tranches. **[LOCAL]** conception + invariants de sûreté ; **[CLOUD]** moteurs ;
+**[REVUE]** stricte.
+
+### R5 — Identités & cloud
+Finir l'**acquisition** du graphe d'identités (lecture AD / Entra ID / rôles
+cloud via compte en lecture, moteur L2 qui alimente `idgraph`), puis évaluation
+**IAM** cloud (AWS/Azure/GCP) et conteneurs/Kubernetes. **[CLOUD]** connecteurs
+en lecture seule ; **[REVUE]** aucune écriture, périmètre respecté.
+
+### R6 — Preuve d'impact contrôlée & chaînage *(dépend de R0)*
+Moteurs qui **prouvent** une faiblesse de façon minimale, réversible et nettoyée
+(selon D23), et **composition** des *findings* en scénarios / chemins d'attaque
+vers les actifs critiques (étend `idgraph` au-delà des identités). **[LOCAL]**
+conception + garde-fous ; **[CLOUD]** moteurs ; **[REVUE]** approfondie.
+
+### R7 — Opérer en réseau segmenté
+Modèle de **relais/pivot encadré** pour évaluer depuis l'intérieur d'un segment,
+sans implant persistant ni effacement de traces. Conception et décision de
+sûreté d'abord. **[LOCAL]** conception ; décision porteur de projet avant toute
+implémentation.
+
+### R8 — Validation externe
+Revue de la **méthodologie par un pentester humain** et **labo d'épreuve**
+(environnements réalistes multi-domaines). Hors code ; à planifier avec l'audit
+externe déjà prévu.
+
+## Invariants communs (rappel)
+- Tout passe par le point de décision ; tout est journalisé avant action.
+- *Fail closed* ; pas d'effacement de traces ; pas d'extension de périmètre.
+- Minimisation des données (§13) : ne capter que la preuve minimale.
+- Pas d'actifs fragiles hors fenêtre de maintenance (§12.2).
+- Aucune cryptographie maison ; aucun secret dans Git.
