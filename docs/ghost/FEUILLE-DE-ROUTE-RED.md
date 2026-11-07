@@ -32,12 +32,17 @@ SARIF déjà en place. **[LOCAL]** modèle + score + rendu déterministe ;
 **[CLOUD]** gabarits et export ; **[REVUE]**. Sans effet réseau : sûr, haute
 valeur, à faire tôt.
 
-### R2 — Bibliothèque de techniques & méthodologie
-Ancrer les moteurs aux référentiels (**MITRE ATT&CK**, **OWASP WSTG**, **PTES**),
-avec une bibliothèque de techniques (identifiant, description, trace attendue,
-niveau requis, référentiel) et un **suivi de couverture**. Transforme le texte
-libre ATT&CK de `detectcheck` en vraie bibliothèque partagée. **[LOCAL]**
-structure + catalogue initial ; **[CLOUD]** élargissement ; **[REVUE]**.
+### R2 — Bibliothèque de techniques & méthodologie — ✅ cœur fait
+Paquet `internal/catalog` : bibliothèque de techniques ancrée aux référentiels
+(**MITRE ATT&CK**, **OWASP WSTG**, **PTES**) — identifiant, domaine, niveau
+requis, trace attendue, références, et le moteur GHOST qui l'exécute (ou vide =
+lacune) — plus une **carte de couverture** (`Coverage`) par domaine, niveau et
+référentiel. Les entrées « couvertes » sont **recoupées avec les vraies
+constantes des moteurs** par un test, donc le catalogue ne peut pas surévaluer
+la couverture. Point de départ honnête : 11/28 couvert (cloud 0/3, identité
+1/4, infrastructure 1/5, applicatif 4/10 ; par niveau L1 4/4 mais L3 2/11).
+Reste en **incrément** : élargir le catalogue (plus de techniques par domaine)
+**[CLOUD]**, et exposer la carte via `ghostd` + l'intégrer au rapport R1.
 
 ### R3 — Largeur réseau & services
 Au-delà de HTTP/TCP : empreinte de **version/service** fiable, et prise en charge
