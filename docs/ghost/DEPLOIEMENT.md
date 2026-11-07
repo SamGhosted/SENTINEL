@@ -1,0 +1,201 @@
+# GHOST — déploiement en instance dédiée et exploitation (palier B6)
+
+Ce document décrit comment mettre une instance GHOST en service pour un client,
+comment l'exploiter sûrement, et pourquoi chaque client a sa propre instance
+(décision produit D3). Il complète `docs/ghost/GHOSTD.md` (les commandes du
+démon) et `docs/ghost/ISOLATION.md` (l'isolation réseau des moteurs). Règles non
+négociables rappelées : aucun secret dans Git, tout passe par le point de
+décision, tout est journalisé avant exécution (*fail closed*).
+
+## 1. Une instance par client
+
+Une instance GHOST est un démon `ghostd` et un **répertoire de données** qui
+lui est propre. Deux clients n'ont jamais la même instance : chaque instance a
+ses clés, son registre d'audit, son coupe-circuit et sa configuration, dans un
+répertoire de données distinct, et rien n'est partagé entre elles. L'isolation
+entre clients est donc une isolation d'instances (processus + répertoire +
+clés séparés), pas une séparation logique à l'intérieur d'un processus partagé :
+une faiblesse de configuration sur une instance ne peut pas exposer les données
+d'un autre client, et le coupe-circuit d'un client n'arrête que son instance.
+
+Souscription (D21) : le champ `modules` de `world.json` décide si l'instance
+sert le module *red* (évaluation autorisée), le module *blue* (défense continue)
+ou les deux. Par défaut, *red* seul.
+
+## 2. Construire les binaires
+
+```
+cd ghost
+make build        # produit bin/ghostd et bin/ghost-verify
+make check        # go vet + go test ./... (à lancer avant toute mise à jour)
+```
+
+La construction impose `CGO_ENABLED=0` : l'isolation des moteurs ré-exécute le
+binaire `ghostd` lui-même comme processus enfant (voir `ISOLATION.md`), et un
+binaire Go statique rend cette ré-exécution portable et sans chargeur dynamique
+dans la racine réduite de l'enfant. Construire « à la main » avec
+`CGO_ENABLED=0 go build ./cmd/ghostd` donne le même binaire.
+
+`make install PREFIX=/usr/local` installe les deux binaires. Il ne fixe pas les
+capacités dont l'isolation a besoin (voir §8).
+
+## 3. Disposition du répertoire de données
+
+Le répertoire de données (option `-data`, par défaut `.ghost-dev`, ou
+`$GHOST_DATA_DIR`) contient, pour une instance :
+
+| Fichier | Rôle | Sensibilité |
+|---|---|---|
+| `world.json` | portée, opérateurs, approbateurs, notifications, modules, durées | non secret, décide la portée |
+| `signers.json` | clés publiques autorisées à signer les mandats | public, intègre-sensible |
+| `dev-signing.key` | clé de signature du registre (créée au 1er lancement, mode 0600) | **SECRET** |
+| `ledger/` | le registre d'audit infalsifiable (chaîne de hachage) | intègre-sensible |
+| `ledger-pub.pem` | clé publique de vérification du registre | public |
+| `kill.jsonl` | les arrêts (coupe-circuit) posés | intègre-sensible |
+| `ghostd.sock` | socket de contrôle local (0600) | local |
+
+Le répertoire de données d'une instance réelle vit **hors du dépôt Git**. GHOST
+refuse de démarrer sur un fichier d'état (world.json, signers.json, kill.jsonl)
+qui est un lien symbolique ou qui est inscriptible par le groupe ou les autres
+utilisateurs : `chmod go-w` sur le répertoire et ses fichiers d'état. Mettez le
+répertoire en `0700`, appartenant au compte de service.
+
+## 4. Configurer la portée : `world.json`
+
+`world.json` déclare ce que l'instance a le droit de faire. Un exemple complet
+et valide est fourni dans `ghost/deploy/world.example.json` ; adaptez-le. Les
+champs principaux :
+
+- `assets` + `proofs` : les actifs du client et la preuve de propriété de
+  chacun (`dns_txt`, `well_known_file` ou `signed_attestation`). Un actif
+  `fragile` reste à L1 sauf fenêtre de maintenance (§12.2).
+- `operators` et `approvers` (rôle `provider` ou `client`) par mandat. L4 exige
+  deux approbateurs distincts ; L5 deux dont un `client`.
+- `notifications` : le cadre de campagne annoncé au centre de sécurité du client
+  avant tout L3 (§12.1) — techniques et fenêtre de dates. Sans ce cadre, aucun
+  L3 ne démarre.
+- `instance_admins` : qui peut poser l'arrêt à l'échelle de l'instance (§7).
+- `modules` (D21) et les durées (`proof_ttl_hours`, `approval_l*_minutes`,
+  plafonnées par la politique, D17).
+
+Sans `world.json`, l'instance démarre mais **aucun actif n'est en portée : toute
+requête est refusée** (*fail closed*).
+
+Les **mandats** eux-mêmes sont des documents signés, publiés séparément
+(`ghostd mandate sign` puis `ghostd mandate publish`), pas stockés dans
+`world.json` ; celui-ci ne fait que les référencer par identifiant. Un mandat
+altéré après signature est refusé à la publication.
+
+## 5. Clés et secrets
+
+- La **clé de signature du registre** est lue depuis `-key` (ou
+  `$GHOST_SIGNING_KEY_FILE`, un chemin, **jamais la clé elle-même** ;
+  `GHOST_SIGNING_KEY` est refusé). Créée au premier lancement en `0600`. Un
+  chemin que Git pourrait suivre est refusé. Pour un test jetable, le mode démo
+  (`ghostd demo -ephemeral-key`) garde la clé en mémoire ; `serve` attend une clé
+  sur disque.
+- Les **clés d'approbation** (A2, préparation FIDO2) vérifient les signatures
+  d'approbation L4/L5 : une approbation L4/L5 non signée est refusée.
+- Les **ancres** (`-anchors FICHIER`, §6.2) : le dernier point de contrôle signé
+  est ajouté à un fichier gardé **hors de GHOST**, qui permet à `ghost-verify`
+  de détecter une troncature du registre. Sauvegardez ce fichier ailleurs que
+  sur l'instance.
+- Sauvegardez la clé de signature et les ancres hors ligne. Une clé poussée par
+  erreur dans Git est compromise : régénérez-la.
+
+## 6. Lancer l'instance
+
+```
+ghostd serve -data /var/lib/ghost/acme -anchors /var/lib/ghost/acme-anchors.jsonl
+```
+
+- `-engine-isolation required` est la valeur par défaut et la seule pour la
+  production : `ghostd` **refuse de lancer un moteur qui ne peut pas être isolé**
+  du réseau. `degraded` (repli sans isolation réseau, journalisé comme tel) et
+  `off` ne servent qu'au développement et aux tests.
+- Les autres commandes (`ghostd mandate|engines|modules|submit|approval|kill|
+  checkpoint|verify|findings|blue`) parlent au démon par le socket ; voir
+  `GHOSTD.md`.
+
+## 7. Coupe-circuit
+
+L'arrêt (`ghostd kill`) a trois portées : une organisation, un mandat, ou toute
+l'instance. L'arrêt à l'échelle de l'instance n'est réservé qu'aux
+`instance_admins` de `world.json`. Un arrêt est journalisé et consigné dans
+`kill.jsonl` ; il fait échouer fermé toute exécution en cours (le contrôleur
+d'egress coupe le trafic, §4.3). Il n'y a pas d'effacement de traces.
+
+## 8. Isolation et droits système
+
+L'isolation des moteurs (A1) place chaque exécution dans un processus enfant
+sans réseau propre (espace de noms réseau + PID, racine réduite, capacités
+nulles, filtre seccomp ; voir `ISOLATION.md`). Créer ces espaces de noms demande
+des droits au démon. Sur Linux avec systemd, accordez précisément ces capacités
+et rien de plus ; exemple de gabarit (à adapter, **ce n'est pas un fichier prêt
+à l'emploi**) :
+
+```ini
+[Service]
+User=ghost
+ExecStart=/usr/local/bin/ghostd serve -data /var/lib/ghost/acme -anchors /var/lib/ghost/acme-anchors.jsonl
+AmbientCapabilities=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_CHROOT
+NoNewPrivileges=no
+StateDirectory=ghost/acme
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+Restart=on-failure
+```
+
+Note : l'isolation a besoin de créer des espaces de noms et un `chroot`, ce qui
+est en tension avec un durcissement systemd trop strict (`NoNewPrivileges=yes`,
+confinement des capacités). Validez sur la cible que `-engine-isolation=required`
+démarre réellement ; s'il refuse, c'est le signe qu'il manque un droit — ne
+basculez pas en `degraded` pour contourner. En conteneur, les mêmes droits
+(namespaces, chroot) sont nécessaires : un conteneur non privilégié par défaut ne
+les a pas.
+
+## 9. Vérifier le registre indépendamment
+
+`ghost-verify` relit le registre sans faire confiance au démon :
+
+```
+ghost-verify -key /var/lib/ghost/acme/ledger-pub.pem \
+  -anchor /var/lib/ghost/acme-anchors.jsonl /var/lib/ghost/acme/ledger
+```
+
+Il vérifie la chaîne de hachage, les points de contrôle et les signatures, et,
+avec `-anchor`, qu'aucune fin de registre n'a été tronquée. À faire
+périodiquement et après tout incident.
+
+## 10. Sauvegarde, restauration, mise à niveau
+
+- **Sauvegarde** : le répertoire de données entier (en priorité `ledger/`,
+  `world.json`, `signers.json`) et, séparément, la clé de signature et les
+  ancres. Le registre est en ajout seul : sauvegardez-le régulièrement.
+- **Restauration** : restaurez le répertoire, puis vérifiez avec `ghost-verify`
+  avant de reprendre le service.
+- **Mise à niveau** : `make check` sur la nouvelle version, arrêtez proprement le
+  démon (il pose un dernier point de contrôle et ferme le registre), remplacez le
+  binaire, redémarrez. Le registre continue sans rupture de chaîne.
+
+## 11. Liste de contrôle de durcissement
+
+Avant d'ouvrir une instance à un client :
+
+- [ ] répertoire de données hors Git, `0700`, propriété du compte de service ;
+      `world.json`/`signers.json`/`kill.jsonl` non inscriptibles par d'autres.
+- [ ] clé de signature en `0600`, hors Git, sauvegardée hors ligne ; ancres
+      sauvegardées sur un autre support.
+- [ ] `world.json` présent et validé ; portée minimale ; `instance_admins`
+      nominatifs ; modules limités à la souscription (D21) ; durées conformes
+      (D17).
+- [ ] chaque actif a une preuve de propriété fraîche ; actifs fragiles marqués.
+- [ ] `-engine-isolation=required` démarre réellement sur la cible (jamais
+      `degraded`/`off` en production).
+- [ ] un mandat signé est publié ; les approbateurs L4/L5 ont des clés
+      d'approbation ; l'annonce de campagne (§12.1) est en place avant tout L3.
+- [ ] `ghost-verify` passe sur le registre, ancres comprises ; vérification
+      périodique planifiée.
+- [ ] procédure de coupe-circuit connue de l'équipe ; contact du centre de
+      sécurité du client renseigné dans le mandat.
