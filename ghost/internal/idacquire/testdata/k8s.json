@@ -1,0 +1,21 @@
+{
+  "format": "ghost.idacquire.k8s.v1",
+  "service_accounts": [
+    {"namespace": "web", "name": "frontend", "entry": true},
+    {"namespace": "kube-system", "name": "deployer"}
+  ],
+  "roles": [
+    {"id": "clusterrole/view", "name": "view"},
+    {"id": "clusterrole/cluster-admin", "name": "cluster-admin"}
+  ],
+  "assets": [
+    {"id": "secrets/prod", "name": "production secrets", "critical": true}
+  ],
+  "bindings": [
+    {"subject": "web/frontend", "role": "clusterrole/view"},
+    {"subject": "kube-system/deployer", "role": "clusterrole/cluster-admin"}
+  ],
+  "role_grants": [
+    {"role": "clusterrole/cluster-admin", "asset": "secrets/prod"}
+  ]
+}

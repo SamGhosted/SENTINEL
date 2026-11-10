@@ -5,7 +5,7 @@
 réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 
 ## A. Capacité red team (autonomie)
-- ⬜ **R5 — Collecte identités/cloud** : lecture Active Directory / Entra ID /
+- 🔄 **R5 — Collecte identités/cloud** (normalisation hors ligne faite : `COLLECTE-IDENTITES.md`) : lecture Active Directory / Entra ID /
   rôles cloud (alimente le graphe d'identités) + IAM cloud + conteneurs/k8s.
   Première étape sûre : normaliser un inventaire fourni en `idgraph.Export`
   (lecture seule, testé sur fixtures) ; collecteurs en direct ensuite.
