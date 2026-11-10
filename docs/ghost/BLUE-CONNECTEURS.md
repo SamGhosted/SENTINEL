@@ -26,7 +26,7 @@ Code : `ghost/internal/blue/connect` (formats, transports, configuration, mode s
 | Agent de poste (EDR) | interrogation d'une API HTTPS avec jeton | `GHOST_BLUE_EDR_SOURCE`, `_URL`, `_TOKEN`, `_POLL_SECONDS` |
 | **Mode simulé** | générateur déterministe, sans infrastructure | `GHOST_BLUE_SIMULATE` |
 
-Formats lisibles dans un fichier : `syslog`, `windows` (Winlogbeat ou NXLog, JSON), `cloudtrail`, `zeek` (conn.log JSON ; `host=` obligatoire : l'identifiant du capteur), `edr` (format neutre, §4), `v1` (déjà converti). Le mode simulé produit `syslog`, `windows`, `cloudtrail`, `zeek` ou `edr`.
+Formats lisibles dans un fichier : `syslog`, `windows` (Winlogbeat ou NXLog, JSON), `cloudtrail`, `cloudaudit`, `zeek` (conn.log JSON ; `host=` obligatoire : l'identifiant du capteur), `edr` (format neutre, §4), `v1` (déjà converti). Le mode simulé produit `syslog`, `windows`, `cloudtrail`, `zeek` ou `edr`.
 
 Exemple (fichier `.env`, jamais versionné) :
 
@@ -38,7 +38,7 @@ GHOST_BLUE_FILES=source=dc-1,format=windows,path=/var/log/winlogbeat/dc-1.ndjson
 GHOST_BLUE_SIMULATE=source=demo-1,format=syslog,host=app.acme.example
 ```
 
-Journaux cloud : CloudTrail (AWS) est lu nativement. Azure et GCP passent aujourd'hui par un transitaire qui convertit au format `edr` ou `v1` (adaptateurs dédiés : piste ouverte, §7).
+Journaux cloud : CloudTrail (AWS) est lu nativement. Azure et GCP passent par un transitaire qui convertit au format neutre `cloudaudit` (JSON : `tenant`, `actor`, `action`, `resource`, `result`, et en option `time`, `src_ip`, `service`, `id`, `message`) ; `tenant` joue le rôle d'hôte et doit être un actif du mandat. Les adaptateurs dédiés restent une piste ouverte (§7). Les évènements Windows portent le canal (`channel`) en attribut.
 
 ## 3. Correspondances retenues
 

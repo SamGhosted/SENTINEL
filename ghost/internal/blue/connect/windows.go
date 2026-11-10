@@ -14,6 +14,7 @@ type winEvent struct {
 	// Winlogbeat
 	Timestamp string `json:"@timestamp"`
 	Winlog    struct {
+		Channel      string            `json:"channel"`
 		EventID      json.Number       `json:"event_id"`
 		ComputerName string            `json:"computer_name"`
 		EventData    map[string]string `json:"event_data"`
@@ -21,6 +22,7 @@ type winEvent struct {
 	// NXLog
 	EventTime string      `json:"EventTime"`
 	Hostname  string      `json:"Hostname"`
+	Channel   string      `json:"Channel"`
 	EventID   json.Number `json:"EventID"`
 	// NXLog puts the event data at the top level.
 	TargetUserName  string `json:"TargetUserName"`
@@ -46,10 +48,10 @@ func adaptWindows(raw []byte, c Context) ([]byte, bool) {
 	if err := dec.Decode(&w); err != nil {
 		return nil, false
 	}
-	id, host, ts := w.Winlog.EventID, w.Winlog.ComputerName, w.Timestamp
+	id, host, ts, channel := w.Winlog.EventID, w.Winlog.ComputerName, w.Timestamp, w.Winlog.Channel
 	data := w.Winlog.EventData
 	if id == "" {
-		id, host, ts = w.EventID, w.Hostname, w.EventTime
+		id, host, ts, channel = w.EventID, w.Hostname, w.EventTime, w.Channel
 		data = map[string]string{
 			"TargetUserName": w.TargetUserName, "SubjectUserName": w.SubjectUserName, "IpAddress": w.IPAddress,
 			"IpPort": w.IPPort, "TargetGroupName": w.TargetGroupName, "MemberName": w.MemberName,
@@ -67,7 +69,7 @@ func adaptWindows(raw []byte, c Context) ([]byte, bool) {
 		}
 		t = v
 	}
-	e := v1{Time: stamp(t), Host: strings.ToLower(host), Attrs: map[string]string{"event_id": id.String()}}
+	e := v1{Time: stamp(t), Host: strings.ToLower(host), Attrs: map[string]string{"event_id": field(id.String()), "channel": field(channel)}}
 	addr := func() {
 		if ip := data["IpAddress"]; ip != "" && ip != "-" && ip != "::1" && ip != "127.0.0.1" {
 			e.SrcIP = ip

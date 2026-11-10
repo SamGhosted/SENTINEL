@@ -113,6 +113,13 @@ func (s *Simulated) native(i int, now time.Time) string {
 		}
 		return fmt.Sprintf(`{"eventTime":%q,"eventName":"ConsoleLogin","eventSource":"signin.amazonaws.com","sourceIPAddress":%q,"recipientAccountId":%q,"eventID":"sim-%d","userIdentity":{"type":"IAMUser","userName":%q},"responseElements":{"ConsoleLogin":%q}}`,
 			now.Format(time.RFC3339), src, h, i, user, result)
+	case FormatCloudAudit:
+		result := "success"
+		if failure {
+			result = "failure"
+		}
+		return fmt.Sprintf(`{"id":"sim-%d","time":%q,"tenant":%q,"actor":%q,"action":"sign-in","resource":"portal","result":%q,"src_ip":%q}`,
+			i, ts, h, user, result, src)
 	case FormatZeek:
 		state := "SF"
 		if failure {
