@@ -1,0 +1,26 @@
+{
+  "format": "ghost.idacquire.ad.v1",
+  "users": [
+    {"id": "S-1-5-21-1-1001", "name": "alice", "entry": true},
+    {"id": "S-1-5-21-1-1002", "name": "helpdesk-bob"},
+    {"id": "S-1-5-21-1-1003", "name": "svc-backup"}
+  ],
+  "groups": [
+    {"id": "S-1-5-21-1-512", "name": "Domain Admins"},
+    {"id": "S-1-5-21-1-2001", "name": "Helpdesk"}
+  ],
+  "assets": [
+    {"id": "dc01", "name": "domain controller", "critical": true},
+    {"id": "fileserver", "name": "file server"}
+  ],
+  "memberships": [
+    {"member": "S-1-5-21-1-1002", "group": "S-1-5-21-1-2001"},
+    {"member": "S-1-5-21-1-1003", "group": "S-1-5-21-1-512"}
+  ],
+  "controls": [
+    {"from": "S-1-5-21-1-1001", "to": "S-1-5-21-1-1002", "right": "can_reset_password"},
+    {"from": "S-1-5-21-1-2001", "to": "S-1-5-21-1-1003", "right": "can_reset_password"},
+    {"from": "S-1-5-21-1-512", "to": "dc01", "right": "owns"},
+    {"from": "S-1-5-21-1-1002", "to": "fileserver", "right": "owns"}
+  ]
+}

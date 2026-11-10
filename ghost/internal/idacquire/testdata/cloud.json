@@ -1,0 +1,30 @@
+{
+  "format": "ghost.idacquire.cloud.v1",
+  "principals": [
+    {"id": "11111111-aaaa", "kind": "user", "name": "carol", "entry": true},
+    {"id": "22222222-bbbb", "kind": "group", "name": "Developers"},
+    {"id": "33333333-cccc", "kind": "service", "name": "ci-pipeline"}
+  ],
+  "roles": [
+    {"id": "role-contributor", "name": "Contributor"},
+    {"id": "role-owner", "name": "Subscription Owner"}
+  ],
+  "assets": [
+    {"id": "sub-prod", "name": "production subscription", "critical": true},
+    {"id": "sub-dev", "name": "development subscription"}
+  ],
+  "memberships": [
+    {"member": "11111111-aaaa", "group": "22222222-bbbb"}
+  ],
+  "assignments": [
+    {"principal": "22222222-bbbb", "role": "role-contributor"},
+    {"principal": "33333333-cccc", "role": "role-owner"}
+  ],
+  "role_grants": [
+    {"role": "role-contributor", "asset": "sub-dev"},
+    {"role": "role-owner", "asset": "sub-prod"}
+  ],
+  "role_assumptions": [
+    {"role": "role-contributor", "can_assume": "role-owner"}
+  ]
+}
