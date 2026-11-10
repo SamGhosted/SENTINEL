@@ -14,6 +14,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
 )
@@ -47,6 +48,9 @@ func ChildRegistry() isolation.Registry {
 		},
 		active.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return active.New(active.Config{Egress: o}), nil
+		},
+		webcheck.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			return webcheck.New(webcheck.Config{Egress: o}), nil
 		},
 	}
 }
