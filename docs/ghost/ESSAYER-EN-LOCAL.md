@@ -64,8 +64,18 @@ go test ./internal/engines/...        # ignorés si TEST-NET non liable
 En intégration continue (ou avec ces adresses présentes), ils tournent vraiment
 et prouvent le comportement réseau de bout en bout.
 
-## Ce qui n'a pas encore d'interface en ligne de commande
-- La **carte de couverture méthodologique** (`internal/catalog`, R2) est une
-  bibliothèque testée ; son exposition via `ghostd` est un incrément à venir.
-- La collecte réelle d'identités/cloud et les tests applicatifs/exploitation
-  n'existent pas encore (feuille de route `docs/ghost/FEUILLE-DE-ROUTE-RED.md`).
+## Rapport et couverture (hors ligne)
+```
+./bin/ghostd coverage                       # carte de couverture méthodologique (texte)
+./bin/ghostd coverage -format json
+./bin/ghostd findings export -in REQ.json -as alice -format json > findings.json
+./bin/ghostd report -in findings.json -format markdown -title "Audit ACME" -scope "app.acme"
+```
+`report` produit le livrable (synthèse, findings, score CVSS, remédiation, carte
+de couverture) en Markdown ou JSON ; `coverage` montre ce que les moteurs
+couvrent aujourd'hui, par domaine.
+
+## Ce qui n'existe pas encore
+- La **collecte réelle** d'identités/cloud et les moteurs d'exploitation vivants
+  (feuille de route `docs/ghost/FEUILLE-DE-ROUTE-RED.md`).
+- Une **console web** (l'interface sombre est un prototype, non connecté).
