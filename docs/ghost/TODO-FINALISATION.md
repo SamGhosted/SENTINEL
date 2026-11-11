@@ -18,12 +18,14 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   dans le périmètre du mandat, fail closed.
 
 ## B. Mesure
-- 🔄 **Banc d'épreuve** (`internal/bench`) — en cours. Puis élargir les scénarios.
+- ✅ **Banc d'épreuve** (`internal/bench`, `cmd/ghost-bench`) : labo *web-basics*
+  à solution connue, **rappel 11/11, précision 11/11**, conforme (vérifié au
+  registre). Reste : ⬜ élargir les scénarios (autres domaines/niveaux).
 - ⬜ **R8 — Revue par un pentester humain** externe + labo multi-domaines.
 
 ## C. Blue team (usage réel)
-- ⬜ **Connecteurs réels (D2)** : syslog, journaux Windows/EDR, journaux cloud,
-  derrière les interfaces existantes (`internal/blue/connect`).
+- ✅ **Connecteurs réels (D2)** : syslog, journaux Windows/EDR, journaux cloud,
+  hors ligne, bornés et robustes aux entrées hostiles (`internal/blue/connect`).
 - ⬜ **Réglage de la détection** (maîtrise des faux positifs) + validation.
 
 ## D. Interface
