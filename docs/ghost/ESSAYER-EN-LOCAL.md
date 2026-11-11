@@ -75,7 +75,23 @@ et prouvent le comportement réseau de bout en bout.
 de couverture) en Markdown ou JSON ; `coverage` montre ce que les moteurs
 couvrent aujourd'hui, par domaine.
 
+## Console web locale (lecture seule)
+```
+./bin/ghostd serve &                                   # le démon
+./bin/ghostd web                                       # http://127.0.0.1:8765
+./bin/ghostd web -addr 127.0.0.1:9000 -as alice -report findings.json
+```
+La console (thème sombre, thème clair au bouton) affiche mandats, moteurs,
+modules, carte de couverture, état et alertes récentes de la partie blue, et un
+rapport déjà généré (`-report`, l'export JSON de `findings export`). Le registre
+se vérifie à la demande (bouton « Verify ledger »). **Lecture seule** : aucune
+action (submit, approbation, arrêt d'urgence) n'est possible depuis le web ; elles
+restent sur le chemin gardé en CLI. Le serveur refuse toute adresse non locale,
+rejette les en-têtes `Host` étrangers et envoie une politique CSP stricte. `-as`
+est l'identité déclarée pour les opérations blue qui en demandent une (par défaut
+`console`) ; si la politique la refuse, le panneau affiche le refus.
+
 ## Ce qui n'existe pas encore
 - La **collecte réelle** d'identités/cloud et les moteurs d'exploitation vivants
   (feuille de route `docs/ghost/FEUILLE-DE-ROUTE-RED.md`).
-- Une **console web** (l'interface sombre est un prototype, non connecté).
+- Les **actions** depuis la console web (elle est en lecture seule dans cette version).

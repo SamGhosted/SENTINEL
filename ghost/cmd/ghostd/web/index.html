@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GHOST console</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>GHOST <span class="muted">console</span></h1>
+  <span class="badge" id="mode">read-only</span>
+  <span class="badge" id="ledger" title="ledger verification (on demand)">ledger: not checked</span>
+  <button id="verify" type="button">Verify ledger</button>
+  <button id="theme" type="button" aria-label="Toggle theme">Light / dark</button>
+</header>
+<main>
+  <section><h2>Mandates</h2><div id="mandates" aria-live="polite">…</div></section>
+  <section><h2>Engines</h2><div id="engines">…</div></section>
+  <section><h2>Modules</h2><div id="modules">…</div></section>
+  <section><h2>Methodology coverage</h2><div id="coverage">…</div></section>
+  <section><h2>Blue: monitoring</h2><div id="bluestatus">…</div></section>
+  <section>
+    <h2>Blue: recent alerts</h2>
+    <label>Minimum severity
+      <select id="minsev">
+        <option value="">all</option><option>low</option><option>medium</option><option>high</option><option>critical</option>
+      </select>
+    </label>
+    <div id="alerts">…</div>
+  </section>
+  <section><h2>Report</h2><div id="report">…</div></section>
+</main>
+<footer class="muted">Read-only: this console shows state and changes nothing. Real actions stay on the guarded CLI path.</footer>
+<script src="/app.js"></script>
+</body>
+</html>
