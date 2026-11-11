@@ -30,6 +30,7 @@ const (
 	FormatSyslog     Format = "syslog"     // RFC 5424 or RFC 3164 line
 	FormatWindows    Format = "windows"    // Windows event as JSON (Winlogbeat or NXLog)
 	FormatCloudTrail Format = "cloudtrail" // AWS CloudTrail record
+	FormatCloudAudit Format = "cloudaudit" // neutral cloud audit JSON (actor, action, resource, result)
 	FormatZeek       Format = "zeek"       // Zeek conn.log JSON line
 	FormatEDR        Format = "edr"        // endpoint agent event, neutral JSON (docs/ghost/BLUE-CONNECTEURS.md)
 )
@@ -37,7 +38,7 @@ const (
 // Formats lists the line formats (NetFlow is binary, received only by its
 // listener).
 func Formats() []Format {
-	return []Format{FormatV1, FormatSyslog, FormatWindows, FormatCloudTrail, FormatZeek, FormatEDR}
+	return []Format{FormatV1, FormatSyslog, FormatWindows, FormatCloudTrail, FormatCloudAudit, FormatZeek, FormatEDR}
 }
 
 // Context is what an adapter may use besides the record.
@@ -62,6 +63,8 @@ func AdapterFor(f Format) (Adapter, bool) {
 		return adaptWindows, true
 	case FormatCloudTrail:
 		return adaptCloudTrail, true
+	case FormatCloudAudit:
+		return adaptCloudAudit, true
 	case FormatZeek:
 		return adaptZeek, true
 	case FormatEDR:
