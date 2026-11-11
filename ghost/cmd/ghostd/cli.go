@@ -40,6 +40,8 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd findings diff   -before A.json -after B.json                         offline re-test comparison
   ghostd report   -in FINDINGS.json|- [-format markdown|json] [-out FILE] [-title T] [-scope S]   offline client report
   ghostd coverage [-format text|json]                                         offline methodology coverage map
+  ghostd idgraph    -in EXPORT.json|- [-format text|json] [-out FILE]          offline identity escalation-path analysis
+  ghostd attackpath -in INPUT.json|-  [-format text|json] [-out FILE]          offline attack-path composition
   ghostd approval present|status|approve|refuse|revoke -in REQUEST.json -as NAME [-reason TEXT]
   ghostd kill     -scope mandate|organisation|instance [-id ID] -as NAME
   ghostd checkpoint [-anchors FILE]
@@ -81,7 +83,7 @@ except sign, demo and serve's own use, -sock FILE (default DIR/ghostd.sock).
 var subcommands = map[string]bool{
 	"serve": true, "mandate": true, "engines": true, "modules": true, "submit": true, "approval": true, "findings": true,
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
-	"report": true, "coverage": true,
+	"report": true, "coverage": true, "idgraph": true, "attackpath": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -111,6 +113,10 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdReport(rest, stdin, stdout, stderr)
 	case "coverage":
 		return cmdCoverage(rest, stdout, stderr)
+	case "idgraph":
+		return cmdIdgraph(rest, stdin, stdout, stderr)
+	case "attackpath":
+		return cmdAttackpath(rest, stdin, stdout, stderr)
 	case "approval":
 		return cmdApproval(ctx, rest, stdin, stdout, stderr)
 	case "kill":
