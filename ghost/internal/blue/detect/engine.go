@@ -116,6 +116,7 @@ type RuleStats struct {
 	Fired      uint64 `json:"fired"`      // alerts raised
 	Suppressed uint64 `json:"suppressed"` // alerts not raised within the cooldown
 	Allowed    uint64 `json:"allowed"`    // events of allowed entities
+	Excluded   uint64 `json:"excluded"`   // events exempted by the rule's own exclusion (Rule.Except)
 	Entities   int    `json:"entities"`
 }
 
@@ -231,6 +232,12 @@ func (e *Engine) observe(ev monitor.Event, learning bool) {
 		}
 		gv, ok := value(ev, r.GroupBy)
 		if !ok {
+			continue
+		}
+		if r.Except != nil && r.Except.Match(ev) {
+			if !learning {
+				rs.stats.Excluded++
+			}
 			continue
 		}
 		var matched Field

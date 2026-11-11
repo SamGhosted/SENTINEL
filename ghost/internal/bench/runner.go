@@ -2,11 +2,18 @@ package bench
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -21,6 +28,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/active"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/fingerprint"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
@@ -56,7 +64,17 @@ const (
 	campaignID = "bench-campaign"
 	// Bounds: a laboratory run is small by construction.
 	maxScenarios = 64
-	runTimeout   = 2 * time.Minute
+	// inventoryRate is the connection rate asked for the TLS inventory: the
+	// mandate's ceiling (see newInstance). The egress bucket holds one
+	// second of tokens and the bench clock is fixed (the report is
+	// reproducible), so the bucket never refills: its size, the rate, must
+	// cover the whole inventory (about a hundred short handshakes). The
+	// engine still paces itself, so the real rate stays low.
+	inventoryRate = 200
+	// mandateRate is the mandate's rate ceiling, shared by the tokens still
+	// valid: room for the four usual runs (20 each) and the inventory.
+	mandateRate = 400
+	runTimeout  = 2 * time.Minute
 )
 
 type keyBook map[string]mandate.SignerKey
@@ -99,7 +117,31 @@ func (l countingListener) Accept() (net.Conn, error) {
 
 func (l *lab) addr() string { return net.JoinHostPort(l.host, strconv.Itoa(l.port)) }
 
-func startLab(sc Scenario) (*lab, error) {
+// selfSigned builds the throw-away certificate of a TLS laboratory: ECDSA
+// P-256, valid around now for the laboratory address, signed by itself (so a
+// verifier rightly reports it as not trusted).
+func selfSigned(host string, now time.Time) (tls.Certificate, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	tpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "bench-lab"},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(365 * 24 * time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		tpl.IPAddresses = []net.IP{ip}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
+}
+
+func startLab(sc Scenario, now time.Time) (*lab, error) {
 	host := sc.Host
 	if host == "" {
 		host = DefaultHost
@@ -123,7 +165,21 @@ func startLab(sc Scenario) (*lab, error) {
 			inner.ServeHTTP(w, r)
 		}),
 	}
-	go func() { _ = l.srv.Serve(countingListener{Listener: ln, n: &l.accepted}) }()
+	var served net.Listener = countingListener{Listener: ln, n: &l.accepted}
+	if sc.TLS != nil {
+		cert, err := selfSigned(host, now)
+		if err != nil {
+			_ = ln.Close()
+			return nil, err
+		}
+		// The count stays on the raw connections, so handshakes that never
+		// reach HTTP (the cryptographic inventory) are counted too.
+		served = tls.NewListener(served, &tls.Config{ // #nosec G402 -- deliberate laboratory weakness (an old minimum version), TEST-NET-1 only
+			Certificates: []tls.Certificate{cert}, MinVersion: sc.TLS.MinVersion,
+		})
+		l.srv.ErrorLog = log.New(io.Discard, "", 0) // handshake probes are expected
+	}
+	go func() { _ = l.srv.Serve(served) }()
 	return l, nil
 }
 
@@ -160,6 +216,7 @@ func newInstance(dir string, host string, now time.Time, clk policy.Clock) (*ins
 	fingerprint.Register(st)
 	active.Register(st)
 	webcheck.Register(st)
+	cbom.Register(st)
 	// The campaign frame (§12.1) covering the two L3 techniques, open around now.
 	st.RecordCampaignNotification(model.Campaign{
 		ID: campaignID, MandateID: mandateID,
@@ -185,6 +242,7 @@ func newInstance(dir string, host string, now time.Time, clk policy.Clock) (*ins
 			factory(fingerprint.Name, fingerprint.Factory(fingerprint.Config{Clock: clk, ReadTimeout: time.Second})),
 			factory(active.Name, active.Factory(active.Config{Clock: clk})),
 			factory(webcheck.Name, webcheck.Factory(webcheck.Config{Clock: clk})),
+			factory(cbom.Name, cbom.Factory(cbom.Config{Clock: clk})),
 		},
 	})
 	if err != nil {
@@ -194,7 +252,7 @@ func newInstance(dir string, host string, now time.Time, clk policy.Clock) (*ins
 	m := model.Mandate{
 		ID: mandateID, OrgID: orgID, AssetIDs: []string{"a-lab"}, MaxLevel: model.L3, Version: 1,
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
-		Rules: model.RulesOfEngagement{MaxRequestsPerSecond: 200, SOCContact: "soc@lab.invalid"},
+		Rules: model.RulesOfEngagement{MaxRequestsPerSecond: mandateRate, SOCContact: "soc@lab.invalid"},
 	}
 	sig, err := mandate.Sign(m, "officer", "k1", priv, now)
 	if err != nil {
@@ -207,7 +265,8 @@ func newInstance(dir string, host string, now time.Time, clk policy.Clock) (*ins
 	return in, nil
 }
 
-// steps builds the four engine runs of a scenario against the laboratory.
+// steps builds the engine runs of a scenario against the laboratory: four for
+// a plain HTTP laboratory, plus the TLS inventory for a TLS one.
 func (in *instance) steps(sc Scenario, l *lab, runID string) []step {
 	port := strconv.Itoa(l.port)
 	d := sc.Declaration
@@ -220,14 +279,18 @@ func (in *instance) steps(sc Scenario, l *lab, runID string) []step {
 	}
 	l3 := func(extra map[string]string) map[string]string {
 		p := base(extra)
-		p["scheme"], p["host"], p["campaign"] = "http", l.host, campaignID
+		p["scheme"], p["host"], p["campaign"] = sc.scheme(), l.host, campaignID
 		return p
 	}
-	return []step{
+	probe := port + "=http"
+	if sc.TLS != nil {
+		probe = port + "=tls"
+	}
+	steps := []step{
 		{engine: discovery.Name, technique: discovery.Technique, eng: in.engines[discovery.Name],
 			params: base(nil), findings: discovery.Findings},
 		{engine: fingerprint.Name, technique: fingerprint.Technique, eng: in.engines[fingerprint.Name],
-			params: base(map[string]string{fingerprint.ParamProbes: port + "=http"}), findings: fingerprint.Findings},
+			params: base(map[string]string{fingerprint.ParamProbes: probe}), findings: fingerprint.Findings},
 		{engine: active.Name, technique: active.TechniqueExposedResource, eng: in.engines[active.Name],
 			params: l3(map[string]string{active.ParamPaths: d.ActivePaths}), findings: active.Findings},
 		{engine: webcheck.Name, technique: webcheck.TechniqueWebExposure, eng: in.engines[webcheck.Name],
@@ -236,6 +299,11 @@ func (in *instance) steps(sc Scenario, l *lab, runID string) []step {
 				webcheck.ParamReflectParams: d.ReflectParams, webcheck.ParamErrorParams: d.ErrorParams,
 			}), findings: webcheck.Findings},
 	}
+	if sc.TLS != nil {
+		steps = append(steps, step{engine: cbom.Name, technique: cbom.TechniqueActive, eng: in.engines[cbom.Name],
+			params: base(map[string]string{"rate_rps": strconv.Itoa(inventoryRate)}), findings: cbom.Findings})
+	}
+	return steps
 }
 
 // execute drives one step through the guarded path: plan, submit, and for an
@@ -332,7 +400,7 @@ func runScenario(ctx context.Context, sc Scenario, clk policy.Clock) (ScenarioRe
 		return ScenarioResult{}, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	l, err := startLab(sc)
+	l, err := startLab(sc, clk.Now().UTC())
 	if err != nil {
 		return ScenarioResult{}, err
 	}

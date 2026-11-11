@@ -63,6 +63,13 @@ type Tune struct {
 	Severity        string `json:"severity,omitempty"`
 	LearnSeconds    int    `json:"learn_seconds,omitempty"`
 	Sigma           int    `json:"sigma,omitempty"`
+	// Except replaces the rule's exclusion of events (Rule.Except): for
+	// instance, exempting the change actions of the provisioning account
+	// from "account.privileged-group-add". ClearExcept removes the rule's
+	// exclusion, built-in ones included, restoring the unrefined rule.
+	// Setting both is refused.
+	Except      *Filter `json:"except,omitempty"`
+	ClearExcept bool    `json:"clear_except,omitempty"`
 }
 
 // AllowSpec exempts an entity of one organization from a rule ("*" for
@@ -83,6 +90,7 @@ type RuleSpec struct {
 	Type            Type     `json:"type"`
 	Filter          Filter   `json:"filter"`
 	Then            *Filter  `json:"then,omitempty"`
+	Except          *Filter  `json:"except,omitempty"`
 	GroupBy         Field    `json:"group_by"`
 	Distinct        Field    `json:"distinct,omitempty"`
 	Threshold       int      `json:"threshold,omitempty"`
@@ -176,6 +184,16 @@ func (s Settings) Build() (Ruleset, error) {
 		if t.WindowSeconds > maxBaselineSeconds || t.CooldownSeconds > maxRuleSeconds || t.LearnSeconds > maxBaselineSeconds {
 			return Ruleset{}, fmt.Errorf("detect: tune %q: duration out of bounds", t.Rule)
 		}
+		if t.ClearExcept && t.Except != nil {
+			return Ruleset{}, fmt.Errorf("detect: tune %q: except and clear_except are exclusive", t.Rule)
+		}
+		if t.ClearExcept {
+			r.Except = nil
+		}
+		if t.Except != nil {
+			ex := *t.Except
+			r.Except = &ex
+		}
 		if t.LearnSeconds > 0 {
 			r.Learn = seconds(t.LearnSeconds)
 		}
@@ -256,7 +274,7 @@ func (s RuleSpec) rule() (Rule, error) {
 	}
 	return Rule{
 		ID: s.ID, Version: s.Version, Title: s.Title, Severity: sev, Type: s.Type,
-		Filter: s.Filter, Then: s.Then, GroupBy: s.GroupBy, Distinct: s.Distinct, Threshold: s.Threshold,
+		Filter: s.Filter, Then: s.Then, Except: s.Except, GroupBy: s.GroupBy, Distinct: s.Distinct, Threshold: s.Threshold,
 		Window: seconds(s.WindowSeconds), Cooldown: seconds(s.CooldownSeconds), Attack: s.Attack,
 		Learn: seconds(s.LearnSeconds), Sigma: s.Sigma, List: s.List, Lookup: s.Lookup,
 	}, nil

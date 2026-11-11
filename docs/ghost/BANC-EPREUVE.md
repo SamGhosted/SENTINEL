@@ -71,3 +71,43 @@ revendiquer un niveau.
 3. **Élargissement** des scénarios au fil des moteurs ajoutés (R4 vivant, R5, R6
    vivant, R7) et de l'orchestration autonome.
 4. **Revue humaine** (R8) planifiée avec l'audit externe.
+
+## Scénarios intégrés (`internal/bench`)
+
+Chaque scénario est un serveur de laboratoire versionné (un `http.Handler`) lié
+à l'adresse TEST-NET-1 `192.0.2.3`, une vérité terrain reliée aux règles de
+constats et aux techniques du catalogue, et des **pièges** (points sains qui ne
+doivent produire aucun constat). Le rapport est reproductible à l'octet près
+(horloge injectée).
+
+| Scénario | Version | Ce qu'il exerce | Vérité terrain |
+|---|---|---|---|
+| `web-basics` | 1.0.0 | découverte, empreinte, `active`, `webcheck` | 11 éléments (9 faiblesses, 2 observations) |
+| `exposure-mix` | 1.0.0 | `active` + `webcheck` sur toute la surface web : fichiers exposés (sauvegarde, dépôt), en-têtes manquants, listage de répertoire, redirection ouverte, réflexion non encodée, erreur bavarde | 12 éléments (10 faiblesses, 2 observations) |
+| `tls-hygiene` | 1.0.0 | empreinte (TLS), inventaire cryptographique `cbom`, `webcheck` en HTTPS | 9 éléments (7 faiblesses, 2 observations) |
+
+- **`exposure-mix`** a *plusieurs* pièges par famille : chemins refusés (403),
+  authentifiés (401) ou déplacés (301), redirection qui reste sur le site (avec
+  ou sans liste d'autorisation), réflexion encodée ou en texte brut, page
+  d'erreur muette, page statique qui n'est pas un index.
+- **`tls-hygiene`** sert en HTTPS avec un certificat auto-signé jetable (généré
+  au démarrage, jamais écrit) et accepte TLS 1.0 à 1.3 : le serveur est
+  volontairement faible sur les versions anciennes, la chaîne non fiable
+  (auto-signée) et l'absence d'en-tête HSTS. La page `/hardened` (tous les
+  en-têtes, HSTS compris) est le piège. L'étape `cbom` (inventaire actif L2)
+  s'ajoute aux quatre exécutions habituelles ; un scénario sans profil TLS
+  garde exactement les quatre.
+- Un scénario TLS demande un débit d'inventaire élevé (`inventoryRate`) : le
+  seau du contrôleur d'egress contient une seconde de jetons et l'horloge du
+  banc est figée, donc le seau ne se remplit jamais ; le moteur s'impose son
+  propre rythme, le débit réel reste faible. Le plafond du mandat de labo
+  (`mandateRate`) en tient compte.
+
+Le test `TestBenchScenarios` exécute chaque scénario pour de vrai (il est ignoré
+si `192.0.2.3` n'est pas liable, voir l'astuce ci-dessus) et exige rappel 1,0,
+précision 1,0 et conformité au cadre. Mesures sur la machine de développement
+(`-race`) : voir `docs/ghost/TODO-FINALISATION.md`.
+
+**Lier l'adresse de laboratoire** (root, Linux) : assigner `192.0.2.3` à
+`lo:1` (`SIOCSIFADDR`), par exemple avec un court script Python utilisant
+`fcntl.ioctl(s, 0x8916, struct.pack('16sH2s4s8s', b'lo:1', AF_INET, b'\0\0', inet_aton('192.0.2.3'), b'\0'*8))`.
