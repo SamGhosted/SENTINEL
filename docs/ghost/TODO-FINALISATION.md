@@ -29,8 +29,9 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 - ⬜ **Réglage de la détection** (maîtrise des faux positifs) + validation.
 
 ## D. Interface
-- ⬜ **Console web réelle** (pont `ghostd` ↔ navigateur), thème sombre, à partir
-  du prototype.
+- ✅ **Console web locale, lecture seule** (`ghostd web`, loopback uniquement,
+  pages intégrées, thème sombre/clair). ⬜ Reste : actions depuis le web (par le
+  chemin gardé), authentification si exposition autre que locale.
 
 ## E. Finitions « de bout en bout »
 - ✅ `ghostd report` + `ghostd coverage`.
