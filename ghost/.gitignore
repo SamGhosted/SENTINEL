@@ -4,6 +4,7 @@
 # In-place build binaries from `go build ./cmd/...` without -o.
 /ghostd
 /ghost-verify
+/ghost-bench
 
 # A development data directory, if an operator points one here. Real instances
 # keep their data directory (keys, ledger, world.json) outside the repository.
