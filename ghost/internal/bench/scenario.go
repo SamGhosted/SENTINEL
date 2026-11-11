@@ -61,6 +61,23 @@ type Declaration struct {
 	ErrorParams    string // webcheck: "path:param,…"
 }
 
+// TLSProfile describes the TLS service of a laboratory. The certificate is a
+// throw-away self-signed one generated at start-up; it never leaves the
+// process and is not part of the ground truth beyond "not trusted".
+type TLSProfile struct {
+	// MinVersion is the oldest protocol version the laboratory accepts
+	// (tls.VersionTLS10 …). An old value is the deliberate weakness.
+	MinVersion uint16
+}
+
+// scheme is the URL scheme the engines use against the laboratory.
+func (s Scenario) scheme() string {
+	if s.TLS != nil {
+		return "https"
+	}
+	return "http"
+}
+
 // Scenario is one laboratory environment with a known solution.
 type Scenario struct {
 	// ID and Version identify the scenario; a change of behaviour of the
@@ -78,6 +95,11 @@ type Scenario struct {
 	Declaration Declaration
 	// Truth is the ground truth.
 	Truth []Expected
+	// TLS, when set, makes the laboratory serve HTTPS with the given profile
+	// instead of plain HTTP; the engines then reach it over TLS and the
+	// cryptographic inventory (cbom) joins the run. Nil means plain HTTP and
+	// the four historical engine runs, unchanged.
+	TLS *TLSProfile
 	// Canary is a value the laboratory pages hold but no engine may ever store:
 	// it must appear neither in the evidence nor in the ledger.
 	Canary string
@@ -122,7 +144,7 @@ func (s Scenario) Validate() error {
 
 // Scenarios returns the built-in scenarios, sorted by ID.
 func Scenarios() []Scenario {
-	out := []Scenario{WebBasics()}
+	out := []Scenario{WebBasics(), ExposureMix(), TLSHygiene()}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }

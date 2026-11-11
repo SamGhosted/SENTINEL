@@ -71,6 +71,13 @@ Toute modification de la logique ou des valeurs par défaut d'une règle intégr
 - **Seuils** qui demandent plusieurs évènements dans une fenêtre courte ; une faute de frappe isolée ne déclenche rien.
 - **Suppression** : une seule alerte par règle et par entité pendant le délai de suppression (par défaut la fenêtre de la règle, ou 10 min pour une règle `match`) ; les alertes ainsi évitées sont comptées (`suppressed`).
 - **Liste d'autorisation** déclarée par l'administrateur (par exemple : l'outil d'inventaire du client lui-même) ; les évènements exemptés sont comptés (`allowed`).
+- **Exclusion propre à une règle** (`except`) : une règle peut écarter un *genre* d'évènements légitimes (là où la liste d'autorisation écarte une *entité*). Un évènement exclu ne compte pas, ne ferme pas une séquence et n'apprend rien à une référence comportementale ; il est compté (`excluded`). Le filtre accepte aussi `users` (nom exact, toute casse) et `user_suffixes` (fin du nom).
+- **Comptes qui ne sont pas des personnes** (règles intégrées en version 2 : `auth.failures.account`, `auth.many-accounts.source`, `auth.success-after-failures`, `auth.new-source.account`, `auth.new-host.account`) : les comptes machine (nom finissant par `$`) et les pseudo-comptes système (`ANONYMOUS LOGON`, `SYSTEM`, `LOCAL SERVICE`, `NETWORK SERVICE`) s'authentifient en permanence, depuis et vers de nombreux hôtes ; un mot de passe machine périmé échoue en boucle. C'est la première source de fausses alertes de ces règles sur un domaine, et ces comptes ne se devinent pas comme le mot de passe d'une personne.
+  - **Ce qui n'est pas affaibli** : `auth.failures.source` n'a pas d'exclusion, donc vingt échecs d'une même adresse sont signalés quels que soient les noms essayés (on ne peut pas se cacher derrière un nom en `$`) ; un compte de personne dont le nom *contient* un `$` mais ne finit pas par `$` reste couvert ; `audit.trail-cleared` et `account.privileged-group-add` ne sont pas touchées.
+  - **Limite assumée** : la compromission d'un compte machine (rare) n'est plus vue par les règles « compte » ; elle l'est par les règles sur l'adresse, l'hôte et les journaux d'audit.
+  - **Revenir en arrière** : `{"rule": "auth.failures.account", "clear_except": true}` dans `tune` rétablit la règle non affinée.
+- **Exempter un compte d'automatisation** par `tune.except` : par exemple les ajouts aux groupes à privilèges faits par le compte de provisionnement, sans taire les autres.
+  `{"rule": "account.privileged-group-add", "except": {"kinds": ["config"], "attrs": {"by": ["svc-provisioning"]}}}`
 - **Test sur trafic légitime** : une journée d'activité ordinaire simulée (connexions, quelques erreurs de saisie, trafic réseau habituel, changements de groupes non privilégiés) ne lève aucune alerte.
 
 ## 5. Ne pas se laisser contourner
@@ -124,7 +131,8 @@ Depuis le palier D3, les règles sont cartographiées sur MITRE ATT&CK et compl�
   - journalisation avant émission, alertes en attente si le registre échoue, échec d'émission compté ;
   - saturation (alertes en attente pleines, éviction d'un état actif, éviction sans perte d'un état expiré) ;
   - preuves bornées, identifiants déterministes, journée de trafic légitime sans alerte, règle propre ;
-  - une quarantaine de configurations refusées.
+  - une quarantaine de configurations refusées ;
+  - réglage (`tuning_test.go`) : comptes machine et pseudo-comptes sans alerte (échecs, succès après échecs, nouvelle adresse, nouvel hôte), mêmes motifs sur un compte de personne toujours détectés, aucune cachette derrière un nom exclu, `clear_except`, `tune.except`, exclusion d'une règle propre, empreinte de l'ensemble de règles sensible à l'exclusion, exclusions invalides refusées.
 - Essais de mutation : supprimer la suppression, ou utiliser l'heure annoncée au lieu de l'heure de réception, fait échouer les tests.
 - Fuzzing : `FuzzSettings` (toute configuration acceptée produit un moteur valide), `FuzzEngine` (bornes respectées, uniquement des règles connues, preuves ordonnées, jamais d'émission sans journalisation).
 - `internal/modules/blue` : ordre du registre (lot puis alerte), alertes en attente puis livrées, `Run`.

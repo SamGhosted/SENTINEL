@@ -128,6 +128,13 @@ type Filter struct {
 	Actions  []string            `json:"actions,omitempty"`
 	Outcomes []monitor.Outcome   `json:"outcomes,omitempty"`
 	Attrs    map[string][]string `json:"attrs,omitempty"`
+	// Users matches an account name exactly (any case); UserSuffixes matches
+	// the end of the account name (any case). Either one is enough. They
+	// exist to exempt accounts that are not people (machine accounts end
+	// in "$", system pseudo-accounts have fixed names) from rules whose
+	// logic assumes a person.
+	Users        []string `json:"users,omitempty"`
+	UserSuffixes []string `json:"user_suffixes,omitempty"`
 }
 
 // Match reports whether ev passes the filter.
@@ -140,6 +147,19 @@ func (f Filter) Match(ev monitor.Event) bool {
 	}
 	if len(f.Outcomes) > 0 && !contains(f.Outcomes, ev.Outcome) {
 		return false
+	}
+	if len(f.Users) > 0 || len(f.UserSuffixes) > 0 {
+		u := strings.ToLower(ev.User)
+		hit := false
+		for _, want := range f.Users {
+			hit = hit || (u != "" && u == strings.ToLower(want))
+		}
+		for _, suf := range f.UserSuffixes {
+			hit = hit || (u != "" && strings.HasSuffix(u, strings.ToLower(suf)))
+		}
+		if !hit {
+			return false
+		}
 	}
 	for k, vals := range f.Attrs {
 		v, ok := ev.Attrs[k]
@@ -174,8 +194,16 @@ func (f Filter) validate() error {
 	if len(f.Kinds) == 0 && len(f.Actions) == 0 {
 		return errors.New("a filter needs kinds or actions")
 	}
-	if len(f.Kinds) > maxFilterItems || len(f.Actions) > maxFilterItems || len(f.Outcomes) > 3 || len(f.Attrs) > 8 {
+	if len(f.Kinds) > maxFilterItems || len(f.Actions) > maxFilterItems || len(f.Outcomes) > 3 || len(f.Attrs) > 8 ||
+		len(f.Users) > maxFilterItems || len(f.UserSuffixes) > maxFilterItems {
 		return errors.New("filter too large")
+	}
+	for _, list := range [][]string{f.Users, f.UserSuffixes} {
+		for _, u := range list {
+			if u == "" || !safeText(u, 256) {
+				return errors.New("invalid account name or suffix")
+			}
+		}
 	}
 	for _, k := range f.Kinds {
 		switch k {
@@ -247,8 +275,15 @@ type Rule struct {
 	Type     Type     `json:"type"`
 	Filter   Filter   `json:"filter"`
 	Then     *Filter  `json:"then,omitempty"`
-	GroupBy  Field    `json:"group_by"`
-	Distinct Field    `json:"distinct,omitempty"`
+	// Except exempts the events it matches from the rule, whatever they
+	// would otherwise do (count, close a sequence, teach a baseline). It
+	// is how a rule leaves out legitimate activity of a known shape; the
+	// exempted events are counted (RuleStats.Excluded). Unlike an allow
+	// entry, which exempts one entity (host, user, address), it exempts a
+	// kind of event.
+	Except   *Filter `json:"except,omitempty"`
+	GroupBy  Field   `json:"group_by"`
+	Distinct Field   `json:"distinct,omitempty"`
 	// Threshold is the count that fires (threshold, distinct, sequence).
 	Threshold int `json:"threshold,omitempty"`
 	// Window is how far back events count (threshold, distinct, sequence).
@@ -318,6 +353,11 @@ func (r Rule) validate(reserved bool) error {
 	}
 	if err := r.Filter.validate(); err != nil {
 		return fail("filter: %v", err)
+	}
+	if r.Except != nil {
+		if err := r.Except.validate(); err != nil {
+			return fail("except: %v", err)
+		}
 	}
 	if !groupable(r.GroupBy) {
 		return fail("group_by must be host, user, src_ip or dst_ip")

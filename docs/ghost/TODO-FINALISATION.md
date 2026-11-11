@@ -18,15 +18,24 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   dans le périmètre du mandat, fail closed.
 
 ## B. Mesure
-- ✅ **Banc d'épreuve** (`internal/bench`, `cmd/ghost-bench`) : labo *web-basics*
-  à solution connue, **rappel 11/11, précision 11/11**, conforme (vérifié au
-  registre). Reste : ⬜ élargir les scénarios (autres domaines/niveaux).
+- ✅ **Banc d'épreuve** (`internal/bench`, `cmd/ghost-bench`) : 3 labos à
+  solution connue, conformes (vérifié au registre) : *web-basics* **rappel
+  11/11, précision 11/11** ; *exposure-mix* (surface web large, plusieurs
+  pièges par famille) **12/12, précision 12/12** ; *tls-hygiene* (HTTPS,
+  versions TLS anciennes, certificat auto-signé, en-têtes ; inventaire `cbom`)
+  **9/9, précision 10/10** (deux constats « version obsolète » pour une
+  attente). Reste : ⬜ autres domaines/niveaux (annuaire, cloud, L4/L5).
 - ⬜ **R8 — Revue par un pentester humain** externe + labo multi-domaines.
 
 ## C. Blue team (usage réel)
 - ✅ **Connecteurs réels (D2)** : syslog, journaux Windows/EDR, journaux cloud,
   hors ligne, bornés et robustes aux entrées hostiles (`internal/blue/connect`).
-- ⬜ **Réglage de la détection** (maîtrise des faux positifs) + validation.
+- ✅ **Réglage de la détection** (`internal/blue/detect`) : exclusion propre à
+  une règle (`Rule.Except`, `except` / `clear_except` dans `world.json`) ;
+  comptes machine et pseudo-comptes système exclus des cinq règles « compte
+  d'une personne » (version 2), sans toucher `auth.failures.source` ; tests
+  faux positif évité / vraie attaque détectée. Voir `BLUE-DETECTION.md` §4.
+  Reste : ⬜ valider sur de vrais journaux d'un client (seuils par taille).
 
 ## D. Interface
 - ⬜ **Console web réelle** (pont `ghostd` ↔ navigateur), thème sombre, à partir
