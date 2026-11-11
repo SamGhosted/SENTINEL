@@ -50,13 +50,13 @@ func TestCloudAuditAdapter(t *testing.T) {
 // invalid UTF-8, deep nesting, truncated input.
 func hostileRecords() map[Format][]string {
 	long := strings.Repeat("A", 100_000)
-	ctl := `\u0000\u001b[2J‮\u0085`
+	ctl := `\u0000\u001b[2J\u202e\u0085`
 	deep := strings.Repeat(`{"a":`, 5000) + `1` + strings.Repeat(`}`, 5000)
 	return map[Format][]string{
 		FormatSyslog: {
 			"<38>1 2026-11-05T09:59:00Z " + long + " sshd - - - x",
 			"<38>1 2026-11-05T09:59:00Z h.acme.example " + long + " - - - x",
-			"<38>1 2026-11-05T09:59:00Z h.acme.example app - - - msg\x00\x1b[31m‮evil\n<0>injected",
+			"<38>1 2026-11-05T09:59:00Z h.acme.example app - - - msg\x00\x1b[31m\u202eevil\n<0>injected",
 			"<38>1 2026-11-05T09:59:00Z h.acme.example sshd - - - Failed password for " + long + " from 203.0.113.5 port 99999999999 ssh2",
 			"<38>1 0000-00-00T00:00:00Z h a - - - x", "<38>1 9999-12-31T23:59:59Z h.acme.example a - - - x",
 			"<38>1 2026-13-45T25:61:61Z h a - - - x", "<38>Feb 30 25:61:61 h a: x", "<14>1 - \xff\xfe app - - - \xc3\x28",
