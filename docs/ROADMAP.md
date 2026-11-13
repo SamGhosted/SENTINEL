@@ -42,3 +42,11 @@ Ordres de grandeur en temps calendaire, avec un développement assisté par IA e
 ## Repoussé volontairement à la fin
 
 Voir [Besoins externes](BESOINS-EXTERNES.md) : hébergement, comptes Apple et Google Play, cartes LoRa, coffre matériel, audit cryptographique, validation médicale, juridique, tests terrain.
+
+## Avancement du code SENTINEL
+
+Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELOPPEMENT.md)).
+
+| Chantier | Branche | État |
+|---|---|---|
+| 1. Structure du dépôt (workspace Rust + module Go + CI) | `sentinel/structure` | fait |
