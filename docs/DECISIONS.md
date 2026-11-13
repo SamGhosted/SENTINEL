@@ -267,6 +267,17 @@ l'attente que le « solve » d'un CTF soit du menu fretin.
 
 Le code SENTINEL vit dans `sentinel/`, parallèle à `ghost/` et sans dépendance avec lui. Il contient un **workspace Rust** (`sentinel/Cargo.toml`, une bibliothèque par brique : crypto, stockage, alertes, messagerie, maillé, paquets, modules, plus le simulateur) et un **module Go** pour le backend (`github.com/SamGhosted/SENTINEL/sentinel/backend`). Cela applique les propositions P1 (cœur Rust) et P3 (backend Go + PostgreSQL), qui restaient « proposées » : ce sont les choix les plus simples cohérents avec l'architecture, réversibles tant que les interfaces mobiles ne sont pas écrites. Une CI dédiée (`sentinel-ci.yml`) vérifie format, lint, tests, course de données et audit des dépendances. Détails : [Développement](sentinel/DEVELOPPEMENT.md).
 
+### D27 – SENTINEL : bibliothèques cryptographiques et stockage
+*13 novembre 2026 – Décidé (session autonome)*
+
+- **AWS-LC** (via `aws-lc-rs`, validé FIPS 140-3) pour Ed25519, ML-DSA-65, ChaCha20-Poly1305, SHA-256, HKDF et l'aléa.
+- **Échange de clés hybride** : X-Wing (X25519 + ML-KEM-768, draft IETF) dans **HPKE** (RFC 9180), fourni par `hpke-rs` sur **libcrux** (implémentation vérifiée formellement). On n'écrit pas nous-mêmes le combineur hybride : il vient de la bibliothèque. OpenMLS propose la même suite X-Wing, ce qui garde une seule famille de briques post-quantiques.
+- **Stockage** : SQLCipher, clé enveloppée par une interface `KeyVault` (coffre matériel du téléphone en production, coffre logiciel en développement, D11).
+- Toute signature et tout chiffrement portent une **étiquette de domaine** obligatoire.
+- Avertissement connu de `cargo audit` : `proc-macro-error2` non maintenu (dépendance de compilation de libcrux, sans impact à l'exécution), suivi.
+
+Détails : [Identité et stockage](sentinel/IDENTITE-STOCKAGE.md).
+
 ---
 
 ## Propositions en attente de validation
