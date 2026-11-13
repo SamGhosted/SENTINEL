@@ -28,7 +28,7 @@ impl Validator for AlertValidator {
                 Check::Reject
             }
         } else {
-            Check::Accept { origin: None }
+            sentinel_mesh::node::base_check(b, now)
         }
     }
 }
@@ -261,7 +261,13 @@ fn relay_stops_below_battery_threshold_except_alerts_and_sos() {
         "low-battery node does not relay family traffic"
     );
     let (_, a) = net.nodes[0]
-        .originate(Priority::Sos, BROADCAST, b"SOS".to_vec(), 3600, NOW)
+        .originate(
+            Priority::Sos,
+            BROADCAST,
+            sentinel_mesh::sos::seal(&SigningKey::generate().unwrap(), NOW, None, "SOS").unwrap(),
+            3600,
+            NOW,
+        )
         .unwrap();
     net.run(0, a, NOW);
     assert_eq!(

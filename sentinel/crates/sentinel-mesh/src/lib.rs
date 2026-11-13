@@ -18,6 +18,7 @@ pub mod node;
 pub mod pseudonym;
 pub mod queue;
 pub mod ratelimit;
+pub mod sos;
 pub mod transport;
 
 /// Link-layer identifier of a neighbour. Ephemeral and rotating on real
