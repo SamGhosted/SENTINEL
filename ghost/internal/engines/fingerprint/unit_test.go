@@ -65,3 +65,19 @@ func TestFindingsRejectsOtherFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectHosts(t *testing.T) {
+	tok := []string{"192.0.2.0/28", "198.51.100.7"}
+	got, err := selectHosts("192.0.2.9, 192.0.2.3,198.51.100.7,192.0.2.3", tok, 8)
+	if err != nil || len(got) != 3 || got[0].String() != "192.0.2.3" {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	for _, bad := range []string{"192.0.2.99", "10.0.0.1", "x", "192.0.2.1%eth0", "198.51.100.8"} {
+		if _, err := selectHosts(bad, tok, 8); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if _, err := selectHosts("192.0.2.1,192.0.2.2,192.0.2.3", tok, 2); err == nil {
+		t.Error("bound not enforced")
+	}
+}
