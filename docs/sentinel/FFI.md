@@ -1,0 +1,35 @@
+# SENTINEL – Interface du cœur pour Kotlin et Swift (UniFFI)
+
+> Code : `sentinel/crates/sentinel-ffi`. Architecture : §12 (« cœur Rust exposé à Kotlin et Swift via UniFFI »). Décision : D39.
+
+## Surface exposée
+
+Volontairement petite : des octets en entrée, des verdicts en sortie.
+
+| Élément | Rôle |
+|---|---|
+| `AlertVerifier` | vérification **locale** des alertes (racines embarquées, certificats du paquet pays, listes de révocation) ; renvoie `official`, `exercise` ou `rejected` avec la raison et les champs à afficher |
+| `MeshNode` | le nœud maillé : la couche radio native (Bluetooth LE, Wi-Fi Direct, Multipeer, LoRa) signale voisin apparu/disparu, trame reçue, minuterie, batterie, mode relais ; elle exécute les actions renvoyées (`Send`, `Deliver`, `RelayAcked`, `Expired`, `Quarantined`). Les alertes y sont validées par le même `AlertVerifier` (refus par défaut) |
+| `verify_pack_manifest` | vérification d'un manifeste de paquet pays signé |
+| `safety_number` | numéro de sécurité de deux empreintes |
+| `is_vital_emergency` | détection d'urgence vitale (AI niveau 1) |
+
+## Générer les liaisons
+
+```bash
+cd sentinel && cargo build -p sentinel-ffi
+```
+
+```bash
+cargo run -p sentinel-ffi --bin uniffi-bindgen -- generate --library target/debug/libsentinel_ffi.so --language kotlin --out-dir out/kotlin
+```
+
+```bash
+cargo run -p sentinel-ffi --bin uniffi-bindgen -- generate --library target/debug/libsentinel_ffi.so --language swift --out-dir out/swift
+```
+
+La génération Kotlin et Swift a été vérifiée dans la session. La compilation pour Android (`cargo-ndk`) et iOS (Mac requis, ou machines macOS de GitHub Actions) reste à faire avec les interfaces natives (P2).
+
+## Prochaines extensions
+
+Messagerie (`Messenger`), stockage chiffré avec coffre natif (Android Keystore / Secure Enclave via une interface de rappel UniFFI), paquets pays et modules, au fur et à mesure que les interfaces natives démarrent.

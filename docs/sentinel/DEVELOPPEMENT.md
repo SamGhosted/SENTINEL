@@ -9,9 +9,18 @@ Le code SENTINEL vit dans `sentinel/`, à côté de `ghost/` qui est un système
 | Chemin | Rôle |
 |---|---|
 | `sentinel/Cargo.toml` | workspace Rust (cœur partagé, futur UniFFI) |
-| `sentinel/crates/sentinel-crypto` | enveloppes fines autour de bibliothèques auditées (AWS-LC via `aws-lc-rs`) |
+| `sentinel/crates/sentinel-crypto` | enveloppes fines autour de bibliothèques auditées (AWS-LC, hpke-rs/libcrux) : signatures, KEM hybride X-Wing, AEAD, identité |
 | `sentinel/crates/sentinel-store` | base locale SQLCipher, coffre de clés (`KeyVault`) |
-| `sentinel/crates/…` | les autres briques, ajoutées chantier par chantier (voir §3) |
+| `sentinel/crates/sentinel-alert` | alertes signées : racine → émetteurs → CAP, vérification locale, révocation |
+| `sentinel/crates/sentinel-msg` | messagerie E2E : Olm + établissement PQ, accusés signés, QR, groupes MLS |
+| `sentinel/crates/sentinel-mesh` | logique maillée sans E/S (interface `Transport`) |
+| `sentinel/crates/sentinel-sim` | simulateur du maillé |
+| `sentinel/crates/sentinel-pack` | paquets pays signés |
+| `sentinel/crates/sentinel-core` | façade : mineurs, liaisons entre briques |
+| `sentinel/crates/sentinel-modules` | PREPARE, ACADEMY/FITNESS, AI niveau 1, EYE, COMMUNITY, MAP |
+| `sentinel/crates/sentinel-ffi` | surface UniFFI pour Kotlin et Swift |
+| `sentinel/crates/sentinel-tools` | `sentinel-keytool` : cérémonie de développement jetable, vérifications hors ligne |
+| `sentinel/pwa` | application web progressive (mode urgence, accessibilité) |
 | `sentinel/backend` | services Go + PostgreSQL |
 
 ## 2. Vérifications avant fusion
