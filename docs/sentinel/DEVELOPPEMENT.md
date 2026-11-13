@@ -10,6 +10,7 @@ Le code SENTINEL vit dans `sentinel/`, à côté de `ghost/` qui est un système
 |---|---|
 | `sentinel/Cargo.toml` | workspace Rust (cœur partagé, futur UniFFI) |
 | `sentinel/crates/sentinel-crypto` | enveloppes fines autour de bibliothèques auditées (AWS-LC via `aws-lc-rs`) |
+| `sentinel/crates/sentinel-store` | base locale SQLCipher, coffre de clés (`KeyVault`) |
 | `sentinel/crates/…` | les autres briques, ajoutées chantier par chantier (voir §3) |
 | `sentinel/backend` | services Go + PostgreSQL |
 

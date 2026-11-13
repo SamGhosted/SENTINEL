@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 aws-lc-rs.workspace = true
+hpke-rs = { version = "0.8", default-features = false, features = ["libcrux", "draft-ietf-hpke-pq"] }
+hpke-rs-crypto = "0.8"
 zeroize.workspace = true
 thiserror.workspace = true
 
