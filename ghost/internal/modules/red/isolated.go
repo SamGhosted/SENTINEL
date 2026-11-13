@@ -12,8 +12,12 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/active"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/detectcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/fingerprint"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/remediate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
@@ -46,8 +50,20 @@ func ChildRegistry() isolation.Registry {
 		discovery.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return discovery.New(discovery.Config{Egress: o}), nil
 		},
+		fingerprint.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			return fingerprint.New(fingerprint.Config{Egress: o}), nil
+		},
 		active.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return active.New(active.Config{Egress: o}), nil
+		},
+		investigate.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			return investigate.New(investigate.Config{Egress: o}), nil
+		},
+		detectcheck.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			return detectcheck.New(detectcheck.Config{Egress: o}), nil
+		},
+		remediate.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			return remediate.New(remediate.Config{Egress: o}), nil
 		},
 		webcheck.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return webcheck.New(webcheck.Config{Egress: o}), nil
