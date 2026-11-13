@@ -87,9 +87,19 @@ jobs:
           workspaces: sentinel
       - run: sentinel/scripts/interop.sh
 
-  sentinel-ci-ok:
-    if: always()
-    needs: [rust, backend, interop]
+  pwa:
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.rust.result }}" = success && test "${{ needs.backend.result }}" = success && test "${{ needs.interop.result }}" = success
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
+      - run: node sentinel/pwa/tests/a11y.mjs
+
+  sentinel-ci-ok:
+    if: always()
+    needs: [rust, backend, interop, pwa]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.rust.result }}" = success && test "${{ needs.backend.result }}" = success && test "${{ needs.interop.result }}" = success && test "${{ needs.pwa.result }}" = success

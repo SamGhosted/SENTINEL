@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="fr" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>SENTINEL</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main" data-i18n="skip">Aller au contenu</a>
+  <header>
+    <h1>SENTINEL</h1>
+    <div class="controls">
+      <button id="emergency-toggle" type="button" aria-pressed="false" data-i18n="emergency_on">Mode urgence</button>
+      <label for="lang" class="visually-hidden" data-i18n="language">Langue</label>
+      <select id="lang">
+        <option value="fr">Français</option>
+        <option value="en">English</option>
+        <option value="ar">العربية</option>
+      </select>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section aria-labelledby="h-numbers" class="vital">
+      <h2 id="h-numbers" data-i18n="numbers">Numéros d'urgence</h2>
+      <ul id="numbers" class="big-buttons"></ul>
+      <p class="hint" data-i18n="numbers_hint">Les consignes officielles priment toujours.</p>
+    </section>
+
+    <section aria-labelledby="h-alerts" class="vital">
+      <h2 id="h-alerts" data-i18n="alerts">Alertes</h2>
+      <p id="alerts-status" role="status" data-i18n="alerts_failclosed">Ce navigateur ne peut pas vérifier la signature des alertes : aucune n'y est affichée comme officielle. Utilisez l'application mobile ou les canaux officiels (FR-Alert, radio).</p>
+    </section>
+
+    <section aria-labelledby="h-kit" class="secondary">
+      <h2 id="h-kit" data-i18n="kit">Mon kit d'urgence</h2>
+      <p class="hint" data-i18n="kit_hint">Enregistré seulement sur cet appareil.</p>
+      <ul id="kit" class="checklist"></ul>
+      <form id="kit-form">
+        <label for="kit-new" data-i18n="kit_add_label">Ajouter un élément</label>
+        <input id="kit-new" type="text" maxlength="80" autocomplete="off">
+        <button type="submit" data-i18n="add">Ajouter</button>
+      </form>
+    </section>
+
+    <section aria-labelledby="h-eye" class="secondary">
+      <h2 id="h-eye" data-i18n="eye">Autour de moi (EYE)</h2>
+      <p class="hint" data-i18n="eye_hint">Événements, jamais des personnes. Chaque information indique sa source, sa fiabilité et sa date.</p>
+      <ul id="events" class="events"></ul>
+    </section>
+  </main>
+
+  <footer>
+    <p id="pack-date"></p>
+  </footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

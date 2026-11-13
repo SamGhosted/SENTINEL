@@ -1,0 +1,15 @@
+{
+  "_comment": "Example data for the PWA demo. Real data comes from the signed country pack.",
+  "country": "FR",
+  "pack_updated_at": 1800000000,
+  "emergency_numbers": [
+    { "service": { "fr": "Urgence européenne", "en": "European emergency", "ar": "رقم الطوارئ الأوروبي" }, "number": "112" },
+    { "service": { "fr": "SAMU", "en": "Medical emergency (SAMU)", "ar": "الإسعاف الطبي" }, "number": "15" },
+    { "service": { "fr": "Pompiers", "en": "Fire brigade", "ar": "الإطفاء" }, "number": "18" },
+    { "service": { "fr": "Urgence par SMS (sourds et malentendants)", "en": "Emergency by SMS (deaf / hard of hearing)", "ar": "الطوارئ عبر الرسائل النصية" }, "number": "114" }
+  ],
+  "events": [
+    { "id": "e1", "kind": "Flood", "origin": "Official", "source": "Vigicrues", "observed_at": 1799996400, "summary": { "fr": "Crue de la Seine", "en": "Seine river flood", "ar": "فيضان نهر السين" } },
+    { "id": "e2", "kind": "RoadClosure", "origin": "Unverified", "source": "Signalement local", "observed_at": 1799999400, "summary": { "fr": "Route coupée", "en": "Road blocked", "ar": "طريق مغلق" } }
+  ]
+}
