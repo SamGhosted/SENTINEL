@@ -53,3 +53,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | 2. Identité et clés (Ed25519, ML-DSA-65, X-Wing hybride), stockage SQLCipher + coffre | `sentinel/identity-store` | fait (coffres matériels : couche native, hors de portée) |
 | 3. Alertes signées (chaîne racine → émetteurs → CAP, révocation, registre local, critères §14) | `sentinel/signed-alerts` | fait (cérémonie de clé racine : hors de portée) |
 | 4. Messagerie E2E (Olm + établissement PQ, accusés signés, QR, numéros de sécurité, changement de clé, groupes MLS admin) | `sentinel/messaging` | fait (persistance complète de l'état : partielle ; audit externe : hors de portée) |
+| 5. Réseau maillé, logique (store-carry-forward, spray-and-wait, priorités, anti-abus, pseudonymes, batterie) | `sentinel/mesh` | fait (radios réelles : hors de portée) |

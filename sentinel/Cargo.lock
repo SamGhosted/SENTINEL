@@ -2436,6 +2436,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sentinel-mesh"
+version = "0.1.0"
+dependencies = [
+ "sentinel-alert",
+ "sentinel-crypto",
+ "thiserror",
+]
+
+[[package]]
 name = "sentinel-msg"
 version = "0.1.0"
 dependencies = [

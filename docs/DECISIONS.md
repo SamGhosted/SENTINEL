@@ -306,6 +306,16 @@ Détails : [Alertes signées](sentinel/ALERTES.md).
 
 Détails : [Messagerie](sentinel/MESSAGERIE.md).
 
+### D31 – SENTINEL : protocole maillé
+*13 novembre 2026 – Décidé (session autonome)*
+
+- Logique **sans entrées-sorties** (machine d'états) derrière l'interface `Transport`, pour que le simulateur et les radios réelles soient interchangeables.
+- Alertes et SOS : diffusion épidémique ; autres messages : *spray and wait* binaire (8 copies), remise directe au destinataire reconnu par des étiquettes pseudonymes tournantes (6 h) présentées **salées** dans le bonjour.
+- Trames à 4 tailles fixes, file bornée avec éviction par priorité, débit par voisin et par clé d'origine, quarantaine locale, coupure du relais sous 20 % de batterie sauf alertes et SOS.
+- Choix fait après l'évaluation de Briar, Meshtastic et Reticulum ([évaluation](sentinel/EVALUATION-MAILLE.md)) : on garde notre propre format de colis, mais en s'inspirant de leurs mécanismes ; la question ouverte 6 reste ouverte jusqu'aux mesures sur vrais téléphones.
+
+Détails : [Réseau maillé](sentinel/MAILLE.md).
+
 ---
 
 ## Propositions en attente de validation
