@@ -1,0 +1,57 @@
+//! Wiring between bricks.
+
+use sentinel_alert::verify::Verifier;
+use sentinel_mesh::frame::{Bundle, Priority};
+use sentinel_mesh::node::{Check, Validator, base_check};
+use sentinel_store::Store;
+use std::sync::{Arc, RwLock};
+
+/// Mesh validator: alerts must verify with the local, offline alert
+/// verifier (signature chain, zone, expiry, revocation); SOS must carry a
+/// valid self-signature. Fails closed if the verifier lock is poisoned.
+#[derive(Debug, Clone)]
+pub struct MeshValidator {
+    verifier: Arc<RwLock<Verifier>>,
+}
+
+impl MeshValidator {
+    /// Wraps a shared verifier (updated when packs or revocations arrive).
+    pub fn new(verifier: Arc<RwLock<Verifier>>) -> Self {
+        Self { verifier }
+    }
+}
+
+impl Validator for MeshValidator {
+    fn check(&self, b: &Bundle, now: u64) -> Check {
+        if b.priority != Priority::Alert {
+            return base_check(b, now);
+        }
+        match self.verifier.read() {
+            Ok(v) if v.verify(&b.payload, now).may_relay() => Check::Accept { origin: None },
+            _ => Check::Reject,
+        }
+    }
+}
+
+/// Anti-rollback version guard for country packs, persisted in the
+/// encrypted store.
+#[derive(Debug)]
+pub struct StoreVersionGuard<'a>(pub &'a Store);
+
+impl sentinel_pack::sync::VersionGuard for StoreVersionGuard<'_> {
+    fn installed(&self, country: &str) -> u64 {
+        match self.0.get("pack-version", country.as_bytes()) {
+            Ok(Some(b)) if b.len() == 8 => {
+                let mut a = [0u8; 8];
+                a.copy_from_slice(&b);
+                u64::from_be_bytes(a)
+            }
+            _ => 0,
+        }
+    }
+    fn commit(&mut self, country: &str, version: u64) -> bool {
+        self.0
+            .bump_monotonic("pack-version", country.as_bytes(), version)
+            .unwrap_or(false)
+    }
+}

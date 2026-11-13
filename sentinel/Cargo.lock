@@ -2425,6 +2425,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sentinel-core"
+version = "0.1.0"
+dependencies = [
+ "sentinel-alert",
+ "sentinel-crypto",
+ "sentinel-mesh",
+ "sentinel-msg",
+ "sentinel-pack",
+ "sentinel-store",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "sentinel-crypto"
 version = "0.1.0"
 dependencies = [

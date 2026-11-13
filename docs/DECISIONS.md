@@ -336,6 +336,11 @@ Détails : [Simulateur](sentinel/SIMULATEUR.md).
 
 Détails : [Paquets pays](sentinel/PAQUETS-PAYS.md).
 
+### D34 – SENTINEL : comptes mineurs
+*13 novembre 2026 – Décidé (session autonome)*
+
+Liste familiale signée par un parent épinglé en personne, versionnée (anti-retour), seule source des correspondants autorisés d'un compte mineur ; la messagerie l'applique dans les deux sens et à l'ajout de contacts ; les groupes d'un mineur doivent être administrés par un parent. Plusieurs parents possibles ; chacun peut signer la version suivante. Détails : [Mineurs](sentinel/MINEURS.md).
+
 ---
 
 ## Propositions en attente de validation

@@ -1,0 +1,22 @@
+[package]
+name = "sentinel-core"
+description = "SENTINEL core facade: glue between bricks, family / minor policy, future UniFFI surface."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sentinel-crypto = { path = "../sentinel-crypto" }
+sentinel-store = { path = "../sentinel-store" }
+sentinel-alert = { path = "../sentinel-alert" }
+sentinel-msg = { path = "../sentinel-msg" }
+sentinel-mesh = { path = "../sentinel-mesh" }
+sentinel-pack = { path = "../sentinel-pack" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

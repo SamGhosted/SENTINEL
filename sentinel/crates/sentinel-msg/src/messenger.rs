@@ -86,7 +86,7 @@ pub struct Messenger {
     outbox: HashMap<MsgId, OutboxEntry>,
     seen: HashSet<(Fingerprint, MsgId)>,
     seen_order: VecDeque<(Fingerprint, MsgId)>,
-    allowed_senders: Option<HashSet<Fingerprint>>,
+    allowed_peers: Option<HashSet<Fingerprint>>,
 }
 
 impl Messenger {
@@ -103,7 +103,7 @@ impl Messenger {
             outbox: HashMap::new(),
             seen: HashSet::new(),
             seen_order: VecDeque::new(),
-            allowed_senders: None,
+            allowed_peers: None,
         })
     }
 
@@ -127,10 +127,15 @@ impl Messenger {
         &mut self.contacts
     }
 
-    /// Restricts accepted senders (minor accounts: family group only, §8).
-    /// `None` lifts the restriction.
-    pub fn set_allowed_senders(&mut self, allowed: Option<HashSet<Fingerprint>>) {
-        self.allowed_senders = allowed;
+    /// Restricts the peers this account may exchange with, in **both
+    /// directions** and for new contacts (minor accounts: family group only,
+    /// §8). `None` lifts the restriction.
+    pub fn set_allowed_peers(&mut self, allowed: Option<HashSet<Fingerprint>>) {
+        self.allowed_peers = allowed;
+    }
+
+    fn peer_allowed(&self, fp: &Fingerprint) -> bool {
+        self.allowed_peers.as_ref().is_none_or(|a| a.contains(fp))
     }
 
     /// Produces a fresh contact card for a QR code.
@@ -157,21 +162,24 @@ impl Messenger {
         if card.fingerprint() == self.fp {
             return Err(MsgError::Invalid("own card"));
         }
+        if !self.peer_allowed(&card.fingerprint()) {
+            return Err(MsgError::NotAllowed);
+        }
         self.contacts.upsert(handle, card, verification)
     }
 
     fn check_sender(&self, from: &Fingerprint) -> Result<()> {
-        let c = self.contacts.get(from).ok_or(MsgError::UnknownContact)?;
-        if let Some(allowed) = &self.allowed_senders
-            && !allowed.contains(from)
-        {
-            return Err(MsgError::UnknownContact);
+        self.contacts.get(from).ok_or(MsgError::UnknownContact)?;
+        if !self.peer_allowed(from) {
+            return Err(MsgError::NotAllowed);
         }
-        let _ = c;
         Ok(())
     }
 
     fn session_for_send(&mut self, to: &Fingerprint) -> Result<&mut Session> {
+        if !self.peer_allowed(to) {
+            return Err(MsgError::NotAllowed);
+        }
         let c = self.contacts.get(to).ok_or(MsgError::UnknownContact)?;
         if c.pending_change.is_some() {
             return Err(MsgError::KeyChangePending);
@@ -242,6 +250,9 @@ impl Messenger {
         body: &str,
         now: u64,
     ) -> Result<(MsgId, Vec<u8>)> {
+        if !self.peer_allowed(to) {
+            return Err(MsgError::NotAllowed);
+        }
         if body.len() > MAX_TEXT {
             return Err(MsgError::Invalid("text too long"));
         }
