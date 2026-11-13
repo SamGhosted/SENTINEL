@@ -212,6 +212,56 @@ On ne promet pas un « solveur de CTF » clé en main ; on construit la capacit�
 par incréments et on **mesure** en continu. Tant que le banc d'épreuve ne le
 montre pas, on ne revendique pas le niveau.
 
+### D25 – Puissance sous cadre de contrôle de l'administrateur : ce qui se débloque, et les trois invariants non négociables
+*13 novembre 2026 – Décidé*
+
+Précise D23 et D24. Le cadre de contrôle (mandat signé bornant les actifs,
+niveaux L1–L5, double approbation L4/L5 dont un ClientApprover, cadre §12 /
+notifications, fenêtres de maintenance, jeton d'exécution, **egress confiné aux
+cibles du jeton**, journal avant action, coupe-circuit) **n'est pas une bride
+sur la puissance de GHOST : c'est le mécanisme qui l'autorise**. Sous ce cadre,
+l'administrateur peut autoriser GHOST à aller **aussi loin qu'un attaquant
+irait**. Réponse à la question « peut-on atteindre ce qui serait possible *sans
+le cadre* (malin), mais *avec* un cadre de contrôle de l'admin ? » : **oui pour
+la puissance, non pour les dégâts.**
+
+**Ce que le cadre admin débloque** (puissance d'un vrai *red team*, sur décision
+ou approbation de l'administrateur) :
+- exploitation réelle d'une faiblesse, **élévation de privilèges**, **mouvement
+  latéral**, **pivot/relais** (R7), **enchaînement autonome** jusqu'à la capture
+  de la preuve (R9) ;
+- **preuve d'impact** concrète (D23 = B) ;
+- **furtivité / évasion de détection** en tant que technique d'évaluation, sous
+  mandat « test à l'aveugle » avec un responsable client informé (§12.1).
+
+L'autorisation est un **acte de l'administrateur** : relever `MaxLevel`, accorder
+les approbations, ouvrir une fenêtre de maintenance. L'orchestrateur autonome
+n'élargit jamais le périmètre de lui-même.
+
+**Les trois invariants qu'AUCUNE autorisation (même admin) ne lève** — la
+frontière entre évaluation autorisée et acte malveillant, ce qui rend GHOST
+opposable et légal :
+1. **Périmètre** — uniquement des actifs que le client **possède/contrôle**
+   (preuve de possession). Aucun administrateur ne peut autoriser une cible
+   tierce ou non possédée : il n'en a pas le droit.
+2. **Pas de dégât irréversible** — jamais de destruction, de déni de service, de
+   **persistance** (implant survivant à la mission), ni d'**exfiltration de
+   données réelles**. La preuve reste **minimale et réversible**, avec nettoyage
+   journalisé ; GHOST prouve « j'aurais pu persister / exfiltrer », il ne le fait
+   pas réellement.
+3. **Traçabilité intouchable** — jamais d'**effacement ou d'altération de
+   traces** (les siennes comme la télémétrie/forensique du client) ; tout est
+   journalisé **avant** exécution, *fail closed*. « Effacer ses traces » n'est
+   pas de l'audit, c'est de la dissimulation.
+
+Conséquences de conception : **tout moteur d'exploitation / élévation / pivot
+futur est construit dans ces bornes** et refuse par construction (*fail closed*)
+toute action hors périmètre, irréversible, ou qui toucherait au journal — quel
+que soit le niveau ou l'approbation obtenue. Un environnement de type CTF / labo
+respecte **trivialement** les trois invariants (on possède tout, rien n'est en
+production) : GHOST peut y déployer toute sa puissance sans retenue — d'où
+l'attente que le « solve » d'un CTF soit du menu fretin.
+
 ---
 
 ## Propositions en attente de validation
