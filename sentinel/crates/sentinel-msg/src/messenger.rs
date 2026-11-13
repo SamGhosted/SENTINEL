@@ -10,10 +10,11 @@
 //! implicit (session) afterwards.
 
 use crate::card::ContactCard;
-use crate::contacts::{ContactBook, ContactEvent, Verification};
-use crate::pairwise::{OlmAccount, decode_olm, encode_olm};
+use crate::contacts::{ContactBook, ContactEvent, ContactRecord, Verification};
+use crate::pairwise::{OlmAccount, decode_olm, encode_olm, export_session, import_session};
 use crate::receipts::{MSG_ID_LEN, MsgId, OutboxEntry, Receipt, Status};
 use crate::{Fingerprint, MsgError, Result};
+use sentinel_crypto::aead::{self, SymmetricKey};
 use sentinel_crypto::identity::Identity;
 use sentinel_crypto::kem;
 use sentinel_crypto::random;
@@ -472,4 +473,161 @@ fn parse_id(s: &str) -> Result<MsgId> {
     let mut id = [0u8; MSG_ID_LEN];
     id.copy_from_slice(&v);
     Ok(id)
+}
+
+const STATE_LABEL: &[u8] = b"sentinel/v1/messenger-state";
+const STATE_VERSION: u8 = 1;
+/// Maximum size of an exported state.
+pub const MAX_STATE: usize = 64 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct State {
+    v: u8,
+    fp: String,
+    account: String,
+    contacts: Vec<ContactRecord>,
+    sessions: Vec<(String, Vec<String>)>,
+    used_otks: Vec<(String, usize)>,
+    outbox: Vec<(String, String, u8, u64)>,
+    seen: Vec<(String, String)>,
+    allowed: Option<Vec<String>>,
+}
+
+fn fp_from_hex(s: &str) -> Result<Fingerprint> {
+    unhex(s)
+        .ok()
+        .and_then(|v| <[u8; 32]>::try_from(v.as_slice()).ok())
+        .ok_or(MsgError::Invalid("fingerprint"))
+}
+
+fn status_to_u8(s: Status) -> u8 {
+    match s {
+        Status::Pending => 0,
+        Status::InTransit => 1,
+        Status::RelayAcked => 2,
+        Status::Delivered => 3,
+        Status::Failed => 4,
+    }
+}
+
+fn u8_to_status(b: u8) -> Result<Status> {
+    Ok(match b {
+        0 => Status::Pending,
+        1 => Status::InTransit,
+        2 => Status::RelayAcked,
+        3 => Status::Delivered,
+        4 => Status::Failed,
+        _ => return Err(MsgError::Invalid("status")),
+    })
+}
+
+impl Messenger {
+    /// Exports the whole state (Olm account and sessions, contacts, outbox,
+    /// replay memory) sealed with `key`, for the encrypted local store. The
+    /// ratchet pickles are additionally encrypted by vodozemac with the same
+    /// key (defense in depth).
+    pub fn export_state(&self, key: &SymmetricKey) -> Result<Vec<u8>> {
+        let st = State {
+            v: STATE_VERSION,
+            fp: hex(&self.fp),
+            account: self.account.export(key),
+            contacts: self.contacts.records(),
+            sessions: self
+                .sessions
+                .iter()
+                .map(|(fp, l)| (hex(fp), l.iter().map(|s| export_session(s, key)).collect()))
+                .collect(),
+            used_otks: self.used_otks.iter().map(|(fp, n)| (hex(fp), *n)).collect(),
+            outbox: self
+                .outbox
+                .iter()
+                .map(|(id, e)| (hex(id), hex(&e.to), status_to_u8(e.status), e.expires_at))
+                .collect(),
+            seen: self
+                .seen_order
+                .iter()
+                .map(|(f, i)| (hex(f), hex(i)))
+                .collect(),
+            allowed: self
+                .allowed_peers
+                .as_ref()
+                .map(|a| a.iter().map(|f| hex(f)).collect()),
+        };
+        let json = serde_json::to_vec(&st).map_err(|_| MsgError::Invalid("encode"))?;
+        Ok(aead::seal(key, STATE_LABEL, &self.fp, &json)?)
+    }
+
+    /// Restores a state exported by [`Self::export_state`] for `identity`.
+    pub fn import_state(identity: Identity, sealed: &[u8], key: &SymmetricKey) -> Result<Self> {
+        if sealed.len() > MAX_STATE {
+            return Err(MsgError::Invalid("state too large"));
+        }
+        let fp = identity.public()?.fingerprint();
+        let json =
+            aead::open(key, STATE_LABEL, &fp, sealed).map_err(|_| MsgError::DecryptFailed)?;
+        let st: State = serde_json::from_slice(&json).map_err(|_| MsgError::Invalid("state"))?;
+        if st.v != STATE_VERSION || fp_from_hex(&st.fp)? != fp {
+            return Err(MsgError::Invalid("state for another identity"));
+        }
+        let mut sessions = HashMap::new();
+        for (f, list) in st.sessions {
+            let l = list
+                .iter()
+                .take(MAX_SESSIONS_PER_CONTACT)
+                .map(|p| import_session(p, key))
+                .collect::<Result<Vec<_>>>()?;
+            sessions.insert(fp_from_hex(&f)?, l);
+        }
+        let mut outbox = HashMap::new();
+        for (id, to, status, exp) in st.outbox {
+            outbox.insert(
+                parse_id(&id)?,
+                OutboxEntry {
+                    to: fp_from_hex(&to)?,
+                    status: u8_to_status(status)?,
+                    expires_at: exp,
+                },
+            );
+        }
+        let mut seen = HashSet::new();
+        let mut seen_order = VecDeque::new();
+        for (f, i) in st
+            .seen
+            .into_iter()
+            .rev()
+            .take(MAX_SEEN)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+        {
+            let k = (fp_from_hex(&f)?, parse_id(&i)?);
+            if seen.insert(k) {
+                seen_order.push_back(k);
+            }
+        }
+        Ok(Self {
+            identity,
+            fp,
+            account: OlmAccount::import(&st.account, key)?,
+            contacts: ContactBook::from_records(st.contacts)?,
+            sessions,
+            used_otks: st
+                .used_otks
+                .iter()
+                .map(|(f, n)| Ok((fp_from_hex(f)?, *n)))
+                .collect::<Result<HashMap<_, _>>>()?,
+            outbox,
+            seen,
+            seen_order,
+            allowed_peers: st
+                .allowed
+                .map(|v| {
+                    v.iter()
+                        .map(|f| fp_from_hex(f))
+                        .collect::<Result<HashSet<_>>>()
+                })
+                .transpose()?,
+        })
+    }
 }

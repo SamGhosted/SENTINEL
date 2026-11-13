@@ -62,3 +62,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | 10b. PWA : mode urgence, accessibilité (test WCAG 2.2 automatisé), RTL, hors connexion, alertes en refus par défaut | `sentinel/pwa` | fait (audit d'accessibilité humain : hors de portée) |
 | Initiative : durcissement (voisins bornés, cache de certificats, limitation de débit serveur) + synthèse de revue de sécurité | `sentinel/hardening` | fait |
 | Initiative : surface UniFFI (Kotlin/Swift) du cœur | `sentinel/ffi` | fait (compilation Android/iOS : avec les interfaces natives) |
+| Initiative : persistance de l'état de la messagerie dans la base chiffrée | `sentinel/msg-persistence` | fait (groupes MLS : stockage en mémoire) |

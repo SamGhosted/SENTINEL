@@ -3,6 +3,8 @@
 use crate::card::ContactCard;
 use crate::safety::safety_number;
 use crate::{Fingerprint, MsgError, Result};
+use sentinel_crypto::sign::{hex, unhex};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// How a contact's key was verified.
@@ -149,5 +151,78 @@ impl ContactBook {
     /// All contact fingerprints.
     pub fn fingerprints(&self) -> Vec<Fingerprint> {
         self.by_fp.keys().copied().collect()
+    }
+}
+
+/// Serializable form of a contact (for the encrypted local store).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ContactRecord {
+    handle: String,
+    card: String,
+    verification: u8,
+    pending: Option<String>,
+}
+
+fn v_to_u8(v: Verification) -> u8 {
+    match v {
+        Verification::Unverified => 0,
+        Verification::SafetyNumber => 1,
+        Verification::InPerson => 2,
+    }
+}
+
+fn u8_to_v(b: u8) -> Result<Verification> {
+    Ok(match b {
+        0 => Verification::Unverified,
+        1 => Verification::SafetyNumber,
+        2 => Verification::InPerson,
+        _ => return Err(MsgError::Invalid("verification")),
+    })
+}
+
+impl ContactBook {
+    pub(crate) fn records(&self) -> Vec<ContactRecord> {
+        let mut v: Vec<ContactRecord> = self
+            .by_fp
+            .values()
+            .map(|c| ContactRecord {
+                handle: c.handle.clone(),
+                card: hex(&c.card.to_qr_payload()),
+                verification: v_to_u8(c.verification),
+                pending: c.pending_change.as_ref().map(|p| hex(&p.to_qr_payload())),
+            })
+            .collect();
+        v.sort_by(|a, b| a.handle.cmp(&b.handle));
+        v
+    }
+
+    /// Rebuilds a book; every card signature is verified again.
+    pub(crate) fn from_records(records: Vec<ContactRecord>) -> Result<Self> {
+        if records.len() > MAX_CONTACTS {
+            return Err(MsgError::Invalid("too many contacts"));
+        }
+        let mut b = ContactBook::default();
+        let card = |h: &str| -> Result<ContactCard> {
+            ContactCard::from_qr_payload(&unhex(h).map_err(|_| MsgError::Invalid("card hex"))?)
+        };
+        for r in records {
+            let c = card(&r.card)?;
+            let fp = c.fingerprint();
+            if b.by_fp.contains_key(&fp) || b.by_handle.contains_key(&r.handle) {
+                return Err(MsgError::Invalid("duplicate contact"));
+            }
+            b.by_handle.insert(r.handle.clone(), fp);
+            b.by_fp.insert(
+                fp,
+                Contact {
+                    handle: r.handle,
+                    card: c,
+                    verification: u8_to_v(r.verification)?,
+                    pending_change: r.pending.as_deref().map(card).transpose()?,
+                },
+            );
+        }
+        Ok(b)
     }
 }

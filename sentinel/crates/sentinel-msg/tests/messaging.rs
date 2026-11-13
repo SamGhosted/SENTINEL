@@ -256,3 +256,45 @@ fn tampered_card_rejected() {
     let mut b = person();
     assert!(b.add_contact("a", &q, Verification::InPerson).is_err());
 }
+
+#[test]
+fn state_survives_an_app_restart() {
+    use sentinel_crypto::aead::SymmetricKey;
+    let key = SymmetricKey::generate().unwrap();
+    let (mut alice, mut bob) = (person(), person());
+    meet(&mut alice, "alice", &mut bob, "bob");
+    let (id, w) = alice.send_text(&bob.fingerprint(), "avant", NOW).unwrap();
+    let r = bob.receive(&w, NOW, None).unwrap();
+
+    // Both apps restart.
+    let a_secret = alice.identity().export_secret().unwrap();
+    let a_state = alice.export_state(&key).unwrap();
+    let b_secret = bob.identity().export_secret().unwrap();
+    let b_state = bob.export_state(&key).unwrap();
+    assert!(!a_state.windows(5).any(|x| x == b"avant"));
+    let mut alice =
+        Messenger::import_state(Identity::import_secret(&a_secret).unwrap(), &a_state, &key)
+            .unwrap();
+    let mut bob =
+        Messenger::import_state(Identity::import_secret(&b_secret).unwrap(), &b_state, &key)
+            .unwrap();
+
+    // The pending receipt still produces "Delivered" after the restart.
+    alice.receive(&r.reply.unwrap(), NOW, None).unwrap();
+    assert_eq!(alice.status(&id), Some(Status::Delivered));
+    // Replay protection survived.
+    assert!(bob.receive(&w, NOW, None).is_err());
+    // Sessions survived in both directions.
+    let (_, w2) = bob.send_text(&alice.fingerprint(), "après", NOW).unwrap();
+    assert_eq!(text(&alice.receive(&w2, NOW, None).unwrap()), "après");
+    // Wrong key or another identity: refused.
+    assert!(
+        Messenger::import_state(
+            Identity::import_secret(&a_secret).unwrap(),
+            &a_state,
+            &SymmetricKey::generate().unwrap()
+        )
+        .is_err()
+    );
+    assert!(Messenger::import_state(Identity::generate().unwrap(), &a_state, &key).is_err());
+}

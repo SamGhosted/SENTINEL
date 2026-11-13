@@ -49,7 +49,11 @@ L'expéditeur n'apparaît jamais en clair. Le remplissage à tailles fixes est f
 
 `tests/messaging.rs` et tests unitaires : échange par QR puis conversation sans serveur et « Livré » sur accusé signé ; envoi simultané des deux côtés ; relais incapable de lire (aucun octet en clair, identité de l'expéditeur invisible) ; modification en transit rejetée ; rejeu refusé ; accusés forgés refusés ; changement de clé bloquant ; numéros de sécurité identiques ; expéditeur inconnu ou hors liste autorisée refusé ; carte altérée refusée ; groupe familial complet (ajout, message, commit illégitime refusé, retrait).
 
-## 7. Reste à faire
+## 7. Persistance
 
-- Persistance complète de l'état du messager dans la base chiffrée (les sessions et le compte Olm s'exportent déjà chiffrés ; les groupes MLS utilisent un stockage en mémoire).
+L'état complet du messager (compte et sessions Olm, contacts dont les cartes sont revérifiées au chargement, messages en attente d'accusé, mémoire anti-rejeu, restrictions « mineur ») s'exporte scellé (ChaCha20-Poly1305, lié à l'identité) et se range dans la base SQLCipher (`sentinel-core::persist`). Testé : après redémarrage des deux applications, un accusé en attente produit encore « Livré », le rejeu reste refusé et les sessions continuent.
+
+## 8. Reste à faire
+
+- Persistance des groupes MLS (stockage OpenMLS en mémoire pour l'instant).
 - Plusieurs appareils par personne côté messagerie (les certificats d'appareil existent dans `sentinel-crypto`).
