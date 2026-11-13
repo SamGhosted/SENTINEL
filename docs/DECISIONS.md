@@ -262,6 +262,38 @@ respecte **trivialement** les trois invariants (on possède tout, rien n'est en
 production) : GHOST peut y déployer toute sa puissance sans retenue — d'où
 l'attente que le « solve » d'un CTF soit du menu fretin.
 
+### D26 – Mise à jour automatique des vulnérabilités, sans casser l'air-gap du moteur
+*13 novembre 2026 – Décidé*
+
+GHOST doit être **tenu au courant en continu** des nouvelles vulnérabilités
+connues, sans attendre qu'un humain fournisse un fichier. En même temps, le
+moteur de corrélation `vuln` **ne doit jamais toucher au réseau** (propriété de
+sûreté : la corrélation est hors ligne, déterministe, bornée). On concilie les
+deux en **séparant deux composants** :
+
+- **Le moteur `vuln` reste hors ligne** : il compare les produits/versions
+  trouvés à un **jeu de données local** `ghost.cvedata.v1`. Il ne télécharge
+  rien, n'a ni réseau ni horloge. Inchangé.
+- **Un composant de *feed* séparé et autorisé au réseau** (`internal/cvefeed`,
+  `ghostd cve update`) **récupère** les bases internationales (OSV d'abord — flux
+  ouvert, agrège de nombreuses sources ; NVD en extension, nécessite une clé
+  d'API donc traitée comme un secret), **normalise** vers `ghost.cvedata.v1`,
+  **valide** le résultat (via `vuln.ParseDataset`, champs inconnus refusés) et
+  l'écrit sur disque. Ce composant ne tourne **pas** dans le processus isolé des
+  moteurs et n'intervient **jamais** pendant une évaluation.
+
+Automatisation : une **planification deux fois par semaine** (minuteur systemd
+ou cron fourni dans `MISE-A-JOUR-CVE.md`) lance `ghostd cve update`. Les hôtes à
+autoriser sont documentés. Le feed est **borné** (taille de réponse, nombre
+d'entrées, délai) et **piloté par l'inventaire** (les paquets de l'hôte audité,
+par écosystème) pour rester pertinent et sous les plafonds de `vuln`.
+
+Invariant : **aucune connexion réseau n'est ajoutée au chemin d'évaluation**. La
+fraîcheur vient d'un fichier mis à jour hors bande ; une évaluation reste
+reproductible et hors ligne. Un jeu de données daté est toujours affiché avec sa
+date, et une mise à jour qui échoue laisse l'ancien jeu en place (jamais de
+régression silencieuse).
+
 ---
 
 ## Propositions en attente de validation
