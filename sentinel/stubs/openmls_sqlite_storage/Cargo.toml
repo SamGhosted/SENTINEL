@@ -1,0 +1,17 @@
+# Empty stand-in for an OpenMLS *optional* dependency that SENTINEL never
+# enables. Cargo checks `links = "sqlite3"` conflicts even for disabled
+# optional dependencies; the real crate pins an older, vulnerable
+# libsqlite3-sys that would force our SQLCipher store onto it.
+# See docs/DECISIONS.md (D29). This crate must never be enabled.
+[package]
+name = "openmls_sqlite_storage"
+version = "0.3.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[features]
+draft-ietf-mls-pq-ciphersuites = []
+extensions-draft = []
+virtual-clients-draft = []
+targeted-messages-draft = []

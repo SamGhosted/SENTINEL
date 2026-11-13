@@ -289,6 +289,23 @@ Détails : [Identité et stockage](sentinel/IDENTITE-STOCKAGE.md).
 
 Détails : [Alertes signées](sentinel/ALERTES.md).
 
+### D29 – SENTINEL : hygiène des dépendances Rust
+*13 novembre 2026 – Décidé (session autonome)*
+
+- `cargo audit` est bloquant en CI. Les avis ignorés sont listés **avec leur justification** dans `sentinel/.cargo/audit.toml` : bibliothèques présentes dans `Cargo.lock` mais jamais compilées (fonction optionnelle d'OpenMLS non activée), courbes P-256/P-384 compilées mais jamais utilisées, macro de compilation non maintenue.
+- OpenMLS déclare une dépendance optionnelle (stockage SQLite) qui épingle une ancienne version vulnérable de SQLite ; Cargo vérifie les conflits de liaison même pour les dépendances optionnelles. On la remplace par une **souche vide** (`sentinel/stubs/openmls_sqlite_storage`, via `[patch.crates-io]`), qui n'est jamais activée, plutôt que de rester sur un SQLite vulnérable.
+- Version minimale de Rust : 1.90.
+
+### D30 – SENTINEL : messagerie
+*13 novembre 2026 – Décidé (session autonome)*
+
+- Conversations à deux : **Olm (vodozemac, audité)**, format v1. Établissement post-quantique par **composition** : tout message d'établissement Olm voyage dans une enveloppe HPKE X-Wing. Aucune bibliothèque PQXDH auditée n'est disponible en Rust (libsignal non publiée, AGPL) ; la composition est isolée pour être remplaçable et **signalée à l'audit externe**.
+- Groupes : **OpenMLS** avec le fournisseur RustCrypto et la suite hybride `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519`. Le fournisseur libcrux (suite X-Wing) a été écarté car sa dernière version épingle une version de `libcrux-kem` vulnérable (plantages sur entrées courtes).
+- Ajouts et retraits de membres réservés à l'administrateur (P6 appliquée), liaison signée entre clé MLS et identité SENTINEL.
+- « Livré » uniquement sur accusé signé par le destinataire.
+
+Détails : [Messagerie](sentinel/MESSAGERIE.md).
+
 ---
 
 ## Propositions en attente de validation
