@@ -63,3 +63,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Initiative : durcissement (voisins bornés, cache de certificats, limitation de débit serveur) + synthèse de revue de sécurité | `sentinel/hardening` | fait |
 | Initiative : surface UniFFI (Kotlin/Swift) du cœur | `sentinel/ffi` | fait (compilation Android/iOS : avec les interfaces natives) |
 | Initiative : persistance de l'état de la messagerie dans la base chiffrée | `sentinel/msg-persistence` | fait (groupes MLS : stockage en mémoire) |
+| Correctif : listes de révocation relayées dans le maillé avec la priorité des alertes (§5.4) | `sentinel/mesh-revocations` | fait |

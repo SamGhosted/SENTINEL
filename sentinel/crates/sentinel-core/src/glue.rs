@@ -6,9 +6,10 @@ use sentinel_mesh::node::{Check, Validator, base_check};
 use sentinel_store::Store;
 use std::sync::{Arc, RwLock};
 
-/// Mesh validator: alerts must verify with the local, offline alert
-/// verifier (signature chain, zone, expiry, revocation); SOS must carry a
-/// valid self-signature. Fails closed if the verifier lock is poisoned.
+/// Mesh validator: alert-priority bundles must be either an alert that
+/// verifies with the local, offline alert verifier (signature chain, zone,
+/// expiry, revocation) or an authentic signed revocation list; SOS must carry
+/// a valid self-signature. Fails closed if the verifier lock is poisoned.
 #[derive(Debug, Clone)]
 pub struct MeshValidator {
     verifier: Arc<RwLock<Verifier>>,
@@ -27,6 +28,10 @@ impl Validator for MeshValidator {
             return base_check(b, now);
         }
         match self.verifier.read() {
+            // Signed revocation lists travel with alert priority (§5.4).
+            Ok(v) if b.payload.starts_with(b"SRV1") && v.check_revocation(&b.payload) => {
+                Check::Accept { origin: None }
+            }
             Ok(v) if v.verify(&b.payload, now).may_relay() => Check::Accept { origin: None },
             _ => Check::Reject,
         }

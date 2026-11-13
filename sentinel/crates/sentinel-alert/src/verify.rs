@@ -142,6 +142,20 @@ impl Verifier {
         self.revocation_serial.get(root).copied().unwrap_or(0)
     }
 
+    /// Checks that a revocation list is authentic (trusted root, valid
+    /// signature, well-formed), without applying it. Used by the mesh to relay
+    /// revocation lists with alert priority.
+    pub fn check_revocation(&self, bytes: &[u8]) -> bool {
+        let Ok(sr) = SignedRevocation::decode(bytes) else {
+            return false;
+        };
+        let Some(root) = self.roots.get(&sr.root) else {
+            return false;
+        };
+        root.verify(LABEL_REVOCATION, &sr.body, &sr.sig).is_ok()
+            && serde_json::from_slice::<RevocationBody>(&sr.body).is_ok()
+    }
+
     /// Verifies and applies a revocation list (bytes as received).
     pub fn apply_revocation(&mut self, bytes: &[u8]) -> RevocationOutcome {
         let Ok(sr) = SignedRevocation::decode(bytes) else {
