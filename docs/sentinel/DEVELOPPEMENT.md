@@ -44,6 +44,12 @@ go vet ./... && go test ./... && go test -race ./...
 govulncheck ./...
 ```
 
+Interopérabilité Go ↔ Rust (clés jetables générées dans `.sentinel-dev/`) :
+
+```bash
+sentinel/scripts/interop.sh
+```
+
 Les tests qui ont besoin de PostgreSQL ne s'exécutent que si `SENTINEL_TEST_DATABASE_URL` est défini (sinon ils sont ignorés, et la logique est couverte par un stockage en mémoire). La CI GitHub (`.github/workflows/sentinel-ci.yml`) fournit une base PostgreSQL jetable.
 
 ## 3. Briques

@@ -73,7 +73,8 @@ impl SignerCert {
         })
     }
 
-    fn encode(&self) -> Vec<u8> {
+    /// Encodes (`SPC1` format, consumed by the pack factory).
+    pub fn encode(&self) -> Vec<u8> {
         let mut v = Vec::new();
         v.extend_from_slice(b"SPC1");
         v.extend_from_slice(&(self.body.len() as u16).to_be_bytes());
