@@ -16,6 +16,14 @@
 // exception is Config.AllowDegraded, an explicit development fallback that is
 // journaled as "isolation.degraded" and is not an isolation.
 //
-// Linux only (the target deployment); the engine program must be statically
-// linked (CGO_ENABLED=0) to run in an empty root.
+// The real isolation is Linux only (the target deployment); the engine program
+// must be statically linked (CGO_ENABLED=0) to run in an empty root. Other
+// Unix systems only offer the degraded fallback. Windows has none of these
+// primitives (no network namespace, no seccomp, no SCM_RIGHTS socket hand-off):
+// on Windows the engine runs in the host process, under AllowDegraded and
+// journaled as "isolation.degraded", or is refused when AllowDegraded is false
+// (see runner_windows.go). The governance spine — decision point, token, egress
+// controller, ledger — is identical on every platform; only the OS-level
+// confinement of the engine process differs. For full isolation on a Windows
+// machine, run GHOST under WSL2 (Linux).
 package isolation

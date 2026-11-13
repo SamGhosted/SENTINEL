@@ -60,6 +60,21 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 ## F. Qualité / durcissement avant release
 - ⬜ **govulncheck en CI** + fuzz étendu (webcheck, attackpath, catalog, report).
 - ⬜ **Revue de sécurité globale finale** (skill `security-audit`).
+- ✅ **Tous les moteurs exécutables via `ghostd serve`** : le registre du
+  processus isolé couvre désormais les 9 moteurs (correctif : `fingerprint`,
+  `investigate`, `detectcheck`, `remediate` manquaient → netmap cassé de bout en
+  bout) ; test de garde hôte/enfant (`internal/modules/red/isolated_test.go`).
+
+## F bis. Portabilité des plateformes
+- ✅ **GHOST compile et tourne sous Windows** (`ghostd.exe`, `CGO_ENABLED=0`) :
+  `host-audit`, `netmap`, `vuln`, `report`, console web, tout le socle. L'épine
+  de gouvernance (point de décision, jeton, egress, journal) est identique.
+  L'isolation réelle des moteurs (namespaces/seccomp) est **Linux seulement** ;
+  sous Windows le moteur s'exécute **en processus**, en mode dégradé explicite
+  (`-engine-isolation=degraded`, journalisé `isolation.degraded`) ou refusé en
+  `required` (échec fermé). Pour l'isolation complète sur un poste Windows :
+  **WSL2**. Reste : ⬜ collecteurs d'audit d'hôte natifs Windows/macOS ;
+  ⬜ portage éventuel d'une vraie isolation Windows (job object / conteneur).
 
 ## G. Hors code — prérequis bloquants (porteur de projet)
 - ⬜ **Audit cryptographique externe** indépendant.
