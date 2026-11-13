@@ -105,7 +105,15 @@ blue) — ce qui rend GHOST réellement utilisable par une entreprise.
   découpage de très grandes plages (la plage doit être un actif du mandat),
   ⬜ routes de la console web et scénario de banc « réseau » à vérité terrain.
 - ✅ **Corrélation CVE hors ligne** (`internal/vuln`, `ghostd vuln`,
-  `CORRELATION-CVE.md`). Reste : ⬜ import de formats publics (NVD/OSV) vers
-  `ghost.cvedata.v1` (outil hors ligne séparé).
+  `CORRELATION-CVE.md`).
+- ✅ **Mise à jour automatique des vulnérabilités** (`internal/cvefeed`,
+  `ghostd cve update`, `MISE-A-JOUR-CVE.md`, décision D26) : composant séparé et
+  autorisé au réseau qui récupère **OSV** (api.osv.dev), normalise vers
+  `ghost.cvedata.v1`, valide et écrit — **le moteur reste hors ligne**. Piloté
+  par paquets explicites ou par un audit d'hôte ; planifiable **deux fois par
+  semaine** (minuteur systemd/cron fourni) ; échoue en laissant l'ancien jeu en
+  place. Testé en direct (Django 166, Debian openssl 293 entrées). Reste :
+  ⬜ **NVD** en direct (clé d'API = secret), ⬜ dérivation de la release OS exacte
+  depuis l'audit d'hôte.
 - ✅ Catalogue : `host-hardening-review` couvert ; entrées `host-inventory`,
   `network-device-mapping`, `cve-correlation`.
