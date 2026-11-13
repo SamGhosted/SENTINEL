@@ -352,6 +352,18 @@ Liste familiale signée par un parent épinglé en personne, versionnée (anti-r
 
 Détails : [Backend](sentinel/BACKEND.md).
 
+### D36 – SENTINEL : logique des modules
+*13 novembre 2026 – Décidé (session autonome)*
+
+- PREPARE en **Automerge** (P5 appliquée), synchronisé scellé par une clé familiale.
+- AI niveau 1 = recherche locale **citant ses sources**, sans génération ; les contenus médicaux sans validation médicale enregistrée sont exclus ; urgence vitale → numéros d'urgence d'abord.
+- EYE simple : liste fermée de types d'événements (aucune représentation de personnes) ; confiance et fraîcheur systématiques.
+- COMMUNITY dans le maillé : signalements signés, positions arrondies, toujours « non vérifié ».
+- MAP : validation PMTiles v3 avant usage, style MapLibre hors ligne avec variante contraste élevé.
+- La vue avancée d'EYE (fork gods-eye-view) reste à faire en phase 5, derrière des variables d'environnement, en mode simulé par défaut.
+
+Détails : [Modules](sentinel/MODULES.md).
+
 ---
 
 ## Propositions en attente de validation
