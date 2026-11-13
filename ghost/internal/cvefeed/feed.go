@@ -32,7 +32,7 @@ type Stats struct {
 }
 
 // ErrNoData means the feed produced no usable entry: the caller must keep the
-// previous data set (no silent regression, D26).
+// previous data set (no silent regression, D40).
 var ErrNoData = errors.New("cvefeed: no vulnerability entry produced; keeping the previous data set")
 
 // Updater builds a ghost.cvedata.v1 data set from a source.

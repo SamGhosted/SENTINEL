@@ -1,0 +1,105 @@
+# Continuous integration of SENTINEL (sentinel/: Rust workspace + Go backend).
+# Documentation: docs/sentinel/DEVELOPPEMENT.md. GHOST has its own workflow.
+name: SENTINEL CI
+
+on:
+  push:
+    paths:
+      - "sentinel/**"
+      - ".github/workflows/sentinel-ci.yml"
+  pull_request:
+    paths:
+      - "sentinel/**"
+      - ".github/workflows/sentinel-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinel-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  GOTOOLCHAIN: local
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sentinel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sentinel
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - name: Dependency audit
+        run: cargo install cargo-audit --locked && cargo audit
+
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sentinel/backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only-throwaway
+          POSTGRES_DB: sentinel_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SENTINEL_TEST_DATABASE_URL: postgres://postgres:ci-only-throwaway@localhost:5432/sentinel_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sentinel/backend/go.mod
+          check-latest: false
+          cache-dependency-path: sentinel/backend/go.sum
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go test -race ./...
+      - name: Vulnerability check
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchains
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sentinel/backend/go.mod
+          cache-dependency-path: sentinel/backend/go.sum
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sentinel
+      - run: sentinel/scripts/interop.sh
+
+  pwa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
+      - run: node sentinel/pwa/tests/a11y.mjs
+
+  sentinel-ci-ok:
+    if: always()
+    needs: [rust, backend, interop, pwa]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.rust.result }}" = success && test "${{ needs.backend.result }}" = success && test "${{ needs.interop.result }}" = success && test "${{ needs.pwa.result }}" = success

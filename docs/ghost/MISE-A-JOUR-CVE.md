@@ -1,7 +1,7 @@
 # Mise à jour automatique des vulnérabilités (`ghostd cve update`)
 
 GHOST doit être **tenu au courant en continu** des nouvelles vulnérabilités
-connues. Décision [D26](../DECISIONS.md) : le **moteur de corrélation reste hors
+connues. Décision [D40](../DECISIONS.md) : le **moteur de corrélation reste hors
 ligne** (il lit un fichier `ghost.cvedata.v1` local, sans réseau), et un
 composant **séparé et autorisé au réseau** rafraîchit ce fichier hors bande.
 `ghostd cve update` est ce composant.

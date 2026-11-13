@@ -20,7 +20,7 @@ const osvMaxBytes = 16 << 20
 
 // cmdCVE is the vulnerability-feed updater (docs/ghost/MISE-A-JOUR-CVE.md).
 // It is the network-allowed component that refreshes the OFFLINE data set the
-// vuln engine reads (decision D26): it queries an international database (OSV),
+// vuln engine reads (decision D40): it queries an international database (OSV),
 // normalises to ghost.cvedata.v1, validates, and writes the file. The engine
 // itself never touches the network. A run that fails or finds nothing leaves
 // the previous file untouched.

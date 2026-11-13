@@ -42,3 +42,26 @@ Ordres de grandeur en temps calendaire, avec un développement assisté par IA e
 ## Repoussé volontairement à la fin
 
 Voir [Besoins externes](BESOINS-EXTERNES.md) : hébergement, comptes Apple et Google Play, cartes LoRa, coffre matériel, audit cryptographique, validation médicale, juridique, tests terrain.
+
+## Avancement du code SENTINEL
+
+Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELOPPEMENT.md)).
+
+| Chantier | Branche | État |
+|---|---|---|
+| 1. Structure du dépôt (workspace Rust + module Go + CI) | `sentinel/structure` | fait |
+| 2. Identité et clés (Ed25519, ML-DSA-65, X-Wing hybride), stockage SQLCipher + coffre | `sentinel/identity-store` | fait (coffres matériels : couche native, hors de portée) |
+| 3. Alertes signées (chaîne racine → émetteurs → CAP, révocation, registre local, critères §14) | `sentinel/signed-alerts` | fait (cérémonie de clé racine : hors de portée) |
+| 4. Messagerie E2E (Olm + établissement PQ, accusés signés, QR, numéros de sécurité, changement de clé, groupes MLS admin) | `sentinel/messaging` | fait (persistance complète de l'état : partielle ; audit externe : hors de portée) |
+| 5. Réseau maillé, logique (store-carry-forward, spray-and-wait, priorités, anti-abus, pseudonymes, batterie) | `sentinel/mesh` | fait (radios réelles : hors de portée) |
+| 6. Simulateur du maillé (centaines de nœuds, mobilité, pannes, acteurs non autorisés, mesures) + évaluation Briar/Meshtastic/Reticulum | `sentinel/simulator` | fait (mesures radio réelles : hors de portée) |
+| 7. Paquets pays (manifeste signé, différences, pair à pair vérifié, anti-retour, date, règles LoRa) | `sentinel/country-packs` | fait (valeurs réglementaires : validation juridique hors de portée) |
+| 8. Comptes mineurs (liste familiale signée par les parents, appliquée dans les deux sens) + façade `sentinel-core` | `sentinel/minors` | fait (validation juridique : hors de portée) |
+| 9. Backend Go + PostgreSQL (ingestion CAP + signataire isolé, fabrique de paquets, relais aveugle, comptes, synchronisation E2E) + outil `sentinel-keytool` + test d'interopérabilité Go↔Rust | `sentinel/backend` | fait (déploiement, coffre matériel : hors de portée) |
+| 10a. Logique des modules (PREPARE CRDT, ACADEMY/FITNESS, AI niveau 1, EYE simple, COMMUNITY, MAP/PMTiles) | `sentinel/modules` | fait (vue avancée EYE : non faite ; contenus et validation médicale : hors de portée) |
+| 10b. PWA : mode urgence, accessibilité (test WCAG 2.2 automatisé), RTL, hors connexion, alertes en refus par défaut | `sentinel/pwa` | fait (audit d'accessibilité humain : hors de portée) |
+| Initiative : durcissement (voisins bornés, cache de certificats, limitation de débit serveur) + synthèse de revue de sécurité | `sentinel/hardening` | fait |
+| Initiative : surface UniFFI (Kotlin/Swift) du cœur | `sentinel/ffi` | fait (compilation Android/iOS : avec les interfaces natives) |
+| Initiative : persistance de l'état de la messagerie dans la base chiffrée | `sentinel/msg-persistence` | fait (groupes MLS : stockage en mémoire) |
+| Correctif : listes de révocation relayées dans le maillé avec la priorité des alertes (§5.4) | `sentinel/mesh-revocations` | fait |
+| Initiative : test de bout en bout (QR → message → maillé → relais → accusé signé) + tableau des critères §14 | `sentinel/e2e-acceptance` | fait |

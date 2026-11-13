@@ -1,0 +1,146 @@
+// Command sentinel-server runs the SENTINEL backend HTTP services.
+//
+// Configuration (environment, never in Git — see .env.example):
+//
+//	SENTINEL_ADDR            listen address (default 127.0.0.1:8080)
+//	SENTINEL_DATABASE_URL    PostgreSQL URL (empty: in-memory, development only)
+//	SENTINEL_SIGNER_SOCKET   Unix socket of the isolated issuer signer
+//	SENTINEL_ISSUER_CERT     issuer certificate file (from the key ceremony)
+//	SENTINEL_CAP_FEEDS       "CC|lang|url;CC|lang|url" official CAP feeds
+//	SENTINEL_CAP_INTERVAL    poll interval (default 2m)
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/alert"
+	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/api"
+	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/ingest"
+	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/signer"
+	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/store"
+	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/version"
+)
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var st store.Store
+	if url := os.Getenv("SENTINEL_DATABASE_URL"); url != "" {
+		pg, err := store.OpenPostgres(ctx, url)
+		if err != nil {
+			log.Fatalf("database: %v", err)
+		}
+		defer pg.Close()
+		st = pg
+	} else {
+		log.Print("WARNING: no SENTINEL_DATABASE_URL, using in-memory storage (development only)")
+		st = store.NewMemory()
+	}
+	srv := &api.Server{Store: st, Now: time.Now}
+
+	go purgeLoop(ctx, st)
+	if feeds := parseFeeds(os.Getenv("SENTINEL_CAP_FEEDS")); len(feeds) > 0 {
+		go ingestLoop(ctx, st, feeds)
+	}
+
+	httpSrv := &http.Server{
+		Addr:              env("SENTINEL_ADDR", "127.0.0.1:8080"),
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+		// No access log: IP addresses are not recorded (data minimization).
+	}
+	go func() {
+		<-ctx.Done()
+		sh, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = httpSrv.Shutdown(sh)
+	}()
+	log.Printf("sentinel-server %s listening on %s", version.Version, httpSrv.Addr)
+	if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
+
+func purgeLoop(ctx context.Context, st store.Store) {
+	t := time.NewTicker(5 * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			_, _ = st.RelayPurge(ctx, now)
+			_, _ = st.PurgeAlerts(ctx, now)
+		}
+	}
+}
+
+func parseFeeds(s string) []ingest.Feed {
+	var out []ingest.Feed
+	for _, f := range strings.Split(s, ";") {
+		p := strings.Split(strings.TrimSpace(f), "|")
+		if len(p) == 3 && alert.IsCountryCode(p[0]) && strings.HasPrefix(p[2], "https://") {
+			out = append(out, ingest.Feed{Country: p[0], Lang: p[1], URL: p[2]})
+		}
+	}
+	return out
+}
+
+func ingestLoop(ctx context.Context, st store.Store, feeds []ingest.Feed) {
+	certRaw, err := os.ReadFile(os.Getenv("SENTINEL_ISSUER_CERT"))
+	if err != nil {
+		log.Printf("ingest disabled: issuer certificate: %v", err)
+		return
+	}
+	cert, err := alert.ParseCert(certRaw)
+	if err != nil {
+		log.Printf("ingest disabled: %v", err)
+		return
+	}
+	in := &ingest.Ingestor{
+		Store:  st,
+		Cert:   cert,
+		Signer: &signer.Client{Path: env("SENTINEL_SIGNER_SOCKET", "/run/sentinel/signer.sock")},
+		Client: &http.Client{Timeout: 20 * time.Second},
+		Now:    time.Now,
+	}
+	every, err := time.ParseDuration(env("SENTINEL_CAP_INTERVAL", "2m"))
+	if err != nil || every < 30*time.Second {
+		every = 2 * time.Minute
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		for _, f := range feeds {
+			if r, err := in.Poll(ctx, f); err != nil {
+				log.Printf("ingest %s: %v", f.Country, err)
+			} else if r.Refused > 0 {
+				log.Printf("ingest %s: %d refused", f.Country, r.Refused)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}

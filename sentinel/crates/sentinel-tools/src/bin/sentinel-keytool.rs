@@ -1,0 +1,169 @@
+//! `sentinel-keytool` — developer tool.
+//!
+//! ```text
+//! sentinel-keytool dev-ceremony <outdir> <CC> <min_lat,min_lon,max_lat,max_lon> [now]
+//! sentinel-keytool verify-alert <root.pub> <envelope> [now]
+//! sentinel-keytool verify-pack  <root.pub> <manifest.spk> [now]
+//! ```
+//!
+//! `dev-ceremony` creates **throwaway development keys** (root, one alert
+//! issuer, one pack signer) in `outdir`, which must stay out of Git
+//! (`.sentinel-dev/` is ignored). The real root key is generated during the
+//! documented ceremony, inside a hardware vault (D11) — never with this tool.
+
+use sentinel_alert::cert::{RootAuthority, body_for};
+use sentinel_alert::geo::BBox;
+use sentinel_alert::verify::{Verdict, Verifier};
+use sentinel_crypto::sign::{SigningKey, hex};
+use sentinel_pack::manifest::{PackVerifier, SignerBody, SignerCert};
+use sentinel_tools::{decode_root, encode_root};
+use std::process::exit;
+
+fn die(msg: &str) -> ! {
+    eprintln!("sentinel-keytool: {msg}");
+    exit(2)
+}
+
+fn now_arg(a: Option<&String>) -> u64 {
+    match a {
+        Some(s) => s.parse().unwrap_or_else(|_| die("bad time")),
+        None => std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0),
+    }
+}
+
+fn write_secret(path: &std::path::Path, data: &str) {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)
+            .unwrap_or_else(|e| die(&e.to_string()));
+        f.write_all(data.as_bytes())
+            .unwrap_or_else(|e| die(&e.to_string()));
+    }
+    #[cfg(not(unix))]
+    std::fs::write(path, data).unwrap_or_else(|e| die(&e.to_string()));
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("dev-ceremony") if args.len() >= 4 => {
+            let out = std::path::Path::new(&args[1]);
+            let cc = &args[2];
+            let z: Vec<f64> = args[3]
+                .split(',')
+                .map(|x| x.parse().unwrap_or_else(|_| die("bad zone")))
+                .collect();
+            if z.len() != 4 {
+                die("zone must be min_lat,min_lon,max_lat,max_lon");
+            }
+            let now = now_arg(args.get(4));
+            std::fs::create_dir_all(out).unwrap_or_else(|e| die(&e.to_string()));
+            let root = RootAuthority::generate().unwrap_or_else(|_| die("rng"));
+            let issuer = SigningKey::generate().unwrap_or_else(|_| die("rng"));
+            let zone = BBox {
+                min_lat: z[0],
+                min_lon: z[1],
+                max_lat: z[2],
+                max_lon: z[3],
+            };
+            let body = body_for(
+                &issuer.verifying_key(),
+                1,
+                &format!("{cc}/dev"),
+                cc,
+                &[
+                    "Met",
+                    "Geo",
+                    "Safety",
+                    "Fire",
+                    "Health",
+                    "Env",
+                    "Infra",
+                    "Transport",
+                    "Other",
+                ],
+                vec![zone],
+                vec![cc.clone()],
+                now.saturating_sub(3600),
+            );
+            let cert = root.issue(&body).unwrap_or_else(|e| die(&e.to_string()));
+            let packer = SigningKey::generate().unwrap_or_else(|_| die("rng"));
+            let pcert = SignerCert::issue(
+                &root,
+                &SignerBody {
+                    serial: 1,
+                    country: cc.clone(),
+                    key: hex(packer.verifying_key().as_bytes()),
+                    not_before: now.saturating_sub(3600),
+                    not_after: now + 300 * 86_400,
+                },
+            )
+            .unwrap_or_else(|e| die(&e.to_string()));
+            std::fs::write(out.join("root.pub"), encode_root(&root.verifying_key()))
+                .unwrap_or_else(|e| die(&e.to_string()));
+            std::fs::write(out.join("issuer.cert"), cert.encode())
+                .unwrap_or_else(|e| die(&e.to_string()));
+            write_secret(
+                &out.join("issuer.key"),
+                &hex(&issuer.seed().unwrap_or_else(|_| die("seed"))),
+            );
+            std::fs::write(out.join("pack-signer.cert"), pcert_bytes(&pcert))
+                .unwrap_or_else(|e| die(&e.to_string()));
+            write_secret(
+                &out.join("pack-signer.key"),
+                &hex(&packer.seed().unwrap_or_else(|_| die("seed"))),
+            );
+            eprintln!(
+                "DEVELOPMENT KEYS ONLY — never use them in production. Written to {}",
+                out.display()
+            );
+        }
+        Some("verify-alert") if args.len() >= 3 => {
+            let root = decode_root(
+                &std::fs::read_to_string(&args[1]).unwrap_or_else(|e| die(&e.to_string())),
+            )
+            .unwrap_or_else(|| die("bad root"));
+            let env = std::fs::read(&args[2]).unwrap_or_else(|e| die(&e.to_string()));
+            match Verifier::new(&[root]).verify(&env, now_arg(args.get(3))) {
+                Verdict::Official(v) => println!(
+                    "OFFICIAL {} {} {}",
+                    v.issuer_id, v.alert.country, v.alert.identifier
+                ),
+                Verdict::Exercise(v) => println!("EXERCISE {}", v.alert.identifier),
+                Verdict::Rejected(r) => {
+                    println!("REJECTED {r:?}");
+                    exit(1)
+                }
+            }
+        }
+        Some("verify-pack") if args.len() >= 3 => {
+            let root = decode_root(
+                &std::fs::read_to_string(&args[1]).unwrap_or_else(|e| die(&e.to_string())),
+            )
+            .unwrap_or_else(|| die("bad root"));
+            let m = std::fs::read(&args[2]).unwrap_or_else(|e| die(&e.to_string()));
+            match PackVerifier::new(&[root]).verify(&m, now_arg(args.get(3))) {
+                Ok(m) => println!("PACK {} v{} {} files", m.country, m.version, m.files.len()),
+                Err(e) => {
+                    println!("REJECTED {e}");
+                    exit(1)
+                }
+            }
+        }
+        _ => die("usage: dev-ceremony | verify-alert | verify-pack (see source header)"),
+    }
+}
+
+fn pcert_bytes(c: &SignerCert) -> Vec<u8> {
+    c.encode()
+}

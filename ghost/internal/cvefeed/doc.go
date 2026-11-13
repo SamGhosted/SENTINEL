@@ -1,5 +1,5 @@
 // Package cvefeed keeps GHOST's offline CVE data set fresh WITHOUT breaking the
-// air-gap of the correlation engine (decision D26).
+// air-gap of the correlation engine (decision D40).
 //
 // The engine internal/vuln never touches the network: it correlates products
 // and versions against a local ghost.cvedata.v1 data set, offline and

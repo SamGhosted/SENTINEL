@@ -107,7 +107,7 @@ blue) — ce qui rend GHOST réellement utilisable par une entreprise.
 - ✅ **Corrélation CVE hors ligne** (`internal/vuln`, `ghostd vuln`,
   `CORRELATION-CVE.md`).
 - ✅ **Mise à jour automatique des vulnérabilités** (`internal/cvefeed`,
-  `ghostd cve update`, `MISE-A-JOUR-CVE.md`, décision D26) : composant séparé et
+  `ghostd cve update`, `MISE-A-JOUR-CVE.md`, décision D40) : composant séparé et
   autorisé au réseau qui récupère **OSV** (api.osv.dev), normalise vers
   `ghost.cvedata.v1`, valide et écrit — **le moteur reste hors ligne**. Piloté
   par paquets explicites ou par un audit d'hôte ; planifiable **deux fois par

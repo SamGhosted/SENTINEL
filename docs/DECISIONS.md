@@ -262,7 +262,124 @@ respecte **trivialement** les trois invariants (on possède tout, rien n'est en
 production) : GHOST peut y déployer toute sa puissance sans retenue — d'où
 l'attente que le « solve » d'un CTF soit du menu fretin.
 
-### D26 – Mise à jour automatique des vulnérabilités, sans casser l'air-gap du moteur
+### D26 – SENTINEL : organisation du code
+*13 novembre 2026 – Décidé (session autonome, feu vert du porteur de projet)*
+
+Le code SENTINEL vit dans `sentinel/`, parallèle à `ghost/` et sans dépendance avec lui. Il contient un **workspace Rust** (`sentinel/Cargo.toml`, une bibliothèque par brique : crypto, stockage, alertes, messagerie, maillé, paquets, modules, plus le simulateur) et un **module Go** pour le backend (`github.com/SamGhosted/SENTINEL/sentinel/backend`). Cela applique les propositions P1 (cœur Rust) et P3 (backend Go + PostgreSQL), qui restaient « proposées » : ce sont les choix les plus simples cohérents avec l'architecture, réversibles tant que les interfaces mobiles ne sont pas écrites. Une CI dédiée (`sentinel-ci.yml`) vérifie format, lint, tests, course de données et audit des dépendances. Détails : [Développement](sentinel/DEVELOPPEMENT.md).
+
+### D27 – SENTINEL : bibliothèques cryptographiques et stockage
+*13 novembre 2026 – Décidé (session autonome)*
+
+- **AWS-LC** (via `aws-lc-rs`, validé FIPS 140-3) pour Ed25519, ML-DSA-65, ChaCha20-Poly1305, SHA-256, HKDF et l'aléa.
+- **Échange de clés hybride** : X-Wing (X25519 + ML-KEM-768, draft IETF) dans **HPKE** (RFC 9180), fourni par `hpke-rs` sur **libcrux** (implémentation vérifiée formellement). On n'écrit pas nous-mêmes le combineur hybride : il vient de la bibliothèque. OpenMLS propose la même suite X-Wing, ce qui garde une seule famille de briques post-quantiques.
+- **Stockage** : SQLCipher, clé enveloppée par une interface `KeyVault` (coffre matériel du téléphone en production, coffre logiciel en développement, D11).
+- Toute signature et tout chiffrement portent une **étiquette de domaine** obligatoire.
+- Avertissement connu de `cargo audit` : `proc-macro-error2` non maintenu (dépendance de compilation de libcrux, sans impact à l'exécution), suivi.
+
+Détails : [Identité et stockage](sentinel/IDENTITE-STOCKAGE.md).
+
+### D28 – SENTINEL : format et règles des alertes signées
+*13 novembre 2026 – Décidé (session autonome)*
+
+- Alertes au format **CAP 1.2 (sous-ensemble strict)**, encodées en JSON ; certificats d'émetteur en JSON ; **la signature porte sur les octets exacts reçus** et le JSON n'est lu qu'après vérification (pas de canonicalisation à risque).
+- La signature d'une alerte inclut l'empreinte du certificat de l'émetteur (pas de substitution de certificat).
+- Bornes fixes : certificat ≤ 180 jours (90 par défaut), alerte ≤ 7 jours, tolérance d'horloge 5 minutes, zones = rectangles + préfixes de géocodes du pays du certificat ; une alerte dont **une seule** forme sort des zones est refusée.
+- `Exercise` est vérifié et affiché comme **exercice** (utile au pilote, phase 3), jamais comme alerte ; `Draft`, `System`, `Test` ne sont jamais affichés.
+- Une alerte remplacée ou annulée ne peut pas être réinjectée (rejeu refusé jusqu'à son expiration).
+
+Détails : [Alertes signées](sentinel/ALERTES.md).
+
+### D29 – SENTINEL : hygiène des dépendances Rust
+*13 novembre 2026 – Décidé (session autonome)*
+
+- `cargo audit` est bloquant en CI. Les avis ignorés sont listés **avec leur justification** dans `sentinel/.cargo/audit.toml` : bibliothèques présentes dans `Cargo.lock` mais jamais compilées (fonction optionnelle d'OpenMLS non activée), courbes P-256/P-384 compilées mais jamais utilisées, macro de compilation non maintenue.
+- OpenMLS déclare une dépendance optionnelle (stockage SQLite) qui épingle une ancienne version vulnérable de SQLite ; Cargo vérifie les conflits de liaison même pour les dépendances optionnelles. On la remplace par une **souche vide** (`sentinel/stubs/openmls_sqlite_storage`, via `[patch.crates-io]`), qui n'est jamais activée, plutôt que de rester sur un SQLite vulnérable.
+- Version minimale de Rust : 1.90.
+
+### D30 – SENTINEL : messagerie
+*13 novembre 2026 – Décidé (session autonome)*
+
+- Conversations à deux : **Olm (vodozemac, audité)**, format v1. Établissement post-quantique par **composition** : tout message d'établissement Olm voyage dans une enveloppe HPKE X-Wing. Aucune bibliothèque PQXDH auditée n'est disponible en Rust (libsignal non publiée, AGPL) ; la composition est isolée pour être remplaçable et **signalée à l'audit externe**.
+- Groupes : **OpenMLS** avec le fournisseur RustCrypto et la suite hybride `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519`. Le fournisseur libcrux (suite X-Wing) a été écarté car sa dernière version épingle une version de `libcrux-kem` vulnérable (plantages sur entrées courtes).
+- Ajouts et retraits de membres réservés à l'administrateur (P6 appliquée), liaison signée entre clé MLS et identité SENTINEL.
+- « Livré » uniquement sur accusé signé par le destinataire.
+
+Détails : [Messagerie](sentinel/MESSAGERIE.md).
+
+### D31 – SENTINEL : protocole maillé
+*13 novembre 2026 – Décidé (session autonome)*
+
+- Logique **sans entrées-sorties** (machine d'états) derrière l'interface `Transport`, pour que le simulateur et les radios réelles soient interchangeables.
+- Alertes et SOS : diffusion épidémique ; autres messages : *spray and wait* binaire (8 copies), remise directe au destinataire reconnu par des étiquettes pseudonymes tournantes (6 h) présentées **salées** dans le bonjour.
+- Trames à 4 tailles fixes, file bornée avec éviction par priorité, débit par voisin et par clé d'origine, quarantaine locale, coupure du relais sous 20 % de batterie sauf alertes et SOS.
+- Choix fait après l'évaluation de Briar, Meshtastic et Reticulum ([évaluation](sentinel/EVALUATION-MAILLE.md)) : on garde notre propre format de colis, mais en s'inspirant de leurs mécanismes ; la question ouverte 6 reste ouverte jusqu'aux mesures sur vrais téléphones.
+
+Détails : [Réseau maillé](sentinel/MAILLE.md).
+
+### D32 – SENTINEL : simulateur et réglages issus de la simulation
+*13 novembre 2026 – Décidé (session autonome)*
+
+- Le simulateur fait tourner la vraie logique maillée, de vraies alertes signées et un vrai chiffrement authentifié, avec des acteurs non autorisés (fausses alertes, modification, inondation, rejeu, trous noirs). Les indicateurs de résistance doivent rester à zéro ; ils sont vérifiés par des tests automatisés.
+- *Spray and wait* : **16 copies** par défaut (au lieu de 8), d'après le balayage (≈ +12 points de livraison pour +8 % d'octets).
+- Les **SOS sont auto-signés** (format `SOS1`) : un relais ne peut pas les modifier, et la clé d'origine sert à limiter le débit par expéditeur. Un SOS reste affiché « non vérifié » sauf s'il vient d'un contact vérifié.
+- Un contenu de message qui échoue à l'authentification de bout en bout est « oublié » par la couche maillée, pour qu'une copie authentique arrivée plus tard soit encore acceptée (la modification par un relais ne doit pas suffire à bloquer un message).
+
+Détails : [Simulateur](sentinel/SIMULATEUR.md).
+
+### D33 – SENTINEL : paquets pays
+*13 novembre 2026 – Décidé (session autonome)*
+
+- Même racine que les alertes ; clés de signature de paquets **limitées à un pays**, validité ≤ 1 an.
+- Manifeste JSON signé (vérifier puis lire), morceaux de 64 Kio adressés par SHA-256 : mises à jour par différences et partage pair à pair avec vérification de chaque morceau.
+- Installation atomique, refus de toute version ≤ à l'installée, date toujours affichable.
+- `core.json` typé, dont les règles radio LoRa utilisées pour refuser les réglages illégaux (valeurs à faire valider juridiquement).
+
+Détails : [Paquets pays](sentinel/PAQUETS-PAYS.md).
+
+### D34 – SENTINEL : comptes mineurs
+*13 novembre 2026 – Décidé (session autonome)*
+
+Liste familiale signée par un parent épinglé en personne, versionnée (anti-retour), seule source des correspondants autorisés d'un compte mineur ; la messagerie l'applique dans les deux sens et à l'ajout de contacts ; les groupes d'un mineur doivent être administrés par un parent. Plusieurs parents possibles ; chacun peut signer la version suivante. Détails : [Mineurs](sentinel/MINEURS.md).
+
+### D35 – SENTINEL : backend
+*13 novembre 2026 – Décidé (session autonome)*
+
+- Go + PostgreSQL (P3 appliquée), bibliothèque standard Go pour la cryptographie (Ed25519, SHA-256), pilote `pgx`.
+- **Signataire isolé** : la clé d'émetteur vit dans un processus séparé, joignable par socket Unix, qui ne signe que des alertes et les **revérifie** (juridiction, validité) avant de signer ; un service web compromis ne peut pas obtenir de signature hors zone.
+- Comptes sans mot de passe (clé Ed25519 + preuve de possession) ; compte mineur seulement avec l'approbation signée d'un adulte ; requêtes signées avec horodatage et nonce.
+- Relais Internet aveugle et minimal (trames maillées de taille fixe, expiration arrondie à l'heure, pas d'IP) ; synchronisation opaque avec contrôle de version.
+- Version minimale de Go : 1.25.14 (dernière corrective de la branche 1.25 au moment du choix).
+
+Détails : [Backend](sentinel/BACKEND.md).
+
+### D36 – SENTINEL : logique des modules
+*13 novembre 2026 – Décidé (session autonome)*
+
+- PREPARE en **Automerge** (P5 appliquée), synchronisé scellé par une clé familiale.
+- AI niveau 1 = recherche locale **citant ses sources**, sans génération ; les contenus médicaux sans validation médicale enregistrée sont exclus ; urgence vitale → numéros d'urgence d'abord.
+- EYE simple : liste fermée de types d'événements (aucune représentation de personnes) ; confiance et fraîcheur systématiques.
+- COMMUNITY dans le maillé : signalements signés, positions arrondies, toujours « non vérifié ».
+- MAP : validation PMTiles v3 avant usage, style MapLibre hors ligne avec variante contraste élevé.
+- La vue avancée d'EYE (fork gods-eye-view) reste à faire en phase 5, derrière des variables d'environnement, en mode simulé par défaut.
+
+Détails : [Modules](sentinel/MODULES.md).
+
+### D37 – SENTINEL : PWA et accessibilité
+*13 novembre 2026 – Décidé (session autonome)*
+
+PWA sans dépendance (pas de cadriciel, pas de compilation), hors connexion, politique de sécurité du contenu stricte. **Refus par défaut pour les alertes** : faute de ML-DSA dans les navigateurs, la PWA n'affiche aucune alerte comme officielle (règle « zéro fausse alerte »). Mode urgence à contraste maximal, cibles de 48 px, RTL ; test d'accessibilité automatisé en CI. Détails : [PWA](sentinel/PWA.md).
+
+### D38 – SENTINEL : durcissement issu de la revue de sécurité
+*13 novembre 2026 – Décidé (session autonome)*
+
+État maillé par voisin plafonné (256), cache borné des certificats d'émetteur dont la signature racine a déjà été vérifiée (dates et révocation revérifiées à chaque usage), limites de débit globales côté serveur sans conserver d'adresse IP. Synthèse et risques résiduels : [Revue de sécurité](sentinel/REVUE-SECURITE.md).
+
+### D39 – SENTINEL : surface UniFFI
+*13 novembre 2026 – Décidé (session autonome)*
+
+Une caisse `sentinel-ffi` expose une surface réduite (vérification d'alertes et de paquets, nœud maillé piloté par la radio native, numéros de sécurité, détection d'urgence) via les macros UniFFI ; la génération des liaisons Kotlin et Swift est vérifiée. Choix compatible avec les deux options d'interface (natif ou Flutter, P2). Détails : [FFI](sentinel/FFI.md).
+
+### D40 – GHOST : mise à jour automatique des vulnérabilités, sans casser l'air-gap du moteur
 *13 novembre 2026 – Décidé*
 
 GHOST doit être **tenu au courant en continu** des nouvelles vulnérabilités
@@ -274,7 +391,7 @@ deux en **séparant deux composants** :
 - **Le moteur `vuln` reste hors ligne** : il compare les produits/versions
   trouvés à un **jeu de données local** `ghost.cvedata.v1`. Il ne télécharge
   rien, n'a ni réseau ni horloge. Inchangé.
-- **Un composant de *feed* séparé et autorisé au réseau** (`internal/cvefeed`,
+- **Un composant de *feed* séparé et autorisé au réseau** (`ghost/internal/cvefeed`,
   `ghostd cve update`) **récupère** les bases internationales (OSV d'abord — flux
   ouvert, agrège de nombreuses sources ; NVD en extension, nécessite une clé
   d'API donc traitée comme un secret), **normalise** vers `ghost.cvedata.v1`,
@@ -283,16 +400,19 @@ deux en **séparant deux composants** :
   moteurs et n'intervient **jamais** pendant une évaluation.
 
 Automatisation : une **planification deux fois par semaine** (minuteur systemd
-ou cron fourni dans `MISE-A-JOUR-CVE.md`) lance `ghostd cve update`. Les hôtes à
-autoriser sont documentés. Le feed est **borné** (taille de réponse, nombre
-d'entrées, délai) et **piloté par l'inventaire** (les paquets de l'hôte audité,
-par écosystème) pour rester pertinent et sous les plafonds de `vuln`.
+ou cron fourni dans [`ghost/MISE-A-JOUR-CVE.md`](ghost/MISE-A-JOUR-CVE.md)) lance
+`ghostd cve update`. Les hôtes à autoriser sont documentés. Le feed est **borné**
+(taille de réponse, nombre d'entrées, délai) et **piloté par l'inventaire** (les
+paquets de l'hôte audité, par écosystème).
 
 Invariant : **aucune connexion réseau n'est ajoutée au chemin d'évaluation**. La
 fraîcheur vient d'un fichier mis à jour hors bande ; une évaluation reste
-reproductible et hors ligne. Un jeu de données daté est toujours affiché avec sa
-date, et une mise à jour qui échoue laisse l'ancien jeu en place (jamais de
-régression silencieuse).
+reproductible et hors ligne. Une mise à jour qui échoue laisse l'ancien jeu en
+place (jamais de régression silencieuse).
+
+*(Note : numérotée D40 pour éviter la collision avec les décisions D26–D39
+prises en parallèle par la session autonome SENTINEL ; initialement rédigée
+comme « D26 » côté GHOST.)*
 
 ---
 
