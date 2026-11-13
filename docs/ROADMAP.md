@@ -64,3 +64,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Initiative : surface UniFFI (Kotlin/Swift) du cœur | `sentinel/ffi` | fait (compilation Android/iOS : avec les interfaces natives) |
 | Initiative : persistance de l'état de la messagerie dans la base chiffrée | `sentinel/msg-persistence` | fait (groupes MLS : stockage en mémoire) |
 | Correctif : listes de révocation relayées dans le maillé avec la priorité des alertes (§5.4) | `sentinel/mesh-revocations` | fait |
+| Initiative : test de bout en bout (QR → message → maillé → relais → accusé signé) + tableau des critères §14 | `sentinel/e2e-acceptance` | fait |
