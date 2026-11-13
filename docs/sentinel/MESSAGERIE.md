@@ -1,0 +1,55 @@
+# SENTINEL – Messagerie chiffrée de bout en bout
+
+> Code : `sentinel/crates/sentinel-msg`. Architecture : §3, §4.4. Décisions : D29, D30.
+
+## 1. Briques
+
+| Besoin | Mécanisme | Bibliothèque |
+|---|---|---|
+| Conversations à deux | double ratchet Olm (X25519 3DH + ratchet), format v1 | `vodozemac` (audité par Least Authority) |
+| Établissement post-quantique | tout message d'établissement de session voyage dans une enveloppe HPKE X-Wing (X25519 + ML-KEM-768) adressée à la clé d'identité du destinataire | `hpke-rs` / `libcrux` (via `sentinel-crypto`) |
+| Groupes (familles, cercles) | MLS (RFC 9420), suite `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` (hybride post-quantique) | `openmls` + `openmls_rust_crypto` |
+| Accusés de réception | signature Ed25519 du destinataire sur l'identifiant du message | AWS-LC |
+| Numéros de sécurité | 60 chiffres dérivés des empreintes d'identité (SHA-256) | AWS-LC |
+
+### Note pour l'audit externe (D13)
+
+Il n'existe pas de bibliothèque auditée de PQXDH publiée en Rust (libsignal n'est pas publiée et est sous AGPL). On **compose** donc deux protocoles de bibliothèques, sans les modifier : le message d'établissement Olm (qui contient la clé éphémère de base de l'expéditeur) ne circule **que** dans une enveloppe HPKE X-Wing. Sans cette clé de base, le secret racine Olm ne peut pas être recalculé à partir du trafic enregistré, même par quelqu'un capable plus tard de casser X25519, tant que ML-KEM-768 tient : c'est la garantie visée par PQXDH (« enregistrer maintenant, déchiffrer plus tard »). Cette composition est isolée dans `pairwise.rs` et `messenger.rs` pour pouvoir être remplacée par une bibliothèque PQXDH auditée. **Elle doit être examinée par l'audit cryptographique externe.**
+
+## 2. Vérification en personne par QR code
+
+- Chaque téléphone affiche une **carte de contact** signée par son identité : identité publique (Ed25519 + X-Wing), clé d'identité Olm, 4 clés à usage unique et une clé de secours. Environ 1,5 Ko, en mode binaire du QR code.
+- Les deux personnes scannent la carte de l'autre : elles peuvent ensuite s'écrire **sans aucun serveur** (testé : le seul « réseau » des tests est un tampon d'octets).
+- Une carte modifiée est refusée (signature).
+- **Numéro de sécurité** identique sur les deux téléphones, comparable à voix haute.
+- **Changement de clé** d'un contact : signalé (`KeyChanged`), l'envoi est bloqué tant que la personne ne l'a pas accepté, et le contact redevient « non vérifié ».
+
+## 3. Statuts honnêtes
+
+`En attente` → `En cours` (remis à un transport) → `Reçu par un relais` → **`Livré`** seulement à réception d'un **accusé signé par le destinataire** pour cet identifiant précis → sinon `Échec` à l'expiration (7 jours). Un accusé de relais ne produit jamais « Livré » ; un accusé signé par quelqu'un d'autre ou pour un autre message est refusé.
+
+## 4. Format sur le fil
+
+```
+"SMG1" | 0x01 | HPKE-XWing(destinataire, empreinte expéditeur || message Olm d'établissement)
+"SMG1" | 0x02 | message Olm normal
+```
+
+L'expéditeur n'apparaît jamais en clair. Le remplissage à tailles fixes est fait par la couche maillée. Rejeu : refusé (clés de message à usage unique d'Olm + mémoire des identifiants reçus).
+
+## 5. Groupes MLS
+
+- Créateur = **administrateur** (feuille 0). Lui seul ajoute et retire des membres (P6) ; un « commit » d'un autre membre est refusé par tous et jamais fusionné.
+- Chaque clé de signature MLS est **liée à l'identité** SENTINEL par une signature ; l'administrateur vérifie cette liaison contre l'identité vérifiée en personne avant d'ajouter quelqu'un.
+- Un invité refuse une invitation dont l'administrateur n'est pas celui attendu.
+- Un membre retiré ne lit plus les messages suivants.
+- Messages remplis à des multiples de 256 octets.
+
+## 6. Tests
+
+`tests/messaging.rs` et tests unitaires : échange par QR puis conversation sans serveur et « Livré » sur accusé signé ; envoi simultané des deux côtés ; relais incapable de lire (aucun octet en clair, identité de l'expéditeur invisible) ; modification en transit rejetée ; rejeu refusé ; accusés forgés refusés ; changement de clé bloquant ; numéros de sécurité identiques ; expéditeur inconnu ou hors liste autorisée refusé ; carte altérée refusée ; groupe familial complet (ajout, message, commit illégitime refusé, retrait).
+
+## 7. Reste à faire
+
+- Persistance complète de l'état du messager dans la base chiffrée (les sessions et le compte Olm s'exportent déjà chiffrés ; les groupes MLS utilisent un stockage en mémoire).
+- Plusieurs appareils par personne côté messagerie (les certificats d'appareil existent dans `sentinel-crypto`).

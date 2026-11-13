@@ -270,7 +270,7 @@ pub fn hex(b: &[u8]) -> String {
 /// Parses lowercase or uppercase hex.
 pub fn unhex(s: &str) -> Result<Vec<u8>> {
     let b = s.as_bytes();
-    if b.len() % 2 != 0 {
+    if !b.len().is_multiple_of(2) {
         return Err(CryptoError::InvalidInput);
     }
     fn nib(c: u8) -> Result<u8> {

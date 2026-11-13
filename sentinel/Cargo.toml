@@ -1,11 +1,12 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["stubs/*"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.90"
 license = "UNLICENSED"
 publish = false
 repository = "https://github.com/SamGhosted/SENTINEL"
@@ -29,3 +30,7 @@ panic = "warn"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Neutralize an optional OpenMLS dependency we never enable (D29).
+[patch.crates-io]
+openmls_sqlite_storage = { path = "stubs/openmls_sqlite_storage" }

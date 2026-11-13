@@ -1,0 +1,20 @@
+# cargo-audit configuration for the SENTINEL workspace.
+# Every ignored advisory is justified here and in docs/DECISIONS.md (D29).
+# Re-check at each dependency update; remove an entry as soon as possible.
+[advisories]
+ignore = [
+    # libcrux-kem 0.0.9 / libcrux-hmac-drbg 0.0.1: only reachable through
+    # openmls' optional `libcrux-provider` feature, which SENTINEL does NOT
+    # enable (it uses openmls_rust_crypto). Present in Cargo.lock, never built
+    # (`cargo tree --target all -e all -i libcrux-kem@0.0.9` prints nothing).
+    "RUSTSEC-2026-0329",
+    "RUSTSEC-2026-0330",
+    "RUSTSEC-2026-0331",
+    # crypto-bigint 0.5.5 timing variability: pulled by p256/p384 through
+    # openmls_basic_credential and hpke-rs-rust-crypto. SENTINEL only uses the
+    # Ed25519 + ML-KEM-768/X25519 MLS ciphersuite: no P-256/P-384 operation is
+    # executed. No upstream release yet uses crypto-bigint >= 0.7.6.
+    "RUSTSEC-2026-0387",
+    # proc-macro-error2: unmaintained, compile-time only (proc macro).
+    "RUSTSEC-2026-0173",
+]

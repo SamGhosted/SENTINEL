@@ -1,0 +1,23 @@
+[package]
+name = "sentinel-msg"
+description = "SENTINEL end-to-end messaging: pairwise double ratchet (vodozemac) with hybrid PQ establishment, signed receipts, QR verification, MLS groups (OpenMLS)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sentinel-crypto = { path = "../sentinel-crypto" }
+vodozemac = { version = "0.11", default-features = false }
+openmls = { version = "0.9", features = ["draft-ietf-mls-pq-ciphersuites"] }
+openmls_rust_crypto = { version = "0.6", features = ["draft-ietf-mls-pq-ciphersuites"] }
+openmls_basic_credential = "0.6"
+openmls_traits = "0.6"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true

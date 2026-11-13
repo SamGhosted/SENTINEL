@@ -1,0 +1,464 @@
+//! High-level pairwise messenger: what the app (and the mesh) call.
+//!
+//! Wire format of a pairwise message (padded to fixed sizes by the mesh):
+//!
+//! ```text
+//! "SMG1" | 0x01 | HPKE-XWing(recipient, "sentinel/v1/msg-init", sender_fp || olm pre-key msg)
+//! "SMG1" | 0x02 | olm normal msg
+//! ```
+//! The sender is never visible in clear: inside the init envelope, and
+//! implicit (session) afterwards.
+
+use crate::card::ContactCard;
+use crate::contacts::{ContactBook, ContactEvent, Verification};
+use crate::pairwise::{OlmAccount, decode_olm, encode_olm};
+use crate::receipts::{MSG_ID_LEN, MsgId, OutboxEntry, Receipt, Status};
+use crate::{Fingerprint, MsgError, Result};
+use sentinel_crypto::identity::Identity;
+use sentinel_crypto::kem;
+use sentinel_crypto::random;
+use sentinel_crypto::sign::{Signature, hex, unhex};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet, VecDeque};
+use vodozemac::olm::{OlmMessage, Session};
+
+const MAGIC: &[u8; 4] = b"SMG1";
+const INIT_INFO: &[u8] = b"sentinel/v1/msg-init";
+const MAX_SESSIONS_PER_CONTACT: usize = 4;
+const MAX_SEEN: usize = 100_000;
+/// Maximum text length (bytes).
+pub const MAX_TEXT: usize = 16 * 1024;
+/// Maximum wire message size.
+pub const MAX_WIRE: usize = 64 * 1024;
+/// Default delivery deadline (7 days).
+pub const DEFAULT_TTL_SECS: u64 = 7 * 24 * 3600;
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "k", deny_unknown_fields)]
+enum Inner {
+    #[serde(rename = "text")]
+    Text { id: String, t: u64, b: String },
+    #[serde(rename = "rcpt")]
+    Receipt { id: String, at: u64, sig: String },
+}
+
+/// Something received.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Incoming {
+    /// A text message.
+    Text {
+        /// Sender.
+        from: Fingerprint,
+        /// Message id.
+        id: MsgId,
+        /// Content.
+        body: String,
+        /// Sender's timestamp.
+        sent_at: u64,
+    },
+    /// A valid signed receipt: our message is now **Delivered**.
+    Delivered {
+        /// Recipient that signed.
+        from: Fingerprint,
+        /// Our message id.
+        id: MsgId,
+    },
+}
+
+/// Result of [`Messenger::receive`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Received {
+    /// What was received.
+    pub incoming: Incoming,
+    /// Encrypted signed receipt to send back (for texts).
+    pub reply: Option<Vec<u8>>,
+}
+
+/// A user's messenger state.
+#[derive(Debug)]
+pub struct Messenger {
+    identity: Identity,
+    fp: Fingerprint,
+    account: OlmAccount,
+    contacts: ContactBook,
+    sessions: HashMap<Fingerprint, Vec<Session>>,
+    used_otks: HashMap<Fingerprint, usize>,
+    outbox: HashMap<MsgId, OutboxEntry>,
+    seen: HashSet<(Fingerprint, MsgId)>,
+    seen_order: VecDeque<(Fingerprint, MsgId)>,
+    allowed_senders: Option<HashSet<Fingerprint>>,
+}
+
+impl Messenger {
+    /// Creates a messenger for `identity`.
+    pub fn new(identity: Identity) -> Result<Self> {
+        let fp = identity.public()?.fingerprint();
+        Ok(Self {
+            identity,
+            fp,
+            account: OlmAccount::new(),
+            contacts: ContactBook::default(),
+            sessions: HashMap::new(),
+            used_otks: HashMap::new(),
+            outbox: HashMap::new(),
+            seen: HashSet::new(),
+            seen_order: VecDeque::new(),
+            allowed_senders: None,
+        })
+    }
+
+    /// Own fingerprint.
+    pub fn fingerprint(&self) -> Fingerprint {
+        self.fp
+    }
+
+    /// Own identity.
+    pub fn identity(&self) -> &Identity {
+        &self.identity
+    }
+
+    /// Contacts (read-only).
+    pub fn contacts(&self) -> &ContactBook {
+        &self.contacts
+    }
+
+    /// Contacts (mutable: verification, key-change acceptance).
+    pub fn contacts_mut(&mut self) -> &mut ContactBook {
+        &mut self.contacts
+    }
+
+    /// Restricts accepted senders (minor accounts: family group only, §8).
+    /// `None` lifts the restriction.
+    pub fn set_allowed_senders(&mut self, allowed: Option<HashSet<Fingerprint>>) {
+        self.allowed_senders = allowed;
+    }
+
+    /// Produces a fresh contact card for a QR code.
+    pub fn my_card(&mut self, now: u64) -> Result<ContactCard> {
+        let otks = self.account.fresh_one_time_keys(crate::card::MAX_OTKS);
+        let fallback = self.account.fallback_key();
+        ContactCard::sign(
+            &self.identity,
+            self.account.identity_key(),
+            otks,
+            fallback,
+            now,
+        )
+    }
+
+    /// Adds a contact from a scanned QR payload.
+    pub fn add_contact(
+        &mut self,
+        handle: &str,
+        qr: &[u8],
+        verification: Verification,
+    ) -> Result<ContactEvent> {
+        let card = ContactCard::from_qr_payload(qr)?;
+        if card.fingerprint() == self.fp {
+            return Err(MsgError::Invalid("own card"));
+        }
+        self.contacts.upsert(handle, card, verification)
+    }
+
+    fn check_sender(&self, from: &Fingerprint) -> Result<()> {
+        let c = self.contacts.get(from).ok_or(MsgError::UnknownContact)?;
+        if let Some(allowed) = &self.allowed_senders
+            && !allowed.contains(from)
+        {
+            return Err(MsgError::UnknownContact);
+        }
+        let _ = c;
+        Ok(())
+    }
+
+    fn session_for_send(&mut self, to: &Fingerprint) -> Result<&mut Session> {
+        let c = self.contacts.get(to).ok_or(MsgError::UnknownContact)?;
+        if c.pending_change.is_some() {
+            return Err(MsgError::KeyChangePending);
+        }
+        let olm_id = c.card.olm_identity;
+        let used = self.used_otks.get(to).copied().unwrap_or(0);
+        let otk = c
+            .card
+            .one_time_keys
+            .get(used)
+            .copied()
+            .unwrap_or(c.card.fallback);
+        let list = self.sessions.entry(*to).or_default();
+        // Prefer the newest session that already received a message (both
+        // sides agree on it), else the newest one.
+        let idx = list
+            .iter()
+            .rposition(|s| s.has_received_message())
+            .or_else(|| list.len().checked_sub(1));
+        match idx {
+            Some(i) => Ok(&mut list[i]),
+            None => {
+                let s = self.account.outbound(&olm_id, &otk)?;
+                *self.used_otks.entry(*to).or_default() += 1;
+                list.push(s);
+                let n = list.len();
+                Ok(&mut list[n - 1])
+            }
+        }
+    }
+
+    fn seal_inner(&mut self, to: &Fingerprint, inner: &Inner) -> Result<Vec<u8>> {
+        let plain = serde_json::to_vec(inner).map_err(|_| MsgError::Invalid("encode"))?;
+        let kem_pk = self
+            .contacts
+            .get(to)
+            .ok_or(MsgError::UnknownContact)?
+            .card
+            .identity
+            .kem_pk
+            .clone();
+        let fp = self.fp;
+        let session = self.session_for_send(to)?;
+        let olm = session.encrypt(&plain).map_err(|_| MsgError::Session)?;
+        let mut out = Vec::with_capacity(plain.len() + 1300);
+        out.extend_from_slice(MAGIC);
+        match &olm {
+            OlmMessage::PreKey(_) => {
+                out.push(1);
+                let mut pt = Vec::with_capacity(32 + plain.len() + 200);
+                pt.extend_from_slice(&fp);
+                pt.extend_from_slice(&encode_olm(&olm));
+                out.extend_from_slice(&kem::seal(&kem_pk, INIT_INFO, MAGIC, &pt)?);
+            }
+            OlmMessage::Normal(_) => {
+                out.push(2);
+                out.extend_from_slice(&encode_olm(&olm));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Encrypts a text for `to`. Returns its id and the wire bytes. The
+    /// message starts in status [`Status::Pending`].
+    pub fn send_text(
+        &mut self,
+        to: &Fingerprint,
+        body: &str,
+        now: u64,
+    ) -> Result<(MsgId, Vec<u8>)> {
+        if body.len() > MAX_TEXT {
+            return Err(MsgError::Invalid("text too long"));
+        }
+        let id: MsgId = random::array()?;
+        let wire = self.seal_inner(
+            to,
+            &Inner::Text {
+                id: hex(&id),
+                t: now,
+                b: body.to_string(),
+            },
+        )?;
+        self.outbox.insert(
+            id,
+            OutboxEntry {
+                to: *to,
+                status: Status::Pending,
+                expires_at: now + DEFAULT_TTL_SECS,
+            },
+        );
+        Ok((id, wire))
+    }
+
+    /// Status of an outgoing message.
+    pub fn status(&self, id: &MsgId) -> Option<Status> {
+        self.outbox.get(id).map(|e| e.status)
+    }
+
+    /// Records that a transport took the message.
+    pub fn mark_in_transit(&mut self, id: &MsgId) {
+        if let Some(e) = self.outbox.get_mut(id) {
+            e.in_transit();
+        }
+    }
+
+    /// Records a relay acknowledgement (never yields "Delivered").
+    pub fn mark_relay_acked(&mut self, id: &MsgId) {
+        if let Some(e) = self.outbox.get_mut(id) {
+            e.relay_acked();
+        }
+    }
+
+    /// Advances deadlines.
+    pub fn tick(&mut self, now: u64) {
+        for e in self.outbox.values_mut() {
+            e.tick(now);
+        }
+    }
+
+    fn try_decrypt_normal(
+        &mut self,
+        olm: &OlmMessage,
+        hint: Option<&Fingerprint>,
+    ) -> Result<(Fingerprint, Vec<u8>)> {
+        let candidates: Vec<Fingerprint> = match hint {
+            Some(h) => vec![*h],
+            None => self.sessions.keys().copied().collect(),
+        };
+        for fp in candidates {
+            if let Some(list) = self.sessions.get_mut(&fp) {
+                for s in list.iter_mut().rev() {
+                    if let Ok(p) = s.decrypt(olm) {
+                        return Ok((fp, p));
+                    }
+                }
+            }
+        }
+        Err(MsgError::DecryptFailed)
+    }
+
+    fn decrypt_init(&mut self, sealed: &[u8]) -> Result<(Fingerprint, Vec<u8>)> {
+        let pt = self
+            .identity
+            .kem()
+            .open(INIT_INFO, MAGIC, sealed)
+            .map_err(|_| MsgError::DecryptFailed)?;
+        if pt.len() < 34 {
+            return Err(MsgError::DecryptFailed);
+        }
+        let mut from = [0u8; 32];
+        from.copy_from_slice(&pt[..32]);
+        self.check_sender(&from)?;
+        let c = self.contacts.get(&from).ok_or(MsgError::UnknownContact)?;
+        if c.pending_change.is_some() {
+            return Err(MsgError::KeyChangePending);
+        }
+        let their_olm = c.card.olm_identity;
+        let olm = decode_olm(&pt[32..])?;
+        // Existing session from an earlier pre-key message?
+        if let OlmMessage::PreKey(pk) = &olm
+            && let Some(list) = self.sessions.get_mut(&from)
+        {
+            let sid = pk.session_id();
+            for s in list.iter_mut() {
+                if s.session_id() == sid {
+                    let p = s.decrypt(&olm).map_err(|_| MsgError::DecryptFailed)?;
+                    return Ok((from, p));
+                }
+            }
+        }
+        let (session, plain) = self.account.inbound(&their_olm, &olm)?;
+        let list = self.sessions.entry(from).or_default();
+        list.push(session);
+        if list.len() > MAX_SESSIONS_PER_CONTACT {
+            list.remove(0);
+        }
+        Ok((from, plain))
+    }
+
+    /// Receives wire bytes. `hint` is the contact the transport believes
+    /// this came from (e.g. from a rotating pseudonym); it is only an
+    /// optimization, authenticity comes from the session.
+    pub fn receive(
+        &mut self,
+        wire: &[u8],
+        now: u64,
+        hint: Option<&Fingerprint>,
+    ) -> Result<Received> {
+        if wire.len() < 6 || wire.len() > MAX_WIRE || &wire[..4] != MAGIC {
+            return Err(MsgError::Invalid("wire"));
+        }
+        let (from, plain) = match wire[4] {
+            1 => self.decrypt_init(&wire[5..])?,
+            2 => {
+                let olm = decode_olm(&wire[5..])?;
+                if !matches!(olm, OlmMessage::Normal(_)) {
+                    return Err(MsgError::Invalid("pre-key outside init envelope"));
+                }
+                let r = self.try_decrypt_normal(&olm, hint)?;
+                self.check_sender(&r.0)?;
+                r
+            }
+            _ => return Err(MsgError::Invalid("kind")),
+        };
+        let inner: Inner =
+            serde_json::from_slice(&plain).map_err(|_| MsgError::Invalid("inner"))?;
+        match inner {
+            Inner::Text { id, t, b } => {
+                let id = parse_id(&id)?;
+                if b.len() > MAX_TEXT {
+                    return Err(MsgError::Invalid("text too long"));
+                }
+                if !self.remember(from, id) {
+                    return Err(MsgError::Replay);
+                }
+                let receipt = Receipt::sign(&self.identity, &from, id, now)?;
+                let reply = self.seal_inner(
+                    &from,
+                    &Inner::Receipt {
+                        id: hex(&id),
+                        at: receipt.received_at,
+                        sig: hex(&receipt.sig.0),
+                    },
+                )?;
+                Ok(Received {
+                    incoming: Incoming::Text {
+                        from,
+                        id,
+                        body: b,
+                        sent_at: t,
+                    },
+                    reply: Some(reply),
+                })
+            }
+            Inner::Receipt { id, at, sig } => {
+                let id = parse_id(&id)?;
+                let sig =
+                    Signature::from_slice(&unhex(&sig).map_err(|_| MsgError::Invalid("sig"))?)?;
+                let receipt = Receipt {
+                    msg_id: id,
+                    received_at: at,
+                    sig,
+                };
+                let entry = self
+                    .outbox
+                    .get_mut(&id)
+                    .ok_or(MsgError::Invalid("unknown receipt"))?;
+                if entry.to != from {
+                    return Err(MsgError::Invalid("receipt from another contact"));
+                }
+                let key = self
+                    .contacts
+                    .get(&from)
+                    .ok_or(MsgError::UnknownContact)?
+                    .card
+                    .identity
+                    .sign_pk;
+                receipt.verify(&key, &from, &self.fp)?;
+                entry.status = Status::Delivered;
+                Ok(Received {
+                    incoming: Incoming::Delivered { from, id },
+                    reply: None,
+                })
+            }
+        }
+    }
+
+    fn remember(&mut self, from: Fingerprint, id: MsgId) -> bool {
+        if !self.seen.insert((from, id)) {
+            return false;
+        }
+        self.seen_order.push_back((from, id));
+        if self.seen_order.len() > MAX_SEEN
+            && let Some(old) = self.seen_order.pop_front()
+        {
+            self.seen.remove(&old);
+        }
+        true
+    }
+}
+
+fn parse_id(s: &str) -> Result<MsgId> {
+    let v = unhex(s).map_err(|_| MsgError::Invalid("id"))?;
+    if v.len() != MSG_ID_LEN {
+        return Err(MsgError::Invalid("id"));
+    }
+    let mut id = [0u8; MSG_ID_LEN];
+    id.copy_from_slice(&v);
+    Ok(id)
+}
