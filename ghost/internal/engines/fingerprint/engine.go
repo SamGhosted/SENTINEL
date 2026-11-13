@@ -33,6 +33,12 @@ const (
 	// banner, http or tls. It is canonicalized by Plan, so it is part of
 	// the request digest an approver sees.
 	ParamProbes = "probes"
+	// ParamHosts narrows the run to some addresses of the token: a comma
+	// separated list of addresses, each of which must lie inside the token's
+	// addresses (anything else is refused: the scope is never widened). It
+	// lets a caller fingerprint the hosts it found in a range without
+	// touching the rest of that range. Canonicalized by Plan.
+	ParamHosts = "hosts"
 	// ParamRunID makes the identifiers of planned requests unique per run.
 	ParamRunID = "run_id"
 
@@ -186,6 +192,13 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 		if len(probes) > 0 {
 			params[ParamProbes] = formatProbes(probes)
 		}
+		if raw := strings.TrimSpace(obj.Params[ParamHosts]); raw != "" {
+			hosts, err := parseHosts(raw, e.cfg.MaxAddresses)
+			if err != nil {
+				return nil, err
+			}
+			params[ParamHosts] = formatHosts(hosts)
+		}
 		if _, ok := params["rate_rps"]; !ok {
 			params["rate_rps"] = strconv.Itoa(DefaultRate)
 		}
@@ -240,7 +253,12 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 		}
 		kinds[p.port] = p.kind
 	}
-	addrs, err := expand(tok.Addresses, e.cfg.MaxAddresses)
+	var addrs []netip.Addr
+	if raw := strings.TrimSpace(req.Params[ParamHosts]); raw != "" {
+		addrs, err = selectHosts(raw, tok.Addresses, e.cfg.MaxAddresses)
+	} else {
+		addrs, err = expand(tok.Addresses, e.cfg.MaxAddresses)
+	}
 	if err != nil {
 		return orchestrator.Result{}, err
 	}
@@ -326,6 +344,68 @@ func parseProbes(raw string) ([]probeDecl, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].port < out[j].port })
 	return out, nil
+}
+
+// parseHosts validates a ParamHosts value: distinct plain addresses (no
+// zone, IPv4-mapped forms unmapped), sorted, at most max.
+func parseHosts(raw string, max int) ([]netip.Addr, error) {
+	seen := map[netip.Addr]bool{}
+	for _, f := range strings.Split(raw, ",") {
+		ip, err := netip.ParseAddr(strings.TrimSpace(f))
+		if err != nil || ip.Zone() != "" {
+			return nil, fmt.Errorf("fingerprint: invalid %s entry %q", ParamHosts, clip(f))
+		}
+		seen[ip.Unmap()] = true
+		if len(seen) > max {
+			return nil, fmt.Errorf("fingerprint: more than %d %s; split the request", max, ParamHosts)
+		}
+	}
+	out := make([]netip.Addr, 0, len(seen))
+	for ip := range seen {
+		out = append(out, ip)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Less(out[j]) })
+	return out, nil
+}
+
+func formatHosts(hs []netip.Addr) string {
+	parts := make([]string, len(hs))
+	for i, h := range hs {
+		parts[i] = h.String()
+	}
+	return strings.Join(parts, ",")
+}
+
+// selectHosts returns the addresses of ParamHosts, each checked to lie inside
+// the token's addresses (single addresses or prefixes). One address outside
+// refuses the whole request: the engine never reaches beyond its token.
+func selectHosts(raw string, tokenAddrs []string, max int) ([]netip.Addr, error) {
+	hosts, err := parseHosts(raw, max)
+	if err != nil {
+		return nil, err
+	}
+	var prefixes []netip.Prefix
+	for _, a := range tokenAddrs {
+		if p, err := netip.ParsePrefix(a); err == nil {
+			if p, err = normalize(p); err == nil {
+				prefixes = append(prefixes, p)
+			}
+			continue
+		}
+		if ip, err := netip.ParseAddr(a); err == nil && ip.Zone() == "" {
+			prefixes = append(prefixes, netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen()))
+		}
+	}
+	for _, h := range hosts {
+		in := false
+		for _, p := range prefixes {
+			in = in || p.Contains(h)
+		}
+		if !in {
+			return nil, fmt.Errorf("fingerprint: host %s is outside the addresses of the token", h)
+		}
+	}
+	return hosts, nil
 }
 
 func formatProbes(ps []probeDecl) string {
