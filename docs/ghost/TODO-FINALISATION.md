@@ -71,7 +71,7 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 Priorité immédiate : B (mesurer), puis A (R5, moteurs vivants) et C (connecteurs
 blue) — ce qui rend GHOST réellement utilisable par une entreprise.
 
-## D. Couche « connaissance du terrain »
+## H. Couche « connaissance du terrain »
 - ✅ **Audit d'hôte local** (`internal/hostaudit`, `ghostd host-audit`, `AUDIT-HOTE.md`) :
   inventaire en lecture seule (système, interfaces, sockets et propriétaires,
   processus, paquets dpkg/apk/rpm, comptes) + observations de durcissement ;
