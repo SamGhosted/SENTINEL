@@ -1,0 +1,418 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"math/bits"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/catalog"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/fingerprint"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/mandate"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/red"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/netmap"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/report"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/vuln"
+)
+
+// assessPorts is the short, common service-port list the assessment looks at
+// when the operator declares none. Chosen to recognise the usual home and
+// office devices without a long scan.
+var assessPorts = []int{21, 22, 23, 25, 53, 80, 110, 143, 443, 445, 3389, 8080}
+
+const (
+	assessOrg        = "self"
+	assessMandateID  = "m-assess"
+	assessConnBudget = 500 // stay below discovery's 512-connection ceiling
+	assessMaxChunks  = 64  // refuse to sweep an unreasonably large space at once
+)
+
+// cmdAssess is the one-command assessment of a network the operator owns. It
+// needs no running daemon, no mandate file and no manual setup: it detects the
+// network (or takes -range), asks for a single ownership confirmation, builds
+// the whole guarded path in this process (decision point, signed token, egress
+// controller, journal), sweeps the range in budget-sized chunks through the
+// existing read-only engines, optionally correlates a CVE data set supplied
+// offline, writes a signed report, and prints a plain-language summary.
+func cmdAssess(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("assess", stderr)
+	own := fs.Bool("i-own-this-network", false, "confirm you own or administer this network and authorize a read-only assessment of it (required)")
+	operator := fs.String("operator", "", "name of the operator who authorizes the assessment (required)")
+	rangeArg := fs.String("range", "", "network `range` (CIDR); default: auto-detected from this machine's own interfaces")
+	data := fs.String("data", envOr("GHOST_DATA_DIR", ".ghost-dev"), "data directory for the journal (ledger) and key")
+	cvePath := fs.String("cve", "", "optional CVE data set (json, ghost.cvedata.v1) to correlate offline")
+	portsArg := fs.String("ports", "", "TCP `ports` to look at, comma separated (default: a short list of common service ports)")
+	out := fs.String("out", "", "write the report to this `file`; default: report.(md|json|txt) under -data")
+	format := fs.String("format", "text", "report `format`: text (plain language), markdown or json")
+	isol := fs.String("engine-isolation", "auto", "engine isolation: auto (isolate if the OS allows, else degraded), required, degraded or off")
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return exitUsage
+	}
+	if !*own || strings.TrimSpace(*operator) == "" {
+		fmt.Fprintln(stderr, "assess needs -i-own-this-network and -operator NAME (you confirm you own the network you assess)")
+		return exitUsage
+	}
+	if *format != "text" && *format != "markdown" && *format != "json" {
+		fmt.Fprintf(stderr, "unknown format %q (text, markdown or json)\n", *format)
+		return exitUsage
+	}
+	ports, err := assessResolvePorts(*portsArg)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	prefixes, err := assessRanges(*rangeArg)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	chunks, err := assessChunks(prefixes, len(ports))
+	if err != nil {
+		return fail(stderr, err)
+	}
+
+	iso, err := assessIsolation(*isol, stderr)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	now := time.Now().UTC()
+	store := policy.NewMemStore()
+	assetIDs := make([]string, len(chunks))
+	for i, c := range chunks {
+		id := fmt.Sprintf("a-net-%d", i)
+		assetIDs[i] = id
+		store.PutAsset(model.Asset{ID: id, OrgID: assessOrg, Kind: model.AssetIPRange, Identifier: c.String()})
+		// The operator's ownership confirmation stands in as the development
+		// ownership proof (the GHOSTD dev model); a production engagement uses
+		// the ownership module instead.
+		store.PutProof(model.OwnershipProof{AssetID: id, Method: model.ProofAttested, VerifiedAt: now.Add(-time.Minute), ExpiresAt: now.Add(24 * time.Hour), Valid: true})
+	}
+	red.Module{}.Register(store)
+	store.AddOperator(assessMandateID, *operator)
+
+	book, keys, err := assessMandate(ctx, assetIDs, now)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	application, err := app.New(app.Config{
+		DataDir:     *data,
+		KeyPath:     filepath.Join(*data, "dev-signing.key"),
+		Stores:      store,
+		Mandates:    book,
+		MandateKeys: keys,
+		Engines:     red.Module{Isolation: iso}.Factories(),
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	defer func() { _ = application.Close(context.WithoutCancel(ctx)) }()
+
+	submit := func(ctx context.Context, req model.ActionRequest) (netmap.Outcome, error) {
+		o, err := application.Submit(ctx, req)
+		if err != nil {
+			return netmap.Outcome{}, err
+		}
+		return netmap.Outcome{Status: string(o.Status), Reasons: o.Decision.Reasons, Evidence: o.Result.Evidence}, nil
+	}
+	driver := &netmap.Driver{
+		Submit:      submit,
+		Discovery:   discovery.New(discovery.Config{}),
+		Fingerprint: fingerprint.New(fingerprint.Config{}),
+	}
+
+	var cveData []byte
+	if *cvePath != "" {
+		if cveData, err = os.ReadFile(*cvePath); err != nil { // #nosec G304 -- a data set path the operator chose
+			return fail(stderr, fmt.Errorf("reading CVE data set: %w", err))
+		}
+	}
+	res := assessResult{Ranges: chunks}
+	seen := map[string]bool{}
+	for i, c := range chunks {
+		ev, m, err := driver.Map(ctx, netmap.Params{
+			MandateID: assessMandateID, RequestedBy: *operator, Range: c.String(),
+			Ports: ports, Rate: 15, RunID: fmt.Sprintf("assess-%d", i),
+		})
+		if err != nil {
+			fmt.Fprintf(stderr, "note: %s not mapped: %v\n", c, err)
+			res.Partial = true
+			continue
+		}
+		res.Devices = append(res.Devices, m.Devices...)
+		assessAccumulate(&res.Findings, seen, mapFindings(ev))
+		if cveData != nil {
+			if vev, _, err := vuln.Analyze(cveData, ev); err == nil {
+				assessAccumulate(&res.Findings, seen, vulnFindings(vev))
+				res.CVEChecked = true
+			} else {
+				fmt.Fprintf(stderr, "note: CVE correlation on %s failed: %v\n", c, err)
+			}
+		}
+	}
+
+	cov := catalog.Coverage(catalog.Catalog())
+	scope := "network(s): " + assessJoinPrefixes(chunks) + "; local self-assessment, read-only, up to L2"
+	rep, err := report.Build(report.Options{
+		Title: "GHOST network assessment", Scope: scope, GeneratedAt: now, Findings: res.Findings, Coverage: &cov,
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	outPath := *out
+	if outPath == "" {
+		outPath = filepath.Join(*data, "report."+map[string]string{"text": "md", "markdown": "md", "json": "json"}[*format])
+	}
+	var repBytes []byte
+	if *format == "json" {
+		if repBytes, err = rep.Marshal(); err != nil {
+			return fail(stderr, err)
+		}
+	} else {
+		repBytes = []byte(rep.RenderMarkdown())
+	}
+	if err := os.WriteFile(outPath, repBytes, 0o600); err != nil { // #nosec G306 -- report under the operator's own -data directory
+		return fail(stderr, fmt.Errorf("writing report: %w", err))
+	}
+
+	fmt.Fprint(stdout, assessSummary(res, *operator, now, outPath))
+	return exitOK
+}
+
+// assessResult gathers what the sweep found.
+type assessResult struct {
+	Ranges     []netip.Prefix
+	Devices    []netmap.Device
+	Findings   []finding.Finding
+	CVEChecked bool
+	Partial    bool
+}
+
+func assessAccumulate(into *[]finding.Finding, seen map[string]bool, b finding.Batch) {
+	for _, f := range b.Findings {
+		if !seen[f.ID] {
+			seen[f.ID] = true
+			*into = append(*into, f)
+		}
+	}
+}
+
+func mapFindings(ev []byte) finding.Batch {
+	b, err := netmap.Findings(ev)
+	if err != nil {
+		return finding.Batch{}
+	}
+	return b
+}
+
+func vulnFindings(ev []byte) finding.Batch {
+	b, err := vuln.Findings(ev)
+	if err != nil {
+		return finding.Batch{}
+	}
+	return b
+}
+
+func assessResolvePorts(arg string) ([]int, error) {
+	if strings.TrimSpace(arg) == "" {
+		return assessPorts, nil
+	}
+	return parsePorts(arg)
+}
+
+// assessMandate builds and publishes an in-memory, self-signed development
+// mandate (L2) covering the assets. The private key never leaves this call.
+func assessMandate(ctx context.Context, assetIDs []string, now time.Time) (*app.MandateBook, mandate.KeyStore, error) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	keys := assessKeys{mandate.SignerKey{OrgID: assessOrg, Signer: "assess-officer", KeyID: "assess-key", PublicKey: pub}}
+	book, err := app.NewMandateBook(keys)
+	if err != nil {
+		return nil, nil, err
+	}
+	m := model.Mandate{
+		ID: assessMandateID, OrgID: assessOrg, AssetIDs: assetIDs, MaxLevel: model.L2, Version: 1,
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
+		Rules: model.RulesOfEngagement{MaxRequestsPerSecond: 500},
+	}
+	sig, err := mandate.Sign(m, "assess-officer", "assess-key", priv, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	m.Signatories = []model.Signature{sig}
+	if err := book.Publish(ctx, m, now); err != nil {
+		return nil, nil, err
+	}
+	return book, keys, nil
+}
+
+type assessKeys struct{ key mandate.SignerKey }
+
+func (k assessKeys) SignerKey(_ context.Context, orgID, keyID string) (mandate.SignerKey, error) {
+	if orgID == k.key.OrgID && keyID == k.key.KeyID {
+		return k.key, nil
+	}
+	return mandate.SignerKey{}, mandate.ErrKeyNotFound
+}
+
+// assessIsolation turns the -engine-isolation flag into a config. "auto"
+// isolates when the OS allows it and otherwise falls back to degraded, with a
+// warning, so the one command works on every platform.
+func assessIsolation(mode string, stderr io.Writer) (*isolation.Config, error) {
+	switch mode {
+	case "required":
+		return &isolation.Config{}, nil
+	case "degraded":
+		fmt.Fprintln(stderr, "warning: -engine-isolation=degraded: engines may run WITHOUT OS-level isolation")
+		return &isolation.Config{AllowDegraded: true}, nil
+	case "off":
+		fmt.Fprintln(stderr, "warning: -engine-isolation=off: engines run in the host process, not isolated (tests only)")
+		return nil, nil
+	case "auto":
+		if isolation.Available() {
+			return &isolation.Config{}, nil
+		}
+		fmt.Fprintln(stderr, "note: OS-level engine isolation is not available here; running degraded (engines in the host process, still only through the egress controller). For full isolation, run on Linux.")
+		return &isolation.Config{AllowDegraded: true}, nil
+	default:
+		return nil, fmt.Errorf("unknown -engine-isolation %q (auto, required, degraded or off)", mode)
+	}
+}
+
+// assessRanges returns the network(s) to assess: the given CIDR, or the
+// private IPv4 networks of this machine's own interfaces.
+func assessRanges(arg string) ([]netip.Prefix, error) {
+	if strings.TrimSpace(arg) != "" {
+		p, err := netip.ParsePrefix(strings.TrimSpace(arg))
+		if err != nil {
+			return nil, fmt.Errorf("%q is not a network range (CIDR)", arg)
+		}
+		return []netip.Prefix{p.Masked()}, nil
+	}
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil, fmt.Errorf("listing interfaces: %w", err)
+	}
+	seen := map[netip.Prefix]bool{}
+	var out []netip.Prefix
+	for _, ifc := range ifaces {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			n, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip, ok := netip.AddrFromSlice(n.IP)
+			if !ok {
+				continue
+			}
+			ip = ip.Unmap()
+			if !ip.Is4() || !ip.IsPrivate() {
+				continue
+			}
+			ones, _ := n.Mask.Size()
+			// Skip very large auto-detected networks (e.g. a container bridge
+			// on a /16): they are rarely what the operator means and would need
+			// a huge sweep. The operator can still target them with -range.
+			if ones < 22 {
+				continue
+			}
+			p := netip.PrefixFrom(ip, ones).Masked()
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no private IPv4 network found on this machine; pass -range CIDR")
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
+	return out, nil
+}
+
+// assessChunks splits the prefixes into sub-prefixes small enough that one
+// discovery request (addresses x ports) stays under the connection budget.
+// IPv6 prefixes are passed through whole (the operator narrows them by hand).
+func assessChunks(prefixes []netip.Prefix, ports int) ([]netip.Prefix, error) {
+	if ports <= 0 {
+		ports = 1
+	}
+	maxAddrs := assessConnBudget / ports
+	if maxAddrs < 1 {
+		return nil, fmt.Errorf("%d ports exceed the per-request budget; ask for fewer ports", ports)
+	}
+	hostBits := bits.Len(uint(maxAddrs)) - 1 // floor(log2(maxAddrs))
+	var out []netip.Prefix
+	for _, p := range prefixes {
+		if !p.Addr().Is4() { // IPv6: do not auto-split
+			out = append(out, p)
+			if len(out) > assessMaxChunks {
+				return nil, fmt.Errorf("the range needs more than %d sweeps; narrow it with -range", assessMaxChunks)
+			}
+			continue
+		}
+		subLen := 32 - hostBits
+		if subLen < p.Bits() {
+			subLen = p.Bits()
+		}
+		if subLen > 32 {
+			subLen = 32
+		}
+		for _, c := range splitPrefix4(p, subLen) {
+			out = append(out, c)
+			if len(out) > assessMaxChunks {
+				return nil, fmt.Errorf("the range needs more than %d sweeps; narrow it with -range", assessMaxChunks)
+			}
+		}
+	}
+	return out, nil
+}
+
+// splitPrefix4 returns the IPv4 sub-prefixes of p at length subLen (p itself
+// when subLen <= p.Bits()).
+func splitPrefix4(p netip.Prefix, subLen int) []netip.Prefix {
+	if subLen <= p.Bits() {
+		return []netip.Prefix{p}
+	}
+	a4 := p.Masked().Addr().As4()
+	base := binary.BigEndian.Uint32(a4[:])
+	step := uint32(1) << uint(32-subLen)
+	count := 1 << (subLen - p.Bits())
+	out := make([]netip.Prefix, 0, count)
+	for i := 0; i < count; i++ {
+		var b [4]byte
+		binary.BigEndian.PutUint32(b[:], base+uint32(i)*step)
+		out = append(out, netip.PrefixFrom(netip.AddrFrom4(b), subLen))
+	}
+	return out
+}
+
+func assessJoinPrefixes(ps []netip.Prefix) string {
+	s := make([]string, len(ps))
+	for i, p := range ps {
+		s[i] = p.String()
+	}
+	return strings.Join(s, ", ")
+}
