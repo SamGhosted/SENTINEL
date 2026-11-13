@@ -278,6 +278,17 @@ Le code SENTINEL vit dans `sentinel/`, parallèle à `ghost/` et sans dépendanc
 
 Détails : [Identité et stockage](sentinel/IDENTITE-STOCKAGE.md).
 
+### D28 – SENTINEL : format et règles des alertes signées
+*13 novembre 2026 – Décidé (session autonome)*
+
+- Alertes au format **CAP 1.2 (sous-ensemble strict)**, encodées en JSON ; certificats d'émetteur en JSON ; **la signature porte sur les octets exacts reçus** et le JSON n'est lu qu'après vérification (pas de canonicalisation à risque).
+- La signature d'une alerte inclut l'empreinte du certificat de l'émetteur (pas de substitution de certificat).
+- Bornes fixes : certificat ≤ 180 jours (90 par défaut), alerte ≤ 7 jours, tolérance d'horloge 5 minutes, zones = rectangles + préfixes de géocodes du pays du certificat ; une alerte dont **une seule** forme sort des zones est refusée.
+- `Exercise` est vérifié et affiché comme **exercice** (utile au pilote, phase 3), jamais comme alerte ; `Draft`, `System`, `Test` ne sont jamais affichés.
+- Une alerte remplacée ou annulée ne peut pas être réinjectée (rejeu refusé jusqu'à son expiration).
+
+Détails : [Alertes signées](sentinel/ALERTES.md).
+
 ---
 
 ## Propositions en attente de validation
