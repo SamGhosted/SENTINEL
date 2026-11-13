@@ -24,7 +24,7 @@ use crate::pseudonym::listening_tags;
 use crate::queue::{Insert, Store, Stored};
 use crate::ratelimit::{Quarantine, RateLimiter};
 use crate::{MeshError, PeerId, Result};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// Relay mode chosen by the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,18 +56,31 @@ pub trait Validator: core::fmt::Debug {
     fn check(&self, bundle: &Bundle, now: u64) -> Check;
 }
 
-/// Fail-closed default: alerts are rejected (no verifier configured),
-/// everything else is accepted as opaque.
+/// Fail-closed default: alerts are rejected (no verifier configured), SOS
+/// must carry a valid self-signature ([`crate::sos`]), everything else is
+/// accepted as opaque (it is end-to-end authenticated by the recipient).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NoAlertValidator;
 
 impl Validator for NoAlertValidator {
-    fn check(&self, b: &Bundle, _now: u64) -> Check {
-        if b.priority == Priority::Alert {
-            Check::Reject
-        } else {
-            Check::Accept { origin: None }
-        }
+    fn check(&self, b: &Bundle, now: u64) -> Check {
+        base_check(b, now)
+    }
+}
+
+/// Checks shared by every validator: SOS self-signature, alerts refused.
+/// Alert-aware validators handle [`Priority::Alert`] themselves and call
+/// this for the other classes.
+pub fn base_check(b: &Bundle, now: u64) -> Check {
+    match b.priority {
+        Priority::Alert => Check::Reject,
+        Priority::Sos => match crate::sos::open(&b.payload, now) {
+            Some(s) => Check::Accept {
+                origin: Some(s.origin),
+            },
+            None => Check::Reject,
+        },
+        _ => Check::Accept { origin: None },
     }
 }
 
@@ -114,7 +127,7 @@ impl NodeConfig {
             fingerprint,
             store_items: 2000,
             store_bytes: 16 * 1024 * 1024,
-            spray_copies: 8,
+            spray_copies: 16,
             max_hops_broadcast: 32,
             max_hops_unicast: 16,
             neighbour_burst: 400,
@@ -191,7 +204,7 @@ pub struct Node {
     store: Store,
     seen: HashMap<BundleId, u64>,
     seen_order: VecDeque<BundleId>,
-    neighbours: HashMap<PeerId, Neighbour>,
+    neighbours: BTreeMap<PeerId, Neighbour>,
     by_neighbour: RateLimiter<PeerId>,
     by_origin: RateLimiter<[u8; 32]>,
     quarantine: Quarantine<PeerId>,
@@ -221,7 +234,7 @@ impl Node {
             cfg,
             seen: HashMap::new(),
             seen_order: VecDeque::new(),
-            neighbours: HashMap::new(),
+            neighbours: BTreeMap::new(),
             validator,
             battery: 100,
             mode: RelayMode::Active,
@@ -235,7 +248,7 @@ impl Node {
     /// Bundle ids and hello salts are only required to be unique and
     /// unlinkable, not secret.
     pub fn seed(&mut self, seed: u64) {
-        self.rng = seed | 1;
+        self.rng = seed;
     }
 
     fn next_u64(&mut self) -> u64 {
@@ -348,11 +361,25 @@ impl Node {
         ttl_secs: u64,
         now: u64,
     ) -> Result<(BundleId, Vec<Action>)> {
-        frame::size_class(payload.len())?;
+        self.originate_with(priority, dest, ttl_secs, now, |_| payload)
+    }
+
+    /// Originates a bundle whose payload is built from its id (e.g. to bind
+    /// an end-to-end ciphertext to the bundle id as associated data).
+    pub fn originate_with(
+        &mut self,
+        priority: Priority,
+        dest: Tag,
+        ttl_secs: u64,
+        now: u64,
+        make_payload: impl FnOnce(&BundleId) -> Vec<u8>,
+    ) -> Result<(BundleId, Vec<Action>)> {
         if priority.is_broadcast() != (dest == BROADCAST) {
             return Err(MeshError::Malformed("broadcast class/destination mismatch"));
         }
         let id = self.random16();
+        let payload = make_payload(&id);
+        frame::size_class(payload.len())?;
         let b = Bundle {
             id,
             priority,
@@ -561,6 +588,14 @@ impl Node {
                 }
             }
         }
+    }
+
+    /// Called by the application when a delivered unicast payload failed
+    /// end-to-end authentication (modified in transit): the id is forgotten
+    /// so that a genuine copy arriving later is still accepted.
+    pub fn reject_delivery(&mut self, id: &BundleId) {
+        self.seen.remove(id);
+        self.seen_order.retain(|x| x != id);
     }
 
     /// Timer: purge expired bundles, refresh greetings.

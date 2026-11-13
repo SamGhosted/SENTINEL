@@ -2461,6 +2461,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sentinel-sim"
+version = "0.1.0"
+dependencies = [
+ "sentinel-alert",
+ "sentinel-crypto",
+ "sentinel-mesh",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sentinel-store"
 version = "0.1.0"
 dependencies = [

@@ -316,6 +316,16 @@ Détails : [Messagerie](sentinel/MESSAGERIE.md).
 
 Détails : [Réseau maillé](sentinel/MAILLE.md).
 
+### D32 – SENTINEL : simulateur et réglages issus de la simulation
+*13 novembre 2026 – Décidé (session autonome)*
+
+- Le simulateur fait tourner la vraie logique maillée, de vraies alertes signées et un vrai chiffrement authentifié, avec des acteurs non autorisés (fausses alertes, modification, inondation, rejeu, trous noirs). Les indicateurs de résistance doivent rester à zéro ; ils sont vérifiés par des tests automatisés.
+- *Spray and wait* : **16 copies** par défaut (au lieu de 8), d'après le balayage (≈ +12 points de livraison pour +8 % d'octets).
+- Les **SOS sont auto-signés** (format `SOS1`) : un relais ne peut pas les modifier, et la clé d'origine sert à limiter le débit par expéditeur. Un SOS reste affiché « non vérifié » sauf s'il vient d'un contact vérifié.
+- Un contenu de message qui échoue à l'authentification de bout en bout est « oublié » par la couche maillée, pour qu'une copie authentique arrivée plus tard soit encore acceptée (la modification par un relais ne doit pas suffire à bloquer un message).
+
+Détails : [Simulateur](sentinel/SIMULATEUR.md).
+
 ---
 
 ## Propositions en attente de validation

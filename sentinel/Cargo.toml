@@ -34,3 +34,10 @@ codegen-units = 1
 # Neutralize an optional OpenMLS dependency we never enable (D29).
 [patch.crates-io]
 openmls_sqlite_storage = { path = "stubs/openmls_sqlite_storage" }
+
+# Optimize dependencies (crypto) and the simulator even in debug/test builds.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.sentinel-sim]
+opt-level = 2

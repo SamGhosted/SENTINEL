@@ -18,7 +18,7 @@ Le nœud maillé est une **machine d'états sans entrées-sorties** : on lui sig
 |---|---|---|
 | Alerte officielle signée, liste de révocation | épidémique (à tous les voisins qui ne l'ont pas) | 32 |
 | SOS | épidémique | 32 |
-| Familial, autre, contenu | *spray and wait* binaire, 8 copies : un porteur de n > 1 copies en donne n/2 à un nouveau voisin ; avec une seule copie il attend et ne la remet qu'au destinataire | 16 |
+| Familial, autre, contenu | *spray and wait* binaire, 16 copies (D32) : un porteur de n > 1 copies en donne n/2 à un nouveau voisin ; avec une seule copie il attend et ne la remet qu'au destinataire | 16 |
 
 - Priorités : alerte > SOS > familial > autre > contenu, pour l'ordre d'envoi **et** pour l'éviction.
 - À chaque rencontre, les voisins échangent un **bonjour** : préfixes des colis déjà détenus (pas de copies inutiles) et étiquettes de réception **salées** (le voisin ne peut que tester s'il détient un colis pour nous ; aucune étiquette n'est réutilisable d'une rencontre à l'autre).
