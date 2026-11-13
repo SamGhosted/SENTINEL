@@ -17,4 +17,7 @@ ignore = [
     "RUSTSEC-2026-0387",
     # proc-macro-error2: unmaintained, compile-time only (proc macro).
     "RUSTSEC-2026-0173",
+    # basic-toml: unmaintained, only used by uniffi_bindgen templates
+    # (binding generation at build time), never shipped in the apps.
+    "RUSTSEC-2026-0374",
 ]

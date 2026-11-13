@@ -61,3 +61,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | 10a. Logique des modules (PREPARE CRDT, ACADEMY/FITNESS, AI niveau 1, EYE simple, COMMUNITY, MAP/PMTiles) | `sentinel/modules` | fait (vue avancée EYE : non faite ; contenus et validation médicale : hors de portée) |
 | 10b. PWA : mode urgence, accessibilité (test WCAG 2.2 automatisé), RTL, hors connexion, alertes en refus par défaut | `sentinel/pwa` | fait (audit d'accessibilité humain : hors de portée) |
 | Initiative : durcissement (voisins bornés, cache de certificats, limitation de débit serveur) + synthèse de revue de sécurité | `sentinel/hardening` | fait |
+| Initiative : surface UniFFI (Kotlin/Swift) du cœur | `sentinel/ffi` | fait (compilation Android/iOS : avec les interfaces natives) |

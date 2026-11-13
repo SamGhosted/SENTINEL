@@ -1,0 +1,30 @@
+[package]
+name = "sentinel-ffi"
+description = "SENTINEL core exposed to Kotlin and Swift through UniFFI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+name = "sentinel_ffi"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+sentinel-crypto = { path = "../sentinel-crypto" }
+sentinel-alert = { path = "../sentinel-alert" }
+sentinel-mesh = { path = "../sentinel-mesh" }
+sentinel-pack = { path = "../sentinel-pack" }
+sentinel-msg = { path = "../sentinel-msg" }
+sentinel-core = { path = "../sentinel-core" }
+sentinel-modules = { path = "../sentinel-modules" }
+uniffi = { version = "0.32", features = ["cli"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true

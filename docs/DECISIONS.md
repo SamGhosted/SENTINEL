@@ -374,6 +374,11 @@ PWA sans dépendance (pas de cadriciel, pas de compilation), hors connexion, pol
 
 État maillé par voisin plafonné (256), cache borné des certificats d'émetteur dont la signature racine a déjà été vérifiée (dates et révocation revérifiées à chaque usage), limites de débit globales côté serveur sans conserver d'adresse IP. Synthèse et risques résiduels : [Revue de sécurité](sentinel/REVUE-SECURITE.md).
 
+### D39 – SENTINEL : surface UniFFI
+*13 novembre 2026 – Décidé (session autonome)*
+
+Une caisse `sentinel-ffi` expose une surface réduite (vérification d'alertes et de paquets, nœud maillé piloté par la radio native, numéros de sécurité, détection d'urgence) via les macros UniFFI ; la génération des liaisons Kotlin et Swift est vérifiée. Choix compatible avec les deux options d'interface (natif ou Flutter, P2). Détails : [FFI](sentinel/FFI.md).
+
 ---
 
 ## Propositions en attente de validation
