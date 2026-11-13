@@ -179,9 +179,28 @@ var builtin = []Technique{
 		Refs:       []Ref{{FrameworkATTCK, "T1613"}, {FrameworkPTES, "vulnerability-analysis"}},
 	},
 	{
-		ID: "host-hardening-review", Title: "Authenticated host hardening review", Domain: DomainInfrastructure, Level: model.L2,
-		Observable: "authenticated configuration review of a host against a hardening baseline",
+		ID: "host-hardening-review", Title: "Local host hardening review", Domain: DomainInfrastructure, Level: model.L2,
+		Observable: "read-only review of the local machine against a short list of basic hardening checks (listeners, sensitive file permissions, administrator accounts, remote administrator login); file content never recorded",
 		Refs:       []Ref{{FrameworkPTES, "vulnerability-analysis"}},
+		Engine:     "hostaudit", EngineTechnique: "host-inventory",
+	},
+	{
+		ID: "host-inventory", Title: "Local host inventory", Domain: DomainInfrastructure, Level: model.L1,
+		Observable: "read-only inventory of the local machine (system, interfaces, listening sockets and owners, processes, installed packages, local accounts); journaled before reading, no command line or file content recorded",
+		Refs:       []Ref{{FrameworkATTCK, "T1082"}, {FrameworkATTCK, "T1049"}, {FrameworkATTCK, "T1518"}, {FrameworkPTES, "intelligence-gathering"}},
+		Engine:     "hostaudit", EngineTechnique: "host-inventory",
+	},
+	{
+		ID: "network-device-mapping", Title: "Network discovery and device mapping", Domain: DomainNetwork, Level: model.L2,
+		Observable: "discovery of a mandated range then fingerprint of the ports found open on each answering host; every request through the guarded path, banners and handshakes only, paced by the token",
+		Refs:       []Ref{{FrameworkATTCK, "T1046"}, {FrameworkATTCK, "T1018"}, {FrameworkPTES, "intelligence-gathering"}},
+		Engine:     "netmap", EngineTechnique: "network-map",
+	},
+	{
+		ID: "cve-correlation", Title: "Known-weakness (CVE) correlation", Domain: DomainInfrastructure, Level: model.L1,
+		Observable: "offline matching of product and version found by the inventory against a CVE data set supplied as a file; no network access",
+		Refs:       []Ref{{FrameworkPTES, "vulnerability-analysis"}},
+		Engine:     "vuln", EngineTechnique: "cve-correlation",
 	},
 	{
 		ID: "lateral-movement", Title: "Controlled lateral-movement validation", Domain: DomainInfrastructure, Level: model.L5,

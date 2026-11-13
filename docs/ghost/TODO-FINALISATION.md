@@ -60,3 +60,20 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 ---
 Priorité immédiate : B (mesurer), puis A (R5, moteurs vivants) et C (connecteurs
 blue) — ce qui rend GHOST réellement utilisable par une entreprise.
+
+## D. Couche « connaissance du terrain »
+- ✅ **Audit d'hôte local** (`internal/hostaudit`, `ghostd host-audit`, `AUDIT-HOTE.md`) :
+  inventaire en lecture seule (système, interfaces, sockets et propriétaires,
+  processus, paquets dpkg/apk/rpm, comptes) + observations de durcissement ;
+  autorisation explicite, journalisé avant lecture. Reste : ⬜ collecteurs natifs
+  macOS/Windows (aujourd'hui « non disponible »).
+- ✅ **Cartographie réseau autonome** (`internal/netmap`, `ghostd netmap`,
+  `CARTOGRAPHIE-RESEAU.md`) : plage → reco → identification → carte
+  `ghost.netmap.v1` avec type d'équipement probable ; e2e réel. Reste : ⬜ UDP,
+  découpage de très grandes plages (la plage doit être un actif du mandat),
+  ⬜ routes de la console web et scénario de banc « réseau » à vérité terrain.
+- ✅ **Corrélation CVE hors ligne** (`internal/vuln`, `ghostd vuln`,
+  `CORRELATION-CVE.md`). Reste : ⬜ import de formats publics (NVD/OSV) vers
+  `ghost.cvedata.v1` (outil hors ligne séparé).
+- ✅ Catalogue : `host-hardening-review` couvert ; entrées `host-inventory`,
+  `network-device-mapping`, `cve-correlation`.

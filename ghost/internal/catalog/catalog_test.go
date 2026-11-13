@@ -14,8 +14,11 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/remediate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/hostaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/idgraph"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/netmap"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/vuln"
 )
 
 func TestBuiltinValidatesSortedUnique(t *testing.T) {
@@ -112,6 +115,9 @@ func TestCoveredEntriesAreReal(t *testing.T) {
 		real[[2]string{passive.Name, tech}] = true
 	}
 	real[[2]string{idgraph.Engine, idgraph.Technique}] = true
+	real[[2]string{hostaudit.Name, hostaudit.Technique}] = true
+	real[[2]string{netmap.Name, netmap.Technique}] = true
+	real[[2]string{vuln.Name, vuln.Technique}] = true
 
 	for _, x := range catalog.Catalog() {
 		if !x.Covered() {

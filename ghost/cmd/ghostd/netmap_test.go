@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -41,5 +42,34 @@ func TestNetmapFailsClosed(t *testing.T) {
 	}
 	if code := run(append(args[:len(args)-1:len(args)-1], "192.0.2.0/28", "-ports", "x"), &out, &errb); code == exitOK {
 		t.Error("bad ports accepted")
+	}
+}
+
+func TestVulnOffline(t *testing.T) {
+	d := t.TempDir()
+	ds := filepath.Join(d, "cve.json")
+	ev := filepath.Join(d, "ev.json")
+	writeFile(t, ds, `{"format":"ghost.cvedata.v1","entries":[{"id":"CVE-2023-38408","product":"openssh","cvss":9.8,"affected":[{"before":"9.3"}]}]}`)
+	writeFile(t, ev, `{"format":"ghost.netmap.v1","generated_at":"2026-01-01T00:00:00Z","devices":[{"address":"192.0.2.3","services":[{"port":22,"protocol":"tcp","version":"OpenSSH_8.9"}]}]}`)
+	for _, f := range []string{"text", "json", "findings"} {
+		var out, errb bytes.Buffer
+		if code := run([]string{"vuln", "-data", ds, "-in", ev, "-format", f}, &out, &errb); code != exitOK || !strings.Contains(out.String(), "CVE-2023-38408") {
+			t.Errorf("%s: exit %d %s %s", f, code, out.String(), errb.String())
+		}
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"vuln", "-in", ev}, &out, &errb); code != exitUsage {
+		t.Errorf("missing -data: %d", code)
+	}
+	writeFile(t, ds, `{"format":"ghost.cvedata.v1","entries":[],"x":1}`)
+	if code := run([]string{"vuln", "-data", ds, "-in", ev}, &out, &errb); code == exitOK {
+		t.Error("invalid data set accepted")
+	}
+}
+
+func writeFile(t *testing.T, p, s string) {
+	t.Helper()
+	if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

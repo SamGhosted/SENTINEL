@@ -134,7 +134,7 @@ func openHostAuditLedger(data, keyPath string, ephemeral bool) (*audit.FileLedge
 			return nil, "", err
 		}
 		pubPath = filepath.Join(data, "hostaudit-ledger-pub.pem")
-		if err := os.WriteFile(pubPath, pemPub, 0o644); err != nil { // #nosec G306 -- public key, meant to be shared
+		if err := os.WriteFile(pubPath, pemPub, 0o644); err != nil { // #nosec G306 G703 -- public key meant to be shared; the path is under the operator's own -data directory
 			_ = led.Close()
 			return nil, "", errors.Join(err)
 		}
