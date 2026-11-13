@@ -14,8 +14,18 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 - ⬜ **Élargir protocoles/services** au-delà de HTTP/bannières (SSH/SMB/LDAP/
   SNMP/DB en lecture d'abord).
 - ⬜ **R7 — Pivot/relais** en réseau segmenté (conception + décision de sûreté).
-- ⬜ **R9 — Orchestration autonome** : reco → exploitation → élévation → capture,
-  dans le périmètre du mandat, fail closed.
+- 🔄 **R9 — Orchestration autonome** (`internal/autorun`, fusionné) : à partir
+  d'un objectif (mandat, cibles, niveau max, déclaration, export d'identités
+  optionnel), le lanceur enchaîne les moteurs existants **uniquement par le
+  chemin gardé** (il appelle `Plan`, jamais `Execute`), compose les constats et
+  produit un rapport. Défense en profondeur (rien au-dessus du niveau de
+  l'objectif ni hors technique), **L5 hors de portée (plafond L4)**, cadre §12
+  obligatoire dès L3, jamais d'auto-approbation, **fail closed** au premier
+  refus (étapes restantes « not_run », rapport marqué PARTIAL), composition
+  hors ligne (idgraph/attackpath). Reste : ⬜ câbler la **sous-commande
+  `ghostd autorun`** ; ⬜ l'étape « exploitation/élévation » vivante dépend des
+  moteurs de preuve d'impact (ci-dessus) — la table `Spec` est le point
+  d'extension.
 
 ## B. Mesure
 - ✅ **Banc d'épreuve** (`internal/bench`, `cmd/ghost-bench`) : 3 labos à
