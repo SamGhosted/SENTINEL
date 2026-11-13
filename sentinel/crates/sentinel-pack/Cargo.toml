@@ -1,0 +1,21 @@
+[package]
+name = "sentinel-pack"
+description = "SENTINEL country packs: signed manifests, chunked delta updates, verified peer-to-peer sharing, anti-rollback."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sentinel-crypto = { path = "../sentinel-crypto" }
+sentinel-alert = { path = "../sentinel-alert" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

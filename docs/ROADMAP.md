@@ -55,3 +55,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | 4. Messagerie E2E (Olm + établissement PQ, accusés signés, QR, numéros de sécurité, changement de clé, groupes MLS admin) | `sentinel/messaging` | fait (persistance complète de l'état : partielle ; audit externe : hors de portée) |
 | 5. Réseau maillé, logique (store-carry-forward, spray-and-wait, priorités, anti-abus, pseudonymes, batterie) | `sentinel/mesh` | fait (radios réelles : hors de portée) |
 | 6. Simulateur du maillé (centaines de nœuds, mobilité, pannes, acteurs non autorisés, mesures) + évaluation Briar/Meshtastic/Reticulum | `sentinel/simulator` | fait (mesures radio réelles : hors de portée) |
+| 7. Paquets pays (manifeste signé, différences, pair à pair vérifié, anti-retour, date, règles LoRa) | `sentinel/country-packs` | fait (valeurs réglementaires : validation juridique hors de portée) |

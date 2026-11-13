@@ -326,6 +326,16 @@ Détails : [Réseau maillé](sentinel/MAILLE.md).
 
 Détails : [Simulateur](sentinel/SIMULATEUR.md).
 
+### D33 – SENTINEL : paquets pays
+*13 novembre 2026 – Décidé (session autonome)*
+
+- Même racine que les alertes ; clés de signature de paquets **limitées à un pays**, validité ≤ 1 an.
+- Manifeste JSON signé (vérifier puis lire), morceaux de 64 Kio adressés par SHA-256 : mises à jour par différences et partage pair à pair avec vérification de chaque morceau.
+- Installation atomique, refus de toute version ≤ à l'installée, date toujours affichable.
+- `core.json` typé, dont les règles radio LoRa utilisées pour refuser les réglages illégaux (valeurs à faire valider juridiquement).
+
+Détails : [Paquets pays](sentinel/PAQUETS-PAYS.md).
+
 ---
 
 ## Propositions en attente de validation
