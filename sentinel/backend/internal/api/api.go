@@ -39,20 +39,26 @@ var (
 type Server struct {
 	Store  store.Store
 	Now    func() time.Time
+	Limits Limits // zero value: DefaultLimits
 	nonces nonces
 }
 
 // Handler returns the HTTP routes.
 func (s *Server) Handler() http.Handler {
+	l := s.Limits
+	if l == (Limits{}) {
+		l = DefaultLimits
+	}
+	relay, reg, syn := newBucket(l.Relay), newBucket(l.Register), newBucket(l.Sync)
 	mux := http.NewServeMux()
-	mux.HandleFunc("PUT /v1/relay/{tag}", s.relayPut)
-	mux.HandleFunc("POST /v1/relay/{tag}/take", s.relayTake)
+	mux.HandleFunc("PUT /v1/relay/{tag}", s.limited(relay, s.relayPut))
+	mux.HandleFunc("POST /v1/relay/{tag}/take", s.limited(relay, s.relayTake))
 	mux.HandleFunc("GET /v1/alerts/{country}", s.alerts)
 	mux.HandleFunc("GET /v1/packs/{country}", s.pack)
 	mux.HandleFunc("GET /v1/chunks/{hash}", s.chunk)
-	mux.HandleFunc("POST /v1/accounts", s.register)
-	mux.HandleFunc("PUT /v1/sync/{name}", s.syncPut)
-	mux.HandleFunc("GET /v1/sync/{name}", s.syncGet)
+	mux.HandleFunc("POST /v1/accounts", s.limited(reg, s.register))
+	mux.HandleFunc("PUT /v1/sync/{name}", s.limited(syn, s.syncPut))
+	mux.HandleFunc("GET /v1/sync/{name}", s.limited(syn, s.syncGet))
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	return secure(mux)
 }

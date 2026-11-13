@@ -185,3 +185,15 @@ func TestAlertsPacksChunks(t *testing.T) {
 		t.Fatal("bad hash")
 	}
 }
+
+func TestGlobalRateLimit(t *testing.T) {
+	s := &api.Server{Store: store.NewMemory(), Now: func() time.Time { return now }, Limits: api.Limits{Register: 1, Relay: 1, Sync: 1}}
+	h := s.Handler()
+	codes := map[int]int{}
+	for i := 0; i < 10; i++ {
+		codes[do(h, "POST", "/v1/relay/00112233445566778899aabbccddeeff/take", nil, nil).Code]++
+	}
+	if codes[http.StatusTooManyRequests] == 0 {
+		t.Fatalf("no throttling: %v", codes)
+	}
+}

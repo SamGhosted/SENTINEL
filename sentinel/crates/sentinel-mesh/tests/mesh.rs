@@ -445,3 +445,21 @@ fn broadcast_class_must_use_broadcast_destination() {
     assert!(out.iter().all(|a| !matches!(a, Action::Deliver(_))));
     assert_eq!(node.metrics().rejected, 1);
 }
+
+#[test]
+fn neighbour_state_is_bounded() {
+    let mut node = Node::new(
+        NodeConfig::new([1; 32], [2; 32]),
+        Box::new(NoAlertValidator),
+    );
+    let hello = sentinel_mesh::frame::Hello {
+        salt: [0; 16],
+        tags: vec![],
+        have: vec![],
+    }
+    .encode();
+    for peer in 0..10_000u64 {
+        node.on_frame(peer, &hello, NOW);
+    }
+    assert!(node.neighbours().len() <= sentinel_mesh::node::MAX_NEIGHBOURS);
+}
