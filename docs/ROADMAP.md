@@ -51,3 +51,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 |---|---|---|
 | 1. Structure du dépôt (workspace Rust + module Go + CI) | `sentinel/structure` | fait |
 | 2. Identité et clés (Ed25519, ML-DSA-65, X-Wing hybride), stockage SQLCipher + coffre | `sentinel/identity-store` | fait (coffres matériels : couche native, hors de portée) |
+| 3. Alertes signées (chaîne racine → émetteurs → CAP, révocation, registre local, critères §14) | `sentinel/signed-alerts` | fait (cérémonie de clé racine : hors de portée) |
