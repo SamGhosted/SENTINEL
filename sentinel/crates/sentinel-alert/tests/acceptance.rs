@@ -505,3 +505,18 @@ fn book_handles_update_cancel_and_replay() {
     book.purge(NOW + 7 * 86_400);
     assert!(book.active(NOW + 7 * 86_400).is_empty());
 }
+
+#[test]
+fn certificate_cache_never_accepts_a_modified_certificate() {
+    let w = world();
+    let bytes = signed(&w.fr, &alert(NOW));
+    assert!(w.verifier.verify(&bytes, NOW).is_official()); // now cached
+    assert!(w.verifier.verify(&bytes, NOW).is_official());
+    // Flip every byte of the embedded certificate region: never official.
+    let cert_len = w.fr.cert.encode().len();
+    for i in 7..7 + cert_len {
+        let mut m = bytes.clone();
+        m[i] ^= 0x01;
+        assert!(!w.verifier.verify(&m, NOW).may_relay(), "cert byte {i}");
+    }
+}

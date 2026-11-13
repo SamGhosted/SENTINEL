@@ -1,0 +1,36 @@
+# SENTINEL – Revue de sécurité du code (session autonome du 13 novembre 2026)
+
+> Revue interne de chaque chantier avant fusion (D16), selon la grille demandée : pas de cryptographie maison, dépendances auditées, pas de secret, vérification d'alerte locale et infalsifiable, relais aveugle, entrées hostiles bornées, anti-rejeu, tailles fixes. **Elle ne remplace pas l'audit cryptographique externe** obligatoire avant ouverture au public (D13).
+
+## 1. Grille
+
+| Point | Constat |
+|---|---|
+| Cryptographie maison | aucune primitive écrite à la main. Rust : AWS-LC (`aws-lc-rs`), `hpke-rs`/libcrux (X-Wing), `vodozemac` (Olm), OpenMLS. Go : bibliothèque standard. **Compositions** à soumettre à l'audit : enveloppe HPKE X-Wing autour de l'établissement Olm (D30) ; liaison clé MLS ↔ identité ; signatures à étiquette de domaine |
+| Dépendances | `cargo audit` propre, avis ignorés justifiés (D29) ; `govulncheck` en CI (hôte non joignable depuis la session) ; Go 1.25.14 |
+| Secrets | aucun secret dans Git ; clés de test générées à l'exécution ; `.sentinel-dev/` ignoré ; fichiers de clé exigés en 0600 côté serveur |
+| Alertes | vérification 100 % locale, « vérifier puis lire », juridiction (pays, zone, catégorie), expiration, révocation anti-retour ; rien de non vérifié n'est affiché comme officiel ni relayé ; le signataire serveur revérifie avant de signer ; la PWA refuse par défaut |
+| Relais aveugle | contenus chiffrés de bout en bout (Olm, MLS, HPKE) ou signés ; expéditeur jamais en clair ; trames à tailles fixes ; relais Internet sans IP ni contenu lisible |
+| Entrées hostiles | toutes les longueurs bornées à la lecture (alertes, certificats, paquets, cartes de contact, trames, bonjour, SOS, signalements, CAP XML, plan familial, requêtes HTTP) ; tests d'octets aléatoires et de modification de chaque octet |
+| Anti-rejeu | alertes (registre local), messages (clés Olm à usage unique + mémoire des identifiants), colis maillés (identifiants vus), requêtes serveur (horodatage + nonce), paquets et listes familiales (versions monotones) |
+
+## 2. Corrections apportées pendant la revue
+
+- Rejeu d'une alerte remplacée par une mise à jour (registre des alertes).
+- Générateur pseudo-aléatoire du simulateur : deux nœuds partageaient la même graine (identifiants de colis en double).
+- État par voisin non borné dans le nœud maillé (identifiants radio tournants) : plafonné à 256 voisins.
+- Revérification ML-DSA à chaque alerte reçue : cache borné des certificats déjà vérifiés (la validité et la révocation restent contrôlées à chaque usage ; un certificat modifié change d'empreinte et n'est jamais pris dans le cache).
+- Limitation de débit globale côté serveur (comptes, relais, synchronisation).
+- Dépendances : SQLite vulnérable évité (souche vide pour une dépendance optionnelle d'OpenMLS), fournisseur MLS libcrux vulnérable écarté.
+
+## 3. Risques résiduels connus
+
+| Risque | Mesure actuelle | Suite |
+|---|---|---|
+| Un acteur qui connaît une étiquette de relais peut retirer (supprimer) les trames | étiquettes secrètes, tournantes | preuve de possession de l'étiquette à étudier |
+| Inondation coûteuse en débit et batterie | quarantaine locale, limites de débit | mesures sur téléphones réels |
+| SOS rejoué sous un nouvel identifiant de colis | SOS signé et daté (24 h) | dédoublonnage applicatif par (clé d'origine, date) à ajouter dans l'interface |
+| Premier message vers un nouveau contact : étiquette dérivée de l'empreinte publique | documenté | envoyer la clé de boîte aux lettres dès le premier échange |
+| Manifestes de paquets rechargés depuis le disque au démarrage | stockage applicatif | les conserver dans la base chiffrée |
+| Signature XML des autorités (CAP) non vérifiée côté serveur | champ `authority_signature_verified=false` | bibliothèque XML-DSig auditée à choisir |
+| Composition Olm + HPKE (post-quantique) | isolée, documentée | **audit externe** |

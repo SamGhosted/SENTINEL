@@ -196,6 +196,8 @@ struct Neighbour {
 }
 
 const MAX_SEEN: usize = 50_000;
+/// Maximum simultaneous neighbours tracked.
+pub const MAX_NEIGHBOURS: usize = 256;
 
 /// A mesh node.
 #[derive(Debug)]
@@ -333,7 +335,7 @@ impl Node {
     /// A neighbour came into range.
     pub fn on_neighbour_up(&mut self, peer: PeerId, now: u64) -> Vec<Action> {
         let mut out = Vec::new();
-        if self.neighbours.len() >= 256 && !self.neighbours.contains_key(&peer) {
+        if self.neighbours.len() >= MAX_NEIGHBOURS && !self.neighbours.contains_key(&peer) {
             return out;
         }
         self.neighbours.entry(peer).or_default();
@@ -499,7 +501,15 @@ impl Node {
                 return out;
             }
         };
-        self.neighbours.entry(from).or_default();
+        if !self.neighbours.contains_key(&from) {
+            if self.neighbours.len() >= MAX_NEIGHBOURS {
+                // Bounded state: an actor rotating link-layer ids cannot make
+                // us allocate per-neighbour state without limit.
+                self.metrics.rate_limited += 1;
+                return out;
+            }
+            self.neighbours.insert(from, Neighbour::default());
+        }
         match f {
             Frame::Hello(h) => {
                 if let Some(n) = self.neighbours.get_mut(&from) {

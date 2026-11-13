@@ -369,6 +369,11 @@ Détails : [Modules](sentinel/MODULES.md).
 
 PWA sans dépendance (pas de cadriciel, pas de compilation), hors connexion, politique de sécurité du contenu stricte. **Refus par défaut pour les alertes** : faute de ML-DSA dans les navigateurs, la PWA n'affiche aucune alerte comme officielle (règle « zéro fausse alerte »). Mode urgence à contraste maximal, cibles de 48 px, RTL ; test d'accessibilité automatisé en CI. Détails : [PWA](sentinel/PWA.md).
 
+### D38 – SENTINEL : durcissement issu de la revue de sécurité
+*13 novembre 2026 – Décidé (session autonome)*
+
+État maillé par voisin plafonné (256), cache borné des certificats d'émetteur dont la signature racine a déjà été vérifiée (dates et révocation revérifiées à chaque usage), limites de débit globales côté serveur sans conserver d'adresse IP. Synthèse et risques résiduels : [Revue de sécurité](sentinel/REVUE-SECURITE.md).
+
 ---
 
 ## Propositions en attente de validation

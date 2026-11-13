@@ -7,6 +7,10 @@ use crate::revocation::{RevocationBody, SignedRevocation};
 use crate::{LABEL_ALERT, LABEL_ISSUER_CERT, LABEL_REVOCATION};
 use sentinel_crypto::sign::{HybridVerifyingKey, hex};
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
+
+/// Size bound of the verified-certificate cache.
+const CERT_CACHE: usize = 1024;
 
 /// Tolerated clock skew for times in the future (5 minutes).
 pub const CLOCK_SKEW_SECS: u64 = 300;
@@ -109,6 +113,10 @@ pub struct Verifier {
     revoked_keys: HashSet<String>,
     withdrawn: HashSet<String>,
     revocation_serial: HashMap<RootId, u64>,
+    /// Digests of certificates whose root signature already verified (the
+    /// digest covers the whole encoding, signatures included). Validity
+    /// dates and revocation are still checked on every use.
+    verified_certs: Mutex<HashSet<[u8; 32]>>,
 }
 
 impl Verifier {
@@ -166,8 +174,22 @@ impl Verifier {
 
     fn check_cert(&self, cert: &SignedCert, now: u64) -> Result<IssuerCertBody, Rejection> {
         let root = self.roots.get(&cert.root).ok_or(Rejection::UnknownRoot)?;
-        root.verify(LABEL_ISSUER_CERT, &cert.body, &cert.sig)
-            .map_err(|_| Rejection::BadCertSignature)?;
+        let digest = cert.digest();
+        let cached = self
+            .verified_certs
+            .lock()
+            .map(|c| c.contains(&digest))
+            .unwrap_or(false);
+        if !cached {
+            root.verify(LABEL_ISSUER_CERT, &cert.body, &cert.sig)
+                .map_err(|_| Rejection::BadCertSignature)?;
+            if let Ok(mut c) = self.verified_certs.lock() {
+                if c.len() >= CERT_CACHE {
+                    c.clear();
+                }
+                c.insert(digest);
+            }
+        }
         let body: IssuerCertBody =
             serde_json::from_slice(&cert.body).map_err(|_| Rejection::InvalidCertificate)?;
         body.validate().map_err(|_| Rejection::InvalidCertificate)?;
