@@ -238,11 +238,12 @@ fn unknown_and_disallowed_senders_are_refused() {
         MsgError::UnknownContact
     );
     // Allow-list (minor accounts): only listed senders pass.
-    a.set_allowed_senders(Some(HashSet::new()));
+    a.set_allowed_peers(Some(HashSet::new()));
     let (_, wb) = b.send_text(&a.fingerprint(), "hi", NOW).unwrap();
+    assert_eq!(a.receive(&wb, NOW, None).unwrap_err(), MsgError::NotAllowed);
     assert_eq!(
-        a.receive(&wb, NOW, None).unwrap_err(),
-        MsgError::UnknownContact
+        a.send_text(&b.fingerprint(), "x", NOW).unwrap_err(),
+        MsgError::NotAllowed
     );
 }
 

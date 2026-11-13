@@ -36,6 +36,9 @@ pub enum MsgError {
     /// Unknown contact (no verified key).
     #[error("unknown contact")]
     UnknownContact,
+    /// Peer not allowed by the account policy (minor accounts, §8).
+    #[error("peer not allowed for this account")]
+    NotAllowed,
     /// Contact key changed and the change was not accepted yet.
     #[error("contact key changed: confirmation required")]
     KeyChangePending,
