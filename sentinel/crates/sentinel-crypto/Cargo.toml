@@ -1,0 +1,16 @@
+[package]
+name = "sentinel-crypto"
+description = "SENTINEL thin wrappers over audited cryptographic libraries (no hand-rolled primitives)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aws-lc-rs.workspace = true
+zeroize.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -262,6 +262,11 @@ respecte **trivialement** les trois invariants (on possède tout, rien n'est en
 production) : GHOST peut y déployer toute sa puissance sans retenue — d'où
 l'attente que le « solve » d'un CTF soit du menu fretin.
 
+### D26 – SENTINEL : organisation du code
+*13 novembre 2026 – Décidé (session autonome, feu vert du porteur de projet)*
+
+Le code SENTINEL vit dans `sentinel/`, parallèle à `ghost/` et sans dépendance avec lui. Il contient un **workspace Rust** (`sentinel/Cargo.toml`, une bibliothèque par brique : crypto, stockage, alertes, messagerie, maillé, paquets, modules, plus le simulateur) et un **module Go** pour le backend (`github.com/SamGhosted/SENTINEL/sentinel/backend`). Cela applique les propositions P1 (cœur Rust) et P3 (backend Go + PostgreSQL), qui restaient « proposées » : ce sont les choix les plus simples cohérents avec l'architecture, réversibles tant que les interfaces mobiles ne sont pas écrites. Une CI dédiée (`sentinel-ci.yml`) vérifie format, lint, tests, course de données et audit des dépendances. Détails : [Développement](sentinel/DEVELOPPEMENT.md).
+
 ---
 
 ## Propositions en attente de validation
