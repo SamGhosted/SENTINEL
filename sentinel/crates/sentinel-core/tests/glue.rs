@@ -56,3 +56,17 @@ fn pack_version_guard_is_monotonic_in_the_encrypted_store() {
     assert!(!g.commit("FR", 3));
     assert_eq!(g.installed("FR"), 3);
 }
+
+#[test]
+fn messenger_persists_in_the_encrypted_store() {
+    use sentinel_core::persist;
+    use sentinel_crypto::identity::Identity;
+    use sentinel_msg::messenger::Messenger;
+    let s = Store::open_in_memory().unwrap();
+    assert!(persist::load(&s).unwrap().is_none());
+    let m = Messenger::new(Identity::generate().unwrap()).unwrap();
+    let fp = m.fingerprint();
+    persist::save(&s, &m).unwrap();
+    let back = persist::load(&s).unwrap().unwrap();
+    assert_eq!(back.fingerprint(), fp);
+}
