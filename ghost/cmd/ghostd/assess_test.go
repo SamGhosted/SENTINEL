@@ -1,0 +1,166 @@
+package main
+
+import (
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/netmap"
+)
+
+// TestAssessChunksCoverRange checks that chunking a prefix yields contiguous,
+// non-overlapping sub-prefixes that cover exactly the original range, each
+// small enough for the discovery budget.
+func TestAssessChunksCoverRange(t *testing.T) {
+	cases := []struct {
+		prefix string
+		ports  int
+	}{
+		{"192.168.1.0/24", 12},
+		{"10.0.0.0/24", 2},
+		{"192.168.48.0/26", 12},
+		{"192.168.200.0/29", 12},
+	}
+	for _, c := range cases {
+		p := netip.MustParsePrefix(c.prefix)
+		chunks, err := assessChunks([]netip.Prefix{p}, c.ports)
+		if err != nil {
+			t.Fatalf("%s: %v", c.prefix, err)
+		}
+		if len(chunks) == 0 {
+			t.Fatalf("%s: no chunks", c.prefix)
+		}
+		// Budget: addresses x ports < 512 for every chunk.
+		for _, ch := range chunks {
+			addrs := 1 << (ch.Addr().BitLen() - ch.Bits())
+			if addrs*c.ports >= 512 {
+				t.Errorf("%s: chunk %s has %d addresses x %d ports >= 512", c.prefix, ch, addrs, c.ports)
+			}
+		}
+		// Coverage: the first chunk starts at the network address, and the
+		// total address count equals the original range's.
+		if chunks[0].Addr() != p.Masked().Addr() {
+			t.Errorf("%s: first chunk %s does not start at the network address", c.prefix, chunks[0])
+		}
+		var total uint64
+		for _, ch := range chunks {
+			total += uint64(1) << (ch.Addr().BitLen() - ch.Bits())
+		}
+		want := uint64(1) << (p.Addr().BitLen() - p.Bits())
+		if total != want {
+			t.Errorf("%s: chunks cover %d addresses, want %d", c.prefix, total, want)
+		}
+		// Contiguity: every address of the original range is in exactly one chunk.
+		for _, ch := range chunks {
+			if !p.Overlaps(ch) || ch.Bits() < p.Bits() {
+				t.Errorf("%s: chunk %s is not inside the range", c.prefix, ch)
+			}
+		}
+	}
+}
+
+func TestAssessChunksRefusesTooLarge(t *testing.T) {
+	// A /16 with 12 ports needs far more than assessMaxChunks sweeps.
+	if _, err := assessChunks([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/16")}, 12); err == nil {
+		t.Fatal("expected a refusal for an oversized range")
+	}
+}
+
+func TestAssessRangesRejectsBadCIDR(t *testing.T) {
+	if _, err := assessRanges("not-a-cidr"); err == nil {
+		t.Fatal("expected an error for a bad CIDR")
+	}
+	got, err := assessRanges("192.168.5.37/24")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].String() != "192.168.5.0/24" {
+		t.Fatalf("got %v, want [192.168.5.0/24] (masked)", got)
+	}
+}
+
+func TestTargetPort(t *testing.T) {
+	cases := map[string]int{
+		"192.168.1.5:3389/tcp": 3389,
+		"192.168.1.5:80/tcp":   80,
+		"[2001:db8::1]:443/tcp": 443,
+		"192.168.1.5":          0,
+		"host":                 0,
+	}
+	for target, want := range cases {
+		got, ok := targetPort(target)
+		if want == 0 {
+			if ok {
+				t.Errorf("%s: expected no port, got %d", target, got)
+			}
+			continue
+		}
+		if !ok || got != want {
+			t.Errorf("%s: got (%d,%v), want %d", target, got, ok, want)
+		}
+	}
+}
+
+// TestAssessSummary checks the plain-language rendering: devices listed,
+// priorities separated from inventory and sorted by severity, a known port
+// explained in French, and the honest notes present.
+func TestAssessSummary(t *testing.T) {
+	res := assessResult{
+		Ranges: []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")},
+		Devices: []netmap.Device{
+			{Address: "192.168.1.1", Type: "network-equipment", Services: []netmap.Service{{Port: 80, Service: "http"}, {Port: 443, Service: "tls"}}},
+			{Address: "192.168.1.9", Type: "printer", Services: []netmap.Service{{Port: 9100, Service: "jetdirect"}}},
+		},
+		Findings: []finding.Finding{
+			{ID: "1", Target: "192.168.1.1", Rule: netmap.RuleDevice, Title: "A device answered", Severity: finding.Info},
+			{ID: "2", Target: "192.168.1.50:3389/tcp", Rule: "NETMAP-EXPOSED-SERVICE", Title: "Exposed service", Severity: finding.Medium},
+			{ID: "3", Target: "192.168.1.60:23/tcp", Rule: "NETMAP-EXPOSED-SERVICE", Title: "Exposed service", Severity: finding.High},
+		},
+		Partial: true,
+	}
+	out := assessSummary(res, "Sam", time.Date(2026, 11, 13, 21, 0, 0, 0, time.UTC), "/tmp/x/report.md")
+
+	for _, want := range []string{
+		"APPAREILS TROUVÉS : 2",
+		"192.168.1.1 — Équipement réseau",
+		"192.168.1.9 — Imprimante",
+		"80 (web)", "443 (web sécurisé)",
+		"À REGARDER EN PRIORITÉ : 2",
+		"Bureau à distance (RDP) exposé",
+		"Telnet exposé",
+		"bilan est partiel",
+		"aucune base CVE fournie",
+		"/tmp/x/report.md",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("summary missing %q\n---\n%s", want, out)
+		}
+	}
+	// The inventory (info) finding must not appear among the priorities.
+	if strings.Count(out, "À REGARDER EN PRIORITÉ") != 1 {
+		t.Error("priority header malformed")
+	}
+	// High must be listed before Medium.
+	hi := strings.Index(out, "192.168.1.60:23/tcp")
+	med := strings.Index(out, "192.168.1.50:3389/tcp")
+	if hi < 0 || med < 0 || hi > med {
+		t.Errorf("priorities not sorted high-before-medium (hi=%d med=%d)", hi, med)
+	}
+}
+
+func TestFrServiceAndDeviceType(t *testing.T) {
+	if frDeviceType("printer") != "Imprimante" {
+		t.Error("printer label")
+	}
+	if frDeviceType("something-new") == "" {
+		t.Error("unknown type should still have a label")
+	}
+	if frService("", 3389) != "Bureau à distance (RDP)" {
+		t.Errorf("3389 label: %q", frService("", 3389))
+	}
+	if frService("http", 80) != "web" {
+		t.Error("http label")
+	}
+}

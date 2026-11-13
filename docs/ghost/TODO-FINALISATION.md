@@ -51,6 +51,13 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 - ✅ **Console web locale, lecture seule** (`ghostd web`, loopback uniquement,
   pages intégrées, thème sombre/clair). ⬜ Reste : actions depuis le web (par le
   chemin gardé), authentification si exposition autre que locale.
+- ✅ **Commande unique `ghostd assess`** (`ASSESS.md`) : une seule commande qui
+  détecte le réseau, demande une confirmation de possession, assemble le noyau
+  en processus (ni `serve` ni mandat manuel), découpe les grandes plages,
+  cartographie par le chemin gardé, corrèle les CVE (option `-cve`), écrit un
+  rapport et affiche un **résumé en langage simple (français)**. C'est le socle
+  « bouton ». Reste : ⬜ le **bouton dans la console web** qui la lance ;
+  ⬜ localisation i18n propre (aujourd'hui résumé en français).
 
 ## E. Finitions « de bout en bout »
 - ✅ `ghostd report` + `ghostd coverage`.

@@ -45,6 +45,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd host-audit -i-own-this-machine -operator NAME [-format text|json|findings] [-out FILE]   read-only inventory of THIS machine (journaled first)
   ghostd netmap   -range CIDR -mandate ID -as NAME [-ports P,..] [-rate N] [-format text|json|findings] [-out FILE]   map a mandated range (discovery then fingerprint, through the core)
   ghostd vuln     -data CVEDATA.json -in NETMAP|HOSTAUDIT.json|- [-format text|json|findings] [-out FILE]   offline CVE correlation
+  ghostd assess   -i-own-this-network -operator NAME [-range CIDR] [-cve FILE] [-out FILE] [-format text|markdown|json]   one command: detect/confirm, map the network, report (no daemon, no manual mandate)
   ghostd web      [-sock FILE] [-addr 127.0.0.1:PORT] [-as NAME] [-report FINDINGS.json]   local read-only console (loopback only)
   ghostd approval present|status|approve|refuse|revoke -in REQUEST.json -as NAME [-reason TEXT]
   ghostd kill     -scope mandate|organisation|instance [-id ID] -as NAME
@@ -88,7 +89,7 @@ var subcommands = map[string]bool{
 	"serve": true, "mandate": true, "engines": true, "modules": true, "submit": true, "approval": true, "findings": true,
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "idgraph": true, "attackpath": true, "web": true,
-	"host-audit": true, "netmap": true, "vuln": true,
+	"host-audit": true, "netmap": true, "vuln": true, "assess": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -130,6 +131,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdNetmap(ctx, rest, stdout, stderr)
 	case "vuln":
 		return cmdVuln(rest, stdin, stdout, stderr)
+	case "assess":
+		return cmdAssess(ctx, rest, stdout, stderr)
 	case "approval":
 		return cmdApproval(ctx, rest, stdin, stdout, stderr)
 	case "kill":
