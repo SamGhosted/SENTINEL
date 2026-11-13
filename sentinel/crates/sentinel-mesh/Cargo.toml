@@ -1,0 +1,18 @@
+[package]
+name = "sentinel-mesh"
+description = "SENTINEL mesh routing logic (store-carry-forward), transport-agnostic (sans-IO)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sentinel-crypto = { path = "../sentinel-crypto" }
+thiserror.workspace = true
+
+[dev-dependencies]
+sentinel-alert = { path = "../sentinel-alert" }
+
+[lints]
+workspace = true
