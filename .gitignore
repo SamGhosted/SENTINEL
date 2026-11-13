@@ -27,3 +27,6 @@ dist/
 
 # GHOST développement : clé de signature et registre locaux (D11, D12)
 .ghost-dev/
+
+# SENTINEL développement : clés jetables de la cérémonie de dev (D12)
+.sentinel-dev/

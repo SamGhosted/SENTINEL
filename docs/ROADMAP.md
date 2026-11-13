@@ -57,3 +57,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | 6. Simulateur du maillé (centaines de nœuds, mobilité, pannes, acteurs non autorisés, mesures) + évaluation Briar/Meshtastic/Reticulum | `sentinel/simulator` | fait (mesures radio réelles : hors de portée) |
 | 7. Paquets pays (manifeste signé, différences, pair à pair vérifié, anti-retour, date, règles LoRa) | `sentinel/country-packs` | fait (valeurs réglementaires : validation juridique hors de portée) |
 | 8. Comptes mineurs (liste familiale signée par les parents, appliquée dans les deux sens) + façade `sentinel-core` | `sentinel/minors` | fait (validation juridique : hors de portée) |
+| 9. Backend Go + PostgreSQL (ingestion CAP + signataire isolé, fabrique de paquets, relais aveugle, comptes, synchronisation E2E) + outil `sentinel-keytool` + test d'interopérabilité Go↔Rust | `sentinel/backend` | fait (déploiement, coffre matériel : hors de portée) |

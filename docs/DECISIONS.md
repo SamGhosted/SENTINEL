@@ -341,6 +341,17 @@ Détails : [Paquets pays](sentinel/PAQUETS-PAYS.md).
 
 Liste familiale signée par un parent épinglé en personne, versionnée (anti-retour), seule source des correspondants autorisés d'un compte mineur ; la messagerie l'applique dans les deux sens et à l'ajout de contacts ; les groupes d'un mineur doivent être administrés par un parent. Plusieurs parents possibles ; chacun peut signer la version suivante. Détails : [Mineurs](sentinel/MINEURS.md).
 
+### D35 – SENTINEL : backend
+*13 novembre 2026 – Décidé (session autonome)*
+
+- Go + PostgreSQL (P3 appliquée), bibliothèque standard Go pour la cryptographie (Ed25519, SHA-256), pilote `pgx`.
+- **Signataire isolé** : la clé d'émetteur vit dans un processus séparé, joignable par socket Unix, qui ne signe que des alertes et les **revérifie** (juridiction, validité) avant de signer ; un service web compromis ne peut pas obtenir de signature hors zone.
+- Comptes sans mot de passe (clé Ed25519 + preuve de possession) ; compte mineur seulement avec l'approbation signée d'un adulte ; requêtes signées avec horodatage et nonce.
+- Relais Internet aveugle et minimal (trames maillées de taille fixe, expiration arrondie à l'heure, pas d'IP) ; synchronisation opaque avec contrôle de version.
+- Version minimale de Go : 1.25.14 (dernière corrective de la branche 1.25 au moment du choix).
+
+Détails : [Backend](sentinel/BACKEND.md).
+
 ---
 
 ## Propositions en attente de validation
