@@ -37,10 +37,32 @@ ghostd vuln -data cvedata.json -in carte.findings.json
 
 Écosystèmes OSV : les langages fonctionnent directement (`PyPI`, `npm`, `Go`,
 `crates.io`, `Maven`…). Les **paquets système** sont versionnés par OSV
-(`Debian:12`, `Ubuntu:20.04:LTS`, `Alpine:v3.18`) : pour un résultat précis,
-donne la version dans l'écosystème (`-packages "Debian:12:openssl"`). L'option
-`-from` (audit d'hôte) mappe `dpkg→Debian`, `apk→Alpine`, `rpm→Red Hat` ; précise
-la version avec `-packages` si tu veux cibler une release exacte.
+(`Debian:12`, `Ubuntu:20.04:LTS`, `Alpine:v3.18`) : interroger la release exacte
+évite d'inclure des avis d'autres versions de la distribution.
+
+L'option `-from` (audit d'hôte) **déduit la release depuis la section `host`**
+du rapport (`distribution` = `ID`, `version` = `VERSION_ID` de
+`/etc/os-release`) :
+
+| Distribution (ID) | Gestionnaire | Écosystème OSV produit |
+| --- | --- | --- |
+| `debian` | dpkg | `Debian:<n>` (ex. `Debian:12`) |
+| `alpine` | apk | `Alpine:v<majeur.mineur>` (ex. `Alpine:v3.19`) |
+| `rocky` | rpm | `Rocky Linux:<n>` (ex. `Rocky Linux:9`) |
+| `almalinux` | rpm | `AlmaLinux:<n>` (ex. `AlmaLinux:9`) |
+| `ubuntu` | dpkg | `Ubuntu` (non versionné — voir ci-dessous) |
+
+Le découpage suit la table des écosystèmes du schéma OSV (`ossf/osv-schema`).
+Trois garde-fous **« fail closed »** : la release n'est appliquée qu'au
+gestionnaire natif de la distribution (un paquet `snap`/`pip` embarqué garde
+son écosystème propre, jamais `Debian:12`) ; une `VERSION_ID` absente ou
+malformée retombe sur l'écosystème non versionné (`dpkg→Debian`, `apk→Alpine`,
+`rpm→Red Hat`) plutôt que d'inventer une release ; une distribution inconnue
+retombe de même. **Ubuntu** reste non versionné (son nom OSV porte un suffixe
+`:LTS` obligatoire que `VERSION_ID` seul ne confirme pas), mais n'est plus
+confondu avec `Debian`. **Red Hat** reste non versionné (OSV le découpe par CPE,
+pas par numéro de release). Pour cibler une release non couverte, passe-la
+explicitement avec `-packages` (ex. `-packages "Ubuntu:22.04:LTS:openssl"`).
 
 ## Automatiser : deux fois par semaine
 

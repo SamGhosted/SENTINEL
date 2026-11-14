@@ -152,8 +152,16 @@ blue) — ce qui rend GHOST réellement utilisable par une entreprise.
   `ghost.cvedata.v1`, valide et écrit — **le moteur reste hors ligne**. Piloté
   par paquets explicites ou par un audit d'hôte ; planifiable **deux fois par
   semaine** (minuteur systemd/cron fourni) ; échoue en laissant l'ancien jeu en
-  place. Testé en direct (Django 166, Debian openssl 293 entrées). Reste :
-  ⬜ **NVD** en direct (clé d'API = secret), ⬜ dérivation de la release OS exacte
-  depuis l'audit d'hôte.
+  place. Testé en direct (Django 166, Debian openssl 293 entrées).
+  ✅ **Dérivation de la release OS exacte depuis l'audit d'hôte**
+  (`PackagesFromHostaudit`) : la section `host` du rapport
+  (`distribution`=`ID`, `version`=`VERSION_ID`) scope l'écosystème OSV à la
+  release — `Debian:12`, `Alpine:v3.19`, `Rocky Linux:9`, `AlmaLinux:9` (table
+  du schéma `ossf/osv-schema`) —, uniquement pour le gestionnaire natif de la
+  distribution, avec repli fail-closed sur l'écosystème non versionné si la
+  version manque/est malformée ou la distribution est inconnue ; Ubuntu n'est
+  plus confondu avec Debian (gardé non versionné, suffixe `:LTS` non
+  déductible) ; Red Hat reste non versionné (OSV le découpe par CPE). Voir
+  `MISE-A-JOUR-CVE.md`. Reste : ⬜ **NVD** en direct (clé d'API = secret).
 - ✅ Catalogue : `host-hardening-review` couvert ; entrées `host-inventory`,
   `network-device-mapping`, `cve-correlation`.
