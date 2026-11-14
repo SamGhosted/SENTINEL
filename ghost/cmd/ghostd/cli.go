@@ -46,6 +46,8 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd netmap   -range CIDR -mandate ID -as NAME [-ports P,..] [-rate N] [-format text|json|findings] [-out FILE]   map a mandated range (discovery then fingerprint, through the core)
   ghostd vuln     -data CVEDATA.json -in NETMAP|HOSTAUDIT.json|- [-format text|json|findings] [-out FILE]   offline CVE correlation
   ghostd assess   -i-own-this-network -operator NAME [-range CIDR] [-cve FILE] [-out FILE] [-format text|markdown|json]   one command: detect/confirm, map the network, report (no daemon, no manual mandate)
+  ghostd autorun  -mandate ID -as NAME -targets T,.. -max-level L1..L4 [-campaign ID -campaign-techniques T,..] [declaration flags] [-identities FILE -bindings FILE] [-format markdown|json] [-out FILE]
+                  autonomous assessment from one objective, by the guarded path only (R9); never approves on its own (halts fail closed if one is needed)
   ghostd cve update -out CVEDATA.json [-packages ECO:NAME,..] [-from HOSTAUDIT.json]   refresh the offline CVE data set from OSV (network; the engine stays offline)
   ghostd web      [-sock FILE] [-addr 127.0.0.1:PORT] [-as NAME] [-report FINDINGS.json]   local read-only console (loopback only)
   ghostd approval present|status|approve|refuse|revoke -in REQUEST.json -as NAME [-reason TEXT]
@@ -90,7 +92,7 @@ var subcommands = map[string]bool{
 	"serve": true, "mandate": true, "engines": true, "modules": true, "submit": true, "approval": true, "findings": true,
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "idgraph": true, "attackpath": true, "web": true,
-	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true,
+	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -134,6 +136,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdVuln(rest, stdin, stdout, stderr)
 	case "assess":
 		return cmdAssess(ctx, rest, stdout, stderr)
+	case "autorun":
+		return cmdAutorun(ctx, rest, stdout, stderr)
 	case "cve":
 		return cmdCVE(ctx, rest, stdout, stderr)
 	case "approval":
