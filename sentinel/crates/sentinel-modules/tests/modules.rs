@@ -235,3 +235,13 @@ fn community_reports_are_signed_rounded_and_unverified() {
     ));
     assert_eq!(rep.status, Status::Moderated);
 }
+
+#[test]
+fn backend_eye_events_parse_in_the_core() {
+    // Exact shape produced by sentinel/backend/internal/eye (Go).
+    let json = r#"{"id":"usgs:us1","kind":"Earthquake","origin":"Official","source":"USGS","observed_at":1799996400,"lat":48.85,"lon":2.35,"summary":"Séisme M4.2 – 10 km N of X","corroborations":1}"#;
+    let e: Event = serde_json::from_str(json).unwrap();
+    assert_eq!((e.kind, e.origin), (EventKind::Earthquake, Origin::Official));
+    // A person-tracking kind cannot even be parsed.
+    assert!(serde_json::from_str::<Event>(&json.replace("Earthquake", "Person")).is_err());
+}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/api"
+	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/eye"
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/store"
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/wire"
 )
@@ -225,5 +226,24 @@ func TestGlobalRateLimit(t *testing.T) {
 	}
 	if codes[http.StatusTooManyRequests] == 0 {
 		t.Fatalf("no throttling: %v", codes)
+	}
+}
+
+func TestEye(t *testing.T) {
+	s := &api.Server{Store: store.NewMemory(), Now: func() time.Time { return now }}
+	if w := do(s.Handler(), "GET", "/v1/eye?lat=48.85&lon=2.35&radius_km=10", nil, nil); w.Code != http.StatusNotFound {
+		t.Fatal("eye served while disabled")
+	}
+	s.Eye = &eye.Aggregator{Providers: []eye.Provider{&eye.Simulated{Lat: 48.85, Lon: 2.35}}}
+	s.Eye.Refresh(context.Background(), now)
+	h := s.Handler()
+	w := do(h, "GET", "/v1/eye?lat=48.85&lon=2.35&radius_km=10", nil, nil)
+	var out struct{ Events []eye.Event }
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	if w.Code != 200 || len(out.Events) != 3 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if w := do(h, "GET", "/v1/eye?lat=x&lon=2&radius_km=10", nil, nil); w.Code != http.StatusBadRequest {
+		t.Fatal("bad query accepted")
 	}
 }

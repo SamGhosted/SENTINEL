@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/eye"
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/store"
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/wire"
 )
@@ -39,7 +40,8 @@ var (
 type Server struct {
 	Store  store.Store
 	Now    func() time.Time
-	Limits Limits // zero value: DefaultLimits
+	Limits Limits          // zero value: DefaultLimits
+	Eye    *eye.Aggregator // optional EYE aggregation
 	nonces nonces
 }
 
@@ -60,6 +62,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/accounts", s.limited(reg, s.register))
 	mux.HandleFunc("PUT /v1/sync/{name}", s.limited(syn, s.syncPut))
 	mux.HandleFunc("GET /v1/sync/{name}", s.limited(syn, s.syncGet))
+	mux.HandleFunc("GET /v1/eye", s.limited(syn, s.eyeNear))
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	return secure(mux)
 }
@@ -335,4 +338,27 @@ func (s *Server) syncGet(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Sentinel-Version", strconv.FormatInt(v, 10))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	_, _ = w.Write(b)
+}
+
+// eyeNear serves aggregated public events around a point (EYE, §7.2).
+// The coordinates of the query are not stored.
+func (s *Server) eyeNear(w http.ResponseWriter, r *http.Request) {
+	if s.Eye == nil {
+		http.NotFound(w, r)
+		return
+	}
+	q := r.URL.Query()
+	lat, e1 := strconv.ParseFloat(q.Get("lat"), 64)
+	lon, e2 := strconv.ParseFloat(q.Get("lon"), 64)
+	rad, e3 := strconv.ParseFloat(q.Get("radius_km"), 64)
+	if e1 != nil || e2 != nil || e3 != nil {
+		http.Error(w, "bad area", http.StatusBadRequest)
+		return
+	}
+	evs, err := s.Eye.Near(lat, lon, rad)
+	if err != nil {
+		http.Error(w, "bad area", http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{"events": evs, "notice": "Événements publics, jamais des personnes. Les consignes officielles priment."})
 }
