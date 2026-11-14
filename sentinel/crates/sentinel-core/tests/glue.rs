@@ -70,3 +70,49 @@ fn messenger_persists_in_the_encrypted_store() {
     let back = persist::load(&s).unwrap().unwrap();
     assert_eq!(back.fingerprint(), fp);
 }
+
+#[test]
+fn installed_manifests_live_in_the_encrypted_store() {
+    use sentinel_crypto::sign::{SigningKey, hex};
+    use sentinel_pack::manifest::{Manifest, PackVerifier, SignedManifest, SignerBody, SignerCert};
+    use sentinel_pack::sync::{MemorySource, PackManager};
+    let root = RootAuthority::generate().unwrap();
+    let key = SigningKey::generate().unwrap();
+    let cert = SignerCert::issue(
+        &root,
+        &SignerBody {
+            serial: 1,
+            country: "FR".into(),
+            key: hex(key.verifying_key().as_bytes()),
+            not_before: 0,
+            not_after: 1000,
+        },
+    )
+    .unwrap();
+    let files: Vec<(&str, &[u8])> = vec![("core.json", b"{}")];
+    let signed = SignedManifest::sign(&cert, &key, &Manifest::build("FR", 4, 10, &files).unwrap())
+        .unwrap()
+        .encode();
+    let dir = std::env::temp_dir().join(format!("sentinel-pack-{}", std::process::id()));
+    let s = Store::open_in_memory().unwrap();
+    {
+        let mut pm = PackManager::open(
+            &dir,
+            PackVerifier::new(&[root.verifying_key()]),
+            StoreVersionGuard(&s),
+        )
+        .unwrap();
+        let o = pm.offer(&signed, 10).unwrap();
+        pm.install(&o, &MemorySource::from_files(&files)).unwrap();
+    }
+    // The manifest copy on disk is deleted: the store still knows the pack.
+    std::fs::remove_file(dir.join("FR").join("manifest.json")).unwrap();
+    let pm = PackManager::open(
+        &dir,
+        PackVerifier::new(&[root.verifying_key()]),
+        StoreVersionGuard(&s),
+    )
+    .unwrap();
+    assert_eq!(pm.info("FR").unwrap().version, 4);
+    let _ = std::fs::remove_dir_all(&dir);
+}
