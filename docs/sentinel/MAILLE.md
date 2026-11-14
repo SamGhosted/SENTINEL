@@ -26,7 +26,7 @@ Le nœud maillé est une **machine d'états sans entrées-sorties** : on lui sig
 
 ## 4. Destinataires pseudonymes tournants
 
-Étiquette = HKDF(clé de boîte aux lettres, époque de 6 h). La clé de boîte aux lettres n'est connue que du destinataire et de ses contacts (transmise dans le canal chiffré). Le téléphone écoute sur l'époque précédente, courante et suivante. Le tout premier message à un nouveau contact peut utiliser une étiquette dérivée de l'empreinte publique (plus faible, documenté).
+Étiquette = HKDF(clé de boîte aux lettres, époque de 6 h). La clé de boîte aux lettres n'est connue que du destinataire et de ses contacts (transmise dans le canal chiffré). Le téléphone écoute sur l'époque précédente, courante et suivante. Le tout premier message à un nouveau contact utilise une étiquette dérivée de l'empreinte publique (plus faible). Chaque message et chaque accusé transporte, **dans le canal chiffré**, la clé de boîte aux lettres de l'expéditeur : dès la première réponse, les deux côtés utilisent les étiquettes secrètes (`Messenger::destination_tag`). La clé peut être renouvelée (`rotate_mailbox`) ; elle est conservée avec l'état de la messagerie.
 
 ## 5. Anti-abus
 

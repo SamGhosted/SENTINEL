@@ -284,6 +284,10 @@ fn state_survives_an_app_restart() {
     assert_eq!(alice.status(&id), Some(Status::Delivered));
     // Replay protection survived.
     assert!(bob.receive(&w, NOW, None).is_err());
+    // Mailbox keys survived.
+    assert!(
+        alice.knows_mailbox_of(&bob.fingerprint()) && bob.knows_mailbox_of(&alice.fingerprint())
+    );
     // Sessions survived in both directions.
     let (_, w2) = bob.send_text(&alice.fingerprint(), "après", NOW).unwrap();
     assert_eq!(text(&alice.receive(&w2, NOW, None).unwrap()), "après");
