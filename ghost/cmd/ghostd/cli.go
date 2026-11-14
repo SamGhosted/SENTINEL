@@ -38,7 +38,8 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd findings get    -in REQUEST.json|- -as NAME [-format json|sarif] [-out FILE]
   ghostd findings export -in FINDINGS.json [-format sarif|json] [-out FILE]   offline
   ghostd findings diff   -before A.json -after B.json                         offline re-test comparison
-  ghostd report   -in FINDINGS.json|- [-format markdown|json] [-out FILE] [-title T] [-scope S]   offline client report
+  ghostd report   -in FINDINGS.json|- [-format markdown|json|sealed] [-key FILE] [-out FILE] [-title T] [-scope S]   offline client report; sealed = signed deliverable
+  ghostd report-verify -in SEALED.json|- -pub KEYS.pem [-format markdown|json] [-out FILE]   verify a sealed report against a trusted key (never the key it claims)
   ghostd coverage [-format text|json]                                         offline methodology coverage map
   ghostd idgraph    -in EXPORT.json|- [-format text|json] [-out FILE]          offline identity escalation-path analysis
   ghostd attackpath -in INPUT.json|-  [-format text|json] [-out FILE]          offline attack-path composition
@@ -93,6 +94,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "idgraph": true, "attackpath": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
+	"report-verify": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -122,6 +124,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdWeb(ctx, rest, stdout, stderr)
 	case "report":
 		return cmdReport(rest, stdin, stdout, stderr)
+	case "report-verify":
+		return cmdReportVerify(rest, stdin, stdout, stderr)
 	case "coverage":
 		return cmdCoverage(rest, stdout, stderr)
 	case "idgraph":
