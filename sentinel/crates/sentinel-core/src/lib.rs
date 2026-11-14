@@ -13,6 +13,7 @@
 pub mod family;
 pub mod glue;
 pub mod persist;
+pub mod relay;
 
 /// Core errors.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]

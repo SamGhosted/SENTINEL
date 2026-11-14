@@ -59,6 +59,24 @@ func TestContract(t *testing.T) {
 				t.Fatalf("quota: %v", err)
 			}
 
+			// Tag claims: first key wins while active.
+			k1, k2 := []byte("key-one-0123456789012345678901234"), []byte("key-two-0123456789012345678901234")
+			if err := s.ClaimTag(ctx, tag, k1, now.Add(time.Hour), now); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ClaimTag(ctx, tag, k2, now.Add(time.Hour), now); !errors.Is(err, store.ErrConflict) {
+				t.Fatalf("second key: %v", err)
+			}
+			if err := s.ClaimTag(ctx, tag, k1, now.Add(2*time.Hour), now); err != nil {
+				t.Fatalf("renew: %v", err)
+			}
+			if pub, _ := s.TagClaim(ctx, tag, now); string(pub) != string(k1) {
+				t.Fatal("claim")
+			}
+			if err := s.ClaimTag(ctx, tag, k2, now.Add(4*time.Hour), now.Add(3*time.Hour)); err != nil {
+				t.Fatalf("claim after expiry: %v", err)
+			}
+
 			// Accounts.
 			parent := store.Account{ID: "p1", PublicKey: []byte("pk-parent-0123456789012345678901"), Kind: store.Adult, CreatedDay: now}
 			if err := s.CreateAccount(ctx, parent); err != nil {

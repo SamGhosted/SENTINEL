@@ -67,3 +67,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Initiative : test de bout en bout (QR → message → maillé → relais → accusé signé) + tableau des critères §14 | `sentinel/e2e-acceptance` | fait |
 | Reste : manifestes de paquets dans la base chiffrée, dédoublonnage des SOS | `sentinel/residual-fixes` | fait |
 | Reste : échange chiffré des clés de boîte aux lettres (étiquettes secrètes dès la première réponse) | `sentinel/mailbox-keys` | fait |
+| Reste : preuve de possession pour retirer du relais Internet (serveur Go + client Rust + interopérabilité) | `sentinel/relay-claims` | fait |

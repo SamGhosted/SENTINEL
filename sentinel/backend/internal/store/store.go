@@ -57,6 +57,12 @@ type Store interface {
 	RelayPut(ctx context.Context, tag []byte, frame []byte, expires time.Time) error
 	RelayTake(ctx context.Context, tag []byte, max int) ([][]byte, error)
 	RelayPurge(ctx context.Context, now time.Time) (int64, error)
+	// ClaimTag binds a tag to a public key until expires. The first claim
+	// wins; re-claiming with the same key extends it; another key gets
+	// ErrConflict while the claim is active.
+	ClaimTag(ctx context.Context, tag, pub []byte, expires, now time.Time) error
+	// TagClaim returns the active claim key of a tag.
+	TagClaim(ctx context.Context, tag []byte, now time.Time) ([]byte, error)
 
 	CreateAccount(ctx context.Context, a Account) error
 	GetAccount(ctx context.Context, id string) (Account, error)

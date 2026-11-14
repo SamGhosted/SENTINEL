@@ -4,6 +4,8 @@
 //! sentinel-keytool dev-ceremony <outdir> <CC> <min_lat,min_lon,max_lat,max_lon> [now]
 //! sentinel-keytool verify-alert <root.pub> <envelope> [now]
 //! sentinel-keytool verify-pack  <root.pub> <manifest.spk> [now]
+//! sentinel-keytool relay-claim  <secret-hex> <tag-hex> <ts>   (JSON claim body)
+//! sentinel-keytool relay-take   <secret-hex> <tag-hex> <ts>   ("ts nonce sig")
 //! ```
 //!
 //! `dev-ceremony` creates **throwaway development keys** (root, one alert
@@ -160,8 +162,36 @@ fn main() {
                 }
             }
         }
-        _ => die("usage: dev-ceremony | verify-alert | verify-pack (see source header)"),
+        Some("relay-claim") if args.len() >= 4 => {
+            let (secret, tag, ts) = relay_args(&args);
+            println!(
+                "{}",
+                sentinel_core::relay::claim_body(&secret, &tag, ts)
+                    .unwrap_or_else(|_| die("claim"))
+            );
+        }
+        Some("relay-take") if args.len() >= 4 => {
+            let (secret, tag, ts) = relay_args(&args);
+            let (ts, nonce, sig) = sentinel_core::relay::take_headers(&secret, &tag, ts)
+                .unwrap_or_else(|_| die("take"));
+            println!("{ts} {nonce} {sig}");
+        }
+        _ => die(
+            "usage: dev-ceremony | verify-alert | verify-pack | relay-claim | relay-take (see source header)",
+        ),
     }
+}
+
+fn relay_args(args: &[String]) -> ([u8; 32], [u8; 16], i64) {
+    let secret: [u8; 32] = sentinel_crypto::sign::unhex(&args[1])
+        .ok()
+        .and_then(|v| v.try_into().ok())
+        .unwrap_or_else(|| die("secret: 64 hex chars"));
+    let tag: [u8; 16] = sentinel_crypto::sign::unhex(&args[2])
+        .ok()
+        .and_then(|v| v.try_into().ok())
+        .unwrap_or_else(|| die("tag: 32 hex chars"));
+    (secret, tag, args[3].parse().unwrap_or_else(|_| die("ts")))
 }
 
 fn pcert_bytes(c: &SignerCert) -> Vec<u8> {

@@ -44,3 +44,9 @@ CREATE TABLE IF NOT EXISTS chunks (
     hash TEXT  PRIMARY KEY,
     data BYTEA NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS relay_claims (
+    tag     BYTEA       PRIMARY KEY,
+    pub     BYTEA       NOT NULL,
+    expires TIMESTAMPTZ NOT NULL
+);
