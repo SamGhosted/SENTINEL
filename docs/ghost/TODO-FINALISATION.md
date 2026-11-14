@@ -11,8 +11,15 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   (lecture seule, testé sur fixtures) ; collecteurs en direct ensuite.
 - ⬜ **Moteurs de preuve d'impact « vivants »** (R4/R6 vivant) sous le contrat
   `PREUVE-IMPACT.md`, chacun avec revue dédiée.
-- ⬜ **Élargir protocoles/services** au-delà de HTTP/bannières (SSH/SMB/LDAP/
-  SNMP/DB en lecture d'abord).
+- 🔄 **Élargir protocoles/services** au-delà de HTTP/bannières, en lecture
+  d'abord. ✅ **SSH** (`internal/engines/sshaudit`, catalogue
+  `ssh-crypto-inventory`, `docs/ghost/SSH.md`) : une négociation d'échange de
+  clés par port, jamais d'authentification, jamais de chiffrement convenu
+  (RFC 4253 §4.2/§7.1 uniquement — échange de version et SSH_MSG_KEXINIT en
+  clair) ; constats sur les algorithmes dépréciés offerts par le service
+  (protocole SSH-1, pas d'échange de clés moderne, `ssh-dss`, chiffrement CBC/
+  RC4/3DES, MAC MD5/SHA-1 nu) ; aucun constat si rien n'est lu (pas de
+  supposition). Reste : ⬜ SMB, ⬜ LDAP, ⬜ SNMP, ⬜ bases de données.
 - ⬜ **R7 — Pivot/relais** en réseau segmenté (conception + décision de sûreté).
 - ✅ **R9 — Orchestration autonome** (`internal/autorun`, fusionné) : à partir
   d'un objectif (mandat, cibles, niveau max, déclaration, export d'identités
@@ -91,9 +98,10 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 - ⬜ **govulncheck en CI** + fuzz étendu (webcheck, attackpath, catalog, report).
 - ⬜ **Revue de sécurité globale finale** (skill `security-audit`).
 - ✅ **Tous les moteurs exécutables via `ghostd serve`** : le registre du
-  processus isolé couvre désormais les 9 moteurs (correctif : `fingerprint`,
-  `investigate`, `detectcheck`, `remediate` manquaient → netmap cassé de bout en
-  bout) ; test de garde hôte/enfant (`internal/modules/red/isolated_test.go`).
+  processus isolé couvre désormais les 10 moteurs (correctif historique :
+  `fingerprint`, `investigate`, `detectcheck`, `remediate` manquaient → netmap
+  cassé de bout en bout) ; test de garde hôte/enfant qui s'adapte à chaque
+  nouveau moteur (`internal/modules/red/isolated_test.go`).
 
 ## F bis. Portabilité des plateformes
 - ✅ **GHOST compile et tourne sous Windows** (`ghostd.exe`, `CGO_ENABLED=0`) :
