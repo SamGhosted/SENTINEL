@@ -75,7 +75,16 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 
 ## E. Finitions « de bout en bout »
 - ✅ `ghostd report` + `ghostd coverage`.
-- ⬜ **Export de rapport signé** (livrable scellé).
+- ✅ **Export de rapport signé** (livrable scellé) : `ghostd report -format
+  sealed -key FILE` (`internal/report.Seal`, Ed25519 standard uniquement,
+  même infrastructure de clé que le registre d'audit — en général la même
+  clé) ; `ghostd report-verify -pub FILE` vérifie contre une clé publique
+  obtenue indépendamment (jamais celle que le document scellé revendique
+  lui-même) ; octets du rapport encodés en base64 dans l'enveloppe pour que
+  rien ne puisse les altérer par un ré-encodage JSON après signature.
+  `docs/ghost/RAPPORT-SCELLE.md`. Reste : ⬜ rotation de clé publiée,
+  horodatage externe (RFC 3161), ancrage public — seulement si un client en a
+  besoin, sans changer le format.
 - ⬜ Exposer **idgraph** et **attackpath** via `ghostd`.
 
 ## F. Qualité / durcissement avant release

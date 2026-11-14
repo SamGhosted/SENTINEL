@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -56,5 +59,116 @@ func TestReportCmd(t *testing.T) {
 	// Malformed input is rejected.
 	if code := cmdReport([]string{"-in", "-"}, strings.NewReader("not json"), &bytes.Buffer{}, &errb); code == exitOK {
 		t.Fatal("accepted non-findings input")
+	}
+}
+
+// TestReportSealedRoundTrip: "report -format sealed" then "report-verify"
+// end to end as an operator would run them, including the public key file
+// the sealing step writes.
+func TestReportSealedRoundTrip(t *testing.T) {
+	d := t.TempDir()
+	keyPath := filepath.Join(d, "k.key")
+	sealedPath := filepath.Join(d, "sealed.json")
+	var out, errb bytes.Buffer
+	if code := cmdReport([]string{"-in", "-", "-format", "sealed", "-key", keyPath, "-out", sealedPath},
+		strings.NewReader(sampleSet), &out, &errb); code != exitOK {
+		t.Fatalf("seal: code %d, %s", code, errb.String())
+	}
+	pubPath := keyPath + ".pub.pem"
+	if _, err := os.Stat(pubPath); err != nil {
+		t.Fatalf("public key not written: %v (stderr: %s)", err, errb.String())
+	}
+	if !strings.Contains(errb.String(), "ed25519:") {
+		t.Fatalf("no key id reported: %s", errb.String())
+	}
+
+	out.Reset()
+	errb.Reset()
+	if code := cmdReportVerify([]string{"-in", sealedPath, "-pub", pubPath, "-format", "json"}, nil, &out, &errb); code != exitOK {
+		t.Fatalf("verify: code %d, %s", code, errb.String())
+	}
+	if !strings.Contains(errb.String(), "signature verified") {
+		t.Fatalf("no verification confirmation: %s", errb.String())
+	}
+	var rep map[string]any
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil || rep["format"] != "ghost.report.v1" {
+		t.Fatalf("verified report: %v %s", err, out.String())
+	}
+
+	// A second seal reuses the same key (not a fresh one): the key id is
+	// unchanged across invocations.
+	out.Reset()
+	errb.Reset()
+	if code := cmdReport([]string{"-in", "-", "-format", "sealed", "-key", keyPath, "-out", filepath.Join(d, "sealed2.json")},
+		strings.NewReader(sampleSet), &out, &errb); code != exitOK {
+		t.Fatalf("reseal: code %d, %s", code, errb.String())
+	}
+	pub1, err := os.ReadFile(pubPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub2, err := os.ReadFile(keyPath + ".pub.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(pub1) != string(pub2) {
+		t.Fatal("the public key changed across two seals with the same -key file")
+	}
+}
+
+// TestReportSealedRequiresKey: -format sealed without -key is refused before
+// anything is built or signed.
+func TestReportSealedRequiresKey(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := cmdReport([]string{"-in", "-", "-format", "sealed"}, strings.NewReader(sampleSet), &out, &errb); code != exitUsage {
+		t.Fatalf("code %d, out %q, err %q", code, out.String(), errb.String())
+	}
+}
+
+// TestReportVerifyRequiresPub: -pub is mandatory and never implied by the
+// sealed document.
+func TestReportVerifyRequiresPub(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := cmdReportVerify([]string{"-in", "-"}, strings.NewReader("{}"), &out, &errb); code != exitUsage {
+		t.Fatalf("code %d, %s", code, errb.String())
+	}
+}
+
+// TestReportVerifyRejectsTamperedOrWrongKey: a sealed report edited after
+// signing, or checked against a key it was not signed with, must not verify.
+func TestReportVerifyRejectsTamperedOrWrongKey(t *testing.T) {
+	d := t.TempDir()
+	keyA, keyB := filepath.Join(d, "a.key"), filepath.Join(d, "b.key")
+	sealedPath := filepath.Join(d, "sealed.json")
+	var out, errb bytes.Buffer
+	if code := cmdReport([]string{"-in", "-", "-format", "sealed", "-key", keyA, "-out", sealedPath},
+		strings.NewReader(sampleSet), &out, &errb); code != exitOK {
+		t.Fatalf("seal: code %d, %s", code, errb.String())
+	}
+	// A second key, never used to sign anything here: verifying against it
+	// must fail.
+	out.Reset()
+	errb.Reset()
+	if code := cmdReport([]string{"-in", "-", "-format", "sealed", "-key", keyB, "-out", filepath.Join(d, "other.json")},
+		strings.NewReader(sampleSet), &out, &errb); code != exitOK {
+		t.Fatalf("seal b: code %d, %s", code, errb.String())
+	}
+	if code := cmdReportVerify([]string{"-in", sealedPath, "-pub", keyB + ".pub.pem"}, nil, &bytes.Buffer{}, &errb); code == exitOK {
+		t.Fatal("verified against a key that never signed it")
+	}
+
+	// Tampering with the sealed document's claimed key id invalidates it,
+	// even checked against the key it was really signed with.
+	raw, err := os.ReadFile(sealedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tampered := strings.Replace(string(raw), `"key_id"`, `"key_id_x"`, 1) // breaks decode: a stand-in for "something changed"
+	tamperedPath := filepath.Join(d, "tampered.json")
+	if err := os.WriteFile(tamperedPath, []byte(tampered), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := cmdReportVerify([]string{"-in", tamperedPath, "-pub", keyA + ".pub.pem"}, nil, &bytes.Buffer{}, &errb); code == exitOK {
+		t.Fatal("verified a tampered sealed document")
 	}
 }

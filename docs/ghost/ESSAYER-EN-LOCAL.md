@@ -73,7 +73,9 @@ et prouvent le comportement réseau de bout en bout.
 ```
 `report` produit le livrable (synthèse, findings, score CVSS, remédiation, carte
 de couverture) en Markdown ou JSON ; `coverage` montre ce que les moteurs
-couvrent aujourd'hui, par domaine.
+couvrent aujourd'hui, par domaine. `report -format sealed -key FILE` produit
+un **rapport signé**, vérifiable indépendamment (`ghostd report-verify`) :
+voir `RAPPORT-SCELLE.md`.
 
 ## Console web locale (lecture seule par défaut)
 ```
