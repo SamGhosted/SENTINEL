@@ -419,6 +419,16 @@ comme « D26 » côté GHOST.)*
 
 Une étiquette de boîte aux lettres est connue des contacts ; pour qu'aucun d'eux ne puisse vider la boîte, le destinataire **réserve** chaque étiquette avec une clé Ed25519 propre à l'étiquette, dérivée (HKDF) d'un secret jamais partagé, et **signe** chaque retrait (horodatage, nonce). Premier arrivé, 48 h ; une étiquette non réservée ne peut pas être vidée (refus par défaut). Le téléphone réserve à l'avance les étiquettes des époques à venir. Vérifié de bout en bout entre le client Rust et le serveur Go (`scripts/interop.sh`).
 
+### D41 – SENTINEL : plusieurs appareils par personne
+*14 novembre 2026 – Décidé (session autonome)*
+
+Diffusion par appareil (une session Olm par appareil) plutôt qu'un appareil « relais » : chaque appareil a ses clés, certifiées par l'identité de la personne (certificat déjà prévu en §3.3) et annoncées dans le canal chiffré ; « Livré » sur l'accusé signé de n'importe quel appareil de la personne ; les appareils de l'ancienne clé sont retirés lors d'un changement de clé. Au plus 8 appareils par personne.
+
+### D42 – SENTINEL : genèse déterministe du plan familial
+*14 novembre 2026 – Décidé (session autonome)*
+
+Défaut trouvé par un test intermittent : deux plans familiaux créés indépendamment (hors connexion) créaient chacun leurs sections ; à la fusion, Automerge n'en conservait qu'une et des entrées disparaissaient de la vue. Les sections sont désormais créées par un changement initial identique sur tous les appareils (acteur et horodatage fixes), que la fusion dédoublonne. Test de non-régression ajouté.
+
 ---
 
 ## Propositions en attente de validation

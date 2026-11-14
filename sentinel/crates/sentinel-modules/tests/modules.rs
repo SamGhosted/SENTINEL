@@ -248,3 +248,18 @@ fn backend_eye_events_parse_in_the_core() {
     // A person-tracking kind cannot even be parsed.
     assert!(serde_json::from_str::<Event>(&json.replace("Earthquake", "Person")).is_err());
 }
+
+#[test]
+fn independently_created_plans_merge_without_losing_entries() {
+    // Regression: two phones each create a plan offline, then merge.
+    for _ in 0..20 {
+        let mut a = FamilyPlan::new().unwrap();
+        let mut b = FamilyPlan::new().unwrap();
+        a.add_contact("A", "1").unwrap();
+        b.add_contact("B", "2").unwrap();
+        b.add_kit_item("Eau").unwrap();
+        a.merge(&mut b).unwrap();
+        assert_eq!(a.contacts().unwrap().len(), 2);
+        assert_eq!(a.kit().unwrap().len(), 1);
+    }
+}

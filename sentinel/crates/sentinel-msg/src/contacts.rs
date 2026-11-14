@@ -46,6 +46,8 @@ pub struct Contact {
     pub verification: Verification,
     /// Card with a changed key awaiting the user's decision.
     pub pending_change: Option<ContactCard>,
+    /// For an additional device: the person (primary identity) it belongs to.
+    pub person: Option<Fingerprint>,
 }
 
 /// The local contact book.
@@ -57,6 +59,8 @@ pub struct ContactBook {
 
 /// Maximum number of contacts.
 pub const MAX_CONTACTS: usize = 10_000;
+/// Maximum devices per person (primary included).
+pub const MAX_DEVICES: usize = 8;
 
 impl ContactBook {
     /// Adds or updates the contact `handle` with `card`.
@@ -104,6 +108,7 @@ impl ContactBook {
                 card,
                 verification,
                 pending_change: None,
+                person: None,
             },
         );
         Ok(ContactEvent::Added(fp))
@@ -114,6 +119,18 @@ impl ContactBook {
     pub fn accept_key_change(&mut self, handle: &str) -> Result<Fingerprint> {
         let old = *self.by_handle.get(handle).ok_or(MsgError::UnknownContact)?;
         let mut c = self.by_fp.remove(&old).ok_or(MsgError::UnknownContact)?;
+        // Devices certified by the old key are no longer trusted.
+        let stale: Vec<Fingerprint> = self
+            .by_fp
+            .iter()
+            .filter(|(_, d)| d.person == Some(old))
+            .map(|(f, _)| *f)
+            .collect();
+        for f in stale {
+            if let Some(d) = self.by_fp.remove(&f) {
+                self.by_handle.remove(&d.handle);
+            }
+        }
         let card = c.pending_change.take().ok_or(MsgError::UnknownContact)?;
         let fp = card.fingerprint();
         c.card = card;
@@ -121,6 +138,61 @@ impl ContactBook {
         self.by_fp.insert(fp, c);
         self.by_handle.insert(handle.to_string(), fp);
         Ok(fp)
+    }
+
+    /// Adds an additional device of an existing person. The caller must have
+    /// verified the person's device certificate. The device inherits the
+    /// person's verification level.
+    pub fn add_device(&mut self, person: &Fingerprint, card: ContactCard) -> Result<Fingerprint> {
+        let p = self.by_fp.get(person).ok_or(MsgError::UnknownContact)?;
+        if p.person.is_some() || p.pending_change.is_some() {
+            return Err(MsgError::Invalid("not a person or key change pending"));
+        }
+        let fp = card.fingerprint();
+        if let Some(existing) = self.by_fp.get(&fp) {
+            return if existing.person == Some(*person) {
+                Ok(fp)
+            } else {
+                Err(MsgError::Invalid("key already used by another contact"))
+            };
+        }
+        if self.devices_of(person).len() >= MAX_DEVICES || self.by_fp.len() >= MAX_CONTACTS {
+            return Err(MsgError::Invalid("too many devices"));
+        }
+        let handle = format!("{}#{}", p.handle, hex(&fp[..4]));
+        let verification = p.verification;
+        self.by_handle.insert(handle.clone(), fp);
+        self.by_fp.insert(
+            fp,
+            Contact {
+                handle,
+                card,
+                verification,
+                pending_change: None,
+                person: Some(*person),
+            },
+        );
+        Ok(fp)
+    }
+
+    /// The person a fingerprint belongs to (itself for a primary identity).
+    pub fn person_of(&self, fp: &Fingerprint) -> Option<Fingerprint> {
+        self.by_fp.get(fp).map(|c| c.person.unwrap_or(*fp))
+    }
+
+    /// Every device of a person, primary first.
+    pub fn devices_of(&self, person: &Fingerprint) -> Vec<Fingerprint> {
+        let mut v: Vec<Fingerprint> = self
+            .by_fp
+            .iter()
+            .filter(|(_, c)| c.person.as_ref() == Some(person))
+            .map(|(f, _)| *f)
+            .collect();
+        v.sort();
+        if self.by_fp.contains_key(person) {
+            v.insert(0, *person);
+        }
+        v
     }
 
     /// Looks a contact up by fingerprint.
@@ -162,6 +234,8 @@ pub(crate) struct ContactRecord {
     card: String,
     verification: u8,
     pending: Option<String>,
+    #[serde(default)]
+    person: Option<String>,
 }
 
 fn v_to_u8(v: Verification) -> u8 {
@@ -191,6 +265,7 @@ impl ContactBook {
                 card: hex(&c.card.to_qr_payload()),
                 verification: v_to_u8(c.verification),
                 pending: c.pending_change.as_ref().map(|p| hex(&p.to_qr_payload())),
+                person: c.person.map(|p| hex(&p)),
             })
             .collect();
         v.sort_by(|a, b| a.handle.cmp(&b.handle));
@@ -220,6 +295,16 @@ impl ContactBook {
                     card: c,
                     verification: u8_to_v(r.verification)?,
                     pending_change: r.pending.as_deref().map(card).transpose()?,
+                    person: r
+                        .person
+                        .as_deref()
+                        .map(|h| {
+                            unhex(h)
+                                .ok()
+                                .and_then(|v| <[u8; 32]>::try_from(v.as_slice()).ok())
+                                .ok_or(MsgError::Invalid("person"))
+                        })
+                        .transpose()?,
                 },
             );
         }

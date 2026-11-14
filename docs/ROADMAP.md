@@ -70,3 +70,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Reste : preuve de possession pour retirer du relais Internet (serveur Go + client Rust + interopérabilité) | `sentinel/relay-claims` | fait |
 | Reste : persistance des groupes MLS dans la base chiffrée | `sentinel/mls-persistence` | fait |
 | Reste : agrégateur EYE côté serveur (USGS sans clé, NASA FIRMS avec clé optionnelle, mode simulé) | `sentinel/eye-aggregator` | fait (globe gods-eye-view : non fait) |
+| Reste : plusieurs appareils par personne ; correctif de fusion du plan familial (genèse déterministe) | `sentinel/multi-device` | fait (synchronisation de l'historique entre ses appareils : à faire) |
