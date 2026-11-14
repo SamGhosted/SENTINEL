@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +31,11 @@ const (
 	webMaxInflight   = 8
 	webMaxReportFile = 8 << 20
 	webMaxAlerts     = 1000
+
+	// webAssessRoute is the one write action the console ever offers.
+	webAssessRoute   = "/api/assess/run"
+	webAssessTimeout = 5 * time.Minute // a network sweep, bounded generously
+	webAssessMaxBody = 4 << 10
 )
 
 // daemonCall is how the console talks to the GHOST daemon: one operation,
@@ -37,11 +43,24 @@ const (
 // substitute a fake.
 type daemonCall func(ctx context.Context, op, as string, payload any) (json.RawMessage, error)
 
-// webConfig is everything the read-only console needs.
+// webConfig is everything the read-only console needs, plus the guarded
+// assess action when the operator explicitly turned it on.
 type webConfig struct {
 	call       daemonCall
 	as         string // declared identity for the read operations that take one
 	reportPath string // optional findings set (json) rendered as a report
+
+	// allowAssess turns on the one write action the console ever offers:
+	// POST /api/assess/run. Off by default (the console stays read-only); the
+	// operator must pass -allow-assess at "ghostd web" startup, and every
+	// request still needs an explicit confirmation (see cmdAssessRun).
+	allowAssess bool
+	// assessDataDir holds the run's own mandate, key and ledger, separate
+	// from whatever "ghostd serve" is journaling: the two must never share a
+	// data directory (concurrent writers to the same ledger). Journaled the
+	// same way as "ghostd assess" on the CLI, and verifiable the same way
+	// ("ghostd verify -data DIR" or ghost-verify).
+	assessDataDir string
 }
 
 // checkLoopbackAddr refuses any listen address that is not a loopback one.
@@ -129,8 +148,12 @@ func newWebHandler(cfg webConfig) http.Handler {
 	}
 
 	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
+		mode := "read-only"
+		if cfg.allowAssess {
+			mode = "read-only + guarded assess action"
+		}
 		b, _ := json.Marshal(map[string]any{
-			"mode": "read-only", "as": cfg.as, "report_available": cfg.reportPath != "",
+			"mode": mode, "as": cfg.as, "report_available": cfg.reportPath != "", "assess_available": cfg.allowAssess,
 		})
 		writeJSON(w, http.StatusOK, b)
 	})
@@ -169,6 +192,14 @@ func newWebHandler(cfg webConfig) http.Handler {
 	})
 	mux.HandleFunc("/api/report", func(w http.ResponseWriter, r *http.Request) { serveReport(w, cfg, false) })
 	mux.HandleFunc("/api/report.md", func(w http.ResponseWriter, r *http.Request) { serveReport(w, cfg, true) })
+	if cfg.allowAssess {
+		// One assess run at a time: a network sweep is not free, and nothing
+		// here should let a page queue up several at once.
+		assessGate := make(chan struct{}, 1)
+		mux.HandleFunc(webAssessRoute, func(w http.ResponseWriter, r *http.Request) {
+			webAssessRun(w, r, cfg, assessGate)
+		})
+	}
 	mux.Handle("/", static)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -183,6 +214,12 @@ func newWebHandler(cfg webConfig) http.Handler {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}
+		// The one exception to "read-only": a POST to the guarded assess
+		// route, and only when the operator turned it on at startup.
+		if cfg.allowAssess && r.URL.Path == webAssessRoute && r.Method == http.MethodPost {
+			mux.ServeHTTP(w, r)
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			h.Set("Allow", "GET, HEAD")
 			http.Error(w, "read-only console", http.StatusMethodNotAllowed)
@@ -190,6 +227,96 @@ func newWebHandler(cfg webConfig) http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// webAssessRequest is the POST body of the one guarded write action the
+// console offers. Confirm must be explicitly true: there is no default
+// ownership assumption, on the web any more than on the CLI ("ghostd assess
+// -i-own-this-network").
+type webAssessRequest struct {
+	Operator string `json:"operator"`
+	Confirm  bool   `json:"confirm"`
+	Range    string `json:"range,omitempty"` // CIDR; default: this machine's own private networks
+	Ports    string `json:"ports,omitempty"` // comma-separated; default: assessPorts
+}
+
+// webAssessRun drives one assess run from the console: it needs an explicit
+// confirmation and an operator name in the body (never assumed), accepts
+// Content-Type: application/json only (a cross-origin page cannot set that
+// header on a simple request without a CORS preflight, which this server
+// never answers for with an Access-Control-Allow-Origin header — so a page
+// on another origin cannot trigger this route even while the console
+// listens on loopback), runs at most one sweep at a time, and journals the
+// run under its own data directory, separate from "ghostd serve"'s ledger.
+// No CVE data set, no engine-isolation choice and no destructive engine are
+// reachable from here: exactly what "ghostd assess" does by default, minus
+// the two flags that take a local file path or change isolation.
+func webAssessRun(w http.ResponseWriter, r *http.Request, cfg webConfig, gate chan struct{}) {
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		writeJSONError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+		return
+	}
+	select {
+	case gate <- struct{}{}:
+		defer func() { <-gate }()
+	default:
+		writeJSONError(w, http.StatusServiceUnavailable, "an assessment is already running; wait for it to finish")
+		return
+	}
+	var req webAssessRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, webAssessMaxBody+1))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "malformed request: "+err.Error())
+		return
+	}
+	req.Operator = strings.TrimSpace(req.Operator)
+	if !req.Confirm || req.Operator == "" || len(req.Operator) > 100 {
+		writeJSONError(w, http.StatusBadRequest, "confirm must be true and operator a short, non-empty name: this is your explicit authorization")
+		return
+	}
+	ports, err := assessResolvePorts(req.Ports)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	prefixes, err := assessRanges(req.Range)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	chunks, err := assessChunks(prefixes, len(ports))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	iso, err := assessIsolation("auto", io.Discard) // same default as the CLI; no warning stream on the web
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), webAssessTimeout)
+	defer cancel()
+	now := time.Now().UTC()
+	var notes []string
+	res, rep, err := runAssess(ctx, assessRunOptions{
+		DataDir: cfg.assessDataDir, Operator: req.Operator, Chunks: chunks, Ports: ports, Isolation: iso, Now: now,
+		Note: func(format string, a ...any) { notes = append(notes, fmt.Sprintf(format, a...)) },
+	})
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "assessment failed: "+err.Error())
+		return
+	}
+	b, _ := json.Marshal(map[string]any{
+		"summary":         assessSummary(res, req.Operator, now, "(not written to a file: run from the web console)"),
+		"report_markdown": rep.RenderMarkdown(),
+		"devices":         len(res.Devices),
+		"findings":        len(res.Findings),
+		"partial":         res.Partial,
+		"notes":           notes,
+		"data_dir":        cfg.assessDataDir,
+	})
+	writeJSON(w, http.StatusOK, b)
 }
 
 // serveReport renders the already exported findings set (-report FILE) with
@@ -254,6 +381,7 @@ func cmdWeb(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	addr := fl.String("addr", defaultWebAddr, "listen `address` (loopback only)")
 	as := fl.String("as", "console", "declared identity for the read operations that take one")
 	rep := fl.String("report", "", "findings set `file` (json) to show as a report")
+	allowAssess := fl.Bool("allow-assess", false, "turn on the one write action the console offers: a guarded, confirmed \"ghostd assess\" run from the page (off by default; read-only otherwise)")
 	if fl.Parse(args) != nil || fl.NArg() != 0 {
 		return exitUsage
 	}
@@ -262,13 +390,23 @@ func cmdWeb(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	sock := c.socket()
-	h := newWebHandler(webConfig{
+	cfg := webConfig{
 		call: func(ctx context.Context, op, as string, p any) (json.RawMessage, error) {
 			return ctl.Call(ctx, sock, op, as, p)
 		},
 		as:         *as,
 		reportPath: *rep,
-	})
+	}
+	writeTimeout := 30 * time.Second
+	if *allowAssess {
+		// Journaled separately from whatever "ghostd serve" is writing under
+		// -data: the two must never share a data directory.
+		cfg.allowAssess = true
+		cfg.assessDataDir = filepath.Join(*c.data, "web-assess")
+		writeTimeout = webAssessTimeout + 30*time.Second
+		fmt.Fprintf(stderr, "warning: -allow-assess: the console can now run a confirmed, read-only network assessment on request (journal under %s)\n", cfg.assessDataDir)
+	}
+	h := newWebHandler(cfg)
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return fail(stderr, err)
@@ -277,7 +415,7 @@ func cmdWeb(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		Handler:           h,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		WriteTimeout:      writeTimeout,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}

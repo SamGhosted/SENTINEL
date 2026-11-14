@@ -38,6 +38,17 @@ func webGet(h http.Handler, method, path, host string) *httptest.ResponseRecorde
 	return w
 }
 
+func webPost(h http.Handler, path, contentType, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", path, strings.NewReader(body))
+	r.Host = "127.0.0.1:8765"
+	if contentType != "" {
+		r.Header.Set("Content-Type", contentType)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
 func TestWebReadRoutes(t *testing.T) {
 	f := &fakeDaemon{}
 	h := newWebHandler(webConfig{call: f.call, as: "console"})
@@ -125,6 +136,102 @@ func TestWebReport(t *testing.T) {
 	_ = os.WriteFile(p, []byte(`nope`), 0o600)
 	if w := webGet(h, "GET", "/api/report", ""); w.Code != 422 {
 		t.Fatalf("bad report: %d", w.Code)
+	}
+}
+
+// TestWebAssessDisabledByDefault: without -allow-assess the console stays
+// strictly read-only, including on its own assess route.
+func TestWebAssessDisabledByDefault(t *testing.T) {
+	h := newWebHandler(webConfig{call: (&fakeDaemon{}).call})
+	body := `{"operator":"alice","confirm":true,"range":"192.0.2.0/31","ports":"80"}`
+	if w := webPost(h, webAssessRoute, "application/json", body); w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("disabled by default: %d %s", w.Code, w.Body)
+	}
+}
+
+// TestWebAssessContentTypeRequired: a cross-origin page cannot set
+// Content-Type: application/json on a "simple" request without a CORS
+// preflight, which this server never answers for with an
+// Access-Control-Allow-Origin header. Requiring it here is the CSRF defence;
+// this checks the server side of it rejects anything else, even a body that
+// parses as valid JSON.
+func TestWebAssessContentTypeRequired(t *testing.T) {
+	h := newWebHandler(webConfig{call: (&fakeDaemon{}).call, allowAssess: true, assessDataDir: t.TempDir()})
+	body := `{"operator":"alice","confirm":true,"range":"192.0.2.0/31","ports":"80"}`
+	for _, ct := range []string{"", "text/plain", "application/x-www-form-urlencoded", "multipart/form-data"} {
+		if w := webPost(h, webAssessRoute, ct, body); w.Code != http.StatusUnsupportedMediaType {
+			t.Fatalf("content-type %q: %d %s", ct, w.Code, w.Body)
+		}
+	}
+}
+
+// TestWebAssessRequiresConfirmAndOperator: no default ownership assumption,
+// on the web any more than on the CLI ("-i-own-this-network").
+func TestWebAssessRequiresConfirmAndOperator(t *testing.T) {
+	h := newWebHandler(webConfig{call: (&fakeDaemon{}).call, allowAssess: true, assessDataDir: t.TempDir()})
+	for name, body := range map[string]string{
+		"no confirm":     `{"operator":"alice","confirm":false}`,
+		"no operator":    `{"confirm":true}`,
+		"blank operator": `{"operator":"   ","confirm":true}`,
+		"unknown field":  `{"operator":"alice","confirm":true,"evil":"x"}`,
+		"malformed":      `{not json`,
+	} {
+		if w := webPost(h, webAssessRoute, "application/json", body); w.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+}
+
+// TestWebAssessGateSerializes: at most one assess run at a time; a second
+// request while the gate is held is refused, not queued. Exercises
+// webAssessRun directly, with its own gate already holding a token (as if a
+// run were in flight).
+func TestWebAssessGateSerializes(t *testing.T) {
+	cfg := webConfig{allowAssess: true, assessDataDir: t.TempDir()}
+	gate := make(chan struct{}, 1)
+	gate <- struct{}{} // simulate a run already in flight
+	defer func() { <-gate }()
+	req := httptest.NewRequest("POST", webAssessRoute, strings.NewReader(`{"operator":"alice","confirm":true,"range":"192.0.2.0/31","ports":"80"}`))
+	req.Host = "127.0.0.1:8765"
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	webAssessRun(w, req, cfg, gate)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("gate: %d %s", w.Code, w.Body)
+	}
+}
+
+// TestWebAssessRun: a full run, end to end, through the HTTP handler: a
+// small range nothing answers on, confirmed and attributed to an operator,
+// journaled under its own data directory (never the daemon's).
+func TestWebAssessRun(t *testing.T) {
+	dir := t.TempDir()
+	h := newWebHandler(webConfig{call: (&fakeDaemon{}).call, allowAssess: true, assessDataDir: dir})
+	body := `{"operator":"alice","confirm":true,"range":"192.0.2.0/31","ports":"80"}`
+	w := webPost(h, webAssessRoute, "application/json", body)
+	if w.Code != http.StatusOK {
+		t.Fatalf("assess run: %d %s", w.Code, w.Body)
+	}
+	var res map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"summary", "report_markdown", "devices", "findings", "partial", "data_dir"} {
+		if _, ok := res[k]; !ok {
+			t.Errorf("missing %q in %v", k, res)
+		}
+	}
+	if !strings.Contains(res["summary"].(string), "alice") {
+		t.Errorf("summary does not attribute the run to the operator: %v", res["summary"])
+	}
+	if res["data_dir"] != dir {
+		t.Errorf("data_dir: got %v, want %s", res["data_dir"], dir)
+	}
+	// The run is journaled under its own directory; the same no-server
+	// fallback "ghostd verify" uses must see a valid, signed ledger there.
+	vr, err := ctl.VerifyDir(filepath.Join(dir, "ledger"), filepath.Join(dir, "ledger-pub.pem"))
+	if err != nil || !vr.Valid {
+		t.Errorf("web-assess ledger not verifiable: %v %+v", err, vr)
 	}
 }
 

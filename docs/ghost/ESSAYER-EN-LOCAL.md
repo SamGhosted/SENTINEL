@@ -75,23 +75,52 @@ et prouvent le comportement réseau de bout en bout.
 de couverture) en Markdown ou JSON ; `coverage` montre ce que les moteurs
 couvrent aujourd'hui, par domaine.
 
-## Console web locale (lecture seule)
+## Console web locale (lecture seule par défaut)
 ```
 ./bin/ghostd serve &                                   # le démon
 ./bin/ghostd web                                       # http://127.0.0.1:8765
 ./bin/ghostd web -addr 127.0.0.1:9000 -as alice -report findings.json
+./bin/ghostd web -allow-assess                         # + l'action d'évaluation (voir plus bas)
 ```
 La console (thème sombre, thème clair au bouton) affiche mandats, moteurs,
 modules, carte de couverture, état et alertes récentes de la partie blue, et un
 rapport déjà généré (`-report`, l'export JSON de `findings export`). Le registre
-se vérifie à la demande (bouton « Verify ledger »). **Lecture seule** : aucune
-action (submit, approbation, arrêt d'urgence) n'est possible depuis le web ; elles
-restent sur le chemin gardé en CLI. Le serveur refuse toute adresse non locale,
-rejette les en-têtes `Host` étrangers et envoie une politique CSP stricte. `-as`
-est l'identité déclarée pour les opérations blue qui en demandent une (par défaut
-`console`) ; si la politique la refuse, le panneau affiche le refus.
+se vérifie à la demande (bouton « Verify ledger »). **Lecture seule par défaut** :
+sans `-allow-assess`, aucune action (submit, approbation, arrêt d'urgence,
+évaluation) n'est possible depuis le web ; elles restent sur le chemin gardé en
+CLI. Le serveur refuse toute adresse non locale, rejette les en-têtes `Host`
+étrangers et envoie une politique CSP stricte. `-as` est l'identité déclarée pour
+les opérations blue qui en demandent une (par défaut `console`) ; si la
+politique la refuse, le panneau affiche le refus.
+
+### `-allow-assess` : la seule action possible depuis le web
+
+`-allow-assess` ajoute **une seule** route d'écriture, `POST /api/assess/run`,
+qui lance le même sweep en lecture seule que `ghostd assess` (découverte,
+identification, jamais au-delà de L2). Sans ce drapeau au démarrage, la route
+répond « méthode non autorisée » comme toute autre tentative d'écriture : rien
+ne l'active par surprise.
+
+- **Confirmation explicite, à chaque appel** : la page demande le nom de
+  l'opérateur et une case à cocher (« je possède ou administre ce réseau ») ;
+  sans les deux, requête refusée. Aucune présomption de possession par défaut,
+  comme en CLI (`-i-own-this-network`).
+- **Journalisé à part** : le sweep écrit son propre registre sous
+  `DATA/web-assess/` (jamais celui de `ghostd serve`, pour éviter tout accès
+  concurrent au même fichier) ; vérifiable comme n'importe quel registre GHOST
+  (`ghostd verify -data DATA/web-assess`).
+- **Une évaluation à la fois** : une deuxième demande pendant qu'une première
+  tourne est refusée (503), jamais mise en file.
+- **Défense CSRF** : la route exige `Content-Type: application/json` ; une
+  page d'une autre origine ne peut pas poser cet en-tête sur une requête
+  « simple » sans déclencher un préflight CORS, que ce serveur ne satisfait
+  jamais (pas d'en-tête `Access-Control-Allow-Origin`).
+- **Rien de destructif** : exactement les moteurs de `ghostd assess`
+  (découverte + identification), aucun fichier CVE ni choix d'isolation
+  acceptés depuis le web (ceux-là restent des drapeaux CLI).
 
 ## Ce qui n'existe pas encore
 - La **collecte réelle** d'identités/cloud et les moteurs d'exploitation vivants
   (feuille de route `docs/ghost/FEUILLE-DE-ROUTE-RED.md`).
-- Les **actions** depuis la console web (elle est en lecture seule dans cette version).
+- Les **autres actions** depuis la console web (soumission manuelle,
+  approbation, arrêt d'urgence) : elles restent sur le chemin gardé en CLI.

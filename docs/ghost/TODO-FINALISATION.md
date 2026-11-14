@@ -52,15 +52,25 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   Reste : ⬜ valider sur de vrais journaux d'un client (seuils par taille).
 
 ## D. Interface
-- ✅ **Console web locale, lecture seule** (`ghostd web`, loopback uniquement,
-  pages intégrées, thème sombre/clair). ⬜ Reste : actions depuis le web (par le
-  chemin gardé), authentification si exposition autre que locale.
+- ✅ **Console web locale, lecture seule par défaut** (`ghostd web`, loopback
+  uniquement, pages intégrées, thème sombre/clair). ✅ **Action d'évaluation
+  depuis le web** (`-allow-assess`, `POST /api/assess/run` : confirmation
+  explicite par requête — nom d'opérateur + case à cocher, jamais de
+  présomption de possession —, une évaluation à la fois, journalisée à part
+  sous `DATA/web-assess/` (jamais le registre de `ghostd serve`), défense CSRF
+  par `Content-Type` strict faute d'en-têtes CORS ; rien de destructif,
+  identique aux moteurs de `ghostd assess` ; off par défaut). Voir
+  `ESSAYER-EN-LOCAL.md` §« -allow-assess ». Reste : ⬜ authentification si la
+  console est un jour exposée au-delà de la boucle locale ; ⬜ les autres
+  actions (soumission manuelle, approbation, arrêt d'urgence) restent
+  volontairement hors du web.
 - ✅ **Commande unique `ghostd assess`** (`ASSESS.md`) : une seule commande qui
   détecte le réseau, demande une confirmation de possession, assemble le noyau
   en processus (ni `serve` ni mandat manuel), découpe les grandes plages,
   cartographie par le chemin gardé, corrèle les CVE (option `-cve`), écrit un
   rapport et affiche un **résumé en langage simple (français)**. C'est le socle
-  « bouton ». Reste : ⬜ le **bouton dans la console web** qui la lance ;
+  « bouton », et le bouton dans la console web (ci-dessus) le réutilise à
+  l'identique (`runAssess`, extrait du code de la commande). Reste :
   ⬜ localisation i18n propre (aujourd'hui résumé en français).
 
 ## E. Finitions « de bout en bout »
