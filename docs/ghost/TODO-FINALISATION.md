@@ -14,7 +14,7 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 - ⬜ **Élargir protocoles/services** au-delà de HTTP/bannières (SSH/SMB/LDAP/
   SNMP/DB en lecture d'abord).
 - ⬜ **R7 — Pivot/relais** en réseau segmenté (conception + décision de sûreté).
-- 🔄 **R9 — Orchestration autonome** (`internal/autorun`, fusionné) : à partir
+- ✅ **R9 — Orchestration autonome** (`internal/autorun`, fusionné) : à partir
   d'un objectif (mandat, cibles, niveau max, déclaration, export d'identités
   optionnel), le lanceur enchaîne les moteurs existants **uniquement par le
   chemin gardé** (il appelle `Plan`, jamais `Execute`), compose les constats et
@@ -22,10 +22,14 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   l'objectif ni hors technique), **L5 hors de portée (plafond L4)**, cadre §12
   obligatoire dès L3, jamais d'auto-approbation, **fail closed** au premier
   refus (étapes restantes « not_run », rapport marqué PARTIAL), composition
-  hors ligne (idgraph/attackpath). Reste : ⬜ câbler la **sous-commande
-  `ghostd autorun`** ; ⬜ l'étape « exploitation/élévation » vivante dépend des
-  moteurs de preuve d'impact (ci-dessus) — la table `Spec` est le point
-  d'extension.
+  hors ligne (idgraph/attackpath). **Sous-commande `ghostd autorun` câblée**
+  (`cmd/ghostd/autorun.go`, `docs/ghost/AUTORUN.md`) : plan local (moteurs en
+  mode `Plan` seul), soumission par le socket client comme `ghostd netmap`/
+  `submit` (point de décision, jeton, egress, journal inchangés) ; la commande
+  ne détient aucun `Approver` (jamais d'auto-approbation, par construction).
+  Reste : ⬜ l'étape « exploitation/élévation » vivante dépend des moteurs de
+  preuve d'impact (ci-dessous) — la table `Spec` est le point d'extension ;
+  ⬜ bouton équivalent dans la console web (point D).
 
 ## B. Mesure
 - ✅ **Banc d'épreuve** (`internal/bench`, `cmd/ghost-bench`) : 3 labos à
