@@ -312,7 +312,8 @@ var builtin = []Technique{
 	{
 		ID: "ssh-crypto-inventory", Title: "SSH algorithm inventory", Domain: DomainCrypto, Level: model.L2,
 		Observable: "one SSH key-exchange negotiation per declared port to list offered algorithms; no authentication",
-		Refs:       []Ref{{FrameworkWSTG, "WSTG-CRYP-01"}, {FrameworkPTES, "vulnerability-analysis"}},
+		Engine:     "sshaudit", EngineTechnique: "ssh-inventory",
+		Refs: []Ref{{FrameworkWSTG, "WSTG-CRYP-01"}, {FrameworkPTES, "vulnerability-analysis"}},
 	},
 	{
 		ID: "certificate-transparency-review", Title: "Certificate transparency log review", Domain: DomainCrypto, Level: model.L1,

@@ -14,6 +14,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/remediate"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/sshaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
@@ -34,7 +35,7 @@ func (Module) Name() modules.Name { return modules.Red }
 
 // Engines are the engine names owned by the module.
 func (Module) Engines() []string {
-	return []string{passive.Name, cbom.Name, discovery.Name, fingerprint.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name, webcheck.Name}
+	return []string{passive.Name, cbom.Name, discovery.Name, fingerprint.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name, sshaudit.Name, webcheck.Name}
 }
 
 func (Module) Activate() error { return nil }
@@ -49,6 +50,7 @@ func (Module) Register(stores *policy.MemStore) {
 	investigate.Register(stores)
 	detectcheck.Register(stores)
 	remediate.Register(stores)
+	sshaudit.Register(stores)
 	webcheck.Register(stores)
 }
 
@@ -59,7 +61,7 @@ func (m Module) Factories() []app.EngineFactory {
 		fingerprint.Factory(fingerprint.Config{}),
 		active.Factory(active.Config{}), investigate.Factory(investigate.Config{}),
 		detectcheck.Factory(detectcheck.Config{}), remediate.Factory(remediate.Config{}),
-		webcheck.Factory(webcheck.Config{}),
+		sshaudit.Factory(sshaudit.Config{}), webcheck.Factory(webcheck.Config{}),
 	}
 	if m.Isolation != nil {
 		opts := make([]json.RawMessage, len(fs)) // per engine, in the order above
@@ -83,6 +85,7 @@ func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
 		investigate.Name: investigate.Findings,
 		detectcheck.Name: detectcheck.Findings,
 		remediate.Name:   remediate.Findings,
+		sshaudit.Name:    sshaudit.Findings,
 		webcheck.Name:    webcheck.Findings,
 	}
 }
