@@ -59,4 +59,17 @@ impl sentinel_pack::sync::VersionGuard for StoreVersionGuard<'_> {
             .bump_monotonic("pack-version", country.as_bytes(), version)
             .unwrap_or(false)
     }
+    fn manifests(&self) -> Option<Vec<Vec<u8>>> {
+        let keys = self.0.keys("pack-manifest").ok()?;
+        Some(
+            keys.iter()
+                .filter_map(|k| self.0.get("pack-manifest", k).ok().flatten())
+                .collect(),
+        )
+    }
+    fn save_manifest(&mut self, country: &str, json: &[u8]) -> bool {
+        self.0
+            .put("pack-manifest", country.as_bytes(), json)
+            .is_ok()
+    }
 }

@@ -107,10 +107,25 @@ fn install_then_delta_update_and_display_date() {
     );
     assert_eq!(pm.read("FR", "maps/region.pmtiles").unwrap(), m2);
 
-    // Reopen: info persists.
-    drop(pm);
-    let pm = manager(&f, dir.path());
+    // Reopen with the persistent guard: info persists.
+    let guard = pm.into_guard();
+    let pm = PackManager::open(
+        dir.path(),
+        PackVerifier::new(&[f.root.verifying_key()]),
+        guard.clone(),
+    )
+    .unwrap();
     assert_eq!(pm.info("FR").unwrap().version, 2);
+    // Files rolled back on disk (older manifest.json) are ignored at reopen.
+    let older = serde_json::to_vec(&offer.manifest).unwrap();
+    std::fs::write(dir.path().join("FR").join("manifest.json"), older).unwrap();
+    let pm = PackManager::open(
+        dir.path(),
+        PackVerifier::new(&[f.root.verifying_key()]),
+        guard,
+    )
+    .unwrap();
+    assert!(pm.info("FR").is_none(), "rolled-back manifest accepted");
 }
 
 #[test]

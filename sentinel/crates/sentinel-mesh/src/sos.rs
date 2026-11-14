@@ -91,6 +91,31 @@ pub fn open(b: &[u8], now: u64) -> Option<Sos> {
     })
 }
 
+/// Remembers SOS already shown, so that the same SOS re-sent under a new
+/// bundle id (replay) is displayed only once. Key: (origin, creation time).
+#[derive(Debug, Default)]
+pub struct SosBook {
+    seen: std::collections::BTreeMap<([u8; 32], u64), ()>,
+}
+
+/// Maximum SOS remembered.
+pub const MAX_SOS: usize = 10_000;
+
+impl SosBook {
+    /// Returns true if this SOS is new and should be displayed.
+    pub fn accept(&mut self, sos: &Sos, now: u64) -> bool {
+        self.seen
+            .retain(|(_, at), _| now.saturating_sub(*at) <= MAX_AGE_SECS);
+        if self.seen.len() >= MAX_SOS {
+            // Keep the newest: drop the oldest entry.
+            if let Some(k) = self.seen.keys().min_by_key(|(_, at)| *at).copied() {
+                self.seen.remove(&k);
+            }
+        }
+        self.seen.insert((sos.origin, sos.created_at), ()).is_none()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,5 +138,16 @@ mod tests {
             open(&seal(&k, 1, None, "").unwrap(), 1).unwrap().position,
             None
         );
+    }
+
+    #[test]
+    fn sos_book_dedups_replays() {
+        let k = SigningKey::generate().unwrap();
+        let s = open(&seal(&k, 100, None, "aide").unwrap(), 100).unwrap();
+        let mut book = SosBook::default();
+        assert!(book.accept(&s, 100));
+        assert!(!book.accept(&s, 200), "same SOS under a new bundle id");
+        let s2 = open(&seal(&k, 150, None, "aide").unwrap(), 150).unwrap();
+        assert!(book.accept(&s2, 200), "a new SOS from the same person");
     }
 }

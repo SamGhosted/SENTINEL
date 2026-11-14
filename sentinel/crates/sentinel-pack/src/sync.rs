@@ -24,10 +24,19 @@ pub trait VersionGuard {
     fn installed(&self, country: &str) -> u64;
     /// Records a newer version; false if not strictly newer.
     fn commit(&mut self, country: &str, version: u64) -> bool;
+    /// Installed manifests (JSON) kept by the guard itself, e.g. in the
+    /// encrypted store. `None`: manifests are read from the pack directory.
+    fn manifests(&self) -> Option<Vec<Vec<u8>>> {
+        None
+    }
+    /// Persists the installed manifest (JSON) alongside the version.
+    fn save_manifest(&mut self, _country: &str, _json: &[u8]) -> bool {
+        true
+    }
 }
 
 /// In-memory guard (tests, simulator).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct MemoryGuard(HashMap<String, u64>);
 
 impl VersionGuard for MemoryGuard {
@@ -80,11 +89,24 @@ impl<G: VersionGuard> PackManager<G> {
     pub fn open(dir: &Path, verifier: PackVerifier, guard: G) -> Result<Self> {
         std::fs::create_dir_all(dir)?;
         let mut installed = HashMap::new();
-        for e in std::fs::read_dir(dir)? {
-            let p = e?.path().join("manifest.json");
-            if let Ok(b) = std::fs::read(&p)
-                && let Ok(m) = serde_json::from_slice::<Manifest>(&b)
+        let candidates: Vec<Vec<u8>> = match guard.manifests() {
+            Some(list) => list,
+            None => {
+                let mut v = Vec::new();
+                for e in std::fs::read_dir(dir)? {
+                    if let Ok(b) = std::fs::read(e?.path().join("manifest.json")) {
+                        v.push(b);
+                    }
+                }
+                v
+            }
+        };
+        for b in candidates {
+            if let Ok(m) = serde_json::from_slice::<Manifest>(&b)
                 && m.validate().is_ok()
+                // A manifest that disagrees with the monotonic counter (e.g.
+                // files rolled back on disk) is ignored.
+                && m.version == guard.installed(&m.country)
             {
                 installed.insert(m.country.clone(), m);
             }
@@ -95,6 +117,11 @@ impl<G: VersionGuard> PackManager<G> {
             guard,
             installed,
         })
+    }
+
+    /// Gives the version guard back (e.g. to reopen the manager).
+    pub fn into_guard(self) -> G {
+        self.guard
     }
 
     /// Info for display.
@@ -199,7 +226,9 @@ impl<G: VersionGuard> PackManager<G> {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(e);
         }
-        if !self.guard.commit(&m.country, m.version) {
+        let json = serde_json::to_vec(m).map_err(|_| PackError::Invalid("json"))?;
+        if !self.guard.commit(&m.country, m.version) || !self.guard.save_manifest(&m.country, &json)
+        {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(PackError::Rollback {
                 offered: m.version,
@@ -209,10 +238,7 @@ impl<G: VersionGuard> PackManager<G> {
         let final_dir = self.version_dir(&m.country, m.version);
         std::fs::rename(&staging, &final_dir)?;
         write_atomic(&cc_dir.join("manifest.spk"), &offer.raw)?;
-        write_atomic(
-            &cc_dir.join("manifest.json"),
-            &serde_json::to_vec(m).map_err(|_| PackError::Invalid("json"))?,
-        )?;
+        write_atomic(&cc_dir.join("manifest.json"), &json)?;
         if let Some(old) = self.installed.insert(m.country.clone(), m.clone())
             && old.version != m.version
         {

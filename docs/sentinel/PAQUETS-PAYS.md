@@ -25,6 +25,7 @@ Un voisin transmet le manifeste signé **tel quel** et sert les morceaux. Tout e
 
 - Les fichiers sont écrits dans un répertoire temporaire, vérifiés (empreinte de chaque morceau, taille et empreinte de chaque fichier), puis la nouvelle version remplace l'ancienne d'un seul coup.
 - Une version **inférieure ou égale** à la version installée est refusée. Le compteur de version est monotone ; sur téléphone il vit dans la base chiffrée (`Store::bump_monotonic`).
+- Les manifestes installés sont conservés dans la base chiffrée avec le compteur (`StoreVersionGuard`) ; au démarrage, un manifeste dont la version ne correspond pas au compteur (fichiers remis à une version antérieure sur le disque) est ignoré.
 - La **date** du paquet (création du manifeste) est toujours disponible pour l'affichage.
 
 ## 5. Contenu typé : `core.json`
