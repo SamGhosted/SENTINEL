@@ -83,11 +83,11 @@ func TestAssessRangesRejectsBadCIDR(t *testing.T) {
 
 func TestTargetPort(t *testing.T) {
 	cases := map[string]int{
-		"192.168.1.5:3389/tcp": 3389,
-		"192.168.1.5:80/tcp":   80,
+		"192.168.1.5:3389/tcp":  3389,
+		"192.168.1.5:80/tcp":    80,
 		"[2001:db8::1]:443/tcp": 443,
-		"192.168.1.5":          0,
-		"host":                 0,
+		"192.168.1.5":           0,
+		"host":                  0,
 	}
 	for target, want := range cases {
 		got, ok := targetPort(target)
