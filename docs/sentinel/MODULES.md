@@ -11,9 +11,21 @@
 | **COMMUNITY (maillé)** | signalements locaux signés par leur auteur, catégories fermées | **toujours « non vérifié »** dans le maillé ; position arrondie (~100 m) ; texte ≤ 280 ; durée de vie 48 h ; statut « modéré » seulement avec une décision signée par la clé de modération du service (en ligne) |
 | **MAP** | validation de l'en-tête **PMTiles v3** d'une carte du paquet (sections dans le fichier, zooms, limites) ; style **MapLibre** hors ligne avec couches SENTINEL (abris, santé, eau, zones touchées) et variante **contraste élevé** pour le mode urgence | refus d'un fichier dont les sections débordent ou dont les valeurs sont incohérentes |
 
+## Agrégateur EYE côté serveur
+
+`sentinel/backend/internal/eye` (route `GET /v1/eye?lat=&lon=&radius_km=`, rayon ≤ 500 km, coordonnées de la requête non conservées) :
+
+| Source | Clé | Nature |
+|---|---|---|
+| USGS (séismes, flux GeoJSON public) | aucune | officielle |
+| NASA FIRMS (foyers de chaleur satellite) | `NASA_FIRMS_MAP_KEY` (gratuite, jamais dans Git ; sans clé la source est désactivée et signalée) | estimation |
+| Simulation | aucune | estimation ou non vérifié, texte préfixé `[SIMULATION]`, **jamais officielle** |
+
+Les rapports d'un même type à moins de 5 km et 2 h sont regroupés ; chaque source indépendante compte comme une corroboration, sans jamais transformer un signalement non vérifié en information officielle. Liste fermée de types (un type « personne » est refusé, côté Go comme côté Rust). Les erreurs de source ne contiennent jamais l'URL (qui peut porter une clé). Activation : `SENTINEL_EYE_SOURCES=usgs,firms,simulated`. Le test sur le flux USGS réel est optionnel (`SENTINEL_EYE_LIVE=1`) : l'hôte n'était pas joignable depuis la session autonome.
+
 ## Vue avancée d'EYE (gods-eye-view)
 
-Non intégrée dans cette session : le fork de gods-eye-view (D7) est un projet JavaScript séparé (phase 5) qui dépend d'Internet et de clés d'API (Cesium ion, NASA FIRMS, etc.). Préparé : variables documentées dans `.env.example` (`SENTINEL_EYE_ADVANCED`, `CESIUM_ION_TOKEN`, …) avec **mode simulé par défaut** ; la vue simple ci-dessus fonctionne sans aucune clé et hors connexion. Elle n'est jamais nécessaire aux fonctions essentielles.
+Le globe 3D lui-même n'est pas intégré : le fork de gods-eye-view (D7) est un projet JavaScript séparé (phase 5) qui dépend d'Internet et de clés d'API (Cesium ion, NASA FIRMS, etc.). Préparé : variables documentées dans `.env.example` (`SENTINEL_EYE_ADVANCED`, `CESIUM_ION_TOKEN`, …) avec **mode simulé par défaut** ; la vue simple ci-dessus fonctionne sans aucune clé et hors connexion, et l'agrégateur ci-dessus fournit déjà les données d'événements filtrées (sans personnes) que le globe consommera. Elle n'est jamais nécessaire aux fonctions essentielles.
 
 ## Hors code
 

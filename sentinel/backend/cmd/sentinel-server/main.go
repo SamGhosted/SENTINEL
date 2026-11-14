@@ -8,6 +8,10 @@
 //	SENTINEL_ISSUER_CERT     issuer certificate file (from the key ceremony)
 //	SENTINEL_CAP_FEEDS       "CC|lang|url;CC|lang|url" official CAP feeds
 //	SENTINEL_CAP_INTERVAL    poll interval (default 2m)
+//	SENTINEL_EYE_SOURCES     EYE providers: "usgs,firms,simulated" (empty: EYE off)
+//	SENTINEL_EYE_SIM_CENTER  "lat,lon" for the simulated provider
+//	SENTINEL_EYE_FIRMS_BBOX  "west,south,east,north" for NASA FIRMS
+//	NASA_FIRMS_MAP_KEY       NASA FIRMS key (secret, optional)
 package main
 
 import (
@@ -17,12 +21,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/alert"
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/api"
+	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/eye"
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/ingest"
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/signer"
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/store"
@@ -51,7 +57,10 @@ func main() {
 		log.Print("WARNING: no SENTINEL_DATABASE_URL, using in-memory storage (development only)")
 		st = store.NewMemory()
 	}
-	srv := &api.Server{Store: st, Now: time.Now}
+	srv := &api.Server{Store: st, Now: time.Now, Eye: eyeFromEnv()}
+	if srv.Eye != nil {
+		go eyeLoop(ctx, srv.Eye)
+	}
 
 	go purgeLoop(ctx, st)
 	if feeds := parseFeeds(os.Getenv("SENTINEL_CAP_FEEDS")); len(feeds) > 0 {
@@ -136,6 +145,50 @@ func ingestLoop(ctx context.Context, st store.Store, feeds []ingest.Feed) {
 			} else if r.Refused > 0 {
 				log.Printf("ingest %s: %d refused", f.Country, r.Refused)
 			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func eyeFromEnv() *eye.Aggregator {
+	client := &http.Client{Timeout: 20 * time.Second}
+	var ps []eye.Provider
+	for _, name := range strings.Split(os.Getenv("SENTINEL_EYE_SOURCES"), ",") {
+		switch strings.TrimSpace(name) {
+		case "usgs":
+			ps = append(ps, &eye.USGS{Client: client})
+		case "firms":
+			ps = append(ps, &eye.FIRMS{Client: client, Key: os.Getenv("NASA_FIRMS_MAP_KEY"), BBox: env("SENTINEL_EYE_FIRMS_BBOX", "-5.5,41,10,51.5")})
+		case "simulated":
+			lat, lon := 48.8566, 2.3522
+			if c := strings.Split(os.Getenv("SENTINEL_EYE_SIM_CENTER"), ","); len(c) == 2 {
+				if a, err := strconv.ParseFloat(c[0], 64); err == nil {
+					lat = a
+				}
+				if b, err := strconv.ParseFloat(c[1], 64); err == nil {
+					lon = b
+				}
+			}
+			ps = append(ps, &eye.Simulated{Lat: lat, Lon: lon})
+		}
+	}
+	if len(ps) == 0 {
+		return nil
+	}
+	return &eye.Aggregator{Providers: ps}
+}
+
+func eyeLoop(ctx context.Context, a *eye.Aggregator) {
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	for {
+		a.Refresh(ctx, time.Now())
+		for name, e := range a.Status() {
+			log.Printf("eye %s: %s", name, e)
 		}
 		select {
 		case <-ctx.Done():

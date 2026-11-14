@@ -69,3 +69,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Reste : échange chiffré des clés de boîte aux lettres (étiquettes secrètes dès la première réponse) | `sentinel/mailbox-keys` | fait |
 | Reste : preuve de possession pour retirer du relais Internet (serveur Go + client Rust + interopérabilité) | `sentinel/relay-claims` | fait |
 | Reste : persistance des groupes MLS dans la base chiffrée | `sentinel/mls-persistence` | fait |
+| Reste : agrégateur EYE côté serveur (USGS sans clé, NASA FIRMS avec clé optionnelle, mode simulé) | `sentinel/eye-aggregator` | fait (globe gods-eye-view : non fait) |
