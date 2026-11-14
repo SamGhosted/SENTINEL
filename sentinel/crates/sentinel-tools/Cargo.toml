@@ -11,6 +11,7 @@ publish.workspace = true
 sentinel-crypto = { path = "../sentinel-crypto" }
 sentinel-alert = { path = "../sentinel-alert" }
 sentinel-pack = { path = "../sentinel-pack" }
+sentinel-core = { path = "../sentinel-core" }
 
 [lints]
 workspace = true

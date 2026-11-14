@@ -17,6 +17,7 @@ const (
 	LabelPackManifest   = "sentinel/v1/pack-manifest"
 	LabelAccountAuth    = "sentinel/v1/account-auth"
 	LabelParentApproval = "sentinel/v1/parent-approval"
+	LabelRelayTake      = "sentinel/v1/relay-take"
 )
 
 // ErrLabel is returned for an empty or oversized label.

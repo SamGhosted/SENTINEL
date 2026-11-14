@@ -53,6 +53,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /v1/relay/{tag}", s.limited(relay, s.relayPut))
 	mux.HandleFunc("POST /v1/relay/{tag}/take", s.limited(relay, s.relayTake))
+	mux.HandleFunc("POST /v1/relay/{tag}/claim", s.limited(relay, s.relayClaim))
 	mux.HandleFunc("GET /v1/alerts/{country}", s.alerts)
 	mux.HandleFunc("GET /v1/packs/{country}", s.pack)
 	mux.HandleFunc("GET /v1/chunks/{hash}", s.chunk)
@@ -125,6 +126,7 @@ func (s *Server) relayPut(w http.ResponseWriter, r *http.Request) {
 }
 
 // relayTake returns and deletes up to 64 frames: u32 length || frame, ...
+// Only the holder of the tag claim key may do so (see claim.go).
 func (s *Server) relayTake(w http.ResponseWriter, r *http.Request) {
 	tag := r.PathValue("tag")
 	if !reTag.MatchString(tag) {
@@ -132,6 +134,10 @@ func (s *Server) relayTake(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, _ := hex.DecodeString(tag)
+	if !s.takeAuthorized(r, tag, t) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	frames, err := s.Store.RelayTake(r.Context(), t, 64)
 	if err != nil {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)

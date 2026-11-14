@@ -25,7 +25,8 @@ Exécutables : `sentinel-server`, `sentinel-signer`, `sentinel-pack` (fabrique),
 | Route | Usage | Authentification |
 |---|---|---|
 | `PUT /v1/relay/{étiquette}` | déposer une trame maillée scellée (tailles 512/2 048/8 192/32 768, en-tête `SMB1`) | aucune (contenu illisible) |
-| `POST /v1/relay/{étiquette}/take` | retirer (et supprimer) jusqu'à 64 trames | possession de l'étiquette |
+| `POST /v1/relay/{étiquette}/claim` | **réserver** l'étiquette avec une clé propre à cette étiquette, dérivée d'un secret que seul le destinataire possède (premier arrivé ; 48 h, renouvelable) | preuve de possession de la clé |
+| `POST /v1/relay/{étiquette}/take` | retirer (et supprimer) jusqu'à 64 trames | requête signée par la clé de réservation (horodatage ± 5 min, nonce) ; étiquette non réservée = refus |
 | `GET /v1/alerts/{PAYS}` | enveloppes d'alertes actives (vérifiées ensuite par le téléphone) | aucune |
 | `GET /v1/packs/{PAYS}`, `GET /v1/chunks/{empreinte}` | manifeste signé, morceaux | aucune |
 | `POST /v1/accounts` | créer un compte : clé publique + **preuve de possession** ; compte mineur seulement avec l'**approbation signée** d'un compte adulte | signature |

@@ -61,14 +61,44 @@ func TestRelay(t *testing.T) {
 	if w := do(h, "PUT", "/v1/relay/NOTHEX", frame(512, now.Add(time.Hour)), nil); w.Code != http.StatusBadRequest {
 		t.Error("bad tag accepted")
 	}
-	w := do(h, "POST", "/v1/relay/"+tag+"/take", nil, nil)
+	// Unclaimed tag: nobody can empty it.
+	if w := do(h, "POST", "/v1/relay/"+tag+"/take", nil, nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("unclaimed take %d", w.Code)
+	}
+	owner := claim(t, h, tag, http.StatusNoContent)
+	claim(t, h, tag, http.StatusConflict) // a contact who knows the tag cannot claim it
+	// Signature by another key is refused.
+	_, intruder, _ := ed25519.GenerateKey(nil)
+	if w := do(h, "POST", "/v1/relay/"+tag+"/take", nil, takeHeaders(intruder, tag, "nonce-intruder-01")); w.Code != http.StatusUnauthorized {
+		t.Fatalf("intruder take %d", w.Code)
+	}
+	hdr := takeHeaders(owner, tag, "nonce-owner-00001")
+	w := do(h, "POST", "/v1/relay/"+tag+"/take", nil, hdr)
 	b := w.Body.Bytes()
 	if len(b) != 4+512 || binary.BigEndian.Uint32(b[:4]) != 512 {
 		t.Fatalf("take %d", len(b))
 	}
-	if w := do(h, "POST", "/v1/relay/"+tag+"/take", nil, nil); w.Body.Len() != 0 {
+	if w := do(h, "POST", "/v1/relay/"+tag+"/take", nil, hdr); w.Code != http.StatusUnauthorized {
+		t.Fatal("replayed take accepted")
+	}
+	if w := do(h, "POST", "/v1/relay/"+tag+"/take", nil, takeHeaders(owner, tag, "nonce-owner-00002")); w.Body.Len() != 0 {
 		t.Fatal("frame delivered twice")
 	}
+}
+
+func claim(t *testing.T, h http.Handler, tag string, want int) ed25519.PrivateKey {
+	pub, key, _ := ed25519.GenerateKey(nil)
+	sig, _ := wire.Sign(key, wire.LabelRelayTake, api.ClaimMessage(tag, now.Unix()))
+	b, _ := json.Marshal(api.ClaimRequest{PublicKey: hex.EncodeToString(pub), TS: now.Unix(), Sig: hex.EncodeToString(sig)})
+	if w := do(h, "POST", "/v1/relay/"+tag+"/claim", b, nil); w.Code != want {
+		t.Fatalf("claim %d, want %d", w.Code, want)
+	}
+	return key
+}
+
+func takeHeaders(key ed25519.PrivateKey, tag, nonce string) map[string]string {
+	sig, _ := wire.Sign(key, wire.LabelRelayTake, api.TakeMessage(tag, now.Unix(), nonce))
+	return map[string]string{"X-Sentinel-TS": strconv.FormatInt(now.Unix(), 10), "X-Sentinel-Nonce": nonce, "X-Sentinel-Sig": hex.EncodeToString(sig)}
 }
 
 type user struct {
@@ -191,7 +221,7 @@ func TestGlobalRateLimit(t *testing.T) {
 	h := s.Handler()
 	codes := map[int]int{}
 	for i := 0; i < 10; i++ {
-		codes[do(h, "POST", "/v1/relay/00112233445566778899aabbccddeeff/take", nil, nil).Code]++
+		codes[do(h, "PUT", "/v1/relay/00112233445566778899aabbccddeeff", frame(512, now.Add(time.Hour)), nil).Code]++
 	}
 	if codes[http.StatusTooManyRequests] == 0 {
 		t.Fatalf("no throttling: %v", codes)

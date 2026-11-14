@@ -2810,6 +2810,7 @@ name = "sentinel-tools"
 version = "0.1.0"
 dependencies = [
  "sentinel-alert",
+ "sentinel-core",
  "sentinel-crypto",
  "sentinel-pack",
 ]

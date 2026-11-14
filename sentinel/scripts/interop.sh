@@ -36,4 +36,30 @@ printf '{"country":"FR","languages":["fr"],"emergency_numbers":[{"service":"Urge
 head -c 200000 /dev/urandom > "$DEV/pack/maps/region.pmtiles"
 (cd backend && go run ./cmd/sentinel-pack -dir "$DEV/pack" -country FR -version 1 -cert "$DEV/pack-signer.cert" -key "$DEV/pack-signer.key" -out "$DEV/pack.spk")
 cargo run -q -p sentinel-tools --bin sentinel-keytool -- verify-pack "$DEV/root.pub" "$DEV/pack.spk" $((NOW+180))
+# Relay proof of possession: Rust client (keytool) against the Go server.
+(cd backend && go build -o "$DEV/sentinel-server" ./cmd/sentinel-server)
+PORT=$((20000 + RANDOM % 20000))
+SENTINEL_ADDR="127.0.0.1:$PORT" "$DEV/sentinel-server" >"$DEV/server.log" 2>&1 &
+SRV=$!
+trap 'kill $SRV 2>/dev/null || true' EXIT
+for _ in $(seq 50); do curl -sf "http://127.0.0.1:$PORT/v1/health" >/dev/null && break; sleep 0.1; done
+TAG=00112233445566778899aabbccddeeff
+SECRET=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+python3 - "$DEV/frame.bin" <<'PY'
+import sys, time, struct
+f = bytearray(512); f[:4] = b"SMB1"; f[21:29] = struct.pack(">Q", int(time.time()) + 3600); f[100] = 0x42
+open(sys.argv[1], "wb").write(f)
+PY
+curl -sf -X PUT --data-binary @"$DEV/frame.bin" "http://127.0.0.1:$PORT/v1/relay/$TAG" >/dev/null
+TS=$(date +%s)
+cargo run -q -p sentinel-tools --bin sentinel-keytool -- relay-claim "$SECRET" "$TAG" "$TS" > "$DEV/claim.json"
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary @"$DEV/claim.json" "http://127.0.0.1:$PORT/v1/relay/$TAG/claim")" = 204
+read -r HTS NONCE SIG < <(cargo run -q -p sentinel-tools --bin sentinel-keytool -- relay-take "$SECRET" "$TAG" "$TS")
+LEN=$(curl -s -X POST -H "X-Sentinel-TS: $HTS" -H "X-Sentinel-Nonce: $NONCE" -H "X-Sentinel-Sig: $SIG" "http://127.0.0.1:$PORT/v1/relay/$TAG/take" | wc -c)
+test "$LEN" = 516 || { echo "FAIL: relay take returned $LEN bytes"; exit 1; }
+# Another secret (e.g. a contact who knows the tag) cannot take.
+OTHER=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+read -r HTS NONCE SIG < <(cargo run -q -p sentinel-tools --bin sentinel-keytool -- relay-take "$OTHER" "$TAG" "$TS")
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Sentinel-TS: $HTS" -H "X-Sentinel-Nonce: $NONCE" -H "X-Sentinel-Sig: $SIG" "http://127.0.0.1:$PORT/v1/relay/$TAG/take")" = 401
+echo "RELAY CLAIM OK"
 echo "INTEROP OK"

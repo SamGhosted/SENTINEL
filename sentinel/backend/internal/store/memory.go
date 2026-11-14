@@ -31,6 +31,12 @@ type Memory struct {
 		m []byte
 	}
 	chunks map[string][]byte
+	claims map[string]claim
+}
+
+type claim struct {
+	pub     []byte
+	expires time.Time
 }
 
 // NewMemory returns an empty in-memory store.
@@ -45,7 +51,31 @@ func NewMemory() *Memory {
 			m []byte
 		}{},
 		chunks: map[string][]byte{},
+		claims: map[string]claim{},
 	}
+}
+
+// ClaimTag implements Store.
+func (m *Memory) ClaimTag(_ context.Context, tag, pub []byte, expires, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k := string(tag)
+	if c, ok := m.claims[k]; ok && c.expires.After(now) && string(c.pub) != string(pub) {
+		return ErrConflict
+	}
+	m.claims[k] = claim{append([]byte(nil), pub...), expires}
+	return nil
+}
+
+// TagClaim implements Store.
+func (m *Memory) TagClaim(_ context.Context, tag []byte, now time.Time) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.claims[string(tag)]
+	if !ok || !c.expires.After(now) {
+		return nil, ErrNotFound
+	}
+	return c.pub, nil
 }
 
 // RelayPut implements Store.
@@ -89,6 +119,11 @@ func (m *Memory) RelayPurge(_ context.Context, now time.Time) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var n int64
+	for k, c := range m.claims {
+		if !c.expires.After(now) {
+			delete(m.claims, k)
+		}
+	}
 	for k, items := range m.relay {
 		keep := items[:0]
 		for _, it := range items {

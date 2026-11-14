@@ -38,7 +38,7 @@ func (p *Postgres) Close() { p.pool.Close() }
 
 // Reset deletes everything (tests only).
 func (p *Postgres) Reset(ctx context.Context) error {
-	_, err := p.pool.Exec(ctx, "TRUNCATE relay, sync_blobs, alerts, packs, chunks, accounts CASCADE")
+	_, err := p.pool.Exec(ctx, "TRUNCATE relay, relay_claims, sync_blobs, alerts, packs, chunks, accounts CASCADE")
 	return err
 }
 
@@ -106,8 +106,35 @@ func (p *Postgres) RelayTake(ctx context.Context, tag []byte, max int) ([][]byte
 
 // RelayPurge implements Store.
 func (p *Postgres) RelayPurge(ctx context.Context, now time.Time) (int64, error) {
+	if _, err := p.pool.Exec(ctx, "DELETE FROM relay_claims WHERE expires <= $1", now); err != nil {
+		return 0, err
+	}
 	t, err := p.pool.Exec(ctx, "DELETE FROM relay WHERE expires <= $1", now)
 	return t.RowsAffected(), err
+}
+
+// ClaimTag implements Store (atomic upsert guarded by key / expiry).
+func (p *Postgres) ClaimTag(ctx context.Context, tag, pub []byte, expires, now time.Time) error {
+	t, err := p.pool.Exec(ctx, `INSERT INTO relay_claims (tag, pub, expires) VALUES ($1, $2, $3)
+		ON CONFLICT (tag) DO UPDATE SET pub = EXCLUDED.pub, expires = EXCLUDED.expires
+		WHERE relay_claims.pub = EXCLUDED.pub OR relay_claims.expires <= $4`, tag, pub, expires, now)
+	if err != nil {
+		return err
+	}
+	if t.RowsAffected() == 0 {
+		return ErrConflict
+	}
+	return nil
+}
+
+// TagClaim implements Store.
+func (p *Postgres) TagClaim(ctx context.Context, tag []byte, now time.Time) ([]byte, error) {
+	var pub []byte
+	err := p.pool.QueryRow(ctx, "SELECT pub FROM relay_claims WHERE tag = $1 AND expires > $2", tag, now).Scan(&pub)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return pub, err
 }
 
 // CreateAccount implements Store.
