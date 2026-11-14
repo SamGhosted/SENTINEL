@@ -55,6 +55,15 @@ L'état complet du messager (compte et sessions Olm, contacts dont les cartes so
 
 Groupes MLS : l'état complet de l'appareil (clé de signature, paquets de clés, secrets d'époque et arbre de chaque groupe) s'exporte scellé et lié à l'identité, puis se recharge (`GroupMember::import_state`, `FamilyGroup::load`, `persist::save_groups` / `load_groups`). Testé : après redémarrage, l'administrateur reste administrateur et les messages circulent.
 
-## 8. Reste à faire
+## 8. Plusieurs appareils par personne
 
+- Chaque appareil a ses propres clés. L'appareil principal (l'identité de la personne) **certifie** la clé d'un appareil supplémentaire et l'**annonce** à ses contacts dans le canal chiffré ; chaque contact vérifie le certificat avec la clé d'identité qu'il a vérifiée en personne, puis range l'appareil sous la même personne (même niveau de vérification).
+- Un appareil supplémentaire se lie à son propriétaire **en personne** (QR) ; seul ce propriétaire peut lui transmettre sa liste de contacts.
+- Envoi : `send_text_to_person` chiffre une copie par appareil (même identifiant) ; « Livré » dès l'accusé signé de **n'importe quel** appareil de la personne. À la réception, l'expéditeur affiché est la personne.
+- Refus : un appareil déjà rattaché à quelqu'un ne peut pas être revendiqué par un autre contact ; un appareil ne peut pas annoncer d'appareil ; au **changement de clé** d'une personne, ses appareils certifiés par l'ancienne clé sont retirés. La restriction « mineur » s'applique aux appareils de la personne autorisée.
+- Testé dans `tests/multidevice.rs`, persistance comprise.
+
+## 9. Reste à faire
+
+- Synchronisation de l'historique des messages entre ses propres appareils.
 - Plusieurs appareils par personne côté messagerie (les certificats d'appareil existent dans `sentinel-crypto`).

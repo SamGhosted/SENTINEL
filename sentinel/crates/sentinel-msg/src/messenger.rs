@@ -53,6 +53,12 @@ enum Inner {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mb: Option<String>,
     },
+    /// Announces an additional device of the sender (certified by it).
+    #[serde(rename = "dev")]
+    Device { card: String, at: u64, sig: String },
+    /// Contact cards shared by the owner with one of its own devices.
+    #[serde(rename = "contacts")]
+    Contacts { cards: Vec<(String, String)> },
 }
 
 /// Something received.
@@ -76,7 +82,22 @@ pub enum Incoming {
         /// Our message id.
         id: MsgId,
     },
+    /// A contact announced a certified additional device.
+    DeviceAdded {
+        /// The person.
+        person: Fingerprint,
+        /// The new device.
+        device: Fingerprint,
+    },
+    /// Our owner shared its contact list with this device.
+    ContactsSynced {
+        /// Contacts imported.
+        count: u32,
+    },
 }
+
+/// One encrypted copy of a message for one device of the recipient.
+pub type DeviceCopy = (Fingerprint, Vec<u8>);
 
 /// Result of [`Messenger::receive`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +123,7 @@ pub struct Messenger {
     allowed_peers: Option<HashSet<Fingerprint>>,
     mailbox: [u8; 32],
     peer_mailboxes: HashMap<Fingerprint, [u8; 32]>,
+    owner: Option<Fingerprint>,
 }
 
 impl Messenger {
@@ -121,6 +143,7 @@ impl Messenger {
             allowed_peers: None,
             mailbox: random::array()?,
             peer_mailboxes: HashMap::new(),
+            owner: None,
         })
     }
 
@@ -152,7 +175,10 @@ impl Messenger {
     }
 
     fn peer_allowed(&self, fp: &Fingerprint) -> bool {
-        self.allowed_peers.as_ref().is_none_or(|a| a.contains(fp))
+        // A device is allowed if its person is (minor accounts, §8).
+        self.allowed_peers.as_ref().is_none_or(|a| {
+            a.contains(fp) || self.contacts.person_of(fp).is_some_and(|p| a.contains(&p))
+        })
     }
 
     /// Produces a fresh contact card for a QR code.
@@ -429,7 +455,7 @@ impl Messenger {
                 )?;
                 Ok(Received {
                     incoming: Incoming::Text {
-                        from,
+                        from: self.contacts.person_of(&from).unwrap_or(from),
                         id,
                         body: b,
                         sent_at: t,
@@ -451,7 +477,7 @@ impl Messenger {
                     .outbox
                     .get_mut(&id)
                     .ok_or(MsgError::Invalid("unknown receipt"))?;
-                if entry.to != from {
+                if self.contacts.person_of(&from) != Some(entry.to) {
                     return Err(MsgError::Invalid("receipt from another contact"));
                 }
                 let key = self
@@ -468,7 +494,151 @@ impl Messenger {
                     reply: None,
                 })
             }
+            Inner::Device { card, at, sig } => {
+                // Only a person (primary identity) may announce its devices.
+                let person = self.contacts.get(&from).ok_or(MsgError::UnknownContact)?;
+                if person.person.is_some() {
+                    return Err(MsgError::Invalid("a device cannot announce devices"));
+                }
+                let id = person.card.identity.clone();
+                let card = ContactCard::from_qr_payload(
+                    &unhex(&card).map_err(|_| MsgError::Invalid("card"))?,
+                )?;
+                let cert = sentinel_crypto::identity::DeviceCert {
+                    device: card.identity.sign_pk,
+                    issued_at: at,
+                    sig: Signature::from_slice(
+                        &unhex(&sig).map_err(|_| MsgError::Invalid("sig"))?,
+                    )?,
+                };
+                id.verify_device(&cert)
+                    .map_err(|_| MsgError::Invalid("device certificate"))?;
+                let dev = self.contacts.add_device(&from, card)?;
+                Ok(Received {
+                    incoming: Incoming::DeviceAdded {
+                        person: from,
+                        device: dev,
+                    },
+                    reply: None,
+                })
+            }
+            Inner::Contacts { cards } => {
+                // Accepted only from the owner of this device (linked in person).
+                if self.owner != Some(from) {
+                    return Err(MsgError::NotAllowed);
+                }
+                let mut n = 0u32;
+                for (handle, qr) in cards.iter().take(crate::contacts::MAX_CONTACTS) {
+                    let Ok(b) = unhex(qr) else { continue };
+                    if let Ok(c) = ContactCard::from_qr_payload(&b)
+                        && c.fingerprint() != self.fp
+                        && self.peer_allowed(&c.fingerprint())
+                        && self
+                            .contacts
+                            .upsert(handle, c, Verification::SafetyNumber)
+                            .is_ok()
+                    {
+                        n += 1;
+                    }
+                }
+                Ok(Received {
+                    incoming: Incoming::ContactsSynced { count: n },
+                    reply: None,
+                })
+            }
         }
+    }
+
+    /// Certifies one of **our own** additional devices and announces it to a
+    /// contact (end-to-end encrypted). The contact verifies the certificate
+    /// with our identity key and will also write to that device.
+    pub fn announce_device(
+        &mut self,
+        to: &Fingerprint,
+        device_qr: &[u8],
+        now: u64,
+    ) -> Result<Vec<u8>> {
+        let card = ContactCard::from_qr_payload(device_qr)?;
+        let cert = self.identity.certify_device(&card.identity.sign_pk, now)?;
+        self.seal_inner(
+            to,
+            &Inner::Device {
+                card: hex(device_qr),
+                at: cert.issued_at,
+                sig: hex(&cert.sig.0),
+            },
+        )
+    }
+
+    /// On an additional device: links it to its owner, scanned **in person**
+    /// (QR of the owner's primary device). The owner becomes a contact and the
+    /// only one allowed to share the contact list with this device.
+    pub fn link_to_owner(&mut self, owner_qr: &[u8]) -> Result<Fingerprint> {
+        let ev = self.add_contact("owner", owner_qr, Verification::InPerson)?;
+        let fp = match ev {
+            ContactEvent::Added(f) | ContactEvent::Refreshed(f) => f,
+            ContactEvent::KeyChanged { .. } => return Err(MsgError::KeyChangePending),
+        };
+        self.owner = Some(fp);
+        Ok(fp)
+    }
+
+    /// On the owner's device: shares the contact cards with one of its own
+    /// devices (end-to-end encrypted).
+    pub fn share_contacts_with(&mut self, own_device: &Fingerprint) -> Result<Vec<u8>> {
+        let cards: Vec<(String, String)> = self
+            .contacts
+            .fingerprints()
+            .iter()
+            .filter(|f| *f != own_device)
+            .filter_map(|f| self.contacts.get(f))
+            .filter(|c| c.person.is_none() && c.pending_change.is_none())
+            .map(|c| (c.handle.clone(), hex(&c.card.to_qr_payload())))
+            .collect();
+        self.seal_inner(own_device, &Inner::Contacts { cards })
+    }
+
+    /// Sends a text to **every device** of a person (same message id). It is
+    /// "Delivered" as soon as any of those devices returns a signed receipt.
+    pub fn send_text_to_person(
+        &mut self,
+        person: &Fingerprint,
+        body: &str,
+        now: u64,
+    ) -> Result<(MsgId, Vec<DeviceCopy>)> {
+        if !self.peer_allowed(person) {
+            return Err(MsgError::NotAllowed);
+        }
+        if body.len() > MAX_TEXT {
+            return Err(MsgError::Invalid("text too long"));
+        }
+        let devices = self.contacts.devices_of(person);
+        if devices.is_empty() {
+            return Err(MsgError::UnknownContact);
+        }
+        let id: MsgId = random::array()?;
+        let mut out = Vec::with_capacity(devices.len());
+        for d in devices {
+            let w = self.seal_inner(
+                &d,
+                &Inner::Text {
+                    id: hex(&id),
+                    t: now,
+                    b: body.to_string(),
+                    mb: Some(hex(&self.mailbox)),
+                },
+            )?;
+            out.push((d, w));
+        }
+        self.outbox.insert(
+            id,
+            OutboxEntry {
+                to: *person,
+                status: Status::Pending,
+                expires_at: now + DEFAULT_TTL_SECS,
+            },
+        );
+        Ok((id, out))
     }
 
     fn learn_mailbox(&mut self, from: &Fingerprint, mb: Option<&str>) {
@@ -553,6 +723,8 @@ struct State {
     mailbox: String,
     #[serde(default)]
     peer_mailboxes: Vec<(String, String)>,
+    #[serde(default)]
+    owner: Option<String>,
 }
 
 fn fp_from_hex(s: &str) -> Result<Fingerprint> {
@@ -620,6 +792,7 @@ impl Messenger {
                 .iter()
                 .map(|(f, k)| (hex(f), hex(k)))
                 .collect(),
+            owner: self.owner.map(|o| hex(&o)),
         };
         let json = serde_json::to_vec(&st).map_err(|_| MsgError::Invalid("encode"))?;
         Ok(aead::seal(key, STATE_LABEL, &self.fp, &json)?)
@@ -689,7 +862,9 @@ impl Messenger {
             .iter()
             .map(|(f, k)| Ok((fp_from_hex(f)?, key32(k)?)))
             .collect::<Result<HashMap<_, _>>>()?;
+        let owner = st.owner.as_deref().map(fp_from_hex).transpose()?;
         Ok(Self {
+            owner,
             mailbox,
             peer_mailboxes,
             identity,

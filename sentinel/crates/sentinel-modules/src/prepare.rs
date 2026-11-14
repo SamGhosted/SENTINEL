@@ -74,14 +74,23 @@ fn check(s: &str) -> Result<()> {
 }
 
 impl FamilyPlan {
-    /// Creates an empty plan (by one family member).
+    /// Creates an empty plan.
+    ///
+    /// The sections are created by a **deterministic genesis change** (fixed
+    /// actor, fixed time): two phones that create a plan independently produce
+    /// the very same first change, which Automerge deduplicates, so their
+    /// sections are the same objects and no entry is hidden by a merge. Every
+    /// later edit uses a random actor id.
     pub fn new() -> Result<Self> {
-        let mut doc = AutoCommit::new();
-        for k in ["meeting_points", "contacts", "kit"] {
+        let mut doc =
+            AutoCommit::new().with_actor(automerge::ActorId::from(&b"sentinel-plan-v1"[..]));
+        for k in ["contacts", "kit", "meeting_points"] {
             doc.put_object(automerge::ROOT, k, ObjType::Map)
                 .map_err(err)?;
         }
         doc.put(automerge::ROOT, "notes", "").map_err(err)?;
+        doc.commit_with(automerge::transaction::CommitOptions::default().with_time(0));
+        doc.set_actor(automerge::ActorId::random());
         Ok(Self { doc })
     }
 
