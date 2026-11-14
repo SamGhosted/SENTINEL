@@ -53,7 +53,8 @@ L'expéditeur n'apparaît jamais en clair. Le remplissage à tailles fixes est f
 
 L'état complet du messager (compte et sessions Olm, contacts dont les cartes sont revérifiées au chargement, messages en attente d'accusé, mémoire anti-rejeu, restrictions « mineur ») s'exporte scellé (ChaCha20-Poly1305, lié à l'identité) et se range dans la base SQLCipher (`sentinel-core::persist`). Testé : après redémarrage des deux applications, un accusé en attente produit encore « Livré », le rejeu reste refusé et les sessions continuent.
 
+Groupes MLS : l'état complet de l'appareil (clé de signature, paquets de clés, secrets d'époque et arbre de chaque groupe) s'exporte scellé et lié à l'identité, puis se recharge (`GroupMember::import_state`, `FamilyGroup::load`, `persist::save_groups` / `load_groups`). Testé : après redémarrage, l'administrateur reste administrateur et les messages circulent.
+
 ## 8. Reste à faire
 
-- Persistance des groupes MLS (stockage OpenMLS en mémoire pour l'instant).
 - Plusieurs appareils par personne côté messagerie (les certificats d'appareil existent dans `sentinel-crypto`).
