@@ -52,6 +52,6 @@ Tests de contrat PostgreSQL : définir `SENTINEL_TEST_DATABASE_URL` (base jetabl
 
 ## 6. Limites connues
 
-- La signature XML (XML-DSig) des autorités n'est pas vérifiée (pas de bibliothèque standard Go) : `authority_signature_verified` reste à `false`.
+- La signature XML (XML-DSig) des autorités n'est pas vérifiée (pas de bibliothèque standard Go) : l'interface `AuthorityVerifier` est prête, mais sans vérificateur configuré `authority_signature_verified` reste à `false` (D43).
 - Le backend ne vérifie pas la signature ML-DSA de la racine sur les certificats (pas de ML-DSA auditée dans la bibliothèque standard Go) : ce sont les téléphones qui vérifient la chaîne complète.
 - Pas de déploiement, pas de coffre matériel (fin de projet, D9, D11).

@@ -48,3 +48,26 @@ func TestPollSignStore(t *testing.T) {
 		t.Fatal("JP alert signed with a FR key")
 	}
 }
+
+type fakeAuthority bool
+
+func (f fakeAuthority) VerifyCAP(ingest.Feed, []byte) bool { return bool(f) }
+
+func TestAuthorityFlag(t *testing.T) {
+	sent := time.Date(2027, 1, 15, 8, 0, 0, 0, time.UTC)
+	key, cert := testutil.Cert("FR", []alert.BBox{testutil.France}, uint64(sent.Unix())-3600, uint64(sent.Unix())+86400)
+	for _, tc := range []struct {
+		auth ingest.AuthorityVerifier
+		want bool
+	}{{nil, false}, {fakeAuthority(false), false}, {fakeAuthority(true), true}} {
+		st := store.NewMemory()
+		in := &ingest.Ingestor{Store: st, Cert: cert, Signer: signer.Local{Key: key}, Now: func() time.Time { return sent }, Authority: tc.auth}
+		if _, err := in.IngestDocument(context.Background(), ingest.Feed{Country: "FR", Lang: "fr"}, []byte(doc)); err != nil {
+			t.Fatal(err)
+		}
+		l, _ := st.ActiveAlerts(context.Background(), "FR", sent)
+		if got := strings.Contains(string(l[0].Envelope), `"authority_signature_verified":true`); got != tc.want {
+			t.Fatalf("auth %v: flag %v", tc.auth, got)
+		}
+	}
+}

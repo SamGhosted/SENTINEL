@@ -28,7 +28,7 @@ cargo run -p sentinel-ffi --bin uniffi-bindgen -- generate --library target/debu
 cargo run -p sentinel-ffi --bin uniffi-bindgen -- generate --library target/debug/libsentinel_ffi.so --language swift --out-dir out/swift
 ```
 
-La génération Kotlin et Swift a été vérifiée dans la session. La compilation pour Android (`cargo-ndk`) et iOS (Mac requis, ou machines macOS de GitHub Actions) reste à faire avec les interfaces natives (P2).
+La génération Kotlin et Swift a été vérifiée dans la session. La compilation croisée est décrite dans la CI (`.github/workflows/sentinel-ci.yml`, jobs `android` avec `cargo-ndk` et `ios` sur machine macOS) ; ces jobs sont **non bloquants tant qu'ils n'ont pas réussi une première fois** (ni le NDK ni un Mac n'étaient accessibles depuis la session).
 
 ## Prochaines extensions
 

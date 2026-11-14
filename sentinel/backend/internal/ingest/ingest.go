@@ -22,13 +22,24 @@ type Feed struct {
 	URL     string
 }
 
+// AuthorityVerifier checks the authority's own XML signature (XML-DSig) on
+// a CAP document. No audited XML-DSig implementation is available in the Go
+// standard library; until one is selected and reviewed (D43), no verifier is
+// configured and alerts are marked authority_signature_verified = false.
+// Phones never rely on this flag for trust: they verify the SENTINEL chain.
+type AuthorityVerifier interface {
+	VerifyCAP(feed Feed, doc []byte) bool
+}
+
 // Ingestor converts and signs alerts.
 type Ingestor struct {
-	Store  store.Store
-	Cert   *alert.Cert
-	Signer alert.Signer
-	Client *http.Client
-	Now    func() time.Time
+	// Authority, if set, verifies the authority's signature on the source.
+	Authority AuthorityVerifier
+	Store     store.Store
+	Cert      *alert.Cert
+	Signer    alert.Signer
+	Client    *http.Client
+	Now       func() time.Time
 }
 
 // Result of one ingestion.
@@ -43,6 +54,7 @@ func (in *Ingestor) IngestDocument(ctx context.Context, f Feed, doc []byte) (boo
 	if err != nil {
 		return false, err
 	}
+	a.Source.AuthoritySignatureVerified = in.Authority != nil && in.Authority.VerifyCAP(f, doc)
 	now := uint64(in.Now().Unix())
 	env, err := alert.Envelope(in.Cert, in.Signer, a, now, true)
 	if err != nil {
