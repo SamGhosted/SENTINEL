@@ -429,6 +429,12 @@ Diffusion par appareil (une session Olm par appareil) plutôt qu'un appareil « 
 
 Défaut trouvé par un test intermittent : deux plans familiaux créés indépendamment (hors connexion) créaient chacun leurs sections ; à la fusion, Automerge n'en conservait qu'une et des entrées disparaissaient de la vue. Les sections sont désormais créées par un changement initial identique sur tous les appareils (acteur et horodatage fixes), que la fusion dédoublonne. Test de non-régression ajouté.
 
+### D43 – SENTINEL : signature XML des autorités et compilation mobile
+*14 novembre 2026 – Décidé (session autonome)*
+
+- **XML-DSig des flux CAP** : aucune implémentation auditée dans la bibliothèque standard Go. Une interface `AuthorityVerifier` est prête ; tant qu'aucune bibliothèque n'a été choisie et revue (candidates à évaluer : `goxmldsig`, utilisée par des bibliothèques SAML, ou `xmlsec`), aucun vérificateur n'est configuré et `authority_signature_verified` reste à `false`. Ce drapeau est informatif : la confiance des téléphones repose uniquement sur la chaîne SENTINEL.
+- **Compilation Android et iOS** : jobs CI (`cargo-ndk`, `aarch64-apple-ios`) ajoutés, **non bloquants** jusqu'à un premier passage réussi (le NDK n'était pas téléchargeable depuis la session autonome, et la CI GitHub est suspendue pour un problème de facturation du compte).
+
 ---
 
 ## Propositions en attente de validation
