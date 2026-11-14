@@ -68,3 +68,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Reste : manifestes de paquets dans la base chiffrée, dédoublonnage des SOS | `sentinel/residual-fixes` | fait |
 | Reste : échange chiffré des clés de boîte aux lettres (étiquettes secrètes dès la première réponse) | `sentinel/mailbox-keys` | fait |
 | Reste : preuve de possession pour retirer du relais Internet (serveur Go + client Rust + interopérabilité) | `sentinel/relay-claims` | fait |
+| Reste : persistance des groupes MLS dans la base chiffrée | `sentinel/mls-persistence` | fait |

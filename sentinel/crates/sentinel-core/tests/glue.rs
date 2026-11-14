@@ -116,3 +116,20 @@ fn installed_manifests_live_in_the_encrypted_store() {
     assert_eq!(pm.info("FR").unwrap().version, 4);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn mls_groups_persist_in_the_encrypted_store() {
+    use sentinel_core::persist;
+    use sentinel_crypto::identity::Identity;
+    use sentinel_msg::group::{FamilyGroup, GroupMember};
+    let s = Store::open_in_memory().unwrap();
+    let id = Identity::generate().unwrap();
+    assert!(persist::load_groups(&s, &id).unwrap().is_none());
+    let m = GroupMember::new(&id).unwrap();
+    let g = FamilyGroup::create(&m).unwrap();
+    persist::save_groups(&s, &m, &[g.id()]).unwrap();
+    let (m2, groups) = persist::load_groups(&s, &id).unwrap().unwrap();
+    assert_eq!(groups.len(), 1);
+    assert!(groups[0].is_admin());
+    assert_eq!(m2.fingerprint(), m.fingerprint());
+}

@@ -16,8 +16,10 @@ use openmls::prelude::tls_codec::{Deserialize as _, Serialize as _};
 use openmls::prelude::*;
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto as Provider;
+use sentinel_crypto::aead::{self, SymmetricKey};
 use sentinel_crypto::identity::{Identity, PublicIdentity};
-use sentinel_crypto::sign::Signature;
+use sentinel_crypto::sign::{Signature, hex, unhex};
+use serde::{Deserialize, Serialize};
 
 /// Ciphersuite used by every SENTINEL group.
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519;
@@ -107,6 +109,88 @@ impl GroupMember {
         Ok(SignedKeyPackage {
             key_package,
             binding,
+        })
+    }
+}
+
+const STATE_LABEL: &[u8] = b"sentinel/v1/mls-state";
+/// Maximum exported MLS state size.
+pub const MAX_MLS_STATE: usize = 16 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MemberState {
+    fp: String,
+    sig_pub: String,
+    entries: Vec<(String, String)>,
+}
+
+impl GroupMember {
+    /// Exports the whole MLS state of this device (signature key, key
+    /// packages, every group's epoch secrets and tree), sealed with `key`
+    /// and bound to the identity, for the encrypted local store.
+    pub fn export_state(&self, key: &SymmetricKey) -> Result<Vec<u8>> {
+        let values = self
+            .provider
+            .storage()
+            .values
+            .read()
+            .map_err(|_| MsgError::Group("storage lock".into()))?;
+        let mut entries: Vec<(String, String)> =
+            values.iter().map(|(k, v)| (hex(k), hex(v))).collect();
+        entries.sort();
+        let st = MemberState {
+            fp: hex(&self.fp),
+            sig_pub: hex(self.signer.public()),
+            entries,
+        };
+        let json = serde_json::to_vec(&st).map_err(|_| MsgError::Invalid("encode"))?;
+        Ok(aead::seal(key, STATE_LABEL, &self.fp, &json)?)
+    }
+
+    /// Restores a device exported by [`Self::export_state`] for `identity`.
+    pub fn import_state(identity: &Identity, sealed: &[u8], key: &SymmetricKey) -> Result<Self> {
+        if sealed.len() > MAX_MLS_STATE {
+            return Err(MsgError::Invalid("state too large"));
+        }
+        let fp = identity.public()?.fingerprint();
+        let json =
+            aead::open(key, STATE_LABEL, &fp, sealed).map_err(|_| MsgError::DecryptFailed)?;
+        let st: MemberState =
+            serde_json::from_slice(&json).map_err(|_| MsgError::Invalid("state"))?;
+        if st.fp != hex(&fp) {
+            return Err(MsgError::Invalid("state for another identity"));
+        }
+        let provider = Provider::default();
+        {
+            let mut values = provider
+                .storage()
+                .values
+                .write()
+                .map_err(|_| MsgError::Group("storage lock".into()))?;
+            for (k, v) in &st.entries {
+                values.insert(
+                    unhex(k).map_err(|_| MsgError::Invalid("state"))?,
+                    unhex(v).map_err(|_| MsgError::Invalid("state"))?,
+                );
+            }
+        }
+        let sig_pub = unhex(&st.sig_pub).map_err(|_| MsgError::Invalid("state"))?;
+        let signer = SignatureKeyPair::read(
+            provider.storage(),
+            &sig_pub,
+            CIPHERSUITE.signature_algorithm(),
+        )
+        .ok_or(MsgError::Invalid("signature key missing"))?;
+        let credential = CredentialWithKey {
+            credential: BasicCredential::new(fp.to_vec()).into(),
+            signature_key: signer.to_public_vec().into(),
+        };
+        Ok(Self {
+            provider,
+            signer,
+            credential,
+            fp,
         })
     }
 }
@@ -331,6 +415,18 @@ impl FamilyGroup {
         }
     }
 
+    /// Group identifier (to reload the group after a restart).
+    pub fn id(&self) -> Vec<u8> {
+        self.group.group_id().as_slice().to_vec()
+    }
+
+    /// Reloads a group from the member's (restored) storage.
+    pub fn load(me: &GroupMember, id: &[u8]) -> Result<Option<Self>> {
+        MlsGroup::load(me.provider.storage(), &GroupId::from_slice(id))
+            .map(|g| g.map(|group| Self { group }))
+            .map_err(gerr)
+    }
+
     /// Whether we are still a member (false after being removed).
     pub fn is_active(&self) -> bool {
         self.group.is_active()
@@ -419,6 +515,38 @@ mod tests {
             gk.receive(&kid.m, &after).unwrap(),
             GroupEvent::Message { .. }
         ));
+    }
+
+    #[test]
+    fn groups_survive_a_restart() {
+        let (parent, kid) = (p(), p());
+        let key = SymmetricKey::generate().unwrap();
+        let mut g = FamilyGroup::create(&parent.m).unwrap();
+        let kp = kid.m.key_package(&kid.id).unwrap();
+        let (_c, w) = g.add(&parent.m, &kp, &kid.id.public().unwrap()).unwrap();
+        let gk = FamilyGroup::join(&kid.m, &w, &parent.m.fingerprint()).unwrap();
+        let (gid, kid_gid) = (g.id(), gk.id());
+        assert_eq!(gid, kid_gid);
+        // Both devices restart.
+        let ps = parent.m.export_state(&key).unwrap();
+        let ks = kid.m.export_state(&key).unwrap();
+        drop((g, gk));
+        let pm = GroupMember::import_state(&parent.id, &ps, &key).unwrap();
+        let km = GroupMember::import_state(&kid.id, &ks, &key).unwrap();
+        let mut g = FamilyGroup::load(&pm, &gid).unwrap().unwrap();
+        let mut gk = FamilyGroup::load(&km, &gid).unwrap().unwrap();
+        assert!(g.is_admin() && !gk.is_admin());
+        let m = g.send(&pm, b"toujours la").unwrap();
+        assert!(matches!(
+            gk.receive(&km, &m).unwrap(),
+            GroupEvent::Message { .. }
+        ));
+        // Wrong key / identity refused.
+        assert!(
+            GroupMember::import_state(&parent.id, &ps, &SymmetricKey::generate().unwrap()).is_err()
+        );
+        assert!(GroupMember::import_state(&kid.id, &ps, &key).is_err());
+        assert!(FamilyGroup::load(&pm, b"unknown").unwrap().is_none());
     }
 
     #[test]
