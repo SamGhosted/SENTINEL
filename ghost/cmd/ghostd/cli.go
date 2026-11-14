@@ -50,7 +50,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd autorun  -mandate ID -as NAME -targets T,.. -max-level L1..L4 [-campaign ID -campaign-techniques T,..] [declaration flags] [-identities FILE -bindings FILE] [-format markdown|json] [-out FILE]
                   autonomous assessment from one objective, by the guarded path only (R9); never approves on its own (halts fail closed if one is needed)
   ghostd cve update -out CVEDATA.json [-packages ECO:NAME,..] [-from HOSTAUDIT.json]   refresh the offline CVE data set from OSV (network; the engine stays offline)
-  ghostd web      [-sock FILE] [-addr 127.0.0.1:PORT] [-as NAME] [-report FINDINGS.json]   local read-only console (loopback only)
+  ghostd web      [-sock FILE] [-addr 127.0.0.1:PORT] [-as NAME] [-report FINDINGS.json] [-netmap MAP.json]   local read-only console (loopback only)
   ghostd approval present|status|approve|refuse|revoke -in REQUEST.json -as NAME [-reason TEXT]
   ghostd kill     -scope mandate|organisation|instance [-id ID] -as NAME
   ghostd checkpoint [-anchors FILE]
