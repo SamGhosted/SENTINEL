@@ -130,3 +130,78 @@ fn key_change_of_a_person_drops_its_devices() {
         "device of the old key still trusted"
     );
 }
+
+#[test]
+fn sent_messages_are_copied_to_own_devices() {
+    let (mut phone, mut tablet, mut bob, mut eve) = (person(), person(), person(), person());
+    let (qp, qb) = (qr(&mut phone), qr(&mut bob));
+    phone
+        .add_contact("bob", &qb, Verification::InPerson)
+        .unwrap();
+    bob.add_contact("alice", &qp, Verification::InPerson)
+        .unwrap();
+    // Linking in person, both ways.
+    let qp2 = qr(&mut phone);
+    tablet.link_to_owner(&qp2).unwrap();
+    let qt = qr(&mut tablet);
+    let tablet_fp = phone.add_own_device(&qt).unwrap();
+    let w = phone.share_contacts_with(&tablet_fp).unwrap();
+    tablet.receive(&w, NOW, None).unwrap();
+
+    // Sent from the phone: Bob gets it, the tablet gets a "sent" copy.
+    let (id, copies) = phone
+        .send_text_to_person(&bob.fingerprint(), "J'arrive", NOW)
+        .unwrap();
+    assert_eq!(copies.len(), 2);
+    for (dev, w) in &copies {
+        if *dev == tablet_fp {
+            let r = tablet.receive(w, NOW, None).unwrap();
+            assert_eq!(
+                r.incoming,
+                Incoming::SentElsewhere {
+                    to: bob.fingerprint(),
+                    id,
+                    body: "J'arrive".into(),
+                    sent_at: NOW
+                }
+            );
+            assert!(tablet.receive(w, NOW, None).is_err(), "replayed copy");
+        } else {
+            bob.receive(w, NOW, None).unwrap();
+        }
+    }
+    // Sent from the tablet: the phone (owner) gets the copy.
+    let (_, copies) = tablet
+        .send_text_to_person(&bob.fingerprint(), "Finalement en retard", NOW)
+        .unwrap();
+    let to_phone = copies
+        .iter()
+        .find(|(d, _)| *d == phone.fingerprint())
+        .unwrap();
+    assert!(matches!(
+        phone.receive(&to_phone.1, NOW, None).unwrap().incoming,
+        Incoming::SentElsewhere { .. }
+    ));
+    // A copy forged by a mere contact is refused.
+    let (qe, qt2) = (qr(&mut eve), qr(&mut tablet));
+    tablet
+        .add_contact("eve", &qe, Verification::InPerson)
+        .unwrap();
+    eve.add_contact("alice-tablette", &qt2, Verification::InPerson)
+        .unwrap();
+    eve.add_own_device(&qt2).unwrap(); // Eve pretends the tablet is hers
+    let qb3 = qr(&mut bob);
+    eve.add_contact("bob", &qb3, Verification::InPerson)
+        .unwrap();
+    let (_, copies) = eve
+        .send_text_to_person(&bob.fingerprint(), "x", NOW)
+        .unwrap();
+    let forged = copies
+        .iter()
+        .find(|(d, _)| *d == tablet_fp)
+        .expect("copy for the tablet");
+    assert_eq!(
+        tablet.receive(&forged.1, NOW, None).unwrap_err(),
+        MsgError::NotAllowed
+    );
+}

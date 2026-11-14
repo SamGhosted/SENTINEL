@@ -63,7 +63,9 @@ Groupes MLS : l'état complet de l'appareil (clé de signature, paquets de clés
 - Refus : un appareil déjà rattaché à quelqu'un ne peut pas être revendiqué par un autre contact ; un appareil ne peut pas annoncer d'appareil ; au **changement de clé** d'une personne, ses appareils certifiés par l'ancienne clé sont retirés. La restriction « mineur » s'applique aux appareils de la personne autorisée.
 - Testé dans `tests/multidevice.rs`, persistance comprise.
 
+- **Synchronisation entre ses propres appareils** : chaque appareil reçoit déjà sa copie des messages entrants ; pour les messages **envoyés**, une copie chiffrée part vers ses autres appareils (`add_own_device` sur l'appareil principal, `link_to_owner` sur l'appareil secondaire, tous deux en personne). Une copie n'est acceptée que du propriétaire ou d'un de ses appareils enregistrés ; rejeu refusé.
+
 ## 9. Reste à faire
 
-- Synchronisation de l'historique des messages entre ses propres appareils.
+- Historique **antérieur** à l'ajout d'un appareil (rattrapage) : non transféré pour l'instant.
 - Plusieurs appareils par personne côté messagerie (les certificats d'appareil existent dans `sentinel-crypto`).

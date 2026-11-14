@@ -72,3 +72,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Reste : agrégateur EYE côté serveur (USGS sans clé, NASA FIRMS avec clé optionnelle, mode simulé) | `sentinel/eye-aggregator` | fait (globe gods-eye-view : non fait) |
 | Reste : plusieurs appareils par personne ; correctif de fusion du plan familial (genèse déterministe) | `sentinel/multi-device` | fait (synchronisation de l'historique entre ses appareils : à faire) |
 | Reste : jobs CI Android/iOS (non bloquants, à valider au premier passage) ; interface `AuthorityVerifier` (XML-DSig) | `sentinel/mobile-ci-authority` | préparé (bibliothèque XML-DSig auditée : à choisir) |
+| Reste : copie des messages envoyés vers ses propres appareils | `sentinel/own-device-sync` | fait (rattrapage de l'historique antérieur : à faire) |
