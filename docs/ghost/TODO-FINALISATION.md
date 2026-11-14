@@ -19,7 +19,15 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   clair) ; constats sur les algorithmes dépréciés offerts par le service
   (protocole SSH-1, pas d'échange de clés moderne, `ssh-dss`, chiffrement CBC/
   RC4/3DES, MAC MD5/SHA-1 nu) ; aucun constat si rien n'est lu (pas de
-  supposition). Reste : ⬜ SMB, ⬜ LDAP, ⬜ SNMP, ⬜ bases de données.
+  supposition). ✅ **SMB** (`internal/engines/smbaudit`, catalogue
+  `smb-protocol-inventory`, `docs/ghost/SMB.md`) : la négociation SMB de
+  pré-authentification par port, jamais d'authentification ni de session
+  (SMB2 NEGOTIATE MS-SMB2 §2.2.3/§2.2.4, et une négociation SMB1 héritée) ;
+  constats sur la signature de messages non exigée (relais SMB) et sur SMBv1
+  joignable ; dialecte enregistré mais non jugé ; fail-safe par construction
+  (un constat n'est émis que depuis une réponse analysée — jamais de faux
+  positif, au pire une sous-détection). Reste : ⬜ LDAP, ⬜ SNMP,
+  ⬜ bases de données.
 - ⬜ **R7 — Pivot/relais** en réseau segmenté (conception + décision de sûreté).
 - ✅ **R9 — Orchestration autonome** (`internal/autorun`, fusionné) : à partir
   d'un objectif (mandat, cibles, niveau max, déclaration, export d'identités
