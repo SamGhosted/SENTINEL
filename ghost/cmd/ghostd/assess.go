@@ -89,85 +89,16 @@ func cmdAssess(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err != nil {
 		return fail(stderr, err)
 	}
-	now := time.Now().UTC()
-	store := policy.NewMemStore()
-	assetIDs := make([]string, len(chunks))
-	for i, c := range chunks {
-		id := fmt.Sprintf("a-net-%d", i)
-		assetIDs[i] = id
-		store.PutAsset(model.Asset{ID: id, OrgID: assessOrg, Kind: model.AssetIPRange, Identifier: c.String()})
-		// The operator's ownership confirmation stands in as the development
-		// ownership proof (the GHOSTD dev model); a production engagement uses
-		// the ownership module instead.
-		store.PutProof(model.OwnershipProof{AssetID: id, Method: model.ProofAttested, VerifiedAt: now.Add(-time.Minute), ExpiresAt: now.Add(24 * time.Hour), Valid: true})
-	}
-	red.Module{}.Register(store)
-	store.AddOperator(assessMandateID, *operator)
-
-	book, keys, err := assessMandate(ctx, assetIDs, now)
-	if err != nil {
-		return fail(stderr, err)
-	}
-	application, err := app.New(app.Config{
-		DataDir:     *data,
-		KeyPath:     filepath.Join(*data, "dev-signing.key"),
-		Stores:      store,
-		Mandates:    book,
-		MandateKeys: keys,
-		Engines:     red.Module{Isolation: iso}.Factories(),
-	})
-	if err != nil {
-		return fail(stderr, err)
-	}
-	defer func() { _ = application.Close(context.WithoutCancel(ctx)) }()
-
-	submit := func(ctx context.Context, req model.ActionRequest) (netmap.Outcome, error) {
-		o, err := application.Submit(ctx, req)
-		if err != nil {
-			return netmap.Outcome{}, err
-		}
-		return netmap.Outcome{Status: string(o.Status), Reasons: o.Decision.Reasons, Evidence: o.Result.Evidence}, nil
-	}
-	driver := &netmap.Driver{
-		Submit:      submit,
-		Discovery:   discovery.New(discovery.Config{}),
-		Fingerprint: fingerprint.New(fingerprint.Config{}),
-	}
-
 	var cveData []byte
 	if *cvePath != "" {
 		if cveData, err = os.ReadFile(*cvePath); err != nil { // #nosec G304 -- a data set path the operator chose
 			return fail(stderr, fmt.Errorf("reading CVE data set: %w", err))
 		}
 	}
-	res := assessResult{Ranges: chunks}
-	seen := map[string]bool{}
-	for i, c := range chunks {
-		ev, m, err := driver.Map(ctx, netmap.Params{
-			MandateID: assessMandateID, RequestedBy: *operator, Range: c.String(),
-			Ports: ports, Rate: 15, RunID: fmt.Sprintf("assess-%d", i),
-		})
-		if err != nil {
-			fmt.Fprintf(stderr, "note: %s not mapped: %v\n", c, err)
-			res.Partial = true
-			continue
-		}
-		res.Devices = append(res.Devices, m.Devices...)
-		assessAccumulate(&res.Findings, seen, mapFindings(ev))
-		if cveData != nil {
-			if vev, _, err := vuln.Analyze(cveData, ev); err == nil {
-				assessAccumulate(&res.Findings, seen, vulnFindings(vev))
-				res.CVEChecked = true
-			} else {
-				fmt.Fprintf(stderr, "note: CVE correlation on %s failed: %v\n", c, err)
-			}
-		}
-	}
-
-	cov := catalog.Coverage(catalog.Catalog())
-	scope := "network(s): " + assessJoinPrefixes(chunks) + "; local self-assessment, read-only, up to L2"
-	rep, err := report.Build(report.Options{
-		Title: "GHOST network assessment", Scope: scope, GeneratedAt: now, Findings: res.Findings, Coverage: &cov,
+	now := time.Now().UTC()
+	res, rep, err := runAssess(ctx, assessRunOptions{
+		DataDir: *data, Operator: *operator, Chunks: chunks, Ports: ports, Isolation: iso, CVEData: cveData, Now: now,
+		Note: func(format string, a ...any) { fmt.Fprintf(stderr, format, a...) },
 	})
 	if err != nil {
 		return fail(stderr, err)
@@ -190,6 +121,112 @@ func cmdAssess(ctx context.Context, args []string, stdout, stderr io.Writer) int
 
 	fmt.Fprint(stdout, assessSummary(res, *operator, now, outPath))
 	return exitOK
+}
+
+// assessRunOptions is the core of one assessment, independent of how it was
+// requested (the CLI's own flags, or the web console's guarded action).
+type assessRunOptions struct {
+	DataDir   string
+	Operator  string
+	Chunks    []netip.Prefix
+	Ports     []int
+	Isolation *isolation.Config
+	CVEData   []byte // optional, already read and bounded by the caller
+	Now       time.Time
+	// Note logs a per-chunk problem (a chunk not mapped, a failed CVE
+	// correlation); the assessment continues (Result.Partial is set). Nil is
+	// fine (the note is dropped).
+	Note func(format string, a ...any)
+}
+
+// runAssess builds the whole guarded path in this process (its own store,
+// development mandate, decision point, signed token, egress controller,
+// journal — isolated from any other GHOST instance's ledger by DataDir) and
+// sweeps the given chunks through the existing read-only engines. It is the
+// one piece shared by "ghostd assess" and the web console's guarded assess
+// action: same mandate shape, same L2 ceiling, same engines, same journal.
+func runAssess(ctx context.Context, opt assessRunOptions) (assessResult, report.Report, error) {
+	note := opt.Note
+	if note == nil {
+		note = func(string, ...any) {}
+	}
+	store := policy.NewMemStore()
+	assetIDs := make([]string, len(opt.Chunks))
+	for i, c := range opt.Chunks {
+		id := fmt.Sprintf("a-net-%d", i)
+		assetIDs[i] = id
+		store.PutAsset(model.Asset{ID: id, OrgID: assessOrg, Kind: model.AssetIPRange, Identifier: c.String()})
+		// The operator's ownership confirmation stands in as the development
+		// ownership proof (the GHOSTD dev model); a production engagement uses
+		// the ownership module instead.
+		store.PutProof(model.OwnershipProof{AssetID: id, Method: model.ProofAttested, VerifiedAt: opt.Now.Add(-time.Minute), ExpiresAt: opt.Now.Add(24 * time.Hour), Valid: true})
+	}
+	red.Module{}.Register(store)
+	store.AddOperator(assessMandateID, opt.Operator)
+
+	book, keys, err := assessMandate(ctx, assetIDs, opt.Now)
+	if err != nil {
+		return assessResult{}, report.Report{}, err
+	}
+	application, err := app.New(app.Config{
+		DataDir:     opt.DataDir,
+		KeyPath:     filepath.Join(opt.DataDir, "dev-signing.key"),
+		Stores:      store,
+		Mandates:    book,
+		MandateKeys: keys,
+		Engines:     red.Module{Isolation: opt.Isolation}.Factories(),
+	})
+	if err != nil {
+		return assessResult{}, report.Report{}, err
+	}
+	defer func() { _ = application.Close(context.WithoutCancel(ctx)) }()
+
+	submit := func(ctx context.Context, req model.ActionRequest) (netmap.Outcome, error) {
+		o, err := application.Submit(ctx, req)
+		if err != nil {
+			return netmap.Outcome{}, err
+		}
+		return netmap.Outcome{Status: string(o.Status), Reasons: o.Decision.Reasons, Evidence: o.Result.Evidence}, nil
+	}
+	driver := &netmap.Driver{
+		Submit:      submit,
+		Discovery:   discovery.New(discovery.Config{}),
+		Fingerprint: fingerprint.New(fingerprint.Config{}),
+	}
+
+	res := assessResult{Ranges: opt.Chunks}
+	seen := map[string]bool{}
+	for i, c := range opt.Chunks {
+		ev, m, err := driver.Map(ctx, netmap.Params{
+			MandateID: assessMandateID, RequestedBy: opt.Operator, Range: c.String(),
+			Ports: opt.Ports, Rate: 15, RunID: fmt.Sprintf("assess-%d", i),
+		})
+		if err != nil {
+			note("note: %s not mapped: %v\n", c, err)
+			res.Partial = true
+			continue
+		}
+		res.Devices = append(res.Devices, m.Devices...)
+		assessAccumulate(&res.Findings, seen, mapFindings(ev))
+		if opt.CVEData != nil {
+			if vev, _, err := vuln.Analyze(opt.CVEData, ev); err == nil {
+				assessAccumulate(&res.Findings, seen, vulnFindings(vev))
+				res.CVEChecked = true
+			} else {
+				note("note: CVE correlation on %s failed: %v\n", c, err)
+			}
+		}
+	}
+
+	cov := catalog.Coverage(catalog.Catalog())
+	scope := "network(s): " + assessJoinPrefixes(opt.Chunks) + "; local self-assessment, read-only, up to L2"
+	rep, err := report.Build(report.Options{
+		Title: "GHOST network assessment", Scope: scope, GeneratedAt: opt.Now, Findings: res.Findings, Coverage: &cov,
+	})
+	if err != nil {
+		return assessResult{}, report.Report{}, err
+	}
+	return res, rep, nil
 }
 
 // assessResult gathers what the sweep found.

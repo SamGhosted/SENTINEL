@@ -83,10 +83,52 @@ $("theme").addEventListener("click", () => {
   const r = document.documentElement;
   r.dataset.theme = r.dataset.theme === "dark" ? "light" : "dark";
 });
+// The one write action this console ever offers, and only when the daemon
+// was started with -allow-assess (checked server-side on every request;
+// this only decides whether to show the form). Content-Type is always
+// application/json: a cross-origin page cannot set that header on a
+// "simple" request, so this also defeats CSRF from another tab.
+async function postJSON(path, body) {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(body),
+  });
+  const txt = await r.text();
+  let data = null;
+  try { data = JSON.parse(txt); } catch (_) { /* ignore */ }
+  if (!r.ok) throw new Error((data && data.error) || r.status + " " + r.statusText);
+  return data;
+}
+$("assess-form")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const btn = $("assess-run"), out = $("assess-result");
+  btn.disabled = true;
+  out.replaceChildren(el("p", "Running… this reaches the network you named and can take a while.", "muted"));
+  try {
+    const body = {
+      operator: $("assess-operator").value,
+      confirm: $("assess-confirm").checked,
+      range: $("assess-range").value || undefined,
+    };
+    const res = await postJSON("/api/assess/run", body);
+    const summary = [
+      el("p", (res.devices || 0) + " device(s), " + (res.findings || 0) + " finding(s)" + (res.partial ? " (partial)" : "")),
+      el("pre", res.summary || ""),
+    ];
+    out.replaceChildren(...summary);
+  } catch (e) {
+    out.replaceChildren(el("p", e.message, "err"));
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 get("/api/info").then((i) => {
   $("mode").textContent = i.mode + " · as " + i.as;
   if (i.report_available) load("/api/report.md", "report", reportView);
   else $("report").replaceChildren(el("p", "No report: start with -report FINDINGS.json", "muted"));
+  if (i.assess_available) $("assess-section").hidden = false;
 }).catch(() => {});
 refresh();
 setInterval(refresh, 15000);

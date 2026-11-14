@@ -44,6 +44,13 @@ dégradé avec avertissement), `required`, `degraded`, `off`. Sous Windows, il n
 a pas d'isolation noyau : `auto` bascule en dégradé (moteur en processus, mais
 toujours derrière le contrôleur d'egress). Pour l'isolation complète : Linux.
 
+## Depuis la console web
+
+`ghostd web -allow-assess` ajoute un bouton « Run assessment » qui lance ce
+même sweep (sans `-cve` ni choix d'isolation) par une action explicitement
+confirmée, journalisée à part : voir `ESSAYER-EN-LOCAL.md` §« -allow-assess ».
+Sans ce drapeau, la console reste strictement en lecture seule.
+
 ## Limites honnêtes
 
 - Un **réseau NAT** (VM en NAT) est quasi vide : pour voir ton vrai réseau,

@@ -30,8 +30,28 @@
     <div id="alerts">…</div>
   </section>
   <section><h2>Report</h2><div id="report">…</div></section>
+  <section id="assess-section" hidden>
+    <h2>Network assessment</h2>
+    <p class="muted">The one action this console can take, and only because it was started with
+      <code>-allow-assess</code>. It runs a read-only sweep (the same as <code>ghostd assess</code>),
+      journaled separately from this instance's own ledger. Nothing here can be destructive.</p>
+    <form id="assess-form">
+      <label>Your name (operator, required)
+        <input type="text" id="assess-operator" maxlength="100" required>
+      </label>
+      <label>Network range (CIDR; leave blank to auto-detect your own private networks)
+        <input type="text" id="assess-range" placeholder="192.168.1.0/24">
+      </label>
+      <label><input type="checkbox" id="assess-confirm" required>
+        I own or administer this network and authorize a read-only assessment of it</label>
+      <button type="submit" id="assess-run">Run assessment</button>
+    </form>
+    <div id="assess-result" aria-live="polite"></div>
+  </section>
 </main>
-<footer class="muted">Read-only: this console shows state and changes nothing. Real actions stay on the guarded CLI path.</footer>
+<footer class="muted">Read-only by default: this console shows state and changes nothing, unless started
+  with <code>-allow-assess</code>, which adds the one confirmed action above. Every other action stays
+  on the guarded CLI path.</footer>
 <script src="/app.js"></script>
 </body>
 </html>
