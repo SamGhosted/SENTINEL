@@ -114,12 +114,12 @@ func TestBuildSkipsBadPackageButKeepsRest(t *testing.T) {
 
 func TestSanitizeProduct(t *testing.T) {
 	cases := map[string]string{
-		"OpenSSL":       "openssl",
-		"@scope/pkg":    "scope-pkg",
-		"nginx":         "nginx",
+		"OpenSSL":        "openssl",
+		"@scope/pkg":     "scope-pkg",
+		"nginx":          "nginx",
 		"  Apache HTTP ": "apache-http",
-		"":              "",
-		"***":           "",
+		"":               "",
+		"***":            "",
 	}
 	for in, want := range cases {
 		if got := sanitizeProduct(in); got != want {
