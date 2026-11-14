@@ -43,6 +43,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd coverage [-format text|json]                                         offline methodology coverage map
   ghostd idgraph    -in EXPORT.json|- [-format text|json] [-out FILE]          offline identity escalation-path analysis
   ghostd attackpath -in INPUT.json|-  [-format text|json] [-out FILE]          offline attack-path composition
+  ghostd idacquire  [-ad FILE|-] [-cloud FILE|-] [-k8s FILE|-] [-format json|text] [-out FILE]   offline: normalise a client identity inventory into an idgraph export (R5)
   ghostd host-audit -i-own-this-machine -operator NAME [-format text|json|findings] [-out FILE]   read-only inventory of THIS machine (journaled first)
   ghostd netmap   -range CIDR -mandate ID -as NAME [-ports P,..] [-rate N] [-format text|json|findings] [-out FILE]   map a mandated range (discovery then fingerprint, through the core)
   ghostd vuln     -data CVEDATA.json -in NETMAP|HOSTAUDIT.json|- [-format text|json|findings] [-out FILE]   offline CVE correlation
@@ -92,7 +93,7 @@ except sign, demo and serve's own use, -sock FILE (default DIR/ghostd.sock).
 var subcommands = map[string]bool{
 	"serve": true, "mandate": true, "engines": true, "modules": true, "submit": true, "approval": true, "findings": true,
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
-	"report": true, "coverage": true, "idgraph": true, "attackpath": true, "web": true,
+	"report": true, "coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
 	"report-verify": true,
 }
@@ -132,6 +133,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdIdgraph(rest, stdin, stdout, stderr)
 	case "attackpath":
 		return cmdAttackpath(rest, stdin, stdout, stderr)
+	case "idacquire":
+		return cmdIdacquire(rest, stdin, stdout, stderr)
 	case "host-audit":
 		return cmdHostAudit(ctx, rest, stdout, stderr)
 	case "netmap":

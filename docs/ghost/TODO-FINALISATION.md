@@ -8,7 +8,11 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 - 🔄 **R5 — Collecte identités/cloud** (normalisation hors ligne faite : `COLLECTE-IDENTITES.md`) : lecture Active Directory / Entra ID /
   rôles cloud (alimente le graphe d'identités) + IAM cloud + conteneurs/k8s.
   Première étape sûre : normaliser un inventaire fourni en `idgraph.Export`
-  (lecture seule, testé sur fixtures) ; collecteurs en direct ensuite.
+  (lecture seule, testé sur fixtures) ✅, désormais **exposée en ligne de
+  commande** (`ghostd idacquire -ad/-cloud/-k8s [-format json|text]`, hors
+  ligne, s'enchaîne dans `ghostd idgraph`/`attackpath` ; voir
+  `COLLECTE-IDENTITES.md`). Reste : ⬜ collecteurs en direct (réseau +
+  identifiants + chemin gardé).
 - ⬜ **Moteurs de preuve d'impact « vivants »** (R4/R6 vivant) sous le contrat
   `PREUVE-IMPACT.md`, chacun avec revue dédiée.
 - 🔄 **Élargir protocoles/services** au-delà de HTTP/bannières, en lecture
