@@ -2763,6 +2763,7 @@ dependencies = [
  "openmls_rust_crypto",
  "openmls_traits",
  "sentinel-crypto",
+ "sentinel-mesh",
  "serde",
  "serde_json",
  "thiserror",

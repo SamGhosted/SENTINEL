@@ -38,9 +38,21 @@ pub const DEFAULT_TTL_SECS: u64 = 7 * 24 * 3600;
 #[serde(tag = "k", deny_unknown_fields)]
 enum Inner {
     #[serde(rename = "text")]
-    Text { id: String, t: u64, b: String },
+    Text {
+        id: String,
+        t: u64,
+        b: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mb: Option<String>,
+    },
     #[serde(rename = "rcpt")]
-    Receipt { id: String, at: u64, sig: String },
+    Receipt {
+        id: String,
+        at: u64,
+        sig: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mb: Option<String>,
+    },
 }
 
 /// Something received.
@@ -88,6 +100,8 @@ pub struct Messenger {
     seen: HashSet<(Fingerprint, MsgId)>,
     seen_order: VecDeque<(Fingerprint, MsgId)>,
     allowed_peers: Option<HashSet<Fingerprint>>,
+    mailbox: [u8; 32],
+    peer_mailboxes: HashMap<Fingerprint, [u8; 32]>,
 }
 
 impl Messenger {
@@ -105,6 +119,8 @@ impl Messenger {
             seen: HashSet::new(),
             seen_order: VecDeque::new(),
             allowed_peers: None,
+            mailbox: random::array()?,
+            peer_mailboxes: HashMap::new(),
         })
     }
 
@@ -264,6 +280,7 @@ impl Messenger {
                 id: hex(&id),
                 t: now,
                 b: body.to_string(),
+                mb: Some(hex(&self.mailbox)),
             },
         )?;
         self.outbox.insert(
@@ -391,8 +408,9 @@ impl Messenger {
         let inner: Inner =
             serde_json::from_slice(&plain).map_err(|_| MsgError::Invalid("inner"))?;
         match inner {
-            Inner::Text { id, t, b } => {
+            Inner::Text { id, t, b, mb } => {
                 let id = parse_id(&id)?;
+                self.learn_mailbox(&from, mb.as_deref());
                 if b.len() > MAX_TEXT {
                     return Err(MsgError::Invalid("text too long"));
                 }
@@ -406,6 +424,7 @@ impl Messenger {
                         id: hex(&id),
                         at: receipt.received_at,
                         sig: hex(&receipt.sig.0),
+                        mb: Some(hex(&self.mailbox)),
                     },
                 )?;
                 Ok(Received {
@@ -418,8 +437,9 @@ impl Messenger {
                     reply: Some(reply),
                 })
             }
-            Inner::Receipt { id, at, sig } => {
+            Inner::Receipt { id, at, sig, mb } => {
                 let id = parse_id(&id)?;
+                self.learn_mailbox(&from, mb.as_deref());
                 let sig =
                     Signature::from_slice(&unhex(&sig).map_err(|_| MsgError::Invalid("sig"))?)?;
                 let receipt = Receipt {
@@ -449,6 +469,43 @@ impl Messenger {
                 })
             }
         }
+    }
+
+    fn learn_mailbox(&mut self, from: &Fingerprint, mb: Option<&str>) {
+        if let Some(k) = mb
+            .and_then(|h| unhex(h).ok())
+            .and_then(|v| <[u8; 32]>::try_from(v.as_slice()).ok())
+        {
+            self.peer_mailboxes.insert(*from, k);
+        }
+    }
+
+    /// Secret mailbox key: shared with contacts only inside the end-to-end
+    /// channel; the mesh node must be configured with it (§4.3).
+    pub fn mailbox_key(&self) -> [u8; 32] {
+        self.mailbox
+    }
+
+    /// Replaces the mailbox key (contacts learn the new one with the next
+    /// messages). Bundles addressed to the old tags are no longer received.
+    pub fn rotate_mailbox(&mut self) -> Result<()> {
+        self.mailbox = random::array()?;
+        Ok(())
+    }
+
+    /// Mesh destination tag for a contact: the rotating tag of its mailbox
+    /// key once known, otherwise the weaker first-contact tag.
+    pub fn destination_tag(&self, to: &Fingerprint, now: u64) -> [u8; 16] {
+        let e = sentinel_mesh::pseudonym::epoch(now);
+        match self.peer_mailboxes.get(to) {
+            Some(k) => sentinel_mesh::pseudonym::tag(k, e),
+            None => sentinel_mesh::pseudonym::initial_tag(to, e),
+        }
+    }
+
+    /// Whether the mailbox key of a contact is known.
+    pub fn knows_mailbox_of(&self, fp: &Fingerprint) -> bool {
+        self.peer_mailboxes.contains_key(fp)
     }
 
     fn remember(&mut self, from: Fingerprint, id: MsgId) -> bool {
@@ -492,6 +549,10 @@ struct State {
     outbox: Vec<(String, String, u8, u64)>,
     seen: Vec<(String, String)>,
     allowed: Option<Vec<String>>,
+    #[serde(default)]
+    mailbox: String,
+    #[serde(default)]
+    peer_mailboxes: Vec<(String, String)>,
 }
 
 fn fp_from_hex(s: &str) -> Result<Fingerprint> {
@@ -553,6 +614,12 @@ impl Messenger {
                 .allowed_peers
                 .as_ref()
                 .map(|a| a.iter().map(|f| hex(f)).collect()),
+            mailbox: hex(&self.mailbox),
+            peer_mailboxes: self
+                .peer_mailboxes
+                .iter()
+                .map(|(f, k)| (hex(f), hex(k)))
+                .collect(),
         };
         let json = serde_json::to_vec(&st).map_err(|_| MsgError::Invalid("encode"))?;
         Ok(aead::seal(key, STATE_LABEL, &self.fp, &json)?)
@@ -606,7 +673,25 @@ impl Messenger {
                 seen_order.push_back(k);
             }
         }
+        let key32 = |h: &str| -> Result<[u8; 32]> {
+            unhex(h)
+                .ok()
+                .and_then(|v| <[u8; 32]>::try_from(v.as_slice()).ok())
+                .ok_or(MsgError::Invalid("mailbox key"))
+        };
+        let mailbox = if st.mailbox.is_empty() {
+            random::array()?
+        } else {
+            key32(&st.mailbox)?
+        };
+        let peer_mailboxes = st
+            .peer_mailboxes
+            .iter()
+            .map(|(f, k)| Ok((fp_from_hex(f)?, key32(k)?)))
+            .collect::<Result<HashMap<_, _>>>()?;
         Ok(Self {
+            mailbox,
+            peer_mailboxes,
             identity,
             fp,
             account: OlmAccount::import(&st.account, key)?,

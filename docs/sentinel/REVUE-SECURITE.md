@@ -30,7 +30,7 @@
 | Un acteur qui connaît une étiquette de relais peut retirer (supprimer) les trames | étiquettes secrètes, tournantes | preuve de possession de l'étiquette à étudier |
 | Inondation coûteuse en débit et batterie | quarantaine locale, limites de débit | mesures sur téléphones réels |
 | SOS rejoué sous un nouvel identifiant de colis | SOS signé et daté (24 h) ; `SosBook` dédoublonne par (clé d'origine, date) | **traité** (14 novembre) |
-| Premier message vers un nouveau contact : étiquette dérivée de l'empreinte publique | documenté | envoyer la clé de boîte aux lettres dès le premier échange |
+| Premier message vers un nouveau contact : étiquette dérivée de l'empreinte publique | la clé de boîte aux lettres voyage dans le canal chiffré ; étiquettes secrètes dès la première réponse | **traité** (14 novembre) ; seul le tout premier message reste exposé |
 | Manifestes de paquets rechargés depuis le disque au démarrage | conservés dans la base chiffrée avec le compteur de version ; un manifeste en désaccord avec le compteur est ignoré | **traité** (14 novembre) |
 | Signature XML des autorités (CAP) non vérifiée côté serveur | champ `authority_signature_verified=false` | bibliothèque XML-DSig auditée à choisir |
 | Composition Olm + HPKE (post-quantique) | isolée, documentée | **audit externe** |
