@@ -435,6 +435,51 @@ Défaut trouvé par un test intermittent : deux plans familiaux créés indépen
 - **XML-DSig des flux CAP** : aucune implémentation auditée dans la bibliothèque standard Go. Une interface `AuthorityVerifier` est prête ; tant qu'aucune bibliothèque n'a été choisie et revue (candidates à évaluer : `goxmldsig`, utilisée par des bibliothèques SAML, ou `xmlsec`), aucun vérificateur n'est configuré et `authority_signature_verified` reste à `false`. Ce drapeau est informatif : la confiance des téléphones repose uniquement sur la chaîne SENTINEL.
 - **Compilation Android et iOS** : jobs CI (`cargo-ndk`, `aarch64-apple-ios`) ajoutés, **non bloquants** jusqu'à un premier passage réussi (le NDK n'était pas téléchargeable depuis la session autonome, et la CI GitHub est suspendue pour un problème de facturation du compte).
 
+### D44 – GHOST : choix de sûreté sur quatre chantiers (autorun CLI, action web, rapport scellé, moteur SSH)
+*14 novembre 2026 – Décidé (session autonome)*
+
+Quatre chantiers de la feuille de route (`TODO-FINALISATION.md`) ont demandé
+des choix sur des points que les documents ne tranchaient pas explicitement.
+Chaque fois, l'option prise est la plus sûre (périmètre minimal, fail
+closed, lecture seule), documentée ici comme demandé :
+
+- **`ghostd autorun` (R9, sous-commande)** : la commande ne reçoit **aucun**
+  `Approver` — `autorun.Config.Approve` reste `nil`. Une étape qui demande une
+  approbation humaine arrête l'exécution net (fail closed, rapport PARTIAL) ;
+  l'opérateur approuve la requête échoée hors de cette commande
+  (`ghostd approval approve`) puis relance. Jamais d'auto-approbation, par
+  construction du code, pas seulement par convention.
+- **Action web `ghostd web -allow-assess`** : (1) off par défaut, un seul
+  drapeau au démarrage l'active ; (2) le sweep déclenché depuis le web
+  journalise sous son **propre répertoire** (`DATA/web-assess/`), jamais celui
+  de `ghostd serve`, pour qu'aucun des deux processus n'écrive jamais dans le
+  même registre ; (3) confirmation explicite (nom d'opérateur + case cochée)
+  à **chaque** requête, jamais une présomption par défaut ; (4) défense CSRF
+  par `Content-Type: application/json` strictement exigé, faute de mécanisme
+  à jeton dans le code existant à réutiliser (la console n'envoie aucun
+  en-tête CORS, donc une page d'une autre origine ne peut pas poser cet
+  en-tête sur une requête « simple ») ; (5) une évaluation à la fois (verrou
+  par canal) ; (6) ni fichier CVE ni choix d'isolation acceptés depuis le
+  web (seulement les deux drapeaux CLI qui prennent un chemin de fichier ou
+  changent l'isolation — gardés hors de portée du navigateur).
+- **Rapport scellé (`ghostd report -format sealed`)** : les octets du rapport
+  signé sont portés par un champ `[]byte` Go (base64 automatique
+  d'`encoding/json`), jamais par un `json.RawMessage` imbriqué — celui-ci
+  aurait été recompacté/réindenté à chaque ré-encodage de l'enveloppe,
+  changeant silencieusement les octets signés et invalidant la signature
+  sans que personne ne le remarque. `VerifySealed` ne fait jamais confiance
+  à la clé publique que le document revendique lui-même : seule une liste de
+  clés fournie par l'appelant (normalement le `ledger-pub.pem` déjà utilisé
+  par `ghostd verify`) compte.
+- **Moteur SSH (`internal/engines/sshaudit`)** : nouveau paquet dédié plutôt
+  qu'une troisième technique ajoutée à `cbom` (déjà spécifique à TLS/X.509,
+  avec sa propre logique de plan de migration post-quantique) — garde `cbom`
+  inchangé et évite de faire porter à un seul moteur deux protocoles sans
+  rapport. Modelé sur `internal/engines/discovery` (ports/adresses venant du
+  jeton, jamais reparsés depuis la requête) plutôt que sur `fingerprint`
+  (déclarations par port) : plus proche de ce qu'une lecture de préambule
+  SSH, sans authentification, a réellement besoin de faire.
+
 ---
 
 ## Propositions en attente de validation
