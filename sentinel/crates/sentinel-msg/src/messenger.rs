@@ -59,6 +59,14 @@ enum Inner {
     /// Contact cards shared by the owner with one of its own devices.
     #[serde(rename = "contacts")]
     Contacts { cards: Vec<(String, String)> },
+    /// Copy of a message we sent, for our other devices.
+    #[serde(rename = "copy")]
+    Copy {
+        to: String,
+        id: String,
+        t: u64,
+        b: String,
+    },
 }
 
 /// Something received.
@@ -94,6 +102,17 @@ pub enum Incoming {
         /// Contacts imported.
         count: u32,
     },
+    /// A message we sent from another of our own devices.
+    SentElsewhere {
+        /// Recipient person.
+        to: Fingerprint,
+        /// Message id.
+        id: MsgId,
+        /// Content.
+        body: String,
+        /// Time sent.
+        sent_at: u64,
+    },
 }
 
 /// One encrypted copy of a message for one device of the recipient.
@@ -124,6 +143,7 @@ pub struct Messenger {
     mailbox: [u8; 32],
     peer_mailboxes: HashMap<Fingerprint, [u8; 32]>,
     owner: Option<Fingerprint>,
+    own_devices: HashSet<Fingerprint>,
 }
 
 impl Messenger {
@@ -144,6 +164,7 @@ impl Messenger {
             mailbox: random::array()?,
             peer_mailboxes: HashMap::new(),
             owner: None,
+            own_devices: HashSet::new(),
         })
     }
 
@@ -522,6 +543,25 @@ impl Messenger {
                     reply: None,
                 })
             }
+            Inner::Copy { to, id, t, b } => {
+                // Only from our owner or one of our own devices.
+                if self.owner != Some(from) && !self.own_devices.contains(&from) {
+                    return Err(MsgError::NotAllowed);
+                }
+                let id = parse_id(&id)?;
+                if b.len() > MAX_TEXT || !self.remember(from, id) {
+                    return Err(MsgError::Replay);
+                }
+                Ok(Received {
+                    incoming: Incoming::SentElsewhere {
+                        to: fp_from_hex(&to)?,
+                        id,
+                        body: b,
+                        sent_at: t,
+                    },
+                    reply: None,
+                })
+            }
             Inner::Contacts { cards } => {
                 // Accepted only from the owner of this device (linked in person).
                 if self.owner != Some(from) {
@@ -583,6 +623,38 @@ impl Messenger {
         Ok(fp)
     }
 
+    /// On the owner's (primary) device: registers one of our own devices,
+    /// scanned **in person**. It becomes a contact and receives copies of the
+    /// messages we send.
+    pub fn add_own_device(&mut self, device_qr: &[u8]) -> Result<Fingerprint> {
+        let card = ContactCard::from_qr_payload(device_qr)?;
+        let fp = card.fingerprint();
+        if fp == self.fp {
+            return Err(MsgError::Invalid("own card"));
+        }
+        if self.contacts.get(&fp).is_none() {
+            self.contacts.upsert(
+                &format!("mon-appareil-{}", hex(&fp[..4])),
+                card,
+                Verification::InPerson,
+            )?;
+        }
+        self.own_devices.insert(fp);
+        Ok(fp)
+    }
+
+    /// Our devices that receive copies of what we send (owner included when
+    /// this is a secondary device).
+    fn sync_targets(&self) -> Vec<Fingerprint> {
+        let mut v: Vec<Fingerprint> = self.own_devices.iter().copied().collect();
+        if let Some(o) = self.owner {
+            v.push(o);
+        }
+        v.sort();
+        v.dedup();
+        v
+    }
+
     /// On the owner's device: shares the contact cards with one of its own
     /// devices (end-to-end encrypted).
     pub fn share_contacts_with(&mut self, own_device: &Fingerprint) -> Result<Vec<u8>> {
@@ -626,6 +698,19 @@ impl Messenger {
                     t: now,
                     b: body.to_string(),
                     mb: Some(hex(&self.mailbox)),
+                },
+            )?;
+            out.push((d, w));
+        }
+        // Copies for our other devices (conversation history stays in sync).
+        for d in self.sync_targets() {
+            let w = self.seal_inner(
+                &d,
+                &Inner::Copy {
+                    to: hex(person),
+                    id: hex(&id),
+                    t: now,
+                    b: body.to_string(),
                 },
             )?;
             out.push((d, w));
@@ -725,6 +810,8 @@ struct State {
     peer_mailboxes: Vec<(String, String)>,
     #[serde(default)]
     owner: Option<String>,
+    #[serde(default)]
+    own_devices: Vec<String>,
 }
 
 fn fp_from_hex(s: &str) -> Result<Fingerprint> {
@@ -793,6 +880,7 @@ impl Messenger {
                 .map(|(f, k)| (hex(f), hex(k)))
                 .collect(),
             owner: self.owner.map(|o| hex(&o)),
+            own_devices: self.own_devices.iter().map(|f| hex(f)).collect(),
         };
         let json = serde_json::to_vec(&st).map_err(|_| MsgError::Invalid("encode"))?;
         Ok(aead::seal(key, STATE_LABEL, &self.fp, &json)?)
@@ -863,7 +951,13 @@ impl Messenger {
             .map(|(f, k)| Ok((fp_from_hex(f)?, key32(k)?)))
             .collect::<Result<HashMap<_, _>>>()?;
         let owner = st.owner.as_deref().map(fp_from_hex).transpose()?;
+        let own_devices = st
+            .own_devices
+            .iter()
+            .map(|f| fp_from_hex(f))
+            .collect::<Result<HashSet<_>>>()?;
         Ok(Self {
+            own_devices,
             owner,
             mailbox,
             peer_mailboxes,
