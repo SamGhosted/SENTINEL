@@ -95,7 +95,16 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 - ⬜ Exposer **idgraph** et **attackpath** via `ghostd`.
 
 ## F. Qualité / durcissement avant release
-- ⬜ **govulncheck en CI** + fuzz étendu (webcheck, attackpath, catalog, report).
+- ✅ **govulncheck en CI** (`.github/workflows/ghost-ci.yml`, job dédié
+  `govulncheck`, bloquant ; déjà en place, voir `CI.md`) **+ fuzz étendu** :
+  cibles `Fuzz*` ajoutées pour `webcheck` (`Findings`), `attackpath`
+  (`Parse`), `catalog` (`Validate`), `report` (`UnmarshalSealed`, le rapport
+  signé — point d'entrée sur des octets non fiables par construction) et
+  `cvefeed` (`decodeOSV`, `PackagesFromHostaudit` — la source réseau D40).
+  La CI les découvre automatiquement (`go test -list '^Fuzz'`), rien à
+  changer dans le workflow. Chacune vérifiée par une passe réelle (8 s,
+  des centaines de milliers d'exécutions, aucun crash) en plus de la passe
+  courte systématique de la CI.
 - ⬜ **Revue de sécurité globale finale** (skill `security-audit`).
 - ✅ **Tous les moteurs exécutables via `ghostd serve`** : le registre du
   processus isolé couvre désormais les 10 moteurs (correctif historique :
