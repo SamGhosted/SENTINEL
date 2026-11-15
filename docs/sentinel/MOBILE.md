@@ -70,3 +70,36 @@ Restent aussi hors de portée :
 - la fluidité sur l'appareil ancien de référence (critère §14 n° 10, question ouverte 2).
 
 `minSdk` est fixé à 26 (Android 8.0) pour viser ces appareils.
+
+## iOS (ossature SwiftUI)
+
+| Élément | Contenu |
+|---|---|
+| `Package.swift` | paquet `SentinelKit` : XCFramework du cœur Rust (`build/`, jamais commité), liaisons Swift générées (`Generated/`, jamais commitées), logique de l'app |
+| `Sources/SentinelKit` | même logique que le module Android `:core` : `AlertFeed` (refus par défaut, zone de l'utilisateur), `MeshController`, `Conversations`, `UrgencyMode`, `FrameChunker`/`Reassembler`, `SentinelApp` |
+| `Tests/SentinelKitTests` | mêmes garanties que les tests JVM, avec `swift test` sur macOS, clés de test générées à l'exécution (`scripts/test-fixtures.sh`) |
+| `App/` | application SwiftUI : onglets Alertes, Carte, Messages (QR, numéro de sécurité, statuts), Plan familial, Aide ; **mode urgence** plein écran (noir/jaune, appel 112, SOS, consigne, point de rendez-vous) ; `KeychainVault` (clé P-256 de la **Secure Enclave**, ECIES standard d'Apple ; trousseau « cet appareil uniquement » sur simulateur) ; `BLERadio` (CoreBluetooth, aucun nom annoncé) ; base exclue des sauvegardes |
+| `project.yml` | description XcodeGen du projet Xcode (le `.xcodeproj` est généré) |
+
+### Construire (sur un Mac)
+
+```bash
+sentinel/mobile/ios/scripts/build-xcframework.sh
+```
+
+```bash
+cd sentinel/mobile/ios && SENTINEL_FIXTURES="$(scripts/test-fixtures.sh)" swift test
+```
+
+```bash
+cd sentinel/mobile/ios && xcodegen generate && open SENTINEL.xcodeproj
+```
+
+### État
+
+La session n'a accès ni à un Mac ni à une chaîne Swift : `download.swift.org` est bloqué.
+
+- **Vérifié ici :** les liaisons Swift ont été générées et leurs signatures relues ; les sources Swift écrites à la main passent l'analyse syntaxique (tree-sitter).
+- **Non vérifié ici :** la compilation, les tests et la construction de l'app tournent dans le job CI `ios`. Il est non bloquant jusqu'à son premier passage réussi.
+- **Reste à faire :** le scan du QR par la caméra (AVFoundation). Pour l'instant, le contenu du QR est collé.
+- **Hors de portée :** le build final signé, l'App Store et les tests sur iPhone.
