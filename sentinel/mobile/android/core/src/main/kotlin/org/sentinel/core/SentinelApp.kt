@@ -1,0 +1,51 @@
+package org.sentinel.core
+
+import org.sentinel.core.ffi.AlertVerifier
+import org.sentinel.core.ffi.NativeVault
+import org.sentinel.core.ffi.SentinelDevice
+
+/**
+ * Everything one installation needs, wired together. The native app
+ * provides the storage directory, the hardware key vault, the embedded root
+ * keys and the radio; everything security-relevant runs in the Rust core.
+ */
+class SentinelApp private constructor(
+    val device: SentinelDevice,
+    val verifier: AlertVerifier,
+    radio: RadioLink,
+    val clock: Clock,
+) : AutoCloseable {
+    val alerts = AlertFeed(verifier, clock)
+    val conversations = Conversations()
+    val mesh = MeshController(device.meshNode(verifier), radio, device, alerts, conversations, clock)
+
+    val fingerprint: String get() = device.fingerprint()
+
+    /** QR payload of a fresh contact card. */
+    fun myCard(): ByteArray = device.myCard(clock.now().u())
+
+    /** Adds a contact scanned in person (or received otherwise). */
+    fun addContact(handle: String, qr: ByteArray, inPerson: Boolean) = device.addContact(handle, qr, inPerson)
+
+    fun contacts() = device.contacts()
+
+    fun suggestUrgency(): Boolean = UrgencyMode.shouldSuggest(alerts.alerts.value, clock.now())
+
+    /** Registers the issuer certificates of the verified country pack. */
+    fun addIssuerCertificate(cert: ByteArray) = verifier.addCertificate(cert)
+
+    override fun close() {
+        device.close()
+        verifier.close()
+    }
+
+    companion object {
+        /** Opens (or creates) the installation in [dir]. */
+        fun open(dir: String, vault: NativeVault, roots: List<String>, radio: RadioLink, clock: Clock = Clock.SYSTEM) =
+            SentinelApp(SentinelDevice.open(dir, vault), AlertVerifier(roots), radio, clock)
+
+        /** In-memory installation (previews, tests). */
+        fun ephemeral(roots: List<String>, radio: RadioLink, clock: Clock = Clock.SYSTEM) =
+            SentinelApp(SentinelDevice.ephemeral(), AlertVerifier(roots), radio, clock)
+    }
+}

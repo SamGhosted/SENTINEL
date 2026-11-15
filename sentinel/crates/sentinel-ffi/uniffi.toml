@@ -1,0 +1,6 @@
+[bindings.kotlin]
+package_name = "org.sentinel.core.ffi"
+cdylib_name = "sentinel_ffi"
+
+[bindings.swift]
+module_name = "SentinelFFI"

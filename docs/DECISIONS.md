@@ -482,6 +482,16 @@ closed, lecture seule), documentée ici comme demandé :
 
 ---
 
+### D45 – SENTINEL : application Android native au-dessus du cœur Rust
+*15 novembre 2026 – Décidé (session autonome, sur consigne « Android Kotlin/Compose d'abord »)*
+
+- **Interfaces natives** (P2 et question ouverte 1 : voie native retenue par la consigne) : Kotlin + Jetpack Compose sur Android, SwiftUI sur iOS, au-dessus du cœur Rust exposé par UniFFI. Toute la sécurité (vérification d'alertes, chiffrement, signatures, stockage chiffré) reste dans le cœur ; le code natif ne transporte que des octets opaques.
+- **Façade `SentinelDevice`** (UniFFI) : ouvre la base SQLCipher dont la clé est enveloppée par un **coffre natif** (`NativeVault`, interface étrangère : Android Keystore AES-256-GCM non exportable, StrongBox si présent ; Secure Enclave/Keychain sur iOS), charge ou crée l'identité, et **persiste chaque changement d'état avant de rendre la main**. Plan familial (`PlanHandle`) et assistant (`Assistant`, AI niveau 1) exposés de même.
+- **Deux modules Gradle** : `:core` (Kotlin/JVM : liaisons générées à la compilation, jamais commitées, et logique de l'app : fil d'alertes, pilote du maillé, conversations, mode urgence, découpage des trames BLE), testé sur la JVM contre le cœur compilé pour l'hôte, **sans SDK Android** ; `:app` (Compose, radio BLE, service au premier plan), inclus seulement si le SDK est présent.
+- **Mode urgence** : proposé (jamais imposé) quand une alerte officielle, grave, non expirée **couvre la position de l'utilisateur** (nouveau `verify_for` : zone de l'alerte contre position/codes administratifs, calculé localement ; position inconnue = l'utilisateur ne peut pas être exclu).
+- **Minimisation** : pas de permission INTERNET dans cette version, Bluetooth marqué `neverForLocation`, aucun nom d'appareil annoncé, identifiants de lien aléatoires par session, sauvegarde cloud et transfert d'appareil exclus.
+- **Vérification sans SDK** : le SDK et le NDK Android (`dl.google.com`) étant inaccessibles depuis la session, les sources de `:app` sont vérifiées par un **contrôle de typage** (`mobile/android/tools/typecheck` : classes Android de Robolectric, API 36, et Compose Multiplatform bureau) ; la compilation réelle reste le job CI `android` (non bloquant jusqu'au premier passage), le job `android-core` est bloquant.
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |

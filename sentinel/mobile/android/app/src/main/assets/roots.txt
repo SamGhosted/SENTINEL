@@ -1,0 +1,4 @@
+# Public root keys trusted for alerts and country packs, one per line:
+#   hex(ed25519):hex(ml-dsa-65)
+# Empty until the root key ceremony (hardware vault, D11): no alert can be
+# shown as official before that. Public keys only — never a secret here.

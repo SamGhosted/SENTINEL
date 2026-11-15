@@ -1,0 +1,363 @@
+package org.sentinel.app.ui
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import java.text.DateFormat
+import java.util.Base64
+import java.util.Date
+import org.sentinel.app.R
+import org.sentinel.app.SentinelApplication
+import org.sentinel.core.ShownAlert
+import org.sentinel.core.SentinelApp
+import org.sentinel.core.ffi.Assistant
+import org.sentinel.core.ffi.EmergencyContact
+import org.sentinel.core.ffi.PlanHandle
+
+private const val EMERGENCY_NUMBER = "112"
+private val MinTouch = 48.dp
+
+/** Root: urgency mode replaces everything with the vital actions. */
+@Composable
+fun SentinelRoot(sentinel: SentinelApplication) {
+    val app = sentinel.app
+    if (app == null) {
+        Text(stringResource(R.string.app_name) + " : stockage verrouillé", Modifier.padding(24.dp))
+        return
+    }
+    var urgency by rememberSaveable { mutableStateOf(false) }
+    if (urgency) UrgencyScreen(app) { urgency = false } else Tabs(app, sentinel.roots.isEmpty()) { urgency = true }
+}
+
+@Composable
+private fun Tabs(app: SentinelApp, noRoot: Boolean, enterUrgency: () -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val tabs = listOf(R.string.tab_alerts, R.string.tab_map, R.string.tab_messages, R.string.tab_plan, R.string.tab_assistant)
+    Scaffold(bottomBar = {
+        NavigationBar {
+            tabs.forEachIndexed { i, label ->
+                NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = {}, label = { Text(stringResource(label)) })
+            }
+        }
+    }) { pad ->
+        Column(Modifier.padding(pad).padding(16.dp)) {
+            Button(
+                onClick = enterUrgency,
+                modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            ) { Text(stringResource(R.string.urgency_mode)) }
+            Spacer(Modifier.height(12.dp))
+            when (tab) {
+                0 -> AlertsScreen(app, noRoot, enterUrgency)
+                1 -> MapScreen(app)
+                2 -> MessagesScreen(app)
+                3 -> PlanScreen(app)
+                else -> AssistantScreen(app)
+            }
+        }
+    }
+}
+
+// ---- Alerts ---------------------------------------------------------------
+
+@Composable
+private fun AlertsScreen(app: SentinelApp, noRoot: Boolean, enterUrgency: () -> Unit) {
+    val alerts by app.alerts.alerts.collectAsState()
+    if (noRoot) Text(stringResource(R.string.no_root), color = MaterialTheme.colorScheme.error)
+    if (app.suggestUrgency()) {
+        Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Column(Modifier.padding(12.dp)) {
+                Text(stringResource(R.string.urgency_suggest), fontWeight = FontWeight.Bold)
+                TextButton(onClick = enterUrgency, modifier = Modifier.heightIn(min = MinTouch)) {
+                    Text(stringResource(R.string.urgency_enter))
+                }
+            }
+        }
+    }
+    if (alerts.isEmpty()) Text(stringResource(R.string.no_alert))
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(alerts, key = { it.identifier }) { AlertCard(it) }
+    }
+}
+
+@Composable
+private fun AlertCard(a: ShownAlert) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            // The label comes only from the core's local verdict.
+            Text(
+                stringResource(if (a.exercise) R.string.exercise else R.string.official),
+                fontWeight = FontWeight.Bold,
+                color = if (a.exercise) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            )
+            Text(a.headline, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            Text(a.instruction)
+            Text(stringResource(R.string.issuer, a.issuer), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+// ---- Urgency mode ---------------------------------------------------------
+
+@Composable
+private fun UrgencyScreen(app: SentinelApp, exit: () -> Unit) {
+    val context = LocalContext.current
+    val alerts by app.alerts.alerts.collectAsState()
+    var sent by remember { mutableStateOf(false) }
+    val big = Modifier.fillMaxWidth().heightIn(min = 72.dp)
+    val colors = ButtonDefaults.buttonColors(containerColor = UrgencyAccent, contentColor = Color.Black)
+    Column(
+        Modifier.fillMaxSize().background(UrgencyBackground).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(stringResource(R.string.urgency_mode), color = UrgencyAccent, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() })
+        Button(onClick = {
+            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$EMERGENCY_NUMBER")))
+        }, modifier = big, colors = colors) { Text(stringResource(R.string.call_emergency), fontSize = 22.sp) }
+        Button(onClick = { app.mesh.sendSos("SOS"); sent = true }, modifier = big, colors = colors) {
+            Text(stringResource(R.string.send_sos), fontSize = 22.sp)
+        }
+        if (sent) Text(stringResource(R.string.sos_sent), color = Color.White, fontSize = 18.sp)
+        alerts.firstOrNull { !it.exercise }?.let {
+            Text(it.headline, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(it.instruction, color = Color.White, fontSize = 20.sp)
+        }
+        val point = runCatching { app.device.loadPlan().meetingPoints().firstOrNull() }.getOrNull()
+        if (point != null) {
+            Text("${stringResource(R.string.meeting_point)} : ${point.name}", color = Color.White, fontSize = 20.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = exit, modifier = Modifier.heightIn(min = MinTouch)) {
+            Text(stringResource(R.string.urgency_exit), color = UrgencyAccent, fontSize = 18.sp)
+        }
+    }
+}
+
+// ---- Map (offline) --------------------------------------------------------
+
+@Composable
+private fun MapScreen(app: SentinelApp) {
+    val sos by app.mesh.sos.collectAsState()
+    val points = remember { runCatching { app.device.loadPlan().meetingPoints() }.getOrDefault(emptyList()) }
+    val marks = points.map { Triple(it.lat, it.lon, it.name) } +
+        sos.filter { !it.lat.isNaN() }.map { Triple(it.lat, it.lon, "SOS") }
+    Text(stringResource(R.string.map_offline))
+    val desc = marks.joinToString { "${it.third} (${"%.4f".format(it.first)}, ${"%.4f".format(it.second)})" }
+    Canvas(Modifier.fillMaxWidth().height(280.dp).semantics { contentDescription = desc }) {
+        drawRect(Color(0xFFE8EEF4))
+        if (marks.isEmpty()) return@Canvas
+        val lats = marks.map { it.first }
+        val lons = marks.map { it.second }
+        val (la0, la1) = lats.min() - 0.01 to lats.max() + 0.01
+        val (lo0, lo1) = lons.min() - 0.01 to lons.max() + 0.01
+        for ((lat, lon, name) in marks) {
+            val x = ((lon - lo0) / (lo1 - lo0) * size.width).toFloat()
+            val y = ((la1 - lat) / (la1 - la0) * size.height).toFloat()
+            drawCircle(if (name == "SOS") Color(0xFFB00020) else Color(0xFF0B4F8A), 14f, Offset(x, y))
+        }
+    }
+    // The same information as text, for screen readers and low vision.
+    LazyColumn { items(marks) { Text("• ${it.third}") } }
+}
+
+// ---- Messages -------------------------------------------------------------
+
+@Composable
+private fun MessagesScreen(app: SentinelApp) {
+    var contacts by remember { mutableStateOf(app.contacts()) }
+    var open by remember { mutableStateOf<String?>(null) }
+    var showQr by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var warning by remember { mutableStateOf(false) }
+    val scan = androidx.activity.compose.rememberLauncherForActivityResult(ScanContract()) { r ->
+        val text = r.contents ?: return@rememberLauncherForActivityResult
+        runCatching {
+            val change = app.addContact(name.ifBlank { "contact" }, Base64.getDecoder().decode(text), inPerson = true)
+            warning = change.kind == "key-changed"
+            contacts = app.contacts()
+        }
+    }
+    open?.let { fp -> return Conversation(app, fp) { open = null } }
+    if (warning) Text(stringResource(R.string.key_changed), color = MaterialTheme.colorScheme.error)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.contact_name)) }, modifier = Modifier.weight(1f))
+        Button(onClick = { scan.launch(ScanOptions().setBeepEnabled(false).setOrientationLocked(false)) },
+            modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.add_contact)) }
+    }
+    TextButton(onClick = { showQr = !showQr }, modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.my_qr)) }
+    if (showQr) QrImage(Base64.getEncoder().encodeToString(app.myCard()))
+    Text(stringResource(R.string.contacts), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+    LazyColumn {
+        items(contacts, key = { it.fingerprint }) { c ->
+            TextButton(onClick = { open = c.fingerprint }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch)) {
+                Text("${c.handle} · ${c.verification}" + if (c.keyChangePending) " ⚠" else "")
+            }
+        }
+    }
+}
+
+@Composable
+private fun Conversation(app: SentinelApp, peer: String, back: () -> Unit) {
+    val all by app.conversations.messages.collectAsState()
+    var text by remember { mutableStateOf("") }
+    val messages = all.filter { it.peer == peer }
+    TextButton(onClick = back, modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.back)) }
+    Text("${stringResource(R.string.safety_number)} : ${runCatching { app.device.safetyNumberWith(peer) }.getOrDefault("—")}",
+        style = MaterialTheme.typography.bodySmall)
+    LazyColumn(Modifier.heightIn(max = 480.dp)) {
+        items(messages, key = { it.id + it.outgoing }) { m ->
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
+                Text(m.body)
+                if (m.outgoing) Text(statusLabel(m.status), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(text, { text = it }, label = { Text(stringResource(R.string.message_hint)) }, modifier = Modifier.weight(1f))
+        Button(onClick = {
+            if (text.isNotBlank()) runCatching { app.mesh.sendText(peer, text) }.onSuccess { text = "" }
+        }, modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.send)) }
+    }
+}
+
+@Composable
+private fun statusLabel(s: String) = stringResource(
+    when (s) {
+        "in-transit" -> R.string.status_in_transit
+        "relay-acked" -> R.string.status_relay_acked
+        // "Delivered" only ever comes from the recipient's signed receipt.
+        "delivered" -> R.string.status_delivered
+        "failed" -> R.string.status_failed
+        "sent-elsewhere" -> R.string.status_sent_elsewhere
+        else -> R.string.status_pending
+    },
+)
+
+@Composable
+private fun QrImage(text: String) {
+    val bmp = remember(text) {
+        val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 640, 640)
+        Bitmap.createBitmap(m.width, m.height, Bitmap.Config.RGB_565).apply {
+            for (x in 0 until m.width) for (y in 0 until m.height) setPixel(x, y, if (m[x, y]) 0xFF000000.toInt() else -1)
+        }
+    }
+    Image(bmp.asImageBitmap(), contentDescription = stringResource(R.string.my_qr), modifier = Modifier.size(280.dp))
+}
+
+// ---- Family plan ----------------------------------------------------------
+
+@Composable
+private fun PlanScreen(app: SentinelApp) {
+    val plan: PlanHandle = remember { app.device.loadPlan() }
+    var kit by remember { mutableStateOf(plan.kit()) }
+    var points by remember { mutableStateOf(plan.meetingPoints()) }
+    var item by remember { mutableStateOf("") }
+    fun saved() { app.device.savePlan(plan); kit = plan.kit(); points = plan.meetingPoints() }
+    Text(stringResource(R.string.kit), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(item, { item = it }, modifier = Modifier.weight(1f))
+        Button(onClick = { if (item.isNotBlank()) runCatching { plan.addKitItem(item); item = ""; saved() } },
+            modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.add_item)) }
+    }
+    LazyColumn {
+        items(kit, key = { it.id }) { k ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(k.done, { plan.setKitDone(k.id, it); saved() })
+                Text(k.label)
+            }
+        }
+        item { Text(stringResource(R.string.meeting_points), style = MaterialTheme.typography.titleMedium) }
+        items(points, key = { it.id }) { Text("• ${it.name}") }
+    }
+}
+
+// ---- Assistant (AI level 1) -----------------------------------------------
+
+@Composable
+private fun AssistantScreen(app: SentinelApp) {
+    // Documents come from the verified country pack; none are bundled yet.
+    val assistant = remember {
+        Assistant(emptyList(), listOf(EmergencyContact("Urgences", EMERGENCY_NUMBER)), app.clock.now().toULong())
+    }
+    var q by remember { mutableStateOf("") }
+    var answer by remember { mutableStateOf<org.sentinel.core.ffi.AssistantAnswer?>(null) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(q, { q = it }, label = { Text(stringResource(R.string.ask_hint)) }, modifier = Modifier.weight(1f))
+        Button(onClick = { answer = assistant.ask(q, 3u, app.clock.now().toULong()) }, modifier = Modifier.heightIn(min = MinTouch)) {
+            Text(stringResource(R.string.ask))
+        }
+    }
+    answer?.let { a ->
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (a.isEmergency) item {
+                a.emergency.forEach { n ->
+                    Text("${n.service} : ${n.number}", color = MaterialTheme.colorScheme.error, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (a.citations.isEmpty()) item { Text(stringResource(R.string.no_answer)) }
+            items(a.citations) { c ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("« ${c.quote} »")
+                        Text(stringResource(R.string.source, "${c.title} — ${c.owner}",
+                            DateFormat.getDateInstance().format(Date(c.validatedAt.toLong() * 1000))), style = MaterialTheme.typography.bodySmall)
+                        if (c.reviewOverdue) Text(stringResource(R.string.review_overdue), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            item { Text(a.notice, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
