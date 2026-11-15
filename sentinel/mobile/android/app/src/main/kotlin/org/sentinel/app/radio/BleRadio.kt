@@ -74,10 +74,19 @@ class BleRadio(private val context: Context, private val events: RadioEvents) : 
 
     private val reassembler = Reassembler()
 
-    private fun link(device: BluetoothDevice): Link = links.getOrPut(device.address) {
-        var id: Long
-        do { id = random.nextLong() and Long.MAX_VALUE } while (byId.containsKey(id))
-        Link(id, device).also { byId[id] = it }
+    /**
+     * The link for [device], created only while fewer than [MAX_LINKS] exist:
+     * nearby devices (or one rotating its address) cannot grow the tables
+     * without bound.
+     */
+    private fun link(device: BluetoothDevice): Link? = synchronized(links) {
+        links[device.address] ?: if (links.size >= MAX_LINKS) {
+            null
+        } else {
+            var id: Long
+            do { id = random.nextLong() and Long.MAX_VALUE } while (byId.containsKey(id))
+            Link(id, device).also { byId[id] = it; links[device.address] = it }
+        }
     }
 
     private fun markUp(l: Link) {
@@ -202,8 +211,8 @@ class BleRadio(private val context: Context, private val events: RadioEvents) : 
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(type: Int, result: ScanResult) {
-            val l = link(result.device)
-            if (l.gatt != null || links.size > MAX_LINKS) return
+            val l = link(result.device) ?: return
+            if (l.gatt != null) return
             l.gatt = result.device.connectGatt(context, false, clientCallback, BluetoothDevice.TRANSPORT_LE)
         }
     }
@@ -254,18 +263,20 @@ class BleRadio(private val context: Context, private val events: RadioEvents) : 
         }
 
         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
-            link(device).mtu = mtu
+            link(device)?.mtu = mtu
         }
 
         override fun onCharacteristicWriteRequest(
             device: BluetoothDevice, requestId: Int, c: BluetoothGattCharacteristic,
             prepared: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?,
         ) {
-            val ok = c.uuid == RX && value != null && offset == 0
+            val l = link(device)
+            val chunk = value?.takeIf { l != null && c.uuid == RX && offset == 0 }
             if (responseNeeded) {
-                server?.sendResponse(device, requestId, if (ok) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE, 0, null)
+                val st = if (chunk != null) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE
+                server?.sendResponse(device, requestId, st, 0, null)
             }
-            if (ok) onChunk(link(device), value)
+            if (l != null && chunk != null) onChunk(l, chunk)
         }
 
         override fun onDescriptorWriteRequest(
@@ -273,11 +284,14 @@ class BleRadio(private val context: Context, private val events: RadioEvents) : 
             prepared: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?,
         ) {
             val l = link(device)
-            if (d.uuid == CCCD) {
+            if (l != null && d.uuid == CCCD) {
                 l.subscribedToUs = value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
                 if (l.subscribedToUs) markUp(l)
             }
-            if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
+            if (responseNeeded) {
+                val st = if (l != null) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE
+                server?.sendResponse(device, requestId, st, 0, null)
+            }
         }
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
