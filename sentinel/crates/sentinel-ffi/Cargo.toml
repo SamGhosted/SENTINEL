@@ -25,6 +25,10 @@ sentinel-core = { path = "../sentinel-core" }
 sentinel-modules = { path = "../sentinel-modules" }
 uniffi = { version = "0.32", features = ["cli"] }
 thiserror.workspace = true
+sentinel-store = { path = "../sentinel-store" }
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

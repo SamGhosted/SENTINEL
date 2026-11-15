@@ -6,6 +6,7 @@
 //! sentinel-keytool verify-pack  <root.pub> <manifest.spk> [now]
 //! sentinel-keytool relay-claim  <secret-hex> <tag-hex> <ts>   (JSON claim body)
 //! sentinel-keytool relay-take   <secret-hex> <tag-hex> <ts>   ("ts nonce sig")
+//! sentinel-keytool dev-alert    <devdir> <actual|exercise> <lat,lon> <now> <out>
 //! ```
 //!
 //! `dev-ceremony` creates **throwaway development keys** (root, one alert
@@ -129,6 +130,76 @@ fn main() {
                 "DEVELOPMENT KEYS ONLY — never use them in production. Written to {}",
                 out.display()
             );
+        }
+        Some("dev-alert") if args.len() >= 6 => {
+            // Test fixture for the native apps: signs a sample alert with the
+            // throwaway issuer of `dev-ceremony`.
+            let dir = std::path::Path::new(&args[1]);
+            let read = |f: &str| std::fs::read(dir.join(f)).unwrap_or_else(|e| die(&e.to_string()));
+            let cert = sentinel_alert::cert::SignedCert::decode(&read("issuer.cert"))
+                .unwrap_or_else(|_| die("issuer.cert"));
+            let seed =
+                sentinel_crypto::sign::unhex(String::from_utf8_lossy(&read("issuer.key")).trim())
+                    .unwrap_or_else(|_| die("issuer.key"));
+            let key = SigningKey::from_seed(&seed).unwrap_or_else(|_| die("issuer.key"));
+            let status = match args[2].as_str() {
+                "actual" => sentinel_alert::cap::Status::Actual,
+                "exercise" => sentinel_alert::cap::Status::Exercise,
+                _ => die("status must be actual or exercise"),
+            };
+            let c: Vec<f64> = args[3]
+                .split(',')
+                .map(|x| x.parse().unwrap_or_else(|_| die("bad point")))
+                .collect();
+            if c.len() != 2 {
+                die("point must be lat,lon");
+            }
+            let now = now_arg(args.get(4));
+            use sentinel_alert::cap::*;
+            let alert = Alert {
+                identifier: format!("DEV-{now}"),
+                country: serde_json::from_slice::<sentinel_alert::cert::IssuerCertBody>(&cert.body)
+                    .unwrap_or_else(|_| die("issuer.cert"))
+                    .country,
+                sent: now,
+                expires: now + 6 * 3600,
+                status,
+                msg_type: MsgType::Alert,
+                references: vec![],
+                category: "Met".into(),
+                event: "Crue".into(),
+                urgency: Urgency::Immediate,
+                severity: Severity::Severe,
+                certainty: Certainty::Observed,
+                language: "fr".into(),
+                headline: "Crue : montez dans les étages".into(),
+                description: String::new(),
+                instruction: "Rejoignez les étages, n'utilisez pas votre voiture.".into(),
+                areas: vec![Area {
+                    desc: "Zone d'essai".into(),
+                    polygons: vec![],
+                    geocodes: vec![],
+                    circles: vec![Circle {
+                        center: sentinel_alert::geo::Point {
+                            lat: c[0],
+                            lon: c[1],
+                        },
+                        radius_km: 10.0,
+                    }],
+                }],
+                source: SourceRef {
+                    sender: "dev@example.invalid".into(),
+                    identifier: format!("DEV-{now}"),
+                    authority_signature_verified: false,
+                },
+            };
+            let env = sentinel_alert::envelope::SignedAlert::sign(
+                &sentinel_alert::cert::Issuer { cert, key },
+                &alert,
+                true,
+            )
+            .unwrap_or_else(|e| die(&e.to_string()));
+            std::fs::write(&args[5], env.encode()).unwrap_or_else(|e| die(&e.to_string()));
         }
         Some("verify-alert") if args.len() >= 3 => {
             let root = decode_root(

@@ -12,6 +12,10 @@
 
 uniffi::setup_scaffolding!();
 
+pub mod assistant;
+pub mod device;
+pub mod plan;
+
 use sentinel_alert::verify::{RevocationOutcome, Verdict, Verifier};
 use sentinel_crypto::sign::{HybridVerifyingKey, PqVerifyingKey, VerifyingKey, unhex};
 use sentinel_mesh::frame::{BROADCAST, Priority};
@@ -32,7 +36,13 @@ pub enum FfiError {
     Internal,
 }
 
-fn invalid(r: &str) -> FfiError {
+impl From<uniffi::UnexpectedUniFFICallbackError> for FfiError {
+    fn from(_: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        FfiError::Internal
+    }
+}
+
+pub(crate) fn invalid(r: &str) -> FfiError {
     FfiError::Invalid {
         reason: r.to_string(),
     }
@@ -75,6 +85,9 @@ pub struct AlertVerdict {
     pub expires: u64,
     /// Whether the bytes may be relayed in the mesh.
     pub may_relay: bool,
+    /// Whether the alert area covers the user (`true` when the position is
+    /// unknown: the user cannot be excluded).
+    pub concerns_user: bool,
 }
 
 /// Local alert verifier (thread-safe, shared with [`MeshNode`]).
@@ -125,14 +138,55 @@ impl AlertVerifier {
 
     /// Verifies an alert envelope entirely locally.
     pub fn verify(&self, envelope: Vec<u8>, now: u64) -> Result<AlertVerdict, FfiError> {
+        self.verify_inner(&envelope, now, None, &[])
+    }
+
+    /// Verifies an envelope and tells whether its area covers the user's
+    /// position or administrative codes (e.g. "FR-75").
+    pub fn verify_for(
+        &self,
+        envelope: Vec<u8>,
+        now: u64,
+        lat: f64,
+        lon: f64,
+        geocodes: Vec<String>,
+    ) -> Result<AlertVerdict, FfiError> {
+        let at =
+            (lat.is_finite() && lon.is_finite()).then_some(sentinel_alert::geo::Point { lat, lon });
+        self.verify_inner(&envelope, now, at, &geocodes)
+    }
+}
+
+impl AlertVerifier {
+    fn verify_inner(
+        &self,
+        envelope: &[u8],
+        now: u64,
+        at: Option<sentinel_alert::geo::Point>,
+        geocodes: &[String],
+    ) -> Result<AlertVerdict, FfiError> {
         let v = self
             .inner
             .read()
             .map_err(|_| FfiError::Internal)?
-            .verify(&envelope, now);
+            .verify(envelope, now);
         let may_relay = v.may_relay();
         Ok(match v {
             Verdict::Official(a) | Verdict::Exercise(a) => {
+                let concerns_user = match at {
+                    Some(p) => a.alert.concerns(p, geocodes),
+                    // Position unknown: only geocodes can exclude the user.
+                    None => {
+                        geocodes.is_empty()
+                            || a.alert.concerns(
+                                sentinel_alert::geo::Point {
+                                    lat: f64::NAN,
+                                    lon: f64::NAN,
+                                },
+                                geocodes,
+                            )
+                    }
+                };
                 let kind = if a.alert.status == sentinel_alert::cap::Status::Actual {
                     "official"
                 } else {
@@ -149,6 +203,7 @@ impl AlertVerifier {
                     severity: format!("{:?}", a.alert.severity),
                     expires: a.alert.expires,
                     may_relay,
+                    concerns_user,
                 }
             }
             Verdict::Rejected(r) => AlertVerdict {
@@ -162,6 +217,7 @@ impl AlertVerifier {
                 severity: String::new(),
                 expires: 0,
                 may_relay,
+                concerns_user: false,
             },
         })
     }
@@ -215,6 +271,15 @@ fn convert(actions: Vec<Action>) -> Vec<MeshAction> {
             Action::Quarantined(p) => MeshAction::Quarantined { peer: p },
         })
         .collect()
+}
+
+/// A bundle handed to the mesh.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Originated {
+    /// Bundle id (matches later `RelayAcked` / `Expired` actions).
+    pub id: Vec<u8>,
+    /// Actions to execute now.
+    pub actions: Vec<MeshAction>,
 }
 
 /// The mesh node, driven by the native radio layer.
@@ -295,20 +360,23 @@ impl MeshNode {
         payload: Vec<u8>,
         ttl_secs: u64,
         now: u64,
-    ) -> Result<Vec<MeshAction>, FfiError> {
+    ) -> Result<Originated, FfiError> {
         let p = priority(priority_class)?;
         let tag = if dest.is_empty() {
             BROADCAST
         } else {
             dest.try_into().map_err(|_| invalid("tag"))?
         };
-        let (_, a) = self
+        let (id, a) = self
             .inner
             .lock()
             .map_err(|_| FfiError::Internal)?
             .originate(p, tag, payload, ttl_secs, now)
             .map_err(|e| invalid(&e.to_string()))?;
-        Ok(convert(a))
+        Ok(Originated {
+            id: id.to_vec(),
+            actions: convert(a),
+        })
     }
 
     /// Battery level (0–100): below the threshold only alerts/SOS are relayed.
@@ -469,11 +537,19 @@ mod tests {
             (verdict.kind.as_str(), verdict.may_relay),
             ("official", true)
         );
+        assert!(verdict.concerns_user, "unknown position: cannot exclude");
+        assert!(
+            v.verify_for(env.clone(), now, 48.8, 2.3, vec![])
+                .unwrap()
+                .concerns_user
+        );
+        let far = v.verify_for(env.clone(), now, 43.3, 5.4, vec![]).unwrap();
+        assert!(far.kind == "official" && !far.concerns_user);
 
         let a = MeshNode::new(vec![1; 32], vec![2; 32], v.clone()).unwrap();
         let b = MeshNode::new(vec![3; 32], vec![4; 32], v.clone()).unwrap();
         a.neighbour_up(2, now).unwrap();
-        let acts = a.originate(0, vec![], env, 3600, now).unwrap();
+        let acts = a.originate(0, vec![], env, 3600, now).unwrap().actions;
         let MeshAction::Send { frame, .. } = &acts[0] else {
             panic!("{acts:?}")
         };

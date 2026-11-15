@@ -100,20 +100,46 @@ jobs:
   # Cross-compilation of the core for phones. Not yet verified by a first
   # run (the development session could not download the NDK): non-blocking
   # until it has passed once, then add it to sentinel-ci-ok.
+  # Kotlin layer over the core, tested on the JVM against the host build of
+  # the Rust library (no Android SDK needed). Blocking.
+  android-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - name: Kotlin core tests (UniFFI bindings, alerts, mesh, messaging, vault)
+        working-directory: sentinel/mobile/android
+        run: gradle --no-daemon :core:test
+
+  # Full Android build: cross-compiles the core with cargo-ndk, then the
+  # Compose app. Non-blocking until its first successful run.
   android:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
       - run: cargo install cargo-ndk --locked
-      - name: Build sentinel-ffi for Android (arm64, x86_64 emulator)
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - name: Cross-compile sentinel-ffi (arm64, armv7, x86_64 emulator)
         working-directory: sentinel
-        run: cargo ndk -t arm64-v8a -t x86_64 build -p sentinel-ffi --release
-      - name: Kotlin bindings
-        working-directory: sentinel
-        run: cargo run -p sentinel-ffi --bin uniffi-bindgen -- generate --library target/aarch64-linux-android/release/libsentinel_ffi.so --language kotlin --out-dir out/kotlin
+        run: cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o mobile/android/app/src/main/jniLibs build -p sentinel-ffi --release
+      - name: Build the app (debug) and run its checks
+        working-directory: sentinel/mobile/android
+        run: gradle --no-daemon :core:test :app:assembleDebug :app:lintDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-debug-apk
+          path: sentinel/mobile/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
 
   ios:
     runs-on: macos-latest
@@ -130,7 +156,7 @@ jobs:
 
   sentinel-ci-ok:
     if: always()
-    needs: [rust, backend, interop, pwa]
+    needs: [rust, backend, interop, pwa, android-core]
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.rust.result }}" = success && test "${{ needs.backend.result }}" = success && test "${{ needs.interop.result }}" = success && test "${{ needs.pwa.result }}" = success
+      - run: test "${{ needs.rust.result }}" = success && test "${{ needs.backend.result }}" = success && test "${{ needs.interop.result }}" = success && test "${{ needs.pwa.result }}" = success && test "${{ needs.android-core.result }}" = success

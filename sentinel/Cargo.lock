@@ -2730,8 +2730,12 @@ dependencies = [
  "sentinel-modules",
  "sentinel-msg",
  "sentinel-pack",
+ "sentinel-store",
+ "serde",
+ "serde_json",
  "thiserror",
  "uniffi",
+ "zeroize",
 ]
 
 [[package]]
@@ -2813,6 +2817,7 @@ dependencies = [
  "sentinel-core",
  "sentinel-crypto",
  "sentinel-pack",
+ "serde_json",
 ]
 
 [[package]]

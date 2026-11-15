@@ -21,6 +21,7 @@ Le code SENTINEL vit dans `sentinel/`, à côté de `ghost/` qui est un système
 | `sentinel/crates/sentinel-ffi` | surface UniFFI pour Kotlin et Swift |
 | `sentinel/crates/sentinel-tools` | `sentinel-keytool` : cérémonie de développement jetable, vérifications hors ligne |
 | `sentinel/pwa` | application web progressive (mode urgence, accessibilité) |
+| `sentinel/mobile/android` | application Android (Kotlin, Compose) : module `:core` testé sur la JVM, module `:app` (voir [MOBILE.md](MOBILE.md)) |
 | `sentinel/backend` | services Go + PostgreSQL |
 
 ## 2. Vérifications avant fusion
@@ -57,6 +58,12 @@ Interopérabilité Go ↔ Rust (clés jetables générées dans `.sentinel-dev/`
 
 ```bash
 sentinel/scripts/interop.sh
+```
+
+Couche Kotlin des applications mobiles (sans SDK Android) :
+
+```bash
+cd sentinel/mobile/android && gradle :core:test
 ```
 
 Les tests qui ont besoin de PostgreSQL ne s'exécutent que si `SENTINEL_TEST_DATABASE_URL` est défini (sinon ils sont ignorés, et la logique est couverte par un stockage en mémoire). La CI GitHub (`.github/workflows/sentinel-ci.yml`) fournit une base PostgreSQL jetable.
