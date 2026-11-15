@@ -2,7 +2,7 @@
 // core is cross-compiled with cargo-ndk into src/main/jniLibs (see
 // docs/sentinel/MOBILE.md and the `android` CI job).
 plugins {
-    id("com.android.application") version "8.13.0"
+    id("com.android.application") version "8.13.2"
     kotlin("android") version "2.3.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.3.21"
 }
@@ -57,6 +57,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
 
     // QR codes: generation (ZXing core) and scanning (embedded scanner).
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.5.4")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }

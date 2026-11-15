@@ -117,11 +117,28 @@ jobs:
         working-directory: sentinel/mobile/android
         run: gradle --no-daemon :core:test
 
+  # Swift layer (SentinelKit) tested on Linux against the host build of the
+  # Rust core, with the official Swift toolchain. Blocking. (The SwiftUI app
+  # itself needs a Mac: `ios` job.)
+  ios-core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Swift toolchain
+        run: |
+          curl -sSL https://download.swift.org/swift-6.4.2-release/ubuntu2404/swift-6.4.2-RELEASE/swift-6.4.2-RELEASE-ubuntu24.04.tar.gz | sudo tar xz -C /opt
+          echo "/opt/swift-6.4.2-RELEASE-ubuntu24.04/usr/bin" >> "$GITHUB_PATH"
+      - name: SentinelKit tests
+        working-directory: sentinel/mobile/ios
+        run: |
+          LIB="$(scripts/build-linux.sh | tail -1)"
+          SENTINEL_FIXTURES="$(scripts/test-fixtures.sh)" LD_LIBRARY_PATH="$LIB" swift test -Xlinker -L"$LIB"
+
   # Full Android build: cross-compiles the core with cargo-ndk, then the
-  # Compose app. Non-blocking until its first successful run.
+  # Compose app and Android lint. Blocking (verified on 15 November 2026).
   android:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -145,7 +162,8 @@ jobs:
 
   # iOS: XCFramework + Swift bindings, SentinelKit tests on macOS, then the
   # SwiftUI app for the simulator (unsigned). Non-blocking until its first
-  # successful run.
+  # successful run (no Mac available to verify it; SentinelKit itself is
+  # verified on Linux by the blocking `ios-core` job).
   ios:
     runs-on: macos-latest
     continue-on-error: true
@@ -166,7 +184,7 @@ jobs:
 
   sentinel-ci-ok:
     if: always()
-    needs: [rust, backend, interop, pwa, android-core]
+    needs: [rust, backend, interop, pwa, android-core, ios-core, android]
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.rust.result }}" = success && test "${{ needs.backend.result }}" = success && test "${{ needs.interop.result }}" = success && test "${{ needs.pwa.result }}" = success && test "${{ needs.android-core.result }}" = success
+      - run: test "${{ needs.rust.result }}" = success && test "${{ needs.backend.result }}" = success && test "${{ needs.interop.result }}" = success && test "${{ needs.pwa.result }}" = success && test "${{ needs.android-core.result }}" = success && test "${{ needs.ios-core.result }}" = success && test "${{ needs.android.result }}" = success

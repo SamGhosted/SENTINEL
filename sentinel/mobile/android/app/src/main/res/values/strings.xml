@@ -14,13 +14,15 @@
     <string name="send_sos">Envoyer un SOS</string>
     <string name="sos_sent">SOS signé envoyé dans le réseau maillé</string>
     <string name="meeting_point">Point de rendez-vous</string>
-    <string name="family">Ma famille</string>
     <string name="no_alert">Aucune alerte vérifiée en cours.</string>
     <string name="official">OFFICIELLE · vérifiée sur l\'appareil</string>
     <string name="exercise">EXERCICE · ce n\'est pas une alerte réelle</string>
     <string name="issuer">Émetteur : %1$s</string>
     <string name="no_root">Aucune clé racine installée : aucune alerte ne peut être affichée comme officielle.</string>
-    <string name="mesh_status">Réseau maillé : %1$d voisin(s)</string>
+    <plurals name="mesh_neighbours">
+        <item quantity="one">Réseau maillé : %1$d téléphone à portée</item>
+        <item quantity="other">Réseau maillé : %1$d téléphones à portée</item>
+    </plurals>
     <string name="relay_mode">Relais</string>
     <string name="relay_active">Actif</string>
     <string name="relay_eco">Économie</string>

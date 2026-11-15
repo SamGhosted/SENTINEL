@@ -3,7 +3,6 @@ package org.sentinel.app.platform
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.security.keystore.StrongBoxUnavailableException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -34,11 +33,18 @@ class KeystoreVault : NativeVault {
             .apply { if (strongBox && Build.VERSION.SDK_INT >= 28) setIsStrongBoxBacked(true) }
             .build()
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        return try {
-            gen.init(spec(strongBox = true)); gen.generateKey()
-        } catch (e: StrongBoxUnavailableException) {
-            gen.init(spec(strongBox = false)); gen.generateKey()
+        // StrongBox exists from Android 9 (API 28); its exception class does
+        // not exist before, so it must not be named on older phones.
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                gen.init(spec(strongBox = true))
+                return gen.generateKey()
+            } catch (e: java.security.ProviderException) {
+                // No StrongBox on this phone: the TEE-backed keystore below.
+            }
         }
+        gen.init(spec(strongBox = false))
+        return gen.generateKey()
     }
 
     override fun wrap(purpose: String, key: ByteArray): ByteArray = try {

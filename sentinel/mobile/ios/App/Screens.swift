@@ -149,6 +149,7 @@ struct MessagesView: View {
     @State private var name = ""
     @State private var warning = false
     @State private var contacts: [ContactInfo] = []
+    @State private var scanning = false
 
     var body: some View {
         NavigationStack {
@@ -163,15 +164,10 @@ struct MessagesView: View {
                 }
                 Section("Ajouter un contact") {
                     TextField("Nom du contact", text: $name)
-                    // Camera scanning plugs in here (AVFoundation metadata output).
-                    TextField("Contenu du code QR", text: $pasted)
-                    Button("Ajouter") {
-                        if let d = Data(base64Encoded: pasted),
-                           let c = try? app.addContact(name.isEmpty ? "contact" : name, qr: d, inPerson: true) {
-                            warning = c.kind == "key-changed"
-                            contacts = app.contacts()
-                        }
-                    }
+                    Button("Scanner son code QR") { scanning = true }.frame(minHeight: 44)
+                    // Fallback without a camera: paste the QR content.
+                    TextField("Ou coller le contenu du code QR", text: $pasted)
+                    Button("Ajouter") { add(pasted) }
                 }
                 Section("Contacts") {
                     ForEach(contacts, id: \.fingerprint) { c in
@@ -182,6 +178,21 @@ struct MessagesView: View {
                 }
             }
             .onAppear { contacts = app.contacts() }
+            .sheet(isPresented: $scanning) {
+                QRScannerView { code in
+                    scanning = false
+                    add(code)
+                }
+            }
+        }
+    }
+
+    private func add(_ text: String) {
+        if let d = Data(base64Encoded: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+           let c = try? app.addContact(name.isEmpty ? "contact" : name, qr: d, inPerson: true) {
+            warning = c.kind == "key-changed"
+            contacts = app.contacts()
+            pasted = ""
         }
     }
 }

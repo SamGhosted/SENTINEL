@@ -48,6 +48,20 @@ class MeshTest {
     }
 
     @Test
+    fun neighboursAndRelayModeAreTracked() {
+        val air = Air()
+        val (alice, _) = pair(air)
+        air.meetAll()
+        assertEquals(1, alice.mesh.neighbours.value)
+        alice.mesh.onNeighbourDown(1)
+        assertEquals(0, alice.mesh.neighbours.value)
+        alice.mesh.setRelayMode("eco")
+        assertEquals("eco", alice.mesh.relayMode.value)
+        assertFailsWith<FfiException> { alice.mesh.setRelayMode("turbo") }
+        assertEquals("eco", alice.mesh.relayMode.value, "an invalid mode changes nothing")
+    }
+
+    @Test
     fun newDeviceCatchesUpThroughTheMesh() {
         val air = Air()
         val (alice, bob) = pair(air)
