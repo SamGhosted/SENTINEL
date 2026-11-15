@@ -74,14 +74,17 @@ private val MinTouch = 48.dp
 
 /** Root: urgency mode replaces everything with the vital actions. */
 @Composable
-fun SentinelRoot(sentinel: SentinelApplication) {
-    val app = sentinel.app
+fun SentinelRoot(sentinel: SentinelApplication) = SentinelScreens(sentinel.app, sentinel.roots.isEmpty())
+
+/** The screens for an opened installation (`null`: the store could not be opened). */
+@Composable
+fun SentinelScreens(app: SentinelApp?, noRoot: Boolean) {
     if (app == null) {
         Text(stringResource(R.string.app_name) + " : stockage verrouillé", Modifier.padding(24.dp))
         return
     }
     var urgency by rememberSaveable { mutableStateOf(false) }
-    if (urgency) UrgencyScreen(app) { urgency = false } else Tabs(app, sentinel.roots.isEmpty()) { urgency = true }
+    if (urgency) UrgencyScreen(app) { urgency = false } else Tabs(app, noRoot) { urgency = true }
 }
 
 @Composable
@@ -118,21 +121,23 @@ private fun Tabs(app: SentinelApp, noRoot: Boolean, enterUrgency: () -> Unit) {
 @Composable
 private fun AlertsScreen(app: SentinelApp, noRoot: Boolean, enterUrgency: () -> Unit) {
     val alerts by app.alerts.alerts.collectAsState()
-    if (noRoot) Text(stringResource(R.string.no_root), color = MaterialTheme.colorScheme.error)
-    MeshCard(app)
-    if (app.suggestUrgency()) {
-        Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            Column(Modifier.padding(12.dp)) {
-                Text(stringResource(R.string.urgency_suggest), fontWeight = FontWeight.Bold)
-                TextButton(onClick = enterUrgency, modifier = Modifier.heightIn(min = MinTouch)) {
-                    Text(stringResource(R.string.urgency_enter))
+    // One scrolling list, most important first: an official alert must be
+    // visible without scrolling, even on a small, old phone.
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (app.suggestUrgency()) item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(stringResource(R.string.urgency_suggest), fontWeight = FontWeight.Bold)
+                    TextButton(onClick = enterUrgency, modifier = Modifier.heightIn(min = MinTouch)) {
+                        Text(stringResource(R.string.urgency_enter))
+                    }
                 }
             }
         }
-    }
-    if (alerts.isEmpty()) Text(stringResource(R.string.no_alert))
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(alerts, key = { it.identifier }) { AlertCard(it) }
+        if (alerts.isEmpty()) item { Text(stringResource(R.string.no_alert)) }
+        if (noRoot) item { Text(stringResource(R.string.no_root), color = MaterialTheme.colorScheme.error) }
+        item { MeshCard(app) }
     }
 }
 

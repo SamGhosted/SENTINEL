@@ -38,6 +38,24 @@ android {
     buildFeatures { compose = true }
 
     packaging { jniLibs { useLegacyPackaging = false } }
+
+    // UI tests on the JVM (Robolectric): the real Compose screens over the
+    // real Rust core built for the host, with runtime-generated test keys.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                val core = project(":core")
+                it.dependsOn(":core:testFixtures")
+                it.systemProperty("jna.library.path", core.projectDir.resolve("../../../target/debug").canonicalPath)
+                it.systemProperty("sentinel.fixtures", core.layout.buildDirectory.dir("fixtures").get().asFile.path)
+                // Optional: pre-downloaded Robolectric runtime jars (offline or rate-limited networks).
+                providers.gradleProperty("robolectric.dependency.dir").orNull?.let { dir ->
+                    it.systemProperty("robolectric.dependency.dir", dir)
+                }
+            }
+        }
+    }
 }
 
 kotlin {
@@ -59,4 +77,11 @@ dependencies {
     // QR codes: generation (ZXing core) and scanning (embedded scanner).
     implementation("com.google.zxing:core:3.5.4")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("net.java.dev.jna:jna:5.19.1")
+    testImplementation(platform("androidx.compose:compose-bom:2025.08.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
