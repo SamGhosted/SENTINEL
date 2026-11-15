@@ -30,6 +30,8 @@ panic = "warn"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+# Smaller libraries in the apps (no debug info shipped to phones).
+strip = "debuginfo"
 
 # Neutralize an optional OpenMLS dependency we never enable (D29).
 [patch.crates-io]

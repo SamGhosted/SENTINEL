@@ -2,7 +2,6 @@ package org.sentinel.app.ui
 
 import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -43,7 +42,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.set
+import androidx.core.net.toUri
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -115,6 +119,7 @@ private fun Tabs(app: SentinelApp, noRoot: Boolean, enterUrgency: () -> Unit) {
 private fun AlertsScreen(app: SentinelApp, noRoot: Boolean, enterUrgency: () -> Unit) {
     val alerts by app.alerts.alerts.collectAsState()
     if (noRoot) Text(stringResource(R.string.no_root), color = MaterialTheme.colorScheme.error)
+    MeshCard(app)
     if (app.suggestUrgency()) {
         Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Column(Modifier.padding(12.dp)) {
@@ -128,6 +133,29 @@ private fun AlertsScreen(app: SentinelApp, noRoot: Boolean, enterUrgency: () -> 
     if (alerts.isEmpty()) Text(stringResource(R.string.no_alert))
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(alerts, key = { it.identifier }) { AlertCard(it) }
+    }
+}
+
+/** Mesh status and relay mode (below the battery threshold the core only relays alerts and SOS). */
+@Composable
+private fun MeshCard(app: SentinelApp) {
+    val n by app.mesh.neighbours.collectAsState()
+    val mode by app.mesh.relayMode.collectAsState()
+    Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(pluralStringResource(R.plurals.mesh_neighbours, n, n))
+            Text(stringResource(R.string.relay_mode), fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((m, label) in listOf("active" to R.string.relay_active, "eco" to R.string.relay_eco, "off" to R.string.relay_off)) {
+                    val selected = mode == m
+                    Button(
+                        onClick = { runCatching { app.mesh.setRelayMode(m) } },
+                        modifier = Modifier.heightIn(min = MinTouch).semantics { this.selected = selected },
+                        colors = if (selected) ButtonDefaults.buttonColors() else ButtonDefaults.outlinedButtonColors(),
+                    ) { Text(stringResource(label)) }
+                }
+            }
+        }
     }
 }
 
@@ -164,7 +192,7 @@ private fun UrgencyScreen(app: SentinelApp, exit: () -> Unit) {
         Text(stringResource(R.string.urgency_mode), color = UrgencyAccent, fontSize = 28.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.semantics { heading() })
         Button(onClick = {
-            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$EMERGENCY_NUMBER")))
+            context.startActivity(Intent(Intent.ACTION_DIAL, "tel:$EMERGENCY_NUMBER".toUri()))
         }, modifier = big, colors = colors) { Text(stringResource(R.string.call_emergency), fontSize = 22.sp) }
         Button(onClick = { app.mesh.sendSos("SOS"); sent = true }, modifier = big, colors = colors) {
             Text(stringResource(R.string.send_sos), fontSize = 22.sp)
@@ -209,7 +237,10 @@ private fun MapScreen(app: SentinelApp) {
         }
     }
     // The same information as text, for screen readers and low vision.
-    LazyColumn { items(marks) { Text("• ${it.third}") } }
+    LazyColumn {
+        items(marks) { Text("• ${it.third}") }
+        items(sos) { s -> Text("${stringResource(R.string.sos_received)} : ${s.text}", color = MaterialTheme.colorScheme.error) }
+    }
 }
 
 // ---- Messages -------------------------------------------------------------
@@ -290,8 +321,8 @@ private fun statusLabel(s: String) = stringResource(
 private fun QrImage(text: String) {
     val bmp = remember(text) {
         val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 640, 640)
-        Bitmap.createBitmap(m.width, m.height, Bitmap.Config.RGB_565).apply {
-            for (x in 0 until m.width) for (y in 0 until m.height) setPixel(x, y, if (m[x, y]) 0xFF000000.toInt() else -1)
+        createBitmap(m.width, m.height, Bitmap.Config.RGB_565).apply {
+            for (x in 0 until m.width) for (y in 0 until m.height) this[x, y] = if (m[x, y]) 0xFF000000.toInt() else -1
         }
     }
     Image(bmp.asImageBitmap(), contentDescription = stringResource(R.string.my_qr), modifier = Modifier.size(280.dp))
@@ -305,6 +336,7 @@ private fun PlanScreen(app: SentinelApp) {
     var kit by remember { mutableStateOf(plan.kit()) }
     var points by remember { mutableStateOf(plan.meetingPoints()) }
     var item by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf(plan.notes()) }
     fun saved() { app.device.savePlan(plan); kit = plan.kit(); points = plan.meetingPoints() }
     Text(stringResource(R.string.kit), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -321,6 +353,14 @@ private fun PlanScreen(app: SentinelApp) {
         }
         item { Text(stringResource(R.string.meeting_points), style = MaterialTheme.typography.titleMedium) }
         items(points, key = { it.id }) { Text("• ${it.name}") }
+        item {
+            OutlinedTextField(
+                notes,
+                { notes = it; runCatching { plan.setNotes(it); app.device.savePlan(plan) } },
+                label = { Text(stringResource(R.string.notes)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 

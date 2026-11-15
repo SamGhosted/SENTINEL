@@ -36,6 +36,17 @@ cd sentinel && cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o mobile/android
 cd sentinel/mobile/android && gradle :app:assembleDebug
 ```
 
+**Vérifié le 15 novembre 2026** avec le vrai SDK (API 36) et le NDK r28c :
+- le cœur est compilé en croisé pour arm64-v8a, armeabi-v7a et x86_64 ;
+- l'APK de débogage se construit (`:app:assembleDebug`) ;
+- le lint Android (`:app:lintDebug`) passe sans erreur.
+
+Le lint a révélé un plantage certain sur Android 8 : la classe `StrongBoxUnavailableException`, absente avant l'API 28, était nommée dans le code. Il est corrigé. Ont aussi été ajoutés :
+- l'état du maillé (téléphones à portée) et le choix du mode relais (actif, économie, coupé) ;
+- la liste des SOS reçus sur la carte, les notes du plan familial et l'icône de l'app.
+
+Le job CI `android` est désormais **bloquant**. L'app n'a pas été lancée : pas d'émulateur possible sans KVM dans la session, et pas de téléphone réel.
+
 Sans SDK (contrôle de typage seulement) :
 
 ```bash
@@ -97,9 +108,13 @@ cd sentinel/mobile/ios && xcodegen generate && open SENTINEL.xcodeproj
 
 ### État
 
-La session n'a accès ni à un Mac ni à une chaîne Swift : `download.swift.org` est bloqué.
+- **Vérifié sous Linux** (Swift 6.4.2, 15 novembre) : `SentinelKit` et les liaisons générées compilent, et les 10 tests XCTest passent contre le vrai cœur Rust (`scripts/build-linux.sh`, puis `swift test`). Combine, absent de Linux, est remplacé par de petits substituts (`Compat.swift`) ; sur Apple, c'est Combine qui sert. Job CI bloquant `ios-core`.
+- **Commande Linux :**
 
-- **Vérifié ici :** les liaisons Swift ont été générées et leurs signatures relues ; les sources Swift écrites à la main passent l'analyse syntaxique (tree-sitter).
-- **Non vérifié ici :** la compilation, les tests et la construction de l'app tournent dans le job CI `ios`. Il est non bloquant jusqu'à son premier passage réussi.
-- **Reste à faire :** le scan du QR par la caméra (AVFoundation). Pour l'instant, le contenu du QR est collé.
+```bash
+cd sentinel/mobile/ios && L="$(scripts/build-linux.sh | tail -1)" && SENTINEL_FIXTURES="$(scripts/test-fixtures.sh)" LD_LIBRARY_PATH="$L" swift test -Xlinker -L"$L"
+```
+
+- **App SwiftUI** (`App/`) : SwiftUI, CoreBluetooth, AVFoundation et la Secure Enclave n'existent que sur Apple. Ici, seule l'analyse syntaxique a été faite ; la compilation se fait dans le job CI `ios` (macOS), non bloquant jusqu'à son premier passage.
+- **Scan du QR par la caméra :** ajouté (`QRScannerView`, AVFoundation). La saisie collée reste possible sans caméra.
 - **Hors de portée :** le build final signé, l'App Store et les tests sur iPhone.

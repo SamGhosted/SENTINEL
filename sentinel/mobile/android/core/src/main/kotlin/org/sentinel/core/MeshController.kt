@@ -34,16 +34,31 @@ class MeshController(
     private val bundleToMessage = HashMap<String, String>()
     private val sosState = MutableStateFlow<List<SosInfo>>(emptyList())
     val sos: StateFlow<List<SosInfo>> = sosState.asStateFlow()
+    private val neighbourIds = HashSet<Long>()
+    private val neighbourCount = MutableStateFlow(0)
+    /** Phones currently in radio range (shown to the user). */
+    val neighbours: StateFlow<Int> = neighbourCount.asStateFlow()
+    private val relayModeState = MutableStateFlow("active")
+    /** "active", "eco" or "off" (battery). */
+    val relayMode: StateFlow<String> = relayModeState.asStateFlow()
 
     /** Message ids from bundles that could not be decrypted (diagnostics). */
     var dropped: Int = 0
         private set
 
     @Synchronized
-    override fun onNeighbourUp(peer: Long) = run(node.neighbourUp(peer.toULong(), clock.now().u()))
+    override fun onNeighbourUp(peer: Long) {
+        neighbourIds += peer
+        neighbourCount.value = neighbourIds.size
+        run(node.neighbourUp(peer.toULong(), clock.now().u()))
+    }
 
     @Synchronized
-    override fun onNeighbourDown(peer: Long) = node.neighbourDown(peer.toULong())
+    override fun onNeighbourDown(peer: Long) {
+        neighbourIds -= peer
+        neighbourCount.value = neighbourIds.size
+        node.neighbourDown(peer.toULong())
+    }
 
     @Synchronized
     override fun onFrame(from: Long, frame: ByteArray) =
@@ -61,7 +76,10 @@ class MeshController(
     fun setBattery(pct: Int) = node.setBattery(pct.coerceIn(0, 100).toUByte())
 
     /** "active", "eco" or "off". */
-    fun setRelayMode(mode: String) = node.setRelayMode(mode)
+    fun setRelayMode(mode: String) {
+        node.setRelayMode(mode)
+        relayModeState.value = mode
+    }
 
     /** Sends a text to a contact (every device of the person). */
     @Synchronized

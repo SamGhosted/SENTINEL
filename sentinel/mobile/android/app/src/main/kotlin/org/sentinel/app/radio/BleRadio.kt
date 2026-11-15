@@ -265,7 +265,7 @@ class BleRadio(private val context: Context, private val events: RadioEvents) : 
             if (responseNeeded) {
                 server?.sendResponse(device, requestId, if (ok) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE, 0, null)
             }
-            if (ok) onChunk(link(device), value!!)
+            if (ok) onChunk(link(device), value)
         }
 
         override fun onDescriptorWriteRequest(

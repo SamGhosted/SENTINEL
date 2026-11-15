@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import SentinelFFI
 @testable import SentinelKit
@@ -11,14 +10,18 @@ final class TestClock: Clock, @unchecked Sendable {
     func now() -> UInt64 { t }
 }
 
-/// Test vault: CryptoKit AES-256-GCM, the purpose authenticated as AAD.
+/// Test-only fake vault (no cryptography: the real vaults are the Secure
+/// Enclave on iOS and the Android Keystore). It ties wrapped keys to this
+/// vault instance and purpose, so another vault cannot unwrap them.
 final class TestVault: NativeVault, @unchecked Sendable {
-    let key = SymmetricKey(size: .bits256)
+    let token = UUID().uuidString
     func wrap(purpose: String, key k: Data) throws -> Data {
-        try AES.GCM.seal(k, using: key, authenticating: Data(purpose.utf8)).combined!
+        Data((token + "|" + purpose + "|").utf8) + k
     }
     func unwrap(purpose: String, wrapped: Data) throws -> Data {
-        try AES.GCM.open(AES.GCM.SealedBox(combined: wrapped), using: key, authenticating: Data(purpose.utf8))
+        let prefix = Data((token + "|" + purpose + "|").utf8)
+        guard wrapped.starts(with: prefix) else { throw FfiError.Internal }
+        return Data(wrapped.dropFirst(prefix.count))
     }
 }
 
