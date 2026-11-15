@@ -2,6 +2,9 @@ import Combine
 import Foundation
 import SentinelFFI
 
+/// Messages loaded in the UI from the stored history.
+let historyShown: UInt32 = 2000
+
 /// Drives the Rust mesh node from radio events and executes its actions
 /// (same logic as the Android `MeshController`, tested there on the JVM and
 /// here with `swift test`).
@@ -94,6 +97,16 @@ public final class MeshController: RadioEvents, ObservableObject {
         }
     }
 
+    /// Sends prepared end-to-end encrypted copies (catch-up, announcements).
+    public func sendCopies(_ copies: [OutgoingCopy]) throws {
+        try locked { for c in copies { try originate(c, Priority.family, messageId: nil) } }
+    }
+
+    func reloadHistory() {
+        let items = (try? device.history(peer: "", limit: historyShown)) ?? []
+        conversations.load(items) { (try? device.messageStatus(id: $0)) ?? "unknown" }
+    }
+
     private func originate(_ c: OutgoingCopy, _ p: UInt8, messageId: String?) throws {
         let o = try node.originate(priorityClass: p, dest: c.tag, payload: c.wire, ttlSecs: 7 * 86400, now: clock.now())
         if let id = messageId {
@@ -140,6 +153,8 @@ public final class MeshController: RadioEvents, ObservableObject {
                                               sentAt: ev.sentAt, status: "sent-elsewhere"))
             case "delivered":
                 conversations.setStatus(ev.id, (try? device.messageStatus(id: ev.id)) ?? "delivered")
+            case "history-synced":
+                reloadHistory()
             default: break
             }
             if let r = ev.reply { try? originate(r, Priority.family, messageId: nil) }

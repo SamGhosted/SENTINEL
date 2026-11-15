@@ -219,6 +219,7 @@ struct ConversationView: View {
         case "delivered": return "Livré"
         case "failed": return "Échec"
         case "sent-elsewhere": return "Envoyé depuis un autre appareil"
+        case "sent": return "Envoyé"
         default: return "En attente"
         }
     }

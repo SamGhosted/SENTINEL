@@ -281,6 +281,7 @@ private fun statusLabel(s: String) = stringResource(
         "delivered" -> R.string.status_delivered
         "failed" -> R.string.status_failed
         "sent-elsewhere" -> R.string.status_sent_elsewhere
+        "sent" -> R.string.status_sent
         else -> R.string.status_pending
     },
 )

@@ -65,7 +65,13 @@ Groupes MLS : l'état complet de l'appareil (clé de signature, paquets de clés
 
 - **Synchronisation entre ses propres appareils** : chaque appareil reçoit déjà sa copie des messages entrants ; pour les messages **envoyés**, une copie chiffrée part vers ses autres appareils (`add_own_device` sur l'appareil principal, `link_to_owner` sur l'appareil secondaire, tous deux en personne). Une copie n'est acceptée que du propriétaire ou d'un de ses appareils enregistrés ; rejeu refusé.
 
+- **Historique et rattrapage** (D47). L'historique des conversations est conservé dans la base chiffrée (`sentinel-core::history`). Il est dédoublonné et borné à 10 000 messages, les plus anciens étant retirés par lots. Il alimente l'affichage et survit aux redémarrages.
+  - Quand l'appareil principal ajoute un de ses appareils (en personne), `catch_up` lui envoie la liste de contacts puis l'historique.
+  - L'historique part chiffré de bout en bout, découpé en messages qui tiennent chacun dans la taille maximale (échappement JSON compris).
+  - Un message d'historique n'est accepté **que** du propriétaire ou d'un appareil enregistré : un contact ordinaire qui en forge un est refusé.
+  - Testé côté Rust : `multidevice.rs::new_device_catches_up_on_history_only_from_its_owner`, `messenger::tests::history_from_a_plain_contact_is_refused`, `sentinel-core::history`, `sentinel-ffi::device`.
+  - Testé côté Kotlin à travers le maillé : `MeshTest.newDeviceCatchesUpThroughTheMesh`.
+
 ## 9. Reste à faire
 
-- Historique **antérieur** à l'ajout d'un appareil (rattrapage) : non transféré pour l'instant.
-- Plusieurs appareils par personne côté messagerie (les certificats d'appareil existent dans `sentinel-crypto`).
+- Rien côté code pour les appareils multiples. Le comportement réel sur téléphones reste à valider (hors de portée).

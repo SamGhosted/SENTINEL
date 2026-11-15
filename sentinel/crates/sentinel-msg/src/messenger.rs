@@ -67,7 +67,40 @@ enum Inner {
         t: u64,
         b: String,
     },
+    /// Conversation history for one of our own devices (catch-up).
+    #[serde(rename = "hist")]
+    History { items: Vec<HistItem> },
 }
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HistItem {
+    p: String,
+    id: String,
+    o: bool,
+    t: u64,
+    b: String,
+}
+
+/// One message of a conversation history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryEntry {
+    /// The other person of the conversation.
+    pub peer: Fingerprint,
+    /// Message id.
+    pub id: MsgId,
+    /// Sent by us (`true`) or received.
+    pub outgoing: bool,
+    /// Content.
+    pub body: String,
+    /// Time (sender's timestamp).
+    pub at: u64,
+}
+
+/// Maximum entries in one history message.
+pub const MAX_HISTORY_BATCH: usize = 256;
+/// Approximate plaintext budget of one history message (fits [`MAX_WIRE`]).
+const HISTORY_BUDGET: usize = 40 * 1024;
 
 /// Something received.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +134,11 @@ pub enum Incoming {
     ContactsSynced {
         /// Contacts imported.
         count: u32,
+    },
+    /// History shared by one of our own devices (catch-up after linking).
+    History {
+        /// Entries (validated, bounded).
+        entries: Vec<HistoryEntry>,
     },
     /// A message we sent from another of our own devices.
     SentElsewhere {
@@ -562,6 +600,32 @@ impl Messenger {
                     reply: None,
                 })
             }
+            Inner::History { items } => {
+                // Only from our owner or one of our own devices.
+                if self.owner != Some(from) && !self.own_devices.contains(&from) {
+                    return Err(MsgError::NotAllowed);
+                }
+                if items.len() > MAX_HISTORY_BATCH {
+                    return Err(MsgError::Invalid("history too large"));
+                }
+                let mut entries = Vec::with_capacity(items.len());
+                for i in items {
+                    if i.b.len() > MAX_TEXT {
+                        return Err(MsgError::Invalid("text too long"));
+                    }
+                    entries.push(HistoryEntry {
+                        peer: fp_from_hex(&i.p)?,
+                        id: parse_id(&i.id)?,
+                        outgoing: i.o,
+                        body: i.b,
+                        at: i.t,
+                    });
+                }
+                Ok(Received {
+                    incoming: Incoming::History { entries },
+                    reply: None,
+                })
+            }
             Inner::Contacts { cards } => {
                 // Accepted only from the owner of this device (linked in person).
                 if self.owner != Some(from) {
@@ -668,6 +732,49 @@ impl Messenger {
             .map(|c| (c.handle.clone(), hex(&c.card.to_qr_payload())))
             .collect();
         self.seal_inner(own_device, &Inner::Contacts { cards })
+    }
+
+    /// Shares conversation history with one of **our own** devices (owner ⇄
+    /// linked device only), end-to-end encrypted, in as many messages as
+    /// needed. Used to catch up a newly linked device.
+    pub fn share_history_with(
+        &mut self,
+        own_device: &Fingerprint,
+        entries: &[HistoryEntry],
+    ) -> Result<Vec<Vec<u8>>> {
+        if self.owner != Some(*own_device) && !self.own_devices.contains(own_device) {
+            return Err(MsgError::NotAllowed);
+        }
+        let mut out = Vec::new();
+        let mut batch: Vec<HistItem> = Vec::new();
+        let mut size = 0;
+        for e in entries {
+            // Cost of the JSON-escaped body: an entry that could not fit in
+            // one wire message on its own is left out.
+            let cost = serde_json::to_string(&e.body).map_or(usize::MAX, |j| j.len()) + 160;
+            if e.body.len() > MAX_TEXT || cost > HISTORY_BUDGET {
+                continue;
+            }
+            if !batch.is_empty()
+                && (size + cost > HISTORY_BUDGET || batch.len() == MAX_HISTORY_BATCH)
+            {
+                let items = core::mem::take(&mut batch);
+                out.push(self.seal_inner(own_device, &Inner::History { items })?);
+                size = 0;
+            }
+            batch.push(HistItem {
+                p: hex(&e.peer),
+                id: hex(&e.id),
+                o: e.outgoing,
+                t: e.at,
+                b: e.body.clone(),
+            });
+            size += cost;
+        }
+        if !batch.is_empty() {
+            out.push(self.seal_inner(own_device, &Inner::History { items: batch })?);
+        }
+        Ok(out)
     }
 
     /// Sends a text to **every device** of a person (same message id). It is
@@ -983,5 +1090,41 @@ impl Messenger {
                 })
                 .transpose()?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn history_from_a_plain_contact_is_refused() {
+        let now = 1_800_000_000;
+        let mut a = Messenger::new(Identity::generate().unwrap()).unwrap();
+        let mut b = Messenger::new(Identity::generate().unwrap()).unwrap();
+        let qa = a.my_card(now).unwrap().to_qr_payload();
+        let qb = b.my_card(now).unwrap().to_qr_payload();
+        a.add_contact("b", &qb, Verification::InPerson).unwrap();
+        b.add_contact("a", &qa, Verification::InPerson).unwrap();
+        // A contact forging a history message (bypassing the public API).
+        let forged = b
+            .seal_inner(
+                &a.fingerprint(),
+                &Inner::History {
+                    items: vec![HistItem {
+                        p: hex(&[7; 32]),
+                        id: hex(&[1; 16]),
+                        o: true,
+                        t: now,
+                        b: "faux".into(),
+                    }],
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            a.receive(&forged, now, None).unwrap_err(),
+            MsgError::NotAllowed
+        );
     }
 }

@@ -48,18 +48,35 @@ class MeshTest {
     }
 
     @Test
+    fun newDeviceCatchesUpThroughTheMesh() {
+        val air = Air()
+        val (alice, bob) = pair(air)
+        alice.mesh.sendText(bob.fingerprint, "Avant la tablette")
+        air.meetAll()
+        val tablet = air.join { SentinelApp.ephemeral(listOf(Fixtures.root), it, clock) }
+        tablet.linkToOwner(alice.myCard())
+        alice.addOwnDevice(tablet.myCard())
+        air.meetAll()
+        assertEquals(listOf("Avant la tablette"), tablet.conversations.with(bob.fingerprint).map { it.body })
+        assertEquals(listOf("bob", "owner"), tablet.contacts().map { it.handle })
+    }
+
+    @Test
     fun stateSurvivesRestartAndNeedsTheVault() {
         val dir = Files.createTempDirectory("sentinel").toString()
         val vault = JceVault()
         val radio = object : RadioLink { override fun send(peer: Long, frame: ByteArray) {} }
+        val bobApp = SentinelApp.ephemeral(listOf(Fixtures.root), radio, clock)
         val fp = SentinelApp.open(dir, vault, listOf(Fixtures.root), radio, clock).use { app ->
-            app.addContact("bob", SentinelApp.ephemeral(listOf(Fixtures.root), radio, clock).myCard(), true)
+            app.addContact("bob", bobApp.myCard(), true)
+            app.mesh.sendText(bobApp.fingerprint, "gardé chiffré")
             app.fingerprint
         }
         SentinelApp.open(dir, vault, listOf(Fixtures.root), radio, clock).use { app ->
             assertEquals(fp, app.fingerprint)
             assertEquals("bob", app.contacts().single().handle)
             assertEquals("in-person", app.contacts().single().verification)
+            assertEquals(listOf("gardé chiffré"), app.conversations.with(bobApp.fingerprint).map { it.body })
         }
         assertFailsWith<FfiException> { SentinelApp.open(dir, JceVault(), listOf(Fixtures.root), radio, clock) }
     }

@@ -71,6 +71,19 @@ final class MeshTests: XCTestCase {
         XCTAssertEqual(bob.alerts.alerts.count, 1)
     }
 
+    func testNewDeviceCatchesUpThroughTheMesh() throws {
+        let air = Air(), clock = TestClock()
+        let (alice, bob) = try pair(air, clock)
+        try alice.mesh.sendText(to: bob.fingerprint, body: "Avant la tablette")
+        air.meetAll()
+        let tablet = try air.join { try SentinelApp.ephemeral(roots: [Fixtures.root], radio: $0, clock: clock) }
+        try tablet.linkToOwner(qr: try alice.myCard())
+        try alice.addOwnDevice(qr: try tablet.myCard())
+        air.meetAll()
+        XCTAssertEqual(tablet.conversations.with(bob.fingerprint).map(\.body), ["Avant la tablette"])
+        XCTAssertEqual(tablet.contacts().map(\.handle), ["bob", "owner"])
+    }
+
     func testStateSurvivesRestartAndNeedsTheVault() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
         let vault = TestVault(), clock = TestClock(), radio = ForwardingRadio()
@@ -79,11 +92,13 @@ final class MeshTests: XCTestCase {
             let app = try SentinelApp.open(dir: dir, vault: vault, roots: [Fixtures.root], radio: radio, clock: clock)
             let other = try SentinelApp.ephemeral(roots: [], radio: radio, clock: clock)
             try app.addContact("bob", qr: try other.myCard(), inPerson: true)
+            try app.mesh.sendText(to: other.fingerprint, body: "gardé chiffré")
             fp = app.fingerprint
         }
         let again = try SentinelApp.open(dir: dir, vault: vault, roots: [Fixtures.root], radio: radio, clock: clock)
         XCTAssertEqual(again.fingerprint, fp)
         XCTAssertEqual(again.contacts().map(\.handle), ["bob"])
+        XCTAssertEqual(again.conversations.messages.map(\.body), ["gardé chiffré"])
         XCTAssertThrowsError(try SentinelApp.open(dir: dir, vault: TestVault(), roots: [], radio: radio, clock: clock))
     }
 }

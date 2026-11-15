@@ -38,6 +38,7 @@
     <string name="status_relay_acked">Reçu par un relais</string>
     <string name="status_delivered">Livré</string>
     <string name="status_failed">Échec</string>
+    <string name="status_sent">Envoyé</string>
     <string name="status_sent_elsewhere">Envoyé depuis un autre appareil</string>
     <string name="kit">Trousse</string>
     <string name="add_item">Ajouter</string>

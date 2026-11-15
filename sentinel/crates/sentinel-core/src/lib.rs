@@ -12,6 +12,7 @@
 
 pub mod family;
 pub mod glue;
+pub mod history;
 pub mod persist;
 pub mod relay;
 

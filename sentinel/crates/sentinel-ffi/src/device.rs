@@ -13,7 +13,7 @@ use sentinel_crypto::error::CryptoError;
 use sentinel_crypto::identity::Identity;
 use sentinel_crypto::sign::{hex, unhex};
 use sentinel_msg::contacts::{ContactEvent, Verification};
-use sentinel_msg::messenger::{Incoming, Messenger};
+use sentinel_msg::messenger::{HistoryEntry, Incoming, Messenger};
 use sentinel_msg::receipts::Status;
 use sentinel_store::Store;
 use sentinel_store::vault::KeyVault;
@@ -130,6 +130,21 @@ pub struct ReceivedEvent {
     pub reply: Option<OutgoingCopy>,
 }
 
+/// One message of the stored conversation history.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HistoryItem {
+    /// The other person (hex).
+    pub peer: String,
+    /// Message id (hex).
+    pub id: String,
+    /// Sent by us.
+    pub outgoing: bool,
+    /// Content.
+    pub body: String,
+    /// Time.
+    pub at: u64,
+}
+
 /// A verified SOS received from the mesh.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct SosInfo {
@@ -160,6 +175,20 @@ impl core::fmt::Debug for Inner {
 impl Inner {
     fn save(&self) -> Result<(), FfiError> {
         sentinel_core::persist::save(&self.store, &self.messenger).map_err(|_| FfiError::Internal)
+    }
+
+    fn record(&self, e: &HistoryEntry) -> Result<(), FfiError> {
+        sentinel_core::history::record(&self.store, e)
+            .map(|_| ())
+            .map_err(|_| FfiError::Internal)
+    }
+
+    fn copy_for(&self, device: &[u8; 32], wire: Vec<u8>, now: u64) -> OutgoingCopy {
+        OutgoingCopy {
+            device: hex(device),
+            tag: self.messenger.destination_tag(device, now).to_vec(),
+            wire,
+        }
     }
 }
 
@@ -360,6 +389,13 @@ impl SentinelDevice {
                 wire,
             })
             .collect();
+        g.record(&HistoryEntry {
+            peer: fp(&to)?,
+            id,
+            outgoing: true,
+            body,
+            at: now,
+        })?;
         g.save()?;
         Ok(OutgoingMessage {
             id: hex(&id),
@@ -389,6 +425,13 @@ impl SentinelDevice {
                 sent_at,
             } => {
                 ev.kind = "text".into();
+                g.record(&HistoryEntry {
+                    peer: g.messenger.contacts().person_of(&from).unwrap_or(from),
+                    id,
+                    outgoing: false,
+                    body: body.clone(),
+                    at: sent_at,
+                })?;
                 (ev.from, ev.id, ev.body, ev.sent_at) = (hex(&from), hex(&id), body, sent_at);
                 Some(from)
             }
@@ -414,7 +457,20 @@ impl SentinelDevice {
                 sent_at,
             } => {
                 ev.kind = "sent-elsewhere".into();
+                g.record(&HistoryEntry {
+                    peer: to,
+                    id,
+                    outgoing: true,
+                    body: body.clone(),
+                    at: sent_at,
+                })?;
                 (ev.peer, ev.id, ev.body, ev.sent_at) = (hex(&to), hex(&id), body, sent_at);
+                None
+            }
+            Incoming::History { entries } => {
+                ev.kind = "history-synced".into();
+                ev.count = sentinel_core::history::record_all(&g.store, &entries)
+                    .map_err(|_| FfiError::Internal)?;
                 None
             }
         };
@@ -427,6 +483,82 @@ impl SentinelDevice {
         }
         g.save()?;
         Ok(ev)
+    }
+
+    /// Stored conversation history (time order), with one person (hex) or
+    /// everyone (empty string), the `limit` most recent messages.
+    pub fn history(&self, peer: String, limit: u32) -> Result<Vec<HistoryItem>, FfiError> {
+        let g = self.lock()?;
+        let p = if peer.is_empty() {
+            None
+        } else {
+            Some(fp(&peer)?)
+        };
+        Ok(
+            sentinel_core::history::list(&g.store, p.as_ref(), limit as usize)
+                .map_err(|_| FfiError::Internal)?
+                .into_iter()
+                .map(|e| HistoryItem {
+                    peer: hex(&e.peer),
+                    id: hex(&e.id),
+                    outgoing: e.outgoing,
+                    body: e.body,
+                    at: e.at,
+                })
+                .collect(),
+        )
+    }
+
+    /// On an additional device: links it to its owner, whose QR code was
+    /// scanned **in person**. Returns the owner's fingerprint.
+    pub fn link_to_owner(&self, owner_qr: Vec<u8>) -> Result<String, FfiError> {
+        let mut g = self.lock()?;
+        let f = g.messenger.link_to_owner(&owner_qr).map_err(msg_err)?;
+        g.save()?;
+        Ok(hex(&f))
+    }
+
+    /// On the owner's device: registers one of its own devices, scanned
+    /// **in person**. Returns the device fingerprint.
+    pub fn add_own_device(&self, device_qr: Vec<u8>) -> Result<String, FfiError> {
+        let mut g = self.lock()?;
+        let f = g.messenger.add_own_device(&device_qr).map_err(msg_err)?;
+        g.save()?;
+        Ok(hex(&f))
+    }
+
+    /// Certifies one of our devices and announces it to a contact.
+    pub fn announce_device(
+        &self,
+        to: String,
+        device_qr: Vec<u8>,
+        now: u64,
+    ) -> Result<OutgoingCopy, FfiError> {
+        let mut g = self.lock()?;
+        let to = fp(&to)?;
+        let wire = g
+            .messenger
+            .announce_device(&to, &device_qr, now)
+            .map_err(msg_err)?;
+        g.save()?;
+        Ok(g.copy_for(&to, wire, now))
+    }
+
+    /// Catches up a newly linked device of ours: contact list, then the
+    /// stored conversation history, end-to-end encrypted to that device.
+    pub fn catch_up(&self, device: String, now: u64) -> Result<Vec<OutgoingCopy>, FfiError> {
+        let mut g = self.lock()?;
+        let d = fp(&device)?;
+        let history =
+            sentinel_core::history::list(&g.store, None, sentinel_core::history::MAX_ENTRIES)
+                .map_err(|_| FfiError::Internal)?;
+        let mut wires = g
+            .messenger
+            .share_history_with(&d, &history)
+            .map_err(msg_err)?;
+        wires.insert(0, g.messenger.share_contacts_with(&d).map_err(msg_err)?);
+        g.save()?;
+        Ok(wires.into_iter().map(|w| g.copy_for(&d, w, now)).collect())
     }
 
     /// Status of an outgoing message: "pending", "in-transit",
@@ -586,6 +718,50 @@ mod tests {
         let other: Arc<dyn NativeVault> = Arc::new(TestVault(SymmetricKey::generate().unwrap()));
         assert!(SentinelDevice::open(dir.to_string_lossy().into(), other).is_err());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn linked_device_catches_up_on_contacts_and_history() {
+        let (phone, tablet, bob) = (
+            SentinelDevice::ephemeral().unwrap(),
+            SentinelDevice::ephemeral().unwrap(),
+            SentinelDevice::ephemeral().unwrap(),
+        );
+        let fb = bob.fingerprint().unwrap();
+        phone
+            .add_contact("bob".into(), bob.my_card(NOW).unwrap(), true)
+            .unwrap();
+        bob.add_contact("alice".into(), phone.my_card(NOW).unwrap(), true)
+            .unwrap();
+        // History before the tablet exists.
+        let out = phone.send_text(fb.clone(), "avant".into(), NOW).unwrap();
+        let r = bob.receive(out.copies[0].wire.clone(), NOW).unwrap();
+        let back = bob
+            .send_text(phone.fingerprint().unwrap(), "réponse".into(), NOW + 1)
+            .unwrap();
+        phone.receive(r.reply.unwrap().wire, NOW + 2).unwrap();
+        phone.receive(back.copies[0].wire.clone(), NOW + 3).unwrap();
+        assert_eq!(phone.history(fb.clone(), 10).unwrap().len(), 2);
+
+        // Link the tablet in person, then catch it up.
+        tablet.link_to_owner(phone.my_card(NOW).unwrap()).unwrap();
+        let tfp = phone.add_own_device(tablet.my_card(NOW).unwrap()).unwrap();
+        let copies = phone.catch_up(tfp, NOW + 10).unwrap();
+        let kinds: Vec<String> = copies
+            .into_iter()
+            .map(|c| tablet.receive(c.wire, NOW + 11).unwrap().kind)
+            .collect();
+        assert_eq!(kinds, ["contacts-synced", "history-synced"]);
+        let h = tablet.history(fb.clone(), 10).unwrap();
+        assert_eq!(
+            h.iter()
+                .map(|x| (x.body.as_str(), x.outgoing))
+                .collect::<Vec<_>>(),
+            [("avant", true), ("réponse", false)]
+        );
+        assert_eq!(tablet.contacts().unwrap()[0].handle, "bob");
+        // A plain contact cannot be caught up.
+        assert!(phone.catch_up(fb, NOW).is_err());
     }
 
     #[test]
