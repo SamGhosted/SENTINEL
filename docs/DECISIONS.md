@@ -535,7 +535,7 @@ closed, lecture seule), documentée ici comme demandé :
 ### D49 – SENTINEL : vue globe d'EYE
 *15 novembre 2026 – Décidé (session autonome)*
 
-- **Pas de fork** : gods-eye-view n'était pas accessible depuis la session (GitHub bloqué, dépôt d'origine non identifié avec certitude). Une vue globe a été écrite pour SENTINEL :
+- **Pas de fork à ce stade** : gods-eye-view n'était pas accessible depuis la session (GitHub bloqué). *Correction du 15 novembre : le dépôt d'origine était bien identifié dans D7 (`bilawalsidhu/gods-eye-view`) ; le fork a été fait ensuite, voir D52.* Une vue globe a été écrite pour SENTINEL :
   - projection orthographique en Canvas 2D, sans bibliothèque tierce ni CDN ; la CSP reste limitée au site lui-même ;
   - fond Natural Earth du domaine public ;
   - fonctionne hors connexion une fois chargée.
@@ -568,6 +568,19 @@ closed, lecture seule), documentée ici comme demandé :
 - Le module backend exige donc `go 1.26.11`. Les dépendances indirectes signalées ont été mises à jour : `etree` 1.8.1, `x/sync` 0.25.0, `x/text` 0.44.0.
 - Résultat : `govulncheck` ne signale plus aucune vulnérabilité ; `go vet`, `go test`, `go test -race` et le test d'interopérabilité passent.
 - Le test du flux USGS réel (`SENTINEL_EYE_LIVE=1`) passe lui aussi : 49 événements, tous valides.
+
+### D52 – SENTINEL : fork de gods-eye-view en série de correctifs
+*15 novembre 2026 – Décidé (session autonome)*
+
+- **Forme** : pas de copie du projet amont dans le dépôt (166 Mo). Le fork est un commit amont épinglé, plus des fichiers SENTINEL et 5 correctifs courts (`sentinel/eye-advanced/`). Une mise à jour amont se fait en changeant le commit épinglé et en rejouant `fork.sh build`, qui lance aussi toute la suite amont.
+- **Événements, jamais des personnes**, appliqué en trois couches indépendantes :
+  1. catalogue : liste blanche avec **refus par défaut**, qui vaut aussi pour les couches futures ;
+  2. serveur : les routes de suivi renvoient 403 avant tout fournisseur ;
+  3. interface : les points d'entrée de suivi sont masqués.
+- **Imagerie** : l'imagerie Sentinel-2 (GhostMaps, 10 m) est conservée, car aucune personne n'y est identifiable. L'imagerie de rue (Mapillary, Street Level) est refusée.
+- **Couche SENTINEL events** : elle utilise les mêmes règles de filtrage et les mêmes formules de confiance et de fraîcheur que le téléphone, le serveur et la PWA (`eye-core.js` copié, vecteurs partagés). Elle est simulée par défaut, sans clé.
+- **Identité** : le nom, le logo et le bandeau « TOP SECRET » de l'amont sont remplacés (D7 §3.4 : ne pas réutiliser les visuels promotionnels).
+- **Tests amont** : 4 attentes sont modifiées, uniquement là où SENTINEL change volontairement le comportement ; aucun test n'est désactivé. Résultat : 13 019 tests réussis, 0 échec, plus 6 tests SENTINEL et un test navigateur. Un job CI bloquant `eye-advanced` est ajouté.
 
 ## Propositions en attente de validation
 

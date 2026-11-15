@@ -1,0 +1,66 @@
+diff --git a/src/app/constructCatalog.test.mjs b/src/app/constructCatalog.test.mjs
+index 8e742ff..c8ad883 100644
+--- a/src/app/constructCatalog.test.mjs
++++ b/src/app/constructCatalog.test.mjs
+@@ -46,7 +46,7 @@ test('catalogs construct distinct layers and classification from their supplied
+     signal: b.signal,
+     surface: fixtureSurface(b.signal),
+   });
+-  assert.equal(first.layers.length, 41);
++  assert.equal(first.layers.length, 42); // SENTINEL: + the sentinel-events layer
+   assert.ok(first.get('local-adsb'), 'Local ADS-B is registered');
+   assert.deepEqual(
+     first.metadata.find(({ id }) => id === 'osm-places'),
+@@ -98,8 +98,14 @@ test('catalogs construct distinct layers and classification from their supplied
+     assert.equal(typeof first.get(id).enable, 'function');
+     assert.equal(typeof first.get(id).setParams, 'function');
+   }
++  // SENTINEL: tracking layers are hidden, event layers stay visible.
+   assert.equal(
+     rows.find((row) => row.id === 'flights')?.showInTogglePanel,
++    false,
++    'tracking layers are hidden from Data Layers',
++  );
++  assert.equal(
++    rows.find((row) => row.id === 'earthquakes')?.showInTogglePanel,
+     true,
+     'ordinary data layer entries remain visible',
+   );
+@@ -178,7 +184,7 @@ test('Mapillary can be omitted or replaced without changing catalog membership',
+     surface: fixtureSurface(lifetime.signal),
+   };
+   const catalog = createApplicationCatalog(options);
+-  assert.equal(catalog.layers.length, 41);
++  assert.equal(catalog.layers.length, 42); // SENTINEL: + the sentinel-events layer
+   assert.deepEqual(catalog.get('street-level').providerIds, []);
+   assert.equal(
+     catalogControlServices(catalog).streetLevelLayer,
+diff --git a/src/app/sourceComposition.test.mjs b/src/app/sourceComposition.test.mjs
+index 466572d..8df7c11 100644
+--- a/src/app/sourceComposition.test.mjs
++++ b/src/app/sourceComposition.test.mjs
+@@ -37,7 +37,7 @@ test('every acquisition source can be omitted without losing catalog membership'
+ 
+ test('all acquisition sources may be absent, and enable fails before initializing or fetching', async (t) => {
+   const actual = catalog({}, t);
+-  assert.equal(actual.layers.length, 41);
++  assert.equal(actual.layers.length, 42); // SENTINEL: + the sentinel-events layer
+   const manager = new LayerLifecycle(
+     {},
+     { getSourceAvailability: actual.getSourceAvailability },
+diff --git a/src/tooling/viteBuild.test.mjs b/src/tooling/viteBuild.test.mjs
+index c118dd4..46d127e 100644
+--- a/src/tooling/viteBuild.test.mjs
++++ b/src/tooling/viteBuild.test.mjs
+@@ -144,8 +144,10 @@ test('root config retains existing named exports and standalone provider order',
+   for (const [name, value] of Object.entries(providers))
+     assert.equal(compatibility[name], value, name);
+   const config = standaloneConfig({ mode: 'test' }, { nominatimStorageDir });
++  // SENTINEL: the guard refusing tracking routes comes before every provider.
++  assert.equal(config.plugins[4].name, 'sentinel-guard');
+   const standaloneProviders = config.plugins
+-    .slice(4, -6)
++    .slice(5, -6)
+     .map((plugin) => plugin.name);
+   assert.equal(
+     standaloneProviders.filter((name) => name === 'gemini-live-proxy').length,

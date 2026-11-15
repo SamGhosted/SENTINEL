@@ -1,0 +1,21 @@
+diff --git a/server/standalone/vite.config.js b/server/standalone/vite.config.js
+index 76d26ba..7953d2d 100644
+--- a/server/standalone/vite.config.js
++++ b/server/standalone/vite.config.js
+@@ -5,6 +5,7 @@ import { createBrowserViteConfig } from '../../build/vite.js';
+ import { localProviderPlugins } from '../providers/local.js';
+ import { localMcpPlugin } from '../mcp/plugin.js';
+ import { apiNotFoundPlugin } from './api-not-found.js';
++import { sentinelGuardPlugin } from '../sentinel/guard.js';
+ import { googleTokenUnavailablePlugin } from './google-token-unavailable.js';
+ import { standaloneVoiceTools } from './voiceTools.js';
+ import { unwatchedRuntimeDirsPlugin } from './unwatched-cache.js';
+@@ -23,6 +24,8 @@ export function standaloneConfig(
+   const tools = standaloneVoiceTools();
+   return createBrowserViteConfig({
+     plugins: [
++      // SENTINEL: refuse person- and vehicle-tracking routes before any provider.
++      sentinelGuardPlugin(),
+       ...localProviderPlugins({
+         realtime: { tools },
+         gemini: { tools },
