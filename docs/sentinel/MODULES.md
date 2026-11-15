@@ -22,7 +22,7 @@
 | NASA FIRMS (foyers de chaleur satellite) | `NASA_FIRMS_MAP_KEY` (gratuite, jamais dans Git ; sans clé la source est désactivée et signalée) | estimation |
 | Simulation | aucune | estimation ou non vérifié, texte préfixé `[SIMULATION]`, **jamais officielle** |
 
-Les rapports d'un même type à moins de 5 km et 2 h sont regroupés ; chaque source indépendante compte comme une corroboration, sans jamais transformer un signalement non vérifié en information officielle. Liste fermée de types (un type « personne » est refusé, côté Go comme côté Rust). Les erreurs de source ne contiennent jamais l'URL (qui peut porter une clé). Activation : `SENTINEL_EYE_SOURCES=usgs,firms,simulated`. Le test sur le flux USGS réel est optionnel (`SENTINEL_EYE_LIVE=1`) : l'hôte n'était pas joignable depuis la session autonome.
+Les rapports d'un même type à moins de 5 km et 2 h sont regroupés ; chaque source indépendante compte comme une corroboration, sans jamais transformer un signalement non vérifié en information officielle. Liste fermée de types (un type « personne » est refusé, côté Go comme côté Rust). Les erreurs de source ne contiennent jamais l'URL (qui peut porter une clé). Activation : `SENTINEL_EYE_SOURCES=usgs,firms,simulated`. Le test sur le flux USGS réel est optionnel (`SENTINEL_EYE_LIVE=1`) ; il a été passé le 15 novembre (49 événements, tous valides).
 
 ## Vue avancée d'EYE (globe)
 Page `sentinel/pwa/eye.html` : un globe en projection orthographique dessiné en Canvas 2D, sans bibliothèque tierce. La politique de sécurité du contenu (CSP) reste limitée au site lui-même, et la page fonctionne hors connexion une fois chargée.

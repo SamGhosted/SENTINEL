@@ -7,7 +7,7 @@
 | Point | Constat |
 |---|---|
 | Cryptographie maison | aucune primitive écrite à la main. Rust : AWS-LC (`aws-lc-rs`), `hpke-rs`/libcrux (X-Wing), `vodozemac` (Olm), OpenMLS. Go : bibliothèque standard. **Compositions** à soumettre à l'audit : enveloppe HPKE X-Wing autour de l'établissement Olm (D30) ; liaison clé MLS ↔ identité ; signatures à étiquette de domaine |
-| Dépendances | `cargo audit` propre, avis ignorés justifiés (D29) ; `govulncheck` en CI (hôte non joignable depuis la session) ; Go 1.25.14 |
+| Dépendances | `cargo audit` propre, avis ignorés justifiés (D29) ; `govulncheck` propre (15 novembre, Go 1.26.11, D51) et en CI |
 | Secrets | aucun secret dans Git ; clés de test générées à l'exécution ; `.sentinel-dev/` ignoré ; fichiers de clé exigés en 0600 côté serveur |
 | Alertes | vérification 100 % locale, « vérifier puis lire », juridiction (pays, zone, catégorie), expiration, révocation anti-retour ; rien de non vérifié n'est affiché comme officiel ni relayé ; le signataire serveur revérifie avant de signer ; la PWA refuse par défaut |
 | Relais aveugle | contenus chiffrés de bout en bout (Olm, MLS, HPKE) ou signés ; expéditeur jamais en clair ; trames à tailles fixes ; relais Internet sans IP ni contenu lisible |
