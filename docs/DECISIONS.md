@@ -493,6 +493,19 @@ closed, lecture seule), documentée ici comme demandé :
 - **Vérification sans SDK** : le SDK et le NDK Android (`dl.google.com`) étant inaccessibles depuis la session, les sources de `:app` sont vérifiées par un **contrôle de typage** (`mobile/android/tools/typecheck` : classes Android de Robolectric, API 36, et Compose Multiplatform bureau) ; la compilation réelle reste le job CI `android` (non bloquant jusqu'au premier passage), le job `android-core` est bloquant.
 - **iOS** : même découpage (`SentinelKit` testable avec `swift test`, app SwiftUI générée par XcodeGen). Le coffre utilise une clé P-256 de la Secure Enclave avec l'ECIES standard d'Apple (`eciesEncryptionCofactorVariableIVX963SHA256AESGCM`), la finalité étant authentifiée dans le texte chiffré. Sans Mac ni chaîne Swift dans la session, seule l'analyse syntaxique a été faite ; le job CI `ios` (non bloquant jusqu'au premier passage) compile et teste.
 
+### D46 – SENTINEL : vérification XML-DSig des flux des autorités
+*15 novembre 2026 – Décidé (session autonome)*
+
+- **Bibliothèque** : `github.com/russellhaering/goxmldsig` (v1.6.1, avec `beevik/etree`). C'est l'implémentation XML-DSig utilisée par les principales bibliothèques SAML en Go ; elle s'appuie sur `crypto/x509`, `crypto/rsa` et `crypto/ecdsa` de la bibliothèque standard. Elle a des correctifs de sécurité publiés, mais **pas d'audit formel connu** : elle est isolée dans le paquet `internal/authority`, derrière l'interface `AuthorityVerifier`, et à faire couvrir par l'audit externe. Aucun code cryptographique ni de canonicalisation n'a été écrit.
+- **Politique stricte ajoutée** :
+  - certificats **épinglés par flux** (égalité exacte et période de validité ; aucune chaîne de confiance générique) ;
+  - SHA-2 uniquement, pour la signature comme pour l'empreinte ;
+  - exactement une signature, enfant direct de la racine CAP 1.2, avec une seule référence qui couvre tout le document ;
+  - DTD et entités refusées.
+- **Pas d'emballage de signature** : l'interface rend le document **vérifié**, et c'est lui seul qui est converti puis signé par SENTINEL. Ce qui part vers les téléphones est donc exactement ce que l'autorité a signé.
+- **Portée** : `authority_signature_verified` passe à `true` quand l'autorité signe. Le drapeau reste informatif : la confiance des téléphones repose sur la chaîne SENTINEL, vérifiée localement.
+- **Configuration** : `SENTINEL_CAP_AUTHORITY_CERTS` (certificats publics, facultatif).
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |

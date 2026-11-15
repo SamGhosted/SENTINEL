@@ -11,6 +11,7 @@ Les serveurs **accélèrent** mais ne sont **jamais indispensables** : les tél�
 | Paquet | Rôle |
 |---|---|
 | `internal/wire` | conventions d'octets communes avec le cœur Rust : signature Ed25519 à étiquette de domaine, empreintes SHA-256 préfixées |
+| `internal/authority` | vérification XML-DSig des flux CAP (goxmldsig isolé ; certificats épinglés par flux, SHA-2 seulement, une signature enveloppée couvrant tout le document) |
 | `internal/alert` | lecture CAP 1.2 (XML strict, DTD et entités refusées, taille bornée), conversion au format SENTINEL, **contrôle de juridiction avant signature**, enveloppe `SAL1` identique au Rust |
 | `internal/signer` | **isolation des clés** : processus séparé (`sentinel-signer`) joignable seulement par socket Unix, qui ne sait faire qu'une chose — signer une alerte — et **revérifie** format, pays, catégorie, zone et validité avant de signer ; limite de débit ; fichier de clé exigé en mode 0600 ; interface prête pour un coffre PKCS#11 (D11) |
 | `internal/ingest` | lecture des flux CAP officiels configurés, conversion, signature, stockage idempotent |
@@ -52,6 +53,6 @@ Tests de contrat PostgreSQL : définir `SENTINEL_TEST_DATABASE_URL` (base jetabl
 
 ## 6. Limites connues
 
-- La signature XML (XML-DSig) des autorités n'est pas vérifiée (pas de bibliothèque standard Go) : l'interface `AuthorityVerifier` est prête, mais sans vérificateur configuré `authority_signature_verified` reste à `false` (D43).
+- La signature XML (XML-DSig) des autorités est vérifiée par `internal/authority` (D46) pour les flux dont le certificat est épinglé (`SENTINEL_CAP_AUTHORITY_CERTS`). Seul le document **vérifié** est ingéré, et `authority_signature_verified` passe alors à `true`. Sans certificat épinglé, le drapeau reste à `false`. Les téléphones ne s'appuient jamais sur ce drapeau : ils vérifient la chaîne SENTINEL.
 - Le backend ne vérifie pas la signature ML-DSA de la racine sur les certificats (pas de ML-DSA auditée dans la bibliothèque standard Go) : ce sont les téléphones qui vérifient la chaîne complète.
 - Pas de déploiement, pas de coffre matériel (fin de projet, D9, D11).
