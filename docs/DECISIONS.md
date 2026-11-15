@@ -516,6 +516,21 @@ closed, lecture seule), documentée ici comme demandé :
   - un message d'historique venant d'un autre contact est refusé.
 - Un message trop gros pour tenir seul dans un envoi, une fois échappé en JSON, est exclu du rattrapage plutôt que de produire un envoi que le destinataire refuserait.
 
+### D48 – SENTINEL : PQXDH, état et renforcement de la composition actuelle
+*15 novembre 2026 – Décidé (session autonome)*
+
+- **État** (novembre 2026) : aucune bibliothèque PQXDH auditée n'est publiée en Rust sous une licence utilisable ici.
+  - `libsignal` contient une PQXDH (et le ratchet post-quantique SPQR), mais elle n'est diffusée que par Git et sous **AGPL-3.0**, alors que le dépôt est « UNLICENSED ». Son adoption est une **décision de licence à prendre par le porteur du projet**.
+  - Les crates `pqxdh-*` publiées sont récentes, peu utilisées et sans audit connu : écartées.
+  - `vodozemac` (audité par Least Authority) ne propose pas encore d'établissement post-quantique.
+- **Décision** : on garde la composition Olm + enveloppe HPKE X-Wing, sans jamais descendre sous ce niveau. Elle est désormais **isolée** dans `sentinel-msg/src/pq_init.rs` (interface `InitialEnvelope`). L'enveloppe est en plus **liée à l'empreinte du destinataire** dans les données associées HPKE.
+- **Tests de propriétés ajoutés** :
+  - la clé de base n'apparaît jamais en clair ;
+  - un message d'établissement glissé dans une trame normale est refusé ;
+  - l'enveloppe est liée à son destinataire et toute altération est détectée ;
+  - personne ne peut se faire passer pour un contact vérifié.
+- **Limites assumées et documentées** (MESSAGERIE §1) : pas de confidentialité persistante post-quantique (la clé X-Wing est de long terme) et ratchet classique après l'établissement. Pistes à évaluer avec l'audit externe : `libsignal`, si la licence est acceptée, ou une rotation des clés post-quantiques transmises dans le canal chiffré.
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |
