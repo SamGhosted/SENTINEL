@@ -104,7 +104,7 @@ func TestModulesDefaultIsRedOnly(t *testing.T) {
 	if !st["red"].Enabled || !st["red"].Available || st["blue"].Enabled {
 		t.Fatalf("states: %+v", st)
 	}
-	if got := strings.Join(engineNames(t, r, s), ","); got != "active,cbom,detectcheck,discovery,fingerprint,investigate,passive,remediate,sshaudit,webcheck" {
+	if got := strings.Join(engineNames(t, r, s), ","); got != "active,cbom,detectcheck,discovery,fingerprint,investigate,ldapaudit,passive,remediate,sshaudit,webcheck" {
 		t.Fatalf("engines: %s", got)
 	}
 	if !r.ran(s, "alice", r.l1Request()) {
@@ -184,7 +184,7 @@ func TestModulesBothEnabled(t *testing.T) {
 	if !st["red"].Available || !st["blue"].Available {
 		t.Fatalf("states: %+v", st)
 	}
-	if got := strings.Join(engineNames(t, r, s), ","); got != "active,blue-response,cbom,detectcheck,discovery,fingerprint,investigate,passive,remediate,sshaudit,webcheck" {
+	if got := strings.Join(engineNames(t, r, s), ","); got != "active,blue-response,cbom,detectcheck,discovery,fingerprint,investigate,ldapaudit,passive,remediate,sshaudit,webcheck" {
 		t.Fatalf("engines: %s", got)
 	}
 	if !r.ran(s, "alice", r.l1Request()) {
