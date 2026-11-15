@@ -1,0 +1,112 @@
+import Foundation
+import SentinelFFI
+import XCTest
+@testable import SentinelKit
+
+final class AlertFeedTests: XCTestCase {
+    func testOfficialShownExerciseLabelled() throws {
+        let clock = TestClock()
+        let feed = AlertFeed(verifier: try AlertVerifier(roots: [Fixtures.root]), clock: clock)
+        XCTAssertEqual(feed.ingest(Fixtures.actual)?.kind, "official")
+        XCTAssertEqual(feed.ingest(Fixtures.exercise)?.kind, "exercise")
+        XCTAssertEqual(feed.alerts.count, 2)
+        XCTAssertFalse(feed.alerts[0].exercise, "official alerts come first")
+        XCTAssertTrue(UrgencyMode.shouldSuggest(feed.alerts, now: clock.now()))
+    }
+
+    func testTamperedUnknownRootAndExpiredNeverShown() throws {
+        let clock = TestClock()
+        let feed = AlertFeed(verifier: try AlertVerifier(roots: [Fixtures.root]), clock: clock)
+        XCTAssertEqual(feed.ingest(Fixtures.tampered(Fixtures.actual))?.kind, "rejected")
+        XCTAssertEqual(feed.ingest(Data("junk".utf8))?.kind, "rejected")
+        let other = AlertFeed(verifier: try AlertVerifier(roots: []), clock: clock)
+        XCTAssertEqual(other.ingest(Fixtures.actual)?.kind, "rejected")
+        XCTAssertTrue(feed.alerts.isEmpty && other.alerts.isEmpty)
+        feed.ingest(Fixtures.actual)
+        clock.t += 7 * 3600
+        feed.expire()
+        XCTAssertTrue(feed.alerts.isEmpty)
+        XCTAssertEqual(feed.ingest(Fixtures.actual)?.kind, "rejected")
+    }
+
+    func testUrgencyOnlyInsideTheArea() throws {
+        let clock = TestClock()
+        let feed = AlertFeed(verifier: try AlertVerifier(roots: [Fixtures.root]), clock: clock)
+        feed.setPosition(lat: 43.30, lon: 5.37)
+        feed.ingest(Fixtures.actual)
+        XCTAssertFalse(UrgencyMode.shouldSuggest(feed.alerts, now: clock.now()))
+        feed.setPosition(lat: 48.86, lon: 2.34)
+        feed.ingest(Fixtures.actual)
+        XCTAssertTrue(UrgencyMode.shouldSuggest(feed.alerts, now: clock.now()))
+    }
+}
+
+final class MeshTests: XCTestCase {
+    private func pair(_ air: Air, _ clock: TestClock) throws -> (SentinelApp, SentinelApp) {
+        let a = try air.join { try SentinelApp.ephemeral(roots: [Fixtures.root], radio: $0, clock: clock) }
+        let b = try air.join { try SentinelApp.ephemeral(roots: [Fixtures.root], radio: $0, clock: clock) }
+        try a.addContact("bob", qr: try b.myCard(), inPerson: true)
+        try b.addContact("alice", qr: try a.myCard(), inPerson: true)
+        return (a, b)
+    }
+
+    func testTextThroughMeshComesBackDelivered() throws {
+        let air = Air(), clock = TestClock()
+        let (alice, bob) = try pair(air, clock)
+        let id = try alice.mesh.sendText(to: bob.fingerprint, body: "On se retrouve à l'école")
+        air.meetAll()
+        air.drain()
+        XCTAssertEqual(bob.conversations.with(alice.fingerprint).map(\.body), ["On se retrouve à l'école"])
+        XCTAssertEqual(try alice.device.messageStatus(id: id), "delivered")
+    }
+
+    func testSosAndOnlyValidAlertsRelayed() throws {
+        let air = Air(), clock = TestClock()
+        let (alice, bob) = try pair(air, clock)
+        try alice.mesh.sendSos("Coincés au 2e étage", lat: 48.85, lon: 2.35)
+        XCTAssertTrue(alice.mesh.relayAlert(Fixtures.actual))
+        XCTAssertFalse(alice.mesh.relayAlert(Fixtures.tampered(Fixtures.actual)))
+        air.meetAll()
+        XCTAssertEqual(bob.mesh.sos.map(\.text), ["Coincés au 2e étage"])
+        XCTAssertEqual(bob.alerts.alerts.count, 1)
+    }
+
+    func testStateSurvivesRestartAndNeedsTheVault() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        let vault = TestVault(), clock = TestClock(), radio = ForwardingRadio()
+        let fp: String
+        do {
+            let app = try SentinelApp.open(dir: dir, vault: vault, roots: [Fixtures.root], radio: radio, clock: clock)
+            let other = try SentinelApp.ephemeral(roots: [], radio: radio, clock: clock)
+            try app.addContact("bob", qr: try other.myCard(), inPerson: true)
+            fp = app.fingerprint
+        }
+        let again = try SentinelApp.open(dir: dir, vault: vault, roots: [Fixtures.root], radio: radio, clock: clock)
+        XCTAssertEqual(again.fingerprint, fp)
+        XCTAssertEqual(again.contacts().map(\.handle), ["bob"])
+        XCTAssertThrowsError(try SentinelApp.open(dir: dir, vault: TestVault(), roots: [], radio: radio, clock: clock))
+    }
+}
+
+final class FrameChunkerTests: XCTestCase {
+    func testEveryFrameSizeAnyOrder() {
+        for size in [512, 2048, 8192, 32768] {
+            let frame = Data((0..<size).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+            var chunks = FrameChunker.split(frameId: 7, frame: frame, capacity: 514)!
+            chunks.reverse()
+            let r = Reassembler()
+            for c in chunks.dropLast() { XCTAssertNil(r.add(link: 1, chunk: c, now: 0)) }
+            XCTAssertEqual(r.add(link: 1, chunk: chunks.last!, now: 0), frame)
+        }
+        XCTAssertNil(FrameChunker.split(frameId: 1, frame: Data(count: 40_000), capacity: 23))
+    }
+
+    func testLinksSeparatedStaleDropped() {
+        let c = FrameChunker.split(frameId: 1, frame: Data(count: 2048), capacity: 200)!
+        let r = Reassembler(ttl: 1)
+        for x in c.dropLast() { _ = r.add(link: 1, chunk: x, now: 0) }
+        XCTAssertNil(r.add(link: 2, chunk: c.last!, now: 0))
+        XCTAssertNil(r.add(link: 1, chunk: c.last!, now: 5))
+        XCTAssertNil(r.add(link: 1, chunk: Data([0, 1, 5, 3, 9]), now: 0))
+    }
+}

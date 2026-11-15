@@ -1,0 +1,33 @@
+# XcodeGen spec (https://github.com/yonaskolb/XcodeGen): `xcodegen generate`
+# creates SENTINEL.xcodeproj (never committed). Build the XCFramework first:
+# scripts/build-xcframework.sh
+name: SENTINEL
+options:
+  bundleIdPrefix: org.sentinel
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  SentinelKit:
+    path: .
+targets:
+  SENTINEL:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - package: SentinelKit
+        product: SentinelKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.sentinel.app
+        SWIFT_VERSION: "5.9"
+    info:
+      path: App/Info.plist
+      properties:
+        UIBackgroundModes: [bluetooth-central, bluetooth-peripheral]
+        NSBluetoothAlwaysUsageDescription: "SENTINEL relaie les alertes et messages chiffrés avec les téléphones proches, même sans réseau."
+        ITSAppUsesNonExemptEncryption: true
+        CFBundleDisplayName: SENTINEL
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

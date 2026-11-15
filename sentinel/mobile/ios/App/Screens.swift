@@ -1,0 +1,310 @@
+import CoreImage.CIFilterBuiltins
+import SentinelFFI
+import SentinelKit
+import SwiftUI
+
+private let emergencyNumber = "112"
+
+struct RootView: View {
+    @ObservedObject var model: AppModel
+    @State private var urgency = false
+
+    var body: some View {
+        if let app = model.app {
+            TabView {
+                AlertsView(app: app, alerts: app.alerts, noRoot: model.roots.isEmpty, urgency: $urgency)
+                    .tabItem { Label("Alertes", systemImage: "exclamationmark.triangle") }
+                MapView(plan: try? app.device.loadPlan(), mesh: app.mesh)
+                    .tabItem { Label("Carte", systemImage: "map") }
+                MessagesView(app: app, conversations: app.conversations)
+                    .tabItem { Label("Messages", systemImage: "bubble.left.and.bubble.right") }
+                PlanView(app: app)
+                    .tabItem { Label("Plan familial", systemImage: "house") }
+                AssistantView(app: app)
+                    .tabItem { Label("Aide", systemImage: "questionmark.circle") }
+            }
+            .safeAreaInset(edge: .top) {
+                Button("Mode urgence") { urgency = true }
+                    .buttonStyle(.borderedProminent).tint(.red).frame(minHeight: 44).padding(.horizontal)
+            }
+            .fullScreenCover(isPresented: $urgency) { UrgencyView(app: app, alerts: app.alerts) { urgency = false } }
+        } else {
+            Text("SENTINEL : stockage verrouillé").padding()
+        }
+    }
+}
+
+// MARK: Alerts
+
+struct AlertsView: View {
+    let app: SentinelApp
+    @ObservedObject var alerts: AlertFeed
+    let noRoot: Bool
+    @Binding var urgency: Bool
+
+    var body: some View {
+        List {
+            if noRoot {
+                Text("Aucune clé racine installée : aucune alerte ne peut être affichée comme officielle.")
+                    .foregroundStyle(.red)
+            }
+            if UrgencyMode.shouldSuggest(alerts.alerts, now: app.clock.now()) {
+                VStack(alignment: .leading) {
+                    Text("Alerte officielle grave dans votre zone. Passer en mode urgence ?").bold()
+                    Button("Passer en mode urgence") { urgency = true }.frame(minHeight: 44)
+                }
+            }
+            if alerts.alerts.isEmpty { Text("Aucune alerte vérifiée en cours.") }
+            ForEach(alerts.alerts) { a in
+                VStack(alignment: .leading, spacing: 4) {
+                    // The label comes only from the core's local verdict.
+                    Text(a.exercise ? "EXERCICE · ce n'est pas une alerte réelle" : "OFFICIELLE · vérifiée sur l'appareil")
+                        .bold().foregroundStyle(a.exercise ? Color.blue : Color.red)
+                    Text(a.headline).font(.headline).accessibilityAddTraits(.isHeader)
+                    Text(a.instruction)
+                    Text("Émetteur : \(a.issuer)").font(.caption)
+                }
+            }
+        }
+    }
+}
+
+// MARK: Urgency mode
+
+struct UrgencyView: View {
+    let app: SentinelApp
+    @ObservedObject var alerts: AlertFeed
+    let exit: () -> Void
+    @State private var sent = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Mode urgence").font(.largeTitle.bold()).foregroundStyle(.yellow).accessibilityAddTraits(.isHeader)
+            big("Appeler les secours (\(emergencyNumber))") {
+                if let u = URL(string: "tel:\(emergencyNumber)") { UIApplication.shared.open(u) }
+            }
+            big("Envoyer un SOS") { try? app.mesh.sendSos("SOS"); sent = true }
+            if sent { Text("SOS signé envoyé dans le réseau maillé").foregroundStyle(.white) }
+            if let a = alerts.alerts.first(where: { !$0.exercise }) {
+                Text(a.headline).font(.title2.bold()).foregroundStyle(.white)
+                Text(a.instruction).font(.title3).foregroundStyle(.white)
+            }
+            if let p = (try? app.device.loadPlan().meetingPoints())?.first {
+                Text("Point de rendez-vous : \(p.name)").font(.title3).foregroundStyle(.white)
+            }
+            Spacer()
+            Button("Quitter le mode urgence", action: exit).foregroundStyle(.yellow).frame(minHeight: 44)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.black)
+    }
+
+    private func big(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.title2.bold()).frame(maxWidth: .infinity, minHeight: 72)
+        }
+        .background(Color.yellow).foregroundStyle(.black).clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+// MARK: Map (offline)
+
+struct MapView: View {
+    let plan: PlanHandle?
+    @ObservedObject var mesh: MeshController
+
+    var body: some View {
+        let points = ((try? plan?.meetingPoints()) ?? []).map { ($0.lat, $0.lon, $0.name) }
+        let marks = points + mesh.sos.filter { !$0.lat.isNaN }.map { ($0.lat, $0.lon, "SOS") }
+        VStack(alignment: .leading) {
+            Text("Carte hors ligne : points de rendez-vous et SOS reçus")
+            Canvas { ctx, size in
+                ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(white: 0.92)))
+                guard let la0 = marks.map(\.0).min(), let la1 = marks.map(\.0).max(),
+                      let lo0 = marks.map(\.1).min(), let lo1 = marks.map(\.1).max() else { return }
+                for (lat, lon, name) in marks {
+                    let x = (lon - lo0 + 0.01) / (lo1 - lo0 + 0.02) * size.width
+                    let y = (la1 + 0.01 - lat) / (la1 - la0 + 0.02) * size.height
+                    ctx.fill(Path(ellipseIn: CGRect(x: x - 7, y: y - 7, width: 14, height: 14)),
+                             with: .color(name == "SOS" ? .red : .blue))
+                }
+            }
+            .frame(height: 280)
+            .accessibilityLabel(marks.map { "\($0.2)" }.joined(separator: ", "))
+            // Same information as text for VoiceOver and low vision.
+            ForEach(Array(marks.enumerated()), id: \.offset) { Text("• \($0.element.2)") }
+        }
+        .padding()
+    }
+}
+
+// MARK: Messages
+
+struct MessagesView: View {
+    let app: SentinelApp
+    @ObservedObject var conversations: Conversations
+    @State private var showQr = false
+    @State private var pasted = ""
+    @State private var name = ""
+    @State private var warning = false
+    @State private var contacts: [ContactInfo] = []
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if warning {
+                    Text("Attention : la clé de ce contact a changé. Vérifiez-la en personne avant d'accepter.")
+                        .foregroundStyle(.red)
+                }
+                Section("Mon code QR (à montrer en personne)") {
+                    Button(showQr ? "Masquer" : "Afficher") { showQr.toggle() }
+                    if showQr, let card = try? app.myCard() { QRView(text: card.base64EncodedString()) }
+                }
+                Section("Ajouter un contact") {
+                    TextField("Nom du contact", text: $name)
+                    // Camera scanning plugs in here (AVFoundation metadata output).
+                    TextField("Contenu du code QR", text: $pasted)
+                    Button("Ajouter") {
+                        if let d = Data(base64Encoded: pasted),
+                           let c = try? app.addContact(name.isEmpty ? "contact" : name, qr: d, inPerson: true) {
+                            warning = c.kind == "key-changed"
+                            contacts = app.contacts()
+                        }
+                    }
+                }
+                Section("Contacts") {
+                    ForEach(contacts, id: \.fingerprint) { c in
+                        NavigationLink("\(c.handle) · \(c.verification)\(c.keyChangePending ? " ⚠" : "")") {
+                            ConversationView(app: app, conversations: conversations, peer: c.fingerprint)
+                        }
+                    }
+                }
+            }
+            .onAppear { contacts = app.contacts() }
+        }
+    }
+}
+
+struct ConversationView: View {
+    let app: SentinelApp
+    @ObservedObject var conversations: Conversations
+    let peer: String
+    @State private var text = ""
+
+    var body: some View {
+        VStack {
+            Text("Numéro de sécurité : \((try? app.device.safetyNumberWith(fingerprint: peer)) ?? "—")").font(.caption)
+            List(conversations.with(peer)) { m in
+                VStack(alignment: m.outgoing ? .trailing : .leading) {
+                    Text(m.body)
+                    if m.outgoing { Text(statusLabel(m.status)).font(.caption) }
+                }
+                .frame(maxWidth: .infinity, alignment: m.outgoing ? .trailing : .leading)
+            }
+            HStack {
+                TextField("Votre message", text: $text)
+                Button("Envoyer") {
+                    if !text.isEmpty, (try? app.mesh.sendText(to: peer, body: text)) != nil { text = "" }
+                }.frame(minHeight: 44)
+            }.padding()
+        }
+    }
+
+    private func statusLabel(_ s: String) -> String {
+        switch s {
+        case "in-transit": return "En route"
+        case "relay-acked": return "Reçu par un relais"
+        // "Livré" only ever comes from the recipient's signed receipt.
+        case "delivered": return "Livré"
+        case "failed": return "Échec"
+        case "sent-elsewhere": return "Envoyé depuis un autre appareil"
+        default: return "En attente"
+        }
+    }
+}
+
+struct QRView: View {
+    let text: String
+    var body: some View {
+        let f = CIFilter.qrCodeGenerator()
+        f.message = Data(text.utf8)
+        let ctx = CIContext()
+        if let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
+           let cg = ctx.createCGImage(out, from: out.extent) {
+            return AnyView(Image(decorative: cg, scale: 1).interpolation(.none).resizable().frame(width: 260, height: 260)
+                .accessibilityLabel("Mon code QR"))
+        }
+        return AnyView(EmptyView())
+    }
+}
+
+// MARK: Family plan
+
+struct PlanView: View {
+    let app: SentinelApp
+    @State private var plan: PlanHandle?
+    @State private var kit: [PlanKitItem] = []
+    @State private var item = ""
+
+    var body: some View {
+        List {
+            Section("Trousse") {
+                HStack {
+                    TextField("Ajouter", text: $item)
+                    Button("Ajouter") {
+                        if !item.isEmpty, (try? plan?.addKitItem(label: item)) != nil { item = ""; save() }
+                    }
+                }
+                ForEach(kit, id: \.id) { k in
+                    Toggle(k.label, isOn: Binding(get: { k.done }, set: { try? plan?.setKitDone(id: k.id, done: $0); save() }))
+                }
+            }
+            Section("Points de rendez-vous") {
+                ForEach((try? plan?.meetingPoints()) ?? [], id: \.id) { Text($0.name) }
+            }
+        }
+        .onAppear { plan = try? app.device.loadPlan(); kit = (try? plan?.kit()) ?? [] }
+    }
+
+    private func save() {
+        if let plan { try? app.device.savePlan(plan: plan) }
+        kit = (try? plan?.kit()) ?? []
+    }
+}
+
+// MARK: Assistant (AI level 1)
+
+struct AssistantView: View {
+    let app: SentinelApp
+    @State private var q = ""
+    @State private var answer: AssistantAnswer?
+    // Documents come from the verified country pack; none are bundled yet.
+    private var assistant: Assistant? {
+        try? Assistant(documents: [], numbers: [EmergencyContact(service: "Urgences", number: emergencyNumber)],
+                       now: app.clock.now())
+    }
+
+    var body: some View {
+        List {
+            HStack {
+                TextField("Votre question (ex. : stocker de l'eau)", text: $q)
+                Button("Chercher") { answer = assistant?.ask(question: q, k: 3, now: app.clock.now()) }
+            }
+            if let a = answer {
+                if a.isEmergency {
+                    ForEach(a.emergency, id: \.number) { Text("\($0.service) : \($0.number)").font(.title2.bold()).foregroundStyle(.red) }
+                }
+                if a.citations.isEmpty { Text("Aucun passage trouvé dans les documents locaux.") }
+                ForEach(a.citations, id: \.docId) { c in
+                    VStack(alignment: .leading) {
+                        Text("« \(c.quote) »")
+                        Text("Source : \(c.title) — \(c.owner)").font(.caption)
+                        if c.reviewOverdue { Text("Révision en retard : vérifiez les consignes officielles.").foregroundStyle(.red) }
+                    }
+                }
+                Text(a.notice).font(.caption)
+            }
+        }
+    }
+}

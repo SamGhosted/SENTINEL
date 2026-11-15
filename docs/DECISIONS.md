@@ -491,6 +491,7 @@ closed, lecture seule), documentée ici comme demandé :
 - **Mode urgence** : proposé (jamais imposé) quand une alerte officielle, grave, non expirée **couvre la position de l'utilisateur** (nouveau `verify_for` : zone de l'alerte contre position/codes administratifs, calculé localement ; position inconnue = l'utilisateur ne peut pas être exclu).
 - **Minimisation** : pas de permission INTERNET dans cette version, Bluetooth marqué `neverForLocation`, aucun nom d'appareil annoncé, identifiants de lien aléatoires par session, sauvegarde cloud et transfert d'appareil exclus.
 - **Vérification sans SDK** : le SDK et le NDK Android (`dl.google.com`) étant inaccessibles depuis la session, les sources de `:app` sont vérifiées par un **contrôle de typage** (`mobile/android/tools/typecheck` : classes Android de Robolectric, API 36, et Compose Multiplatform bureau) ; la compilation réelle reste le job CI `android` (non bloquant jusqu'au premier passage), le job `android-core` est bloquant.
+- **iOS** : même découpage (`SentinelKit` testable avec `swift test`, app SwiftUI générée par XcodeGen). Le coffre utilise une clé P-256 de la Secure Enclave avec l'ECIES standard d'Apple (`eciesEncryptionCofactorVariableIVX963SHA256AESGCM`), la finalité étant authentifiée dans le texte chiffré. Sans Mac ni chaîne Swift dans la session, seule l'analyse syntaxique a été faite ; le job CI `ios` (non bloquant jusqu'au premier passage) compile et teste.
 
 ## Propositions en attente de validation
 
