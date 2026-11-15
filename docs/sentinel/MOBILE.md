@@ -36,7 +36,7 @@ cd sentinel && cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o mobile/android
 cd sentinel/mobile/android && gradle :app:assembleDebug
 ```
 
-**Vérifié le 15 novembre 2026** avec le vrai SDK (API 36) et le NDK r28c :
+**Vérifié le 15 novembre 2026** avec le vrai SDK et le NDK r28c :
 - le cœur est compilé en croisé pour arm64-v8a, armeabi-v7a et x86_64 ;
 - l'APK de débogage se construit (`:app:assembleDebug`) ;
 - le lint Android (`:app:lintDebug`) passe sans erreur.
@@ -44,6 +44,8 @@ cd sentinel/mobile/android && gradle :app:assembleDebug
 Le lint a révélé un plantage certain sur Android 8 : la classe `StrongBoxUnavailableException`, absente avant l'API 28, était nommée dans le code. Il est corrigé. Ont aussi été ajoutés :
 - l'état du maillé (téléphones à portée) et le choix du mode relais (actif, économie, coupé) ;
 - la liste des SOS reçus sur la carte, les notes du plan familial et l'icône de l'app.
+
+**Outillage à jour.** Le projet est passé à AGP 9.5.1 (qui compile Kotlin lui-même), à Gradle 9.9.1, au SDK 37 (`compileSdk` et `targetSdk`) et aux dernières bibliothèques AndroidX (Compose BOM 2026.09.00, activity 1.13, lifecycle 2.11, core 1.19), avec Robolectric 4.18. Kotlin reste en 2.3.21. `minSdk` reste 26, pour les vieux appareils. Le lint ne signale plus que la disponibilité de Kotlin 2.4.
 
 Le job CI `android` est désormais **bloquant**. L'app n'a pas été lancée sur un téléphone ni dans un émulateur : pas de KVM dans la session.
 
