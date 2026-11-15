@@ -96,6 +96,8 @@ jobs:
           node-version: 22
       - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
       - run: node sentinel/pwa/tests/a11y.mjs
+      - run: node --test sentinel/pwa/tests/eye-core.test.mjs
+      - run: node sentinel/pwa/tests/eye.mjs
 
   # Cross-compilation of the core for phones. Not yet verified by a first
   # run (the development session could not download the NDK): non-blocking

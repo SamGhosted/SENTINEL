@@ -182,3 +182,72 @@ func Distance(la1, lo1, la2, lo2 float64) float64 {
 	h := math.Pow(math.Sin(dla/2), 2) + math.Cos(la1*r)*math.Cos(la2*r)*math.Pow(math.Sin(dlo/2), 2)
 	return 2 * 6371.0088 * math.Asin(math.Min(1, math.Sqrt(h)))
 }
+
+// Confidence mirrors sentinel_modules::eye::confidence (shared vectors in
+// sentinel/testdata/eye-vectors.json): base by origin, raised by
+// independent corroborations, lowered with age, capped below the next
+// better origin.
+func Confidence(e Event, now uint64) float64 {
+	base, cap := 0.25, 0.55
+	switch e.Origin {
+	case Official:
+		base, cap = 0.9, 0.99
+	case Modelled:
+		base, cap = 0.6, 0.85
+	}
+	n := 0
+	if e.Corroborations > 1 {
+		n = int(e.Corroborations) - 1
+	}
+	if n > 10 {
+		n = 10
+	}
+	corr := 1 - (1-base)*math.Pow(0.7, float64(n))
+	var age uint64
+	if now > e.ObservedAt {
+		age = now - e.ObservedAt
+	}
+	decay := math.Min(math.Max(1-float64(age)/3600/48, 0.3), 1)
+	return math.Min(math.Max(math.Min(corr, cap)*decay, 0), 1)
+}
+
+// Freshness mirrors sentinel_modules::eye::freshness.
+func Freshness(e Event, now uint64) string {
+	var age uint64
+	if now > e.ObservedAt {
+		age = now - e.ObservedAt
+	}
+	switch {
+	case age < 15*60:
+		return "Live"
+	case age < 2*3600:
+		return "Recent"
+	case age < 24*3600:
+		return "Old"
+	default:
+		return "Stale"
+	}
+}
+
+// Rated is an event with its confidence index and freshness.
+type Rated struct {
+	Event
+	Confidence float64 `json:"confidence"`
+	Freshness  string  `json:"freshness"`
+}
+
+// Rate adds confidence and freshness, best first (origin, then confidence).
+func Rate(evs []Event, now uint64) []Rated {
+	rank := map[string]int{Official: 0, Modelled: 1, Unverified: 2}
+	out := make([]Rated, 0, len(evs))
+	for _, e := range evs {
+		out = append(out, Rated{Event: e, Confidence: Confidence(e, now), Freshness: Freshness(e, now)})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if rank[out[i].Origin] != rank[out[j].Origin] {
+			return rank[out[i].Origin] < rank[out[j].Origin]
+		}
+		return out[i].Confidence > out[j].Confidence
+	})
+	return out
+}

@@ -53,3 +53,15 @@ a.call { display: flex; justify-content: space-between; text-decoration: none; f
 .events .unverified { border-style: dashed; }
 .badge { font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* EYE globe view. */
+#globe { display: block; width: 100%; max-width: 36rem; height: auto; aspect-ratio: 1; margin: .5rem auto; touch-action: none; border-radius: 50%; }
+.globe-controls { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
+.mode { font-weight: 700; padding: .5rem; border: 2px solid var(--muted); border-radius: .5rem; }
+.mode.simulated { border-style: dashed; }
+.legend { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.legend li { border-inline-start: 6px solid var(--muted); padding-inline-start: .5rem; }
+.legend .official { border-color: var(--accent); }
+.legend .modelled, .events .modelled { border-color: #b35c00; }
+.legend .unverified { border-style: dashed; }
+a.home { color: inherit; display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; }
+a.eye-open { display: inline-flex; align-items: center; min-height: 48px; color: var(--accent); font-weight: 700; }
