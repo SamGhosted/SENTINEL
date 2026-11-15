@@ -51,7 +51,7 @@ func TestPollSignStore(t *testing.T) {
 
 type fakeAuthority bool
 
-func (f fakeAuthority) VerifyCAP(ingest.Feed, []byte) bool { return bool(f) }
+func (f fakeAuthority) VerifyCAP(_ ingest.Feed, doc []byte) ([]byte, bool) { return doc, bool(f) }
 
 func TestAuthorityFlag(t *testing.T) {
 	sent := time.Date(2027, 1, 15, 8, 0, 0, 0, time.UTC)

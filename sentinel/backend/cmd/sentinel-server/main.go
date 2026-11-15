@@ -8,6 +8,8 @@
 //	SENTINEL_ISSUER_CERT     issuer certificate file (from the key ceremony)
 //	SENTINEL_CAP_FEEDS       "CC|lang|url;CC|lang|url" official CAP feeds
 //	SENTINEL_CAP_INTERVAL    poll interval (default 2m)
+//	SENTINEL_CAP_AUTHORITY_CERTS "url|cert.pem;…" pinned authority certificates
+//	                         (XML-DSig of the feeds; public, optional)
 //	SENTINEL_EYE_SOURCES     EYE providers: "usgs,firms,simulated" (empty: EYE off)
 //	SENTINEL_EYE_SIM_CENTER  "lat,lon" for the simulated provider
 //	SENTINEL_EYE_FIRMS_BBOX  "west,south,east,north" for NASA FIRMS
@@ -28,6 +30,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/alert"
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/api"
+	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/authority"
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/eye"
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/ingest"
 	"github.com/SamGhosted/SENTINEL/sentinel/backend/internal/signer"
@@ -131,6 +134,14 @@ func ingestLoop(ctx context.Context, st store.Store, feeds []ingest.Feed) {
 		Signer: &signer.Client{Path: env("SENTINEL_SIGNER_SOCKET", "/run/sentinel/signer.sock")},
 		Client: &http.Client{Timeout: 20 * time.Second},
 		Now:    time.Now,
+	}
+	if spec := os.Getenv("SENTINEL_CAP_AUTHORITY_CERTS"); spec != "" {
+		pinned, err := authority.LoadPinned(spec)
+		if err != nil {
+			log.Printf("ingest disabled: authority certificates: %v", err)
+			return
+		}
+		in.Authority = authority.New(pinned, time.Now)
 	}
 	every, err := time.ParseDuration(env("SENTINEL_CAP_INTERVAL", "2m"))
 	if err != nil || every < 30*time.Second {
