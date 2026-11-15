@@ -1,0 +1,950 @@
+{
+ "note": "Shared EYE test vectors: Rust (reference), Go and the web view must agree.",
+ "vectors": [
+  {
+   "origin": "Official",
+   "corroborations": 0,
+   "age_secs": 0,
+   "confidence": 0.9,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 0,
+   "age_secs": 899,
+   "confidence": 0.8953177083333334,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 0,
+   "age_secs": 900,
+   "confidence": 0.8953125,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 0,
+   "age_secs": 7199,
+   "confidence": 0.8625052083333333,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 0,
+   "age_secs": 7200,
+   "confidence": 0.8625,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 0,
+   "age_secs": 86399,
+   "confidence": 0.4500052083333334,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 0,
+   "age_secs": 86400,
+   "confidence": 0.45,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 0,
+   "age_secs": 144000,
+   "confidence": 0.27,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 0,
+   "age_secs": 864000,
+   "confidence": 0.27,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 1,
+   "age_secs": 0,
+   "confidence": 0.9,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 1,
+   "age_secs": 899,
+   "confidence": 0.8953177083333334,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 1,
+   "age_secs": 900,
+   "confidence": 0.8953125,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 1,
+   "age_secs": 7199,
+   "confidence": 0.8625052083333333,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 1,
+   "age_secs": 7200,
+   "confidence": 0.8625,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 1,
+   "age_secs": 86399,
+   "confidence": 0.4500052083333334,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 1,
+   "age_secs": 86400,
+   "confidence": 0.45,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 1,
+   "age_secs": 144000,
+   "confidence": 0.27,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 1,
+   "age_secs": 864000,
+   "confidence": 0.27,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 2,
+   "age_secs": 0,
+   "confidence": 0.93,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 2,
+   "age_secs": 899,
+   "confidence": 0.9251616319444445,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 2,
+   "age_secs": 900,
+   "confidence": 0.92515625,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 2,
+   "age_secs": 7199,
+   "confidence": 0.8912553819444445,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 2,
+   "age_secs": 7200,
+   "confidence": 0.8912500000000001,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 2,
+   "age_secs": 86399,
+   "confidence": 0.4650053819444446,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 2,
+   "age_secs": 86400,
+   "confidence": 0.465,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 2,
+   "age_secs": 144000,
+   "confidence": 0.279,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 2,
+   "age_secs": 864000,
+   "confidence": 0.279,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 5,
+   "age_secs": 0,
+   "confidence": 0.97599,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 5,
+   "age_secs": 899,
+   "confidence": 0.9709123668402777,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 5,
+   "age_secs": 900,
+   "confidence": 0.97090671875,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 5,
+   "age_secs": 7199,
+   "confidence": 0.9353293980902778,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 5,
+   "age_secs": 7200,
+   "confidence": 0.93532375,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 5,
+   "age_secs": 86399,
+   "confidence": 0.4880006480902779,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 5,
+   "age_secs": 86400,
+   "confidence": 0.487995,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 5,
+   "age_secs": 144000,
+   "confidence": 0.292797,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 5,
+   "age_secs": 864000,
+   "confidence": 0.292797,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 20,
+   "age_secs": 0,
+   "confidence": 0.99,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 20,
+   "age_secs": 899,
+   "confidence": 0.9848494791666667,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 20,
+   "age_secs": 900,
+   "confidence": 0.9848437499999999,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 20,
+   "age_secs": 7199,
+   "confidence": 0.9487557291666667,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 20,
+   "age_secs": 7200,
+   "confidence": 0.94875,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 20,
+   "age_secs": 86399,
+   "confidence": 0.49500572916666674,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 20,
+   "age_secs": 86400,
+   "confidence": 0.495,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 20,
+   "age_secs": 144000,
+   "confidence": 0.297,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Official",
+   "corroborations": 20,
+   "age_secs": 864000,
+   "confidence": 0.297,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 0,
+   "age_secs": 0,
+   "confidence": 0.6,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 0,
+   "age_secs": 899,
+   "confidence": 0.5968784722222221,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 0,
+   "age_secs": 900,
+   "confidence": 0.5968749999999999,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 0,
+   "age_secs": 7199,
+   "confidence": 0.5750034722222223,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 0,
+   "age_secs": 7200,
+   "confidence": 0.575,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 0,
+   "age_secs": 86399,
+   "confidence": 0.3000034722222223,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 0,
+   "age_secs": 86400,
+   "confidence": 0.3,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 0,
+   "age_secs": 144000,
+   "confidence": 0.18,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 0,
+   "age_secs": 864000,
+   "confidence": 0.18,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 1,
+   "age_secs": 0,
+   "confidence": 0.6,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 1,
+   "age_secs": 899,
+   "confidence": 0.5968784722222221,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 1,
+   "age_secs": 900,
+   "confidence": 0.5968749999999999,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 1,
+   "age_secs": 7199,
+   "confidence": 0.5750034722222223,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 1,
+   "age_secs": 7200,
+   "confidence": 0.575,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 1,
+   "age_secs": 86399,
+   "confidence": 0.3000034722222223,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 1,
+   "age_secs": 86400,
+   "confidence": 0.3,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 1,
+   "age_secs": 144000,
+   "confidence": 0.18,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 1,
+   "age_secs": 864000,
+   "confidence": 0.18,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 2,
+   "age_secs": 0,
+   "confidence": 0.72,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 2,
+   "age_secs": 899,
+   "confidence": 0.7162541666666666,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 2,
+   "age_secs": 900,
+   "confidence": 0.7162499999999999,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 2,
+   "age_secs": 7199,
+   "confidence": 0.6900041666666666,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 2,
+   "age_secs": 7200,
+   "confidence": 0.69,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 2,
+   "age_secs": 86399,
+   "confidence": 0.36000416666666674,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 2,
+   "age_secs": 86400,
+   "confidence": 0.36,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 2,
+   "age_secs": 144000,
+   "confidence": 0.216,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 2,
+   "age_secs": 864000,
+   "confidence": 0.216,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 5,
+   "age_secs": 0,
+   "confidence": 0.85,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 5,
+   "age_secs": 899,
+   "confidence": 0.845577835648148,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 5,
+   "age_secs": 900,
+   "confidence": 0.8455729166666666,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 5,
+   "age_secs": 7199,
+   "confidence": 0.8145882523148148,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 5,
+   "age_secs": 7200,
+   "confidence": 0.8145833333333333,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 5,
+   "age_secs": 86399,
+   "confidence": 0.42500491898148157,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 5,
+   "age_secs": 86400,
+   "confidence": 0.425,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 5,
+   "age_secs": 144000,
+   "confidence": 0.255,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 5,
+   "age_secs": 864000,
+   "confidence": 0.255,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 20,
+   "age_secs": 0,
+   "confidence": 0.85,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 20,
+   "age_secs": 899,
+   "confidence": 0.845577835648148,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 20,
+   "age_secs": 900,
+   "confidence": 0.8455729166666666,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 20,
+   "age_secs": 7199,
+   "confidence": 0.8145882523148148,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 20,
+   "age_secs": 7200,
+   "confidence": 0.8145833333333333,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 20,
+   "age_secs": 86399,
+   "confidence": 0.42500491898148157,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 20,
+   "age_secs": 86400,
+   "confidence": 0.425,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 20,
+   "age_secs": 144000,
+   "confidence": 0.255,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Modelled",
+   "corroborations": 20,
+   "age_secs": 864000,
+   "confidence": 0.255,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 0,
+   "age_secs": 0,
+   "confidence": 0.25,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 0,
+   "age_secs": 899,
+   "confidence": 0.2486993634259259,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 0,
+   "age_secs": 900,
+   "confidence": 0.24869791666666666,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 0,
+   "age_secs": 7199,
+   "confidence": 0.2395847800925926,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 0,
+   "age_secs": 7200,
+   "confidence": 0.23958333333333334,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 0,
+   "age_secs": 86399,
+   "confidence": 0.12500144675925928,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 0,
+   "age_secs": 86400,
+   "confidence": 0.125,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 0,
+   "age_secs": 144000,
+   "confidence": 0.075,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 0,
+   "age_secs": 864000,
+   "confidence": 0.075,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 1,
+   "age_secs": 0,
+   "confidence": 0.25,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 1,
+   "age_secs": 899,
+   "confidence": 0.2486993634259259,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 1,
+   "age_secs": 900,
+   "confidence": 0.24869791666666666,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 1,
+   "age_secs": 7199,
+   "confidence": 0.2395847800925926,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 1,
+   "age_secs": 7200,
+   "confidence": 0.23958333333333334,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 1,
+   "age_secs": 86399,
+   "confidence": 0.12500144675925928,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 1,
+   "age_secs": 86400,
+   "confidence": 0.125,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 1,
+   "age_secs": 144000,
+   "confidence": 0.075,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 1,
+   "age_secs": 864000,
+   "confidence": 0.075,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 2,
+   "age_secs": 0,
+   "confidence": 0.4750000000000001,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 2,
+   "age_secs": 899,
+   "confidence": 0.47252879050925933,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 2,
+   "age_secs": 900,
+   "confidence": 0.47252604166666673,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 2,
+   "age_secs": 7199,
+   "confidence": 0.45521108217592604,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 2,
+   "age_secs": 7200,
+   "confidence": 0.45520833333333344,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 2,
+   "age_secs": 86399,
+   "confidence": 0.23750274884259268,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 2,
+   "age_secs": 86400,
+   "confidence": 0.23750000000000004,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 2,
+   "age_secs": 144000,
+   "confidence": 0.14250000000000002,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 2,
+   "age_secs": 864000,
+   "confidence": 0.14250000000000002,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 5,
+   "age_secs": 0,
+   "confidence": 0.55,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 5,
+   "age_secs": 899,
+   "confidence": 0.547138599537037,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 5,
+   "age_secs": 900,
+   "confidence": 0.5471354166666667,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 5,
+   "age_secs": 7199,
+   "confidence": 0.5270865162037037,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 5,
+   "age_secs": 7200,
+   "confidence": 0.5270833333333333,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 5,
+   "age_secs": 86399,
+   "confidence": 0.27500318287037046,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 5,
+   "age_secs": 86400,
+   "confidence": 0.275,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 5,
+   "age_secs": 144000,
+   "confidence": 0.165,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 5,
+   "age_secs": 864000,
+   "confidence": 0.165,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 20,
+   "age_secs": 0,
+   "confidence": 0.55,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 20,
+   "age_secs": 899,
+   "confidence": 0.547138599537037,
+   "freshness": "Live"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 20,
+   "age_secs": 900,
+   "confidence": 0.5471354166666667,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 20,
+   "age_secs": 7199,
+   "confidence": 0.5270865162037037,
+   "freshness": "Recent"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 20,
+   "age_secs": 7200,
+   "confidence": 0.5270833333333333,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 20,
+   "age_secs": 86399,
+   "confidence": 0.27500318287037046,
+   "freshness": "Old"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 20,
+   "age_secs": 86400,
+   "confidence": 0.275,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 20,
+   "age_secs": 144000,
+   "confidence": 0.165,
+   "freshness": "Stale"
+  },
+  {
+   "origin": "Unverified",
+   "corroborations": 20,
+   "age_secs": 864000,
+   "confidence": 0.165,
+   "freshness": "Stale"
+  }
+ ]
+}

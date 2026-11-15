@@ -32,3 +32,15 @@ node sentinel/pwa/tests/a11y.mjs
 ```
 
 Le test automatique ne remplace pas un **audit d'accessibilité** avec des utilisateurs et des lecteurs d'écran (hors code). La lecture audio hors ligne (synthèse vocale) relève des applications natives.
+
+## Vue globe d'EYE
+
+`eye.html` affiche un globe hors ligne avec les événements autour d'un point, leur confiance et leur fraîcheur. Elle respecte la même CSP et les mêmes exigences d'accessibilité que la page principale. Description et tests : [MODULES.md](MODULES.md#vue-avancée-deye-globe). Tests :
+
+```bash
+node --test sentinel/pwa/tests/eye-core.test.mjs
+```
+
+```bash
+node sentinel/pwa/tests/eye.mjs
+```

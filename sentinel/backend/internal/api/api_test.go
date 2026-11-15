@@ -238,10 +238,30 @@ func TestEye(t *testing.T) {
 	s.Eye.Refresh(context.Background(), now)
 	h := s.Handler()
 	w := do(h, "GET", "/v1/eye?lat=48.85&lon=2.35&radius_km=10", nil, nil)
-	var out struct{ Events []eye.Event }
+	var out struct{ Events []eye.Rated }
 	_ = json.Unmarshal(w.Body.Bytes(), &out)
 	if w.Code != 200 || len(out.Events) != 3 {
 		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	for _, e := range out.Events {
+		if e.Confidence <= 0 || e.Confidence > 1 || e.Freshness == "" {
+			t.Fatalf("not rated: %+v", e)
+		}
+	}
+	for _, c := range []struct{ view, want string }{{"", "simulated"}, {"off", "off"}, {"live", "live"}, {"bogus", "simulated"}} {
+		s.EyeView = c.view
+		var cfg struct{ Mode string }
+		_ = json.Unmarshal(do(s.Handler(), "GET", "/v1/eye/config", nil, nil).Body.Bytes(), &cfg)
+		if cfg.Mode != c.want {
+			t.Fatalf("view %q: mode %q", c.view, cfg.Mode)
+		}
+	}
+	// "live" is never announced without the aggregator.
+	s2 := &api.Server{Store: store.NewMemory(), Now: func() time.Time { return now }, EyeView: "live"}
+	var cfg struct{ Mode string }
+	_ = json.Unmarshal(do(s2.Handler(), "GET", "/v1/eye/config", nil, nil).Body.Bytes(), &cfg)
+	if cfg.Mode != "simulated" {
+		t.Fatalf("live without aggregator: %q", cfg.Mode)
 	}
 	if w := do(h, "GET", "/v1/eye?lat=x&lon=2&radius_km=10", nil, nil); w.Code != http.StatusBadRequest {
 		t.Fatal("bad query accepted")

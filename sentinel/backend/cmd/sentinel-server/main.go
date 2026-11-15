@@ -14,6 +14,7 @@
 //	SENTINEL_EYE_SIM_CENTER  "lat,lon" for the simulated provider
 //	SENTINEL_EYE_FIRMS_BBOX  "west,south,east,north" for NASA FIRMS
 //	NASA_FIRMS_MAP_KEY       NASA FIRMS key (secret, optional)
+//	SENTINEL_EYE_ADVANCED    globe view mode: "off", "simulated" (default), "live"
 package main
 
 import (
@@ -60,7 +61,7 @@ func main() {
 		log.Print("WARNING: no SENTINEL_DATABASE_URL, using in-memory storage (development only)")
 		st = store.NewMemory()
 	}
-	srv := &api.Server{Store: st, Now: time.Now, Eye: eyeFromEnv()}
+	srv := &api.Server{Store: st, Now: time.Now, Eye: eyeFromEnv(), EyeView: os.Getenv("SENTINEL_EYE_ADVANCED")}
 	if srv.Eye != nil {
 		go eyeLoop(ctx, srv.Eye)
 	}

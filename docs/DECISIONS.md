@@ -531,6 +531,19 @@ closed, lecture seule), documentée ici comme demandé :
   - personne ne peut se faire passer pour un contact vérifié.
 - **Limites assumées et documentées** (MESSAGERIE §1) : pas de confidentialité persistante post-quantique (la clé X-Wing est de long terme) et ratchet classique après l'établissement. Pistes à évaluer avec l'audit externe : `libsignal`, si la licence est acceptée, ou une rotation des clés post-quantiques transmises dans le canal chiffré.
 
+### D49 – SENTINEL : vue globe d'EYE
+*15 novembre 2026 – Décidé (session autonome)*
+
+- **Pas de fork** : gods-eye-view n'était pas accessible depuis la session (GitHub bloqué, dépôt d'origine non identifié avec certitude). Une vue globe a été écrite pour SENTINEL :
+  - projection orthographique en Canvas 2D, sans bibliothèque tierce ni CDN ; la CSP reste limitée au site lui-même ;
+  - fond Natural Earth du domaine public ;
+  - fonctionne hors connexion une fois chargée.
+- **Modes** pilotés par `SENTINEL_EYE_ADVANCED` (`off`, `simulated` par défaut, `live`). Le mode `live` n'est annoncé que si l'agrégateur tourne. Le mode simulé est toujours étiqueté comme tel.
+- **Événements, jamais des personnes** :
+  - liste fermée des types, appliquée côté Rust, Go **et** dans la page (défense en profondeur) ;
+  - aucune couche de suivi de personnes, de véhicules, de navires (AIS) ni de caméras ; la variable `AISSTREAM_API_KEY` a été retirée de `.env.example`.
+- **Confiance et fraîcheur** : mêmes formules en Rust (référence), en Go (désormais incluses dans la réponse de `/v1/eye`) et en JavaScript, vérifiées par des vecteurs de test partagés.
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |

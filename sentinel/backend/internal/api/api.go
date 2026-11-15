@@ -42,7 +42,10 @@ type Server struct {
 	Now    func() time.Time
 	Limits Limits          // zero value: DefaultLimits
 	Eye    *eye.Aggregator // optional EYE aggregation
-	nonces nonces
+	// EyeView is the advanced (globe) view mode: "off", "simulated" or
+	// "live" (SENTINEL_EYE_ADVANCED). Empty means "simulated".
+	EyeView string
+	nonces  nonces
 }
 
 // Handler returns the HTTP routes.
@@ -63,6 +66,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /v1/sync/{name}", s.limited(syn, s.syncPut))
 	mux.HandleFunc("GET /v1/sync/{name}", s.limited(syn, s.syncGet))
 	mux.HandleFunc("GET /v1/eye", s.limited(syn, s.eyeNear))
+	mux.HandleFunc("GET /v1/eye/config", s.limited(syn, s.eyeConfig))
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	return secure(mux)
 }
@@ -340,6 +344,19 @@ func (s *Server) syncGet(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
+// eyeConfig tells the web globe view which mode to use. "live" is only
+// reported when the aggregator runs; nothing secret is returned.
+func (s *Server) eyeConfig(w http.ResponseWriter, r *http.Request) {
+	mode := s.EyeView
+	switch {
+	case mode == "off":
+	case mode == "live" && s.Eye != nil:
+	default:
+		mode = "simulated"
+	}
+	writeJSON(w, map[string]any{"mode": mode})
+}
+
 // eyeNear serves aggregated public events around a point (EYE, §7.2).
 // The coordinates of the query are not stored.
 func (s *Server) eyeNear(w http.ResponseWriter, r *http.Request) {
@@ -360,5 +377,8 @@ func (s *Server) eyeNear(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad area", http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, map[string]any{"events": evs, "notice": "Événements publics, jamais des personnes. Les consignes officielles priment."})
+	writeJSON(w, map[string]any{
+		"events": eye.Rate(evs, uint64(s.Now().Unix())),
+		"notice": "Événements publics, jamais des personnes. Les consignes officielles priment.",
+	})
 }

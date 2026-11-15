@@ -69,7 +69,7 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Reste : échange chiffré des clés de boîte aux lettres (étiquettes secrètes dès la première réponse) | `sentinel/mailbox-keys` | fait |
 | Reste : preuve de possession pour retirer du relais Internet (serveur Go + client Rust + interopérabilité) | `sentinel/relay-claims` | fait |
 | Reste : persistance des groupes MLS dans la base chiffrée | `sentinel/mls-persistence` | fait |
-| Reste : agrégateur EYE côté serveur (USGS sans clé, NASA FIRMS avec clé optionnelle, mode simulé) | `sentinel/eye-aggregator` | fait (globe gods-eye-view : non fait) |
+| Reste : agrégateur EYE côté serveur (USGS sans clé, NASA FIRMS avec clé optionnelle, mode simulé) | `sentinel/eye-aggregator` | fait (globe : voir `sentinel/eye-globe`) |
 | Reste : plusieurs appareils par personne ; correctif de fusion du plan familial (genèse déterministe) | `sentinel/multi-device` | fait (synchronisation de l'historique entre ses appareils : à faire) |
 | Reste : jobs CI Android/iOS (non bloquants, à valider au premier passage) ; interface `AuthorityVerifier` (XML-DSig) | `sentinel/mobile-ci-authority` | fait (vérificateur XML-DSig : voir `sentinel/authority-xmldsig`) |
 | Reste : copie des messages envoyés vers ses propres appareils | `sentinel/own-device-sync` | fait (rattrapage : voir `sentinel/history-catch-up`) |
@@ -78,3 +78,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Vérificateur XML-DSig des flux des autorités (goxmldsig isolé, certificats épinglés par flux, SHA-2, une seule référence, document vérifié seul ingéré) | `sentinel/authority-xmldsig` | fait (audit externe de la bibliothèque : hors de portée) |
 | Historique des conversations dans la base chiffrée + rattrapage d'un appareil ajouté (contacts puis historique, chiffrés, seulement entre ses appareils) ; exposé aux apps | `sentinel/history-catch-up` | fait |
 | PQXDH : aucune bibliothèque auditée et compatible ; composition Olm + HPKE X-Wing isolée (`pq_init`, interface remplaçable), liée au destinataire, tests de propriétés (clé de base jamais en clair, pas de rétrogradation, pas d'usurpation) | `sentinel/pq-init-hardening` | fait (vraie PQXDH : bloquée par l'absence de bibliothèque auditée sous licence compatible, D48) |
+| EYE vue globe (orthographique hors ligne, Natural Earth, modes `off`/`simulated`/`live`, liste fermée des types, confiance et fraîcheur identiques Rust/Go/JS) | `sentinel/eye-globe` | fait (fork gods-eye-view : non accessible, vue écrite pour SENTINEL ; D49) |

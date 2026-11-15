@@ -23,9 +23,27 @@
 
 Les rapports d'un même type à moins de 5 km et 2 h sont regroupés ; chaque source indépendante compte comme une corroboration, sans jamais transformer un signalement non vérifié en information officielle. Liste fermée de types (un type « personne » est refusé, côté Go comme côté Rust). Les erreurs de source ne contiennent jamais l'URL (qui peut porter une clé). Activation : `SENTINEL_EYE_SOURCES=usgs,firms,simulated`. Le test sur le flux USGS réel est optionnel (`SENTINEL_EYE_LIVE=1`) : l'hôte n'était pas joignable depuis la session autonome.
 
-## Vue avancée d'EYE (gods-eye-view)
+## Vue avancée d'EYE (globe)
+Page `sentinel/pwa/eye.html` : un globe en projection orthographique dessiné en Canvas 2D, sans bibliothèque tierce. La politique de sécurité du contenu (CSP) reste limitée au site lui-même, et la page fonctionne hors connexion une fois chargée.
 
-Le globe 3D lui-même n'est pas intégré : le fork de gods-eye-view (D7) est un projet JavaScript séparé (phase 5) qui dépend d'Internet et de clés d'API (Cesium ion, NASA FIRMS, etc.). Préparé : variables documentées dans `.env.example` (`SENTINEL_EYE_ADVANCED`, `CESIUM_ION_TOKEN`, …) avec **mode simulé par défaut** ; la vue simple ci-dessus fonctionne sans aucune clé et hors connexion, et l'agrégateur ci-dessus fournit déjà les données d'événements filtrées (sans personnes) que le globe consommera. Elle n'est jamais nécessaire aux fonctions essentielles.
+- **Fond de carte :** Natural Earth 1:110m, du domaine public (`data/land-110m.json`, 65 Ko, extrait de `world-atlas` 2.0.2).
+- **Navigation :** rotation au glisser et aux flèches du clavier, boutons de rotation et de zoom, « Me localiser » (la position reste dans la page).
+- **Accessibilité :** une liste textuelle reprend tous les événements visibles ; arabe de droite à gauche.
+
+**Modes.** Le serveur les annonce via `GET /v1/eye/config`, selon `SENTINEL_EYE_ADVANCED` :
+- `simulated` (par défaut) : données de démonstration générées localement, sans clé, signalées « DONNÉES SIMULÉES » ;
+- `live` : événements publics agrégés (`GET /v1/eye`), annoncé seulement si l'agrégateur tourne ;
+- `off` : vue désactivée.
+
+**Événements, jamais des personnes.** La page refiltre toute donnée reçue selon la liste fermée des types. Une couche « personne », « caméra » ou « véhicule » injectée par une source est écartée (testé).
+
+**Confiance et fraîcheur.** Elles sont rendues par l'opacité et le contour du point, et écrites en clair dans la liste. Les formules sont identiques sur le téléphone (Rust, référence), le serveur (Go, qui ajoute `confidence` et `freshness` à `/v1/eye`) et la page web. Des vecteurs partagés (`sentinel/testdata/eye-vectors.json`) vérifient cette concordance dans les trois langages.
+
+**Tests :**
+- `node --test sentinel/pwa/tests/eye-core.test.mjs` (formules, filtre, projection, simulation) ;
+- `node sentinel/pwa/tests/eye.mjs` (navigateur, 320 px : modes simulé, direct et désactivé ; injection de personnes refusée ; clavier ; cibles de 44 px minimum ; pas de défilement horizontal ; RTL).
+
+**Écart avec la consigne.** Le dépôt gods-eye-view n'était pas accessible depuis la session (GitHub bloqué, propriétaire non identifié). La vue a donc été écrite de zéro, selon les mêmes principes. Un globe 3D plus riche (CesiumJS, imagerie avec jeton) pourra s'ajouter derrière le même mode `live`, sous réserve de revoir la CSP. La vue simple reste la vue de référence : elle marche sans clé, hors connexion et sur le téléphone.
 
 ## Hors code
 
