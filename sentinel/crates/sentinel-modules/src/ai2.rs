@@ -13,8 +13,9 @@
 //! - **grounded**: generation happens only when level-1 search found
 //!   validated passages; the prompt contains those passages only;
 //! - **cited**: the output must cite its sources (`[1]`, `[2]`…), only
-//!   existing ones, and may not introduce phone numbers, links or doses that
-//!   are not in the sources; otherwise it is discarded and the level-1
+//!   existing ones, and may not introduce phone numbers, links, domain names
+//!   or figures that are not in the sources (figures written in words are
+//!   not detected: the prompt forbids them and the quotes are always shown); otherwise it is discarded and the level-1
 //!   answer (exact quotes) is shown instead;
 //! - the exact quoted passages are **always** shown with the summary.
 
@@ -194,6 +195,24 @@ fn check(summary: &str, cites: &[Citation]) -> Result<(), Withheld> {
     // No link or address: the model may only restate the sources.
     let lower = summary.to_lowercase();
     if lower.contains("http") || lower.contains("www.") || lower.contains('@') {
+        return Err(Withheld::Ungrounded);
+    }
+    // Bare domain names ("eau.example.fr"): a dot directly between two
+    // letters. Abbreviations are rejected too, which only falls back to the
+    // exact quotes (the safe direction).
+    let chars: Vec<char> = summary.chars().collect();
+    if chars
+        .windows(3)
+        .any(|w| w[1] == '.' && w[0].is_alphabetic() && w[2].is_alphabetic())
+    {
+        return Err(Withheld::Ungrounded);
+    }
+    // Figures written with non-ASCII digits (fullwidth, Arabic-Indic…) or
+    // numeric symbols (½, Ⅻ) would escape the figure check below.
+    if summary
+        .chars()
+        .any(|c| c.is_numeric() && !c.is_ascii_digit())
+    {
         return Err(Withheld::Ungrounded);
     }
     // Every [n] must refer to an existing source, and at least one is needed.

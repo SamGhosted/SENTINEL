@@ -22,6 +22,7 @@
 - Revérification ML-DSA à chaque alerte reçue : cache borné des certificats déjà vérifiés (la validité et la révocation restent contrôlées à chaque usage ; un certificat modifié change d'empreinte et n'est jamais pris dans le cache).
 - Limitation de débit globale côté serveur (comptes, relais, synchronisation).
 - Session du 15 novembre : vérification de toutes les entrées hostiles par mutations aléatoires à travers l'interface des applications (`robustness.rs`) ; découpage BLE testé (tailles 512 à 32 768, ordre quelconque, liens séparés) ; drapeau d'authenticité CAP fondé uniquement sur le document vérifié ; types d'événements EYE refiltrés jusque dans la page web ; variable de suivi de navires (AIS) retirée.
+- Durcissement complémentaire : la radio Bluetooth n'alloue plus de lien au-delà de 6 voisins (un appareil qui change d'adresse ou de nombreux appareils proches ne peuvent plus faire grossir ses tables), les écritures d'un appareil refusé reçoivent un échec ; le contrôle du résumé AI niveau 2 refuse aussi les noms de domaine nus et les chiffres non latins, qui échappaient à la vérification des chiffres.
 - Dépendances : SQLite vulnérable évité (souche vide pour une dépendance optionnelle d'OpenMLS), fournisseur MLS libcrux vulnérable écarté.
 
 ## 3. Risques résiduels connus

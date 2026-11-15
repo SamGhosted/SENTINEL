@@ -149,6 +149,16 @@ fn uncited_or_ungrounded_output_falls_back_to_quotes() {
             Withheld::Ungrounded,
         ),
         ("Voir https://exemple.invalid [1].", Withheld::Ungrounded),
+        (
+            "Voir eau.exemple.invalid pour tout savoir [1].",
+            Withheld::Ungrounded,
+        ),
+        ("Prévoyez ５ litres par jour [1].", Withheld::Ungrounded),
+        ("Prévoyez ٥ litres par jour [1].", Withheld::Ungrounded),
+        (
+            "Prévoyez ½ litre de plus par jour [1].",
+            Withheld::Ungrounded,
+        ),
         ("", Withheld::Uncited),
     ];
     for (out, why) in cases {
