@@ -117,6 +117,20 @@ jobs:
         working-directory: sentinel/mobile/android
         run: gradle --no-daemon :core:test
 
+  # SENTINEL fork of gods-eye-view (patch series over a pinned upstream
+  # commit): SENTINEL tests, the upstream suite, production build, and a
+  # browser check (tracking routes refused, tracking layers absent).
+  eye-advanced:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: sentinel/eye-advanced/scripts/fork.sh build
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
+      - run: node sentinel/eye-advanced/tests/browser.mjs
+
   # Swift layer (SentinelKit) tested on Linux against the host build of the
   # Rust core, with the official Swift toolchain. Blocking. (The SwiftUI app
   # itself needs a Mac: `ios` job.)
@@ -184,7 +198,7 @@ jobs:
 
   sentinel-ci-ok:
     if: always()
-    needs: [rust, backend, interop, pwa, android-core, ios-core, android]
+    needs: [rust, backend, interop, pwa, android-core, ios-core, android, eye-advanced]
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.rust.result }}" = success && test "${{ needs.backend.result }}" = success && test "${{ needs.interop.result }}" = success && test "${{ needs.pwa.result }}" = success && test "${{ needs.android-core.result }}" = success && test "${{ needs.ios-core.result }}" = success && test "${{ needs.android.result }}" = success
+      - run: test "${{ needs.rust.result }}" = success && test "${{ needs.backend.result }}" = success && test "${{ needs.interop.result }}" = success && test "${{ needs.pwa.result }}" = success && test "${{ needs.android-core.result }}" = success && test "${{ needs.ios-core.result }}" = success && test "${{ needs.android.result }}" = success && test "${{ needs.eye-advanced.result }}" = success

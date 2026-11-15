@@ -1,0 +1,31 @@
+diff --git a/src/app/constructCatalog.js b/src/app/constructCatalog.js
+index ed6821e..9619559 100644
+--- a/src/app/constructCatalog.js
++++ b/src/app/constructCatalog.js
+@@ -6,6 +6,7 @@ import { createWeatherLayer } from '../layers/weather/index.js';
+ import { createApplicationCyclones } from './layers/cyclones.js';
+ import { createWindLayer } from '../layers/wind/index.js';
+ import { createLayerCatalog } from './catalog.js';
++import { sentinelCatalog } from '../sentinel/catalog.js';
+ import { layerPlacement } from '../data/placementProvider.js';
+ import { LAYER_STATE_REGISTRY } from '../data/layerState.js';
+ import { createMilitaryRegistry } from '../layers/aircraft/classification.js';
+@@ -128,7 +129,7 @@ export function createApplicationCatalog({
+       source: sources.satellites,
+     });
+     const catalog = createLayerCatalog(
+-      [
++      ...sentinelCatalog([
+         createBhoteKoshiEventLayer(),
+         createBhoteKoshiLocatorLayer({
+           boundaryResolver: nepalBoundaryResolver,
+@@ -231,8 +232,7 @@ export function createApplicationCatalog({
+           source: 'NASA FIRMS · LIVE',
+           feed: sources.firms,
+         }),
+-      ],
+-      metadata,
++      ], metadata),
+     );
+     return Object.freeze({
+       ...catalog,

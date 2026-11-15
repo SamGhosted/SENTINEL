@@ -1,0 +1,15 @@
+/* SENTINEL fork: entry points to person- and vehicle-tracking features are
+   removed from view (their layers are also neutralized and their server
+   routes refused; this is the third layer of defence, not the only one). */
+#global-context-panel,
+#radio-panel,
+#cctv-panel,
+#street-level-panel,
+[data-rail-item='global-context-panel'],
+[data-rail-item='radio-panel'],
+[data-rail-item='cctv-panel'],
+[data-rail-item='street-level-panel'],
+[data-first-run-choice='contacts'],
+[data-first-run-choice='space-missions'] {
+  display: none !important;
+}

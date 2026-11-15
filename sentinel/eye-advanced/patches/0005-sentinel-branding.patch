@@ -1,0 +1,184 @@
+diff --git a/src/hud.js b/src/hud.js
+index 37e9dfc..b6edbc1 100644
+--- a/src/hud.js
++++ b/src/hud.js
+@@ -385,7 +385,7 @@ export class IntelHUD {
+       active: false,
+       variant: this._variant,
+       colors: null,
+-      classification: 'TOP SECRET // SI-TK // NOFORN',
++      classification: 'SENTINEL EYE // DONNÉES PUBLIQUES // ÉVÉNEMENTS, JAMAIS DES PERSONNES',
+       system: `${this._missionId}  ${this._sensorId}`,
+       mode: t(MODE_LABELS.normal),
+       summaryLabel: t('SUMMARY'),
+diff --git a/src/i18n/locales/ar.json b/src/i18n/locales/ar.json
+index 86b9aef..e070fb2 100644
+--- a/src/i18n/locales/ar.json
++++ b/src/i18n/locales/ar.json
+@@ -98,7 +98,6 @@
+   "Side labels describe the source, not whether a report is true.": "تصف تسميات الأطراف المصدر، لا صحة التقرير.",
+   "Exit cockpit to fly to a news report": "اخرج من القمرة للانتقال إلى خبر",
+   "News items in the feed": "عدد الأخبار في الموجز",
+-  "NO PLACE LEFT BEHIND": "لا مكان يُترك خلفنا",
+   "Initializing photorealistic world...": "جارٍ تهيئة العالم الواقعي…",
+   "Configuring viewer...": "جارٍ إعداد العارض…",
+   "Google 3D Tiles unavailable ({detail}). Loading the keyless globe...": "بلاطات Google 3D Tiles غير متاحة ({detail}). جارٍ تحميل الكرة الأرضية بلا مفتاح…",
+diff --git a/src/i18n/locales/de.json b/src/i18n/locales/de.json
+index f9d162c..172db25 100644
+--- a/src/i18n/locales/de.json
++++ b/src/i18n/locales/de.json
+@@ -1014,7 +1014,6 @@
+   "SAVE KEYS": "SCHLÜSSEL SPEICHERN",
+   "ESC to close": "ESC zum Schließen",
+   "The Google Maps key buys the photorealistic planet — everything else stacks on top.": "Der Google-Maps-Schlüssel liefert den fotorealistischen Planeten, alles andere kommt obendrauf.",
+-  "NO PLACE LEFT BEHIND": "KEIN ORT BLEIBT ZURÜCK",
+   "ACTIVE STYLE": "AKTIVER STIL",
+   "Globe actions": "Globus-Aktionen",
+   "Turn off all selected data layers": "Alle ausgewählten Datenebenen ausschalten",
+diff --git a/src/i18n/locales/es.json b/src/i18n/locales/es.json
+index 8e47a0a..f8b7101 100644
+--- a/src/i18n/locales/es.json
++++ b/src/i18n/locales/es.json
+@@ -89,7 +89,6 @@
+   "Side labels describe the source, not whether a report is true.": "Las etiquetas de bando describen la fuente, no si la noticia es cierta.",
+   "Exit cockpit to fly to a news report": "Sal de la cabina para volar a una noticia",
+   "News items in the feed": "Noticias en la lista",
+-  "NO PLACE LEFT BEHIND": "NINGÚN RINCÓN SIN VIGILAR",
+   "Initializing photorealistic world...": "Inicializando el mundo fotorrealista...",
+   "Configuring viewer...": "Configurando el visor...",
+   "Google 3D Tiles unavailable ({detail}). Loading the keyless globe...": "Google 3D Tiles no disponibles ({detail}). Cargando el globo sin clave...",
+diff --git a/src/i18n/locales/fr.json b/src/i18n/locales/fr.json
+index f865c80..f4003b8 100644
+--- a/src/i18n/locales/fr.json
++++ b/src/i18n/locales/fr.json
+@@ -3144,7 +3144,6 @@
+   "SAVE KEYS": "ENREGISTRER LES CLÉS",
+   "ESC to close": "ESC pour fermer",
+   "The Google Maps key buys the photorealistic planet — everything else stacks on top.": "La clé Google Maps offre la planète photoréaliste, tout le reste s'y superpose.",
+-  "NO PLACE LEFT BEHIND": "AUCUN LIEU OUBLIÉ",
+   "ACTIVE STYLE": "STYLE ACTIF",
+   "Globe actions": "Actions du globe",
+   "Turn off all selected data layers": "Désactiver toutes les couches de données sélectionnées",
+diff --git a/src/i18n/locales/he.json b/src/i18n/locales/he.json
+index 415b8d7..df63669 100644
+--- a/src/i18n/locales/he.json
++++ b/src/i18n/locales/he.json
+@@ -2391,7 +2391,6 @@
+   "SAVE KEYS": "שמירת מפתחות",
+   "ESC to close": "Esc לסגירה",
+   "Visible map targets": "היעדים הגלויים במפה",
+-  "NO PLACE LEFT BEHIND": "בלי מקום שנשאר מאחור",
+   "Rendered globe frames per second · toggle with `": "פריימי גלובוס לשנייה · הצגה/הסתרה עם `",
+   "ACTIVE STYLE": "הסגנון הפעיל",
+   "ORBIT": "הקפה",
+diff --git a/src/i18n/locales/it.json b/src/i18n/locales/it.json
+index 8a71900..53924de 100644
+--- a/src/i18n/locales/it.json
++++ b/src/i18n/locales/it.json
+@@ -3144,7 +3144,6 @@
+   "SAVE KEYS": "SALVA CHIAVI",
+   "ESC to close": "ESC per chiudere",
+   "The Google Maps key buys the photorealistic planet — everything else stacks on top.": "La chiave Google Maps sblocca il pianeta fotorealistico: tutto il resto si aggiunge sopra.",
+-  "NO PLACE LEFT BEHIND": "NESSUN LUOGO ESCLUSO",
+   "ACTIVE STYLE": "STILE ATTIVO",
+   "Globe actions": "Azioni del globo",
+   "Turn off all selected data layers": "Disattiva tutti i livelli dati selezionati",
+diff --git a/src/i18n/locales/ja.json b/src/i18n/locales/ja.json
+index d722f89..78f08db 100644
+--- a/src/i18n/locales/ja.json
++++ b/src/i18n/locales/ja.json
+@@ -2992,7 +2992,6 @@
+   "SAVE KEYS": "キーを保存",
+   "ESC to close": "Escで閉じる",
+   "The Google Maps key buys the photorealistic planet — everything else stacks on top.": "Google Mapsのキーでフォトリアルな地球が使えるようになり、他のすべてはその上に重なります。",
+-  "NO PLACE LEFT BEHIND": "取り残される場所はない",
+   "ACTIVE STYLE": "現在のスタイル",
+   "Globe actions": "地球儀の操作",
+   "Turn off all selected data layers": "選択中のデータレイヤーをすべてオフにする",
+diff --git a/src/i18n/locales/pt.json b/src/i18n/locales/pt.json
+index 82113bb..d45ac9a 100644
+--- a/src/i18n/locales/pt.json
++++ b/src/i18n/locales/pt.json
+@@ -3146,7 +3146,6 @@
+   "SAVE KEYS": "SALVAR CHAVES",
+   "ESC to close": "ESC para fechar",
+   "The Google Maps key buys the photorealistic planet — everything else stacks on top.": "A chave do Google Maps libera o planeta fotorrealista — todo o resto se soma a ela.",
+-  "NO PLACE LEFT BEHIND": "NENHUM LUGAR ESQUECIDO",
+   "ACTIVE STYLE": "ESTILO ATIVO",
+   "Globe actions": "Ações do globo",
+   "Turn off all selected data layers": "Desativar todas as camadas de dados selecionadas",
+diff --git a/src/i18n/locales/ru.json b/src/i18n/locales/ru.json
+index aad80ad..e85feb5 100644
+--- a/src/i18n/locales/ru.json
++++ b/src/i18n/locales/ru.json
+@@ -991,7 +991,6 @@
+   "Reset camera and return to full globe view": "Сбросить камеру и вернуть полный вид глобуса",
+   "Visible map targets": "Видимые цели на карте",
+   "Globe actions": "Действия с глобусом",
+-  "NO PLACE LEFT BEHIND": "НИ ОДНА ТОЧКА НЕ ОСТАНЕТСЯ ПОЗАДИ",
+   "ACTIVE STYLE": "АКТИВНЫЙ СТИЛЬ",
+   "Choose your first view": "Выберите первый вид",
+   "Tip: the GEV MIC button in the dock lets you talk to the map.": "Совет: кнопка «МИК» в доке позволяет говорить с картой.",
+diff --git a/src/i18n/locales/sv.json b/src/i18n/locales/sv.json
+index 9dbf46a..7202065 100644
+--- a/src/i18n/locales/sv.json
++++ b/src/i18n/locales/sv.json
+@@ -936,7 +936,6 @@
+   "SAVE KEYS": "SPARA NYCKLAR",
+   "ESC to close": "ESC för att stänga",
+   "The Google Maps key buys the photorealistic planet — everything else stacks on top.": "Google Maps-nyckeln ger den fotorealistiska planeten – allt annat läggs ovanpå.",
+-  "NO PLACE LEFT BEHIND": "INGEN PLATS LÄMNAS KVAR",
+   "ACTIVE STYLE": "AKTIV STIL",
+   "Globe actions": "Globåtgärder",
+   "Turn off all selected data layers": "Stäng av alla valda datalager",
+diff --git a/src/i18n/locales/uk.json b/src/i18n/locales/uk.json
+index 6d341b9..0ca730a 100644
+--- a/src/i18n/locales/uk.json
++++ b/src/i18n/locales/uk.json
+@@ -3219,7 +3219,6 @@
+   "SAVE KEYS": "ЗБЕРЕГТИ КЛЮЧІ",
+   "ESC to close": "ESC — закрити",
+   "The Google Maps key buys the photorealistic planet — everything else stacks on top.": "Ключ Google Maps відкриває фотореалістичну планету — усе інше нашаровується зверху.",
+-  "NO PLACE LEFT BEHIND": "ЖОДНЕ МІСЦЕ НЕ ЗАЛИШИТЬСЯ ПОЗА УВАГОЮ",
+   "ACTIVE STYLE": "АКТИВНИЙ СТИЛЬ",
+   "Globe actions": "Дії з глобусом",
+   "Turn off all selected data layers": "Вимкнути всі вибрані шари даних",
+diff --git a/src/i18n/locales/zh-CN.json b/src/i18n/locales/zh-CN.json
+index dcf63a8..fae980c 100644
+--- a/src/i18n/locales/zh-CN.json
++++ b/src/i18n/locales/zh-CN.json
+@@ -2895,7 +2895,6 @@
+   "SAVE KEYS": "保存密钥",
+   "ESC to close": "按 ESC 关闭",
+   "The Google Maps key buys the photorealistic planet — everything else stacks on top.": "Google Maps 密钥提供照片级逼真 3D 地球，其余数据源都叠加在其上。",
+-  "NO PLACE LEFT BEHIND": "不遗漏任何地方",
+   "ACTIVE STYLE": "当前样式",
+   "Globe actions": "地球操作",
+   "Turn off all selected data layers": "关闭所有已选数据图层",
+diff --git a/src/i18n/locales/zh-Hant.json b/src/i18n/locales/zh-Hant.json
+index 5bea36d..071e112 100644
+--- a/src/i18n/locales/zh-Hant.json
++++ b/src/i18n/locales/zh-Hant.json
+@@ -2885,7 +2885,6 @@
+   "SAVE KEYS": "保存密鑰",
+   "ESC to close": "按 ESC 關閉",
+   "The Google Maps key buys the photorealistic planet — everything else stacks on top.": "Google Maps 密鑰提供照片級逼真 3D 地球，其餘數據源都疊加在其上。",
+-  "NO PLACE LEFT BEHIND": "不遺漏任何地方",
+   "ACTIVE STYLE": "當前樣式",
+   "Globe actions": "地球操作",
+   "Turn off all selected data layers": "關閉所有已選數據圖層",
+diff --git a/src/ui/views/SceneChromeView.vue b/src/ui/views/SceneChromeView.vue
+index dea2893..888ca9d 100644
+--- a/src/ui/views/SceneChromeView.vue
++++ b/src/ui/views/SceneChromeView.vue
+@@ -74,8 +74,8 @@ const vToastText = {
+   <!-- Title -->
+   <div id="title-bar">
+     <div class="title-glow"></div>
+-    <h1><span class="title-logo brand-logo" data-logo-gaze data-logo-src="/logo.svg" aria-hidden="true"><img src="/logo.svg" alt="" /></span> <span translate="no">GOD'S EYE <span class="title-accent">VIEW</span></span></h1>
+-    <p class="subtitle scene-text-holdout">{{ t('NO PLACE LEFT BEHIND') }}</p>
++    <h1><span class="title-logo brand-logo" data-logo-gaze data-logo-src="/logo.svg" aria-hidden="true"><img src="/logo.svg" alt="" /></span> <span translate="no">SENTINEL <span class="title-accent">EYE</span></span></h1>
++    <p class="subtitle scene-text-holdout" translate="no">ÉVÉNEMENTS, JAMAIS DES PERSONNES</p>
+     <div v-if="fps" class="frame-rate-readout scene-text-holdout" :hidden="!fps.visible" :title="t('Rendered globe frames per second · toggle with `')">{{ fps.text }}</div>
+   </div>
+ 

@@ -44,7 +44,7 @@ Page `sentinel/pwa/eye.html` : un globe en projection orthographique dessiné en
 - `node --test sentinel/pwa/tests/eye-core.test.mjs` (formules, filtre, projection, simulation) ;
 - `node sentinel/pwa/tests/eye.mjs` (navigateur, 320 px : modes simulé, direct et désactivé ; injection de personnes refusée ; clavier ; cibles de 44 px minimum ; pas de défilement horizontal ; RTL).
 
-**Écart avec la consigne.** Le dépôt gods-eye-view n'était pas accessible depuis la session (GitHub bloqué, propriétaire non identifié). La vue a donc été écrite de zéro, selon les mêmes principes. Un globe 3D plus riche (CesiumJS, imagerie avec jeton) pourra s'ajouter derrière le même mode `live`, sous réserve de revoir la CSP. La vue simple reste la vue de référence : elle marche sans clé, hors connexion et sur le téléphone.
+**Vue avancée 3D (fork de gods-eye-view).** Elle est disponible pour les appareils capables et connectés : série de correctifs sur le projet amont épinglé, couches de suivi refusées par défaut, routes serveur de suivi bloquées, couche « SENTINEL events » simulée sans clé. Détails : [Intégration gods-eye-view](../eye/GODS-EYE-VIEW.md#4-organisation-du-fork-fait-15-novembre-2026-d52) (D52). Le globe de la PWA reste la vue de référence : il marche sans clé, hors connexion et sur le téléphone.
 
 ## Hors code
 

@@ -63,7 +63,35 @@ Le cahier des charges (§4.2) est explicite : *EYE surveille des événements, p
 - Vérifier pour chaque source conservée que ses conditions autorisent l'usage prévu par SENTINEL, y compris dans les offres payantes.
 - Ne pas réutiliser les visuels promotionnels du projet source, qui ne sont pas couverts par la licence.
 
-## 4. Organisation du fork
+## 4. Organisation du fork (fait, 15 novembre 2026, D52)
 
-- Fork dans un dossier `eye/` du dépôt SENTINEL, ou dans un dépôt dédié lié, à décider au démarrage du chantier (phase 5).
-- Les modifications génériques utiles à tous (corrections, performance) peuvent être proposées au projet d'origine.
+- **Série de correctifs** dans `sentinel/eye-advanced/` : le projet amont (166 Mo, 3 600 fichiers) n'est pas copié dans le dépôt.
+  - `UPSTREAM` épingle le commit `e4708a8` (licence MIT, conservée dans l'arbre de travail).
+  - `overlay/` contient les fichiers propres à SENTINEL.
+  - `patches/` contient 5 correctifs courts sur des fichiers amont.
+  - `scripts/fork.sh` clone le commit épinglé dans `work/` (ignoré par Git), superpose, applique les correctifs, puis installe, teste et construit.
+
+```bash
+sentinel/eye-advanced/scripts/fork.sh build
+```
+
+```bash
+node sentinel/eye-advanced/tests/browser.mjs
+```
+
+- **Ce que fait le fork :**
+
+| Mesure | Où | Testé par |
+|---|---|---|
+| Liste blanche des couches, **refus par défaut** (y compris des couches que l'amont ajoutera) : seuls séismes, feux actifs, périmètres de feux, imagerie Sentinel-2 (GhostMaps, 10 m), météo, vent, cyclones et qualité de l'air restent utilisables. Les couches refusées (vols, vols militaires, navires AIS, ADS-B, caméras CCTV, lecteurs de plaques, Street Level, radio, transports en temps réel, sites militaires, actualités…) ne peuvent plus être activées, ne récupèrent rien et n'apparaissent plus dans le panneau | `overlay/src/sentinel/policy.js`, correctif 0001 | `policy.test.mjs`, suite amont, test navigateur |
+| Routes serveur de suivi refusées (403) avant tout fournisseur : `/api/cctv`, `/api/flights`, `/api/military`, `/api/vessels`, `/api/adsbdb`, `/api/local-receivers`, `/api/mapillary`, `/api/radio`, `/api/tomtom`, `/api/regional-brief` | `overlay/server/sentinel/guard.js`, correctif 0002 | `guard.test.mjs`, test navigateur sur le vrai serveur |
+| Couche **SENTINEL events** : événements de `/v1/eye` (mode `live`) ou **simulés sans clé** (par défaut), refiltrés et notés par le même `eye-core.js` que la PWA (copié au moment du fork). Couleur selon l'origine, opacité selon la confiance, fraîcheur et source dans la description | `overlay/src/sentinel/events*.js` | `events.test.mjs` (personnes et caméras injectées écartées), test navigateur (16 événements simulés chargés) |
+| Points d'entrée de suivi masqués : panneaux CCTV, Street Level, Contexte, Radio ; choix « Live contacts » et « Space missions » au premier lancement | `overlay/src/sentinel/sentinel.css`, correctif 0004 | test navigateur |
+| Identité : titre « SENTINEL EYE », logo SENTINEL, bandeau « TOP SECRET // NOFORN » remplacé par « données publiques, événements, jamais des personnes » ; catalogues de traduction régénérés par l'outil amont | correctif 0005 | suite amont (catalogues i18n) |
+| Attentes de 4 tests amont adaptées à la politique (une couche de plus, garde serveur en tête, « flights » masqué et séismes visibles) | correctif 0003 | suite amont : 13 019 tests réussis, 0 échec |
+
+- **Configuration** : `VITE_SENTINEL_API_URL` (adresse du serveur SENTINEL ; vide = mode simulé). Les clés facultatives de l'amont (Cesium ion, NASA FIRMS…) restent dans `.env`, jamais dans Git. Les clés des sources refusées sont inutiles.
+- **Limites** :
+  - sans jeton Cesium ion, le fond photoréaliste ne se charge pas ;
+  - l'app n'a été vérifiée qu'en navigateur sans écran, pas sur un appareil réel ;
+  - l'assistant vocal amont (OpenAI, Gemini) reste présent mais ne peut piloter que les couches autorisées.
