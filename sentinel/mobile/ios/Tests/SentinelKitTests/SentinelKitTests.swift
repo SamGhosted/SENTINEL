@@ -125,3 +125,24 @@ final class FrameChunkerTests: XCTestCase {
         XCTAssertNil(r.add(link: 1, chunk: Data([0, 1, 5, 3, 9]), now: 0))
     }
 }
+
+/// AI level 2 through the FFI, with a Swift "model" (foreign trait).
+final class AssistantTests: XCTestCase {
+    final class Model: NativeGenerator, @unchecked Sendable {
+        let out: String
+        var calls = 0
+        init(_ out: String) { self.out = out }
+        func generate(prompt: String, maxTokens: UInt32) throws -> String { calls += 1; return out }
+    }
+
+    func testGroundedSummaryAndEmergencyNeverGenerated() throws {
+        let doc = #"{"meta":{"id":"eau","kind":"Academy","title":"Eau potable","lang":"fr","path":"eau.md","owner":"Croix-Rouge","validated_at":1,"review_at":4000000000,"medical":false},"sections":[{"heading":"Stocker","text":"Prévoir 3 litres d'eau par personne et par jour."}]}"#
+        let a = try Assistant(documents: [Data(doc.utf8)], numbers: [EmergencyContact(service: "Urgences", number: "112")], now: now0)
+        let m = Model("Prévoyez 3 litres d'eau par personne et par jour [1].")
+        let r = a.askWithModel(question: "combien d'eau stocker", k: 3, now: now0, generator: m)
+        XCTAssertTrue(r.summary.contains("[1]") && r.withheld.isEmpty)
+        XCTAssertEqual(a.askWithModel(question: "il ne respire plus", k: 3, now: now0, generator: m).withheld, "vital-emergency")
+        XCTAssertEqual(m.calls, 1)
+        XCTAssertEqual(a.askWithModel(question: "combien d'eau stocker", k: 3, now: now0, generator: Model("Appelez le 0800 000 000 [1].")).withheld, "ungrounded")
+    }
+}

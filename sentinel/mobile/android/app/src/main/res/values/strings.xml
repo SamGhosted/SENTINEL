@@ -46,6 +46,7 @@
     <string name="notes">Notes</string>
     <string name="ask_hint">Votre question (ex. : stocker de l\'eau)</string>
     <string name="ask">Chercher</string>
+    <string name="ai_summary">Résumé généré sur l\'appareil, à vérifier dans les extraits cités [n]</string>
     <string name="no_answer">Aucun passage trouvé dans les documents locaux.</string>
     <string name="source">Source : %1$s, validé le %2$s</string>
     <string name="review_overdue">Révision en retard : vérifiez les consignes officielles.</string>

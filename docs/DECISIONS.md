@@ -544,6 +544,22 @@ closed, lecture seule), documentée ici comme demandé :
   - aucune couche de suivi de personnes, de véhicules, de navires (AIS) ni de caméras ; la variable `AISSTREAM_API_KEY` a été retirée de `.env.example`.
 - **Confiance et fraîcheur** : mêmes formules en Rust (référence), en Go (désormais incluses dans la réponse de `/v1/eye`) et en JavaScript, vérifiées par des vecteurs de test partagés.
 
+### D50 – SENTINEL : AI niveau 2 (génération embarquée facultative)
+*15 novembre 2026 – Décidé (session autonome)*
+
+- **Le cœur garde toutes les règles, le modèle est interchangeable.** Le modèle tourne dans la couche native, derrière l'interface UniFFI `NativeGenerator` ; aucun modèle n'est livré pour l'instant. Le cœur (`sentinel-modules::ai2`) décide quand générer et vérifie ce qui sort.
+- **Règles** :
+  - une urgence vitale ne passe jamais par le modèle : numéros d'urgence d'abord ;
+  - pas d'extrait validé, pas de génération ; le prompt ne contient que les extraits retenus, et la question y est isolée ;
+  - la sortie doit citer ses sources `[n]` à chaque phrase et ne citer que des sources existantes ;
+  - aucun lien, ni aucun chiffre absent des extraits (numéros de téléphone, doses) ;
+  - en cas d'échec, retour aux citations du niveau 1, qui restent de toute façon toujours affichées.
+- **Téléchargement** :
+  - seulement sur un appareil capable (mémoire minimale indiquée par le paquet, 4 cœurs, trois fois la taille du modèle en stockage libre) ;
+  - en Wi-Fi, en charge, avec au moins 50 % de batterie ;
+  - fichier vérifié par SHA-256 (lecture en flux) contre le paquet pays signé, et pas plus gros que la taille annoncée.
+- **Limite** : ces contrôles réduisent les erreurs de génération mais ne les rendent pas impossibles (une reformulation fausse avec un chiffre présent dans les sources reste possible). C'est pourquoi le résumé est étiqueté « à vérifier dans les extraits cités » et s'affiche toujours avec ces extraits. Le choix du modèle et son évaluation sur des contenus validés relèvent de la validation médicale (hors de portée).
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |
