@@ -21,10 +21,18 @@ fn meet(a: &mut Messenger, b: &mut Messenger) {
     let qa = a.my_card(NOW).unwrap().to_qr_payload();
     let qb = b.my_card(NOW).unwrap().to_qr_payload();
     let (fa, fb) = (a.fingerprint(), b.fingerprint());
-    a.add_contact(&format!("{:02x}", fb[0]), &qb, Verification::InPerson)
-        .unwrap();
-    b.add_contact(&format!("{:02x}", fa[0]), &qa, Verification::InPerson)
-        .unwrap();
+    a.add_contact(
+        &sentinel_crypto::sign::hex(&fb[..8]),
+        &qb,
+        Verification::InPerson,
+    )
+    .unwrap();
+    b.add_contact(
+        &sentinel_crypto::sign::hex(&fa[..8]),
+        &qa,
+        Verification::InPerson,
+    )
+    .unwrap();
 }
 
 #[test]

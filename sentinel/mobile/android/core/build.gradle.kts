@@ -24,13 +24,13 @@ val libName = when {
     else -> "libsentinel_ffi.so"
 }
 
-val cargoBuild by tasks.registering(Exec::class) {
+val cargoBuild = tasks.register<Exec>("cargoBuild") {
     description = "Builds the Rust core for the host (JVM tests)."
     workingDir = workspace
     commandLine("cargo", "build", "-p", "sentinel-ffi", "-p", "sentinel-tools")
 }
 
-val generateBindings by tasks.registering(Exec::class) {
+val generateBindings = tasks.register<Exec>("generateBindings") {
     description = "Generates the Kotlin bindings from the compiled library."
     dependsOn(cargoBuild)
     workingDir = workspace
@@ -45,7 +45,7 @@ val generateBindings by tasks.registering(Exec::class) {
 
 // Throwaway development keys and signed sample alerts, generated at test
 // time (never committed).
-val testFixtures by tasks.registering(Exec::class) {
+val testFixtures = tasks.register<Exec>("testFixtures") {
     dependsOn(cargoBuild)
     val dir = fixtures.get().asFile
     inputs.file(cargoTarget.resolve("sentinel-keytool"))
