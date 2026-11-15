@@ -16,6 +16,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/fingerprint"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/investigate"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/ldapaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/remediate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/sshaudit"
@@ -65,6 +66,9 @@ func ChildRegistry() isolation.Registry {
 		},
 		remediate.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return remediate.New(remediate.Config{Egress: o}), nil
+		},
+		ldapaudit.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			return ldapaudit.New(ldapaudit.Config{Egress: o}), nil
 		},
 		sshaudit.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return sshaudit.New(sshaudit.Config{Egress: o}), nil

@@ -316,6 +316,12 @@ var builtin = []Technique{
 		Refs: []Ref{{FrameworkWSTG, "WSTG-CRYP-01"}, {FrameworkPTES, "vulnerability-analysis"}},
 	},
 	{
+		ID: "ldap-exposure-inventory", Title: "LDAP directory exposure inventory", Domain: DomainIdentity, Level: model.L2,
+		Observable: "one anonymous, credential-less RootDSE query per declared port to read the directory's own advertised capabilities (versions, SASL mechanisms, StartTLS, naming contexts); nothing written",
+		Engine:     "ldapaudit", EngineTechnique: "ldap-inventory",
+		Refs: []Ref{{FrameworkATTCK, "T1087.002"}, {FrameworkPTES, "intelligence-gathering"}},
+	},
+	{
 		ID: "certificate-transparency-review", Title: "Certificate transparency log review", Domain: DomainCrypto, Level: model.L1,
 		Observable: "offline analysis of public certificate-transparency records for the declared domains; no traffic to the target",
 		Refs:       []Ref{{FrameworkATTCK, "T1596.003"}, {FrameworkPTES, "intelligence-gathering"}},

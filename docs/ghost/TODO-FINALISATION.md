@@ -19,7 +19,14 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   clair) ; constats sur les algorithmes dépréciés offerts par le service
   (protocole SSH-1, pas d'échange de clés moderne, `ssh-dss`, chiffrement CBC/
   RC4/3DES, MAC MD5/SHA-1 nu) ; aucun constat si rien n'est lu (pas de
-  supposition). Reste : ⬜ SMB, ⬜ LDAP, ⬜ SNMP, ⬜ bases de données.
+  supposition). ✅ **LDAP** (`internal/engines/ldapaudit`, catalogue
+  `ldap-exposure-inventory`) : une requête RootDSE anonyme et sans identifiants
+  par port (RFC 4511/4512), rien d'écrit dans l'annuaire ; constats sur
+  l'annuaire lisible par un client anonyme, l'absence d'option StartTLS en clair
+  et l'offre de LDAPv2 ; aucun constat si les capacités n'ont pas été lues (pas
+  de supposition). Les moteurs d'inventaire partagent un socle commun
+  `internal/engines/netinv` (adresses, budget, rythme, fail closed, egress).
+  Reste : ⬜ SMB, ⬜ SNMP, ⬜ bases de données.
 - ⬜ **R7 — Pivot/relais** en réseau segmenté (conception + décision de sûreté).
 - ✅ **R9 — Orchestration autonome** (`internal/autorun`, fusionné) : à partir
   d'un objectif (mandat, cibles, niveau max, déclaration, export d'identités
