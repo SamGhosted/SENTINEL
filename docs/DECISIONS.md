@@ -348,7 +348,7 @@ Liste familiale signée par un parent épinglé en personne, versionnée (anti-r
 - **Signataire isolé** : la clé d'émetteur vit dans un processus séparé, joignable par socket Unix, qui ne signe que des alertes et les **revérifie** (juridiction, validité) avant de signer ; un service web compromis ne peut pas obtenir de signature hors zone.
 - Comptes sans mot de passe (clé Ed25519 + preuve de possession) ; compte mineur seulement avec l'approbation signée d'un adulte ; requêtes signées avec horodatage et nonce.
 - Relais Internet aveugle et minimal (trames maillées de taille fixe, expiration arrondie à l'heure, pas d'IP) ; synchronisation opaque avec contrôle de version.
-- Version minimale de Go : 1.25.14 (dernière corrective de la branche 1.25 au moment du choix).
+- Version minimale de Go : 1.25.14 (dernière corrective de la branche 1.25 au moment du choix) ; **portée à 1.26.11 le 15 novembre 2026** (D51).
 
 Détails : [Backend](sentinel/BACKEND.md).
 
@@ -559,6 +559,14 @@ closed, lecture seule), documentée ici comme demandé :
   - en Wi-Fi, en charge, avec au moins 50 % de batterie ;
   - fichier vérifié par SHA-256 (lecture en flux) contre le paquet pays signé, et pas plus gros que la taille annoncée.
 - **Limite** : ces contrôles réduisent les erreurs de génération mais ne les rendent pas impossibles (une reformulation fausse avec un chiffre présent dans les sources reste possible). C'est pourquoi le résumé est étiqueté « à vérifier dans les extraits cités » et s'affiche toujours avec ces extraits. Le choix du modèle et son évaluation sur des contenus validés relèvent de la validation médicale (hors de portée).
+
+### D51 – SENTINEL : passage à Go 1.26.11 (vulnérabilités de la bibliothèque standard)
+*15 novembre 2026 – Décidé (session autonome)*
+
+- Premier passage de `govulncheck`, désormais joignable : 11 vulnérabilités de la bibliothèque standard Go 1.25.14 sont **atteintes par le code** (`net/http`, `net/textproto`, `crypto/tls`, `crypto/x509`). Leurs correctifs ne sont publiés que dans Go 1.26.x, jusqu'à 1.26.11.
+- Le module backend exige donc `go 1.26.11`. Les dépendances indirectes signalées ont été mises à jour : `etree` 1.8.1, `x/sync` 0.25.0, `x/text` 0.44.0.
+- Résultat : `govulncheck` ne signale plus aucune vulnérabilité ; `go vet`, `go test`, `go test -race` et le test d'interopérabilité passent.
+- Le test du flux USGS réel (`SENTINEL_EYE_LIVE=1`) passe lui aussi : 49 événements, tous valides.
 
 ## Propositions en attente de validation
 
