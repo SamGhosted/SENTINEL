@@ -205,3 +205,58 @@ fn sent_messages_are_copied_to_own_devices() {
         MsgError::NotAllowed
     );
 }
+
+#[test]
+fn new_device_catches_up_on_history_only_from_its_owner() {
+    use sentinel_msg::messenger::HistoryEntry;
+    let (mut phone, mut tablet, mut bob) = (person(), person(), person());
+    let (bob_fp, tablet_fp) = (bob.fingerprint(), tablet.fingerprint());
+    let (qp, qb) = (qr(&mut phone), qr(&mut bob));
+    phone
+        .add_contact("bob", &qb, Verification::InPerson)
+        .unwrap();
+    bob.add_contact("alice", &qp, Verification::InPerson)
+        .unwrap();
+    let qp2 = qr(&mut phone);
+    tablet.link_to_owner(&qp2).unwrap();
+    let qt = qr(&mut tablet);
+    phone.add_own_device(&qt).unwrap();
+
+    // Conversation held on the phone before the tablet existed, large
+    // enough to need several history messages.
+    let history: Vec<HistoryEntry> = (0..300u32)
+        .map(|i| HistoryEntry {
+            peer: bob_fp,
+            id: {
+                let mut id = [0u8; 16];
+                id[..4].copy_from_slice(&i.to_be_bytes());
+                id
+            },
+            outgoing: i.is_multiple_of(2),
+            body: format!("message {i} {}", "é\"\n".repeat(100)),
+            at: NOW - 10_000 + u64::from(i),
+        })
+        .collect();
+    let wires = phone.share_history_with(&tablet_fp, &history).unwrap();
+    assert!(wires.len() > 1, "split into several messages");
+    let mut got = Vec::new();
+    for w in &wires {
+        match tablet.receive(w, NOW, None).unwrap().incoming {
+            Incoming::History { entries } => got.extend(entries),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(got, history);
+
+    // Only our own devices may receive or send history.
+    assert_eq!(
+        phone.share_history_with(&bob_fp, &history).unwrap_err(),
+        MsgError::NotAllowed
+    );
+    let mut bob_dev = bob;
+    let qt2 = qr(&mut tablet);
+    bob_dev
+        .add_contact("tablet", &qt2, Verification::InPerson)
+        .unwrap();
+    assert!(bob_dev.share_history_with(&tablet_fp, &history).is_err());
+}

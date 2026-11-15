@@ -90,6 +90,12 @@ class MeshController(
         return true
     }
 
+    /** Sends prepared end-to-end encrypted copies (catch-up, announcements). */
+    @Synchronized
+    fun sendCopies(copies: List<OutgoingCopy>) {
+        for (c in copies) originate(c, Priority.FAMILY, null)
+    }
+
     private fun originate(c: OutgoingCopy, p: UByte, messageId: String?) {
         val o = node.originate(p, c.tag, c.wire, 7uL * 86400uL, clock.now().u())
         if (messageId != null) {
@@ -131,12 +137,16 @@ class MeshController(
                     "text" -> conversations.add(ChatMessage(ev.id, ev.from, false, ev.body, ev.sentAt.toLong()))
                     "sent-elsewhere" -> conversations.add(ChatMessage(ev.id, ev.peer, true, ev.body, ev.sentAt.toLong(), "sent-elsewhere"))
                     "delivered" -> conversations.setStatus(ev.id, device.messageStatus(ev.id))
+                    "history-synced" -> conversations.load(device.history("", HISTORY_SHOWN)) { device.messageStatus(it) }
                 }
                 ev.reply?.let { originate(it, Priority.FAMILY, null) }
             }
         }
     }
 }
+
+/** Messages loaded in the UI from the stored history. */
+const val HISTORY_SHOWN: UInt = 2000u
 
 internal fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
 

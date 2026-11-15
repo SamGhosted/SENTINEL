@@ -506,6 +506,16 @@ closed, lecture seule), documentée ici comme demandé :
 - **Portée** : `authority_signature_verified` passe à `true` quand l'autorité signe. Le drapeau reste informatif : la confiance des téléphones repose sur la chaîne SENTINEL, vérifiée localement.
 - **Configuration** : `SENTINEL_CAP_AUTHORITY_CERTS` (certificats publics, facultatif).
 
+### D47 – SENTINEL : historique des conversations et rattrapage d'un appareil ajouté
+*15 novembre 2026 – Décidé (session autonome)*
+
+- L'historique (texte, sens, horodatage, interlocuteur) est stocké **uniquement sur l'appareil**, dans la base SQLCipher. Il est borné (10 000 messages, avec une marge de 256 pour que l'élagage reste peu coûteux sur un téléphone modeste) et dédoublonné par (heure, interlocuteur, identifiant, sens).
+- Le rattrapage n'existe qu'**entre ses propres appareils liés en personne** :
+  - l'appareil principal envoie, chiffrés de bout en bout, la liste de contacts puis l'historique ;
+  - le serveur ne garde aucun historique ;
+  - un message d'historique venant d'un autre contact est refusé.
+- Un message trop gros pour tenir seul dans un envoi, une fois échappé en JSON, est exclu du rattrapage plutôt que de produire un envoi que le destinataire refuserait.
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |

@@ -18,7 +18,21 @@ public final class SentinelApp {
         alerts = AlertFeed(verifier: verifier, clock: clock)
         mesh = MeshController(node: try device.meshNode(verifier: verifier), radio: radio, device: device,
                               feed: alerts, conversations: conversations, clock: clock)
+        // Conversations survive restarts: they come from the encrypted store.
+        mesh.reloadHistory()
     }
+
+    /// On the owner's phone: registers a device of ours scanned in person and catches it up.
+    @discardableResult
+    public func addOwnDevice(qr: Data) throws -> String {
+        let d = try device.addOwnDevice(deviceQr: qr)
+        try mesh.sendCopies(try device.catchUp(device: d, now: clock.now()))
+        return d
+    }
+
+    /// On a new device: links it to its owner's phone, scanned in person.
+    @discardableResult
+    public func linkToOwner(qr: Data) throws -> String { try device.linkToOwner(ownerQr: qr) }
 
     /// Opens (or creates) the installation in `dir`.
     public static func open(dir: String, vault: NativeVault, roots: [String], radio: RadioLink,

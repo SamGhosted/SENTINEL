@@ -12,7 +12,7 @@ data class ChatMessage(
     val outgoing: Boolean,
     val body: String,
     val sentAt: Long,
-    /** "pending", "in-transit", "relay-acked", "delivered", "failed" (outgoing). */
+    /** "pending", "in-transit", "relay-acked", "delivered", "failed", "sent" (outgoing, no longer tracked). */
     val status: String = if (outgoing) "pending" else "received",
 )
 
@@ -32,7 +32,15 @@ class Conversations {
         state.value = state.value.map { if (it.id == id && it.outgoing) it.copy(status = status) else it }
     }
 
-    internal fun replaceAll(all: List<ChatMessage>) {
-        state.value = all.sortedBy { it.sentAt }
+    /** Replaces the list with the history stored (encrypted) in the core. */
+    internal fun load(items: List<org.sentinel.core.ffi.HistoryItem>, statusOf: (String) -> String) {
+        val known = state.value.associateBy { it.id to it.peer }
+        state.value = items.map { h ->
+            known[h.id to h.peer] ?: ChatMessage(
+                h.id, h.peer, h.outgoing, h.body, h.at.toLong(),
+                // Outbox status when still tracked ("delivered" only from a signed receipt).
+                if (h.outgoing) statusOf(h.id).takeIf { it != "unknown" } ?: "sent" else "received",
+            )
+        }.sortedBy { it.sentAt }
     }
 }

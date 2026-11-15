@@ -19,7 +19,22 @@ class SentinelApp private constructor(
     val conversations = Conversations()
     val mesh = MeshController(device.meshNode(verifier), radio, device, alerts, conversations, clock)
 
+    init {
+        // Conversations survive restarts: they come from the encrypted store.
+        conversations.load(device.history("", HISTORY_SHOWN)) { device.messageStatus(it) }
+    }
+
     val fingerprint: String get() = device.fingerprint()
+
+    /** On the owner's phone: registers a device of ours scanned in person and catches it up. */
+    fun addOwnDevice(qr: ByteArray): String {
+        val d = device.addOwnDevice(qr)
+        mesh.sendCopies(device.catchUp(d, clock.now().u()))
+        return d
+    }
+
+    /** On a new device: links it to its owner's phone, scanned in person. */
+    fun linkToOwner(ownerQr: ByteArray): String = device.linkToOwner(ownerQr)
 
     /** QR payload of a fresh contact card. */
     fun myCard(): ByteArray = device.myCard(clock.now().u())
