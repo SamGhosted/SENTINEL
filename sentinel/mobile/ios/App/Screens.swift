@@ -290,11 +290,18 @@ struct AssistantView: View {
         List {
             HStack {
                 TextField("Votre question (ex. : stocker de l'eau)", text: $q)
-                Button("Chercher") { answer = assistant?.ask(question: q, k: 3, now: app.clock.now()) }
+                // AI level 2 when an on-device model is installed (none bundled yet).
+                Button("Chercher") { answer = assistant?.askWithModel(question: q, k: 3, now: app.clock.now(), generator: nil) }
             }
             if let a = answer {
                 if a.isEmergency {
                     ForEach(a.emergency, id: \.number) { Text("\($0.service) : \($0.number)").font(.title2.bold()).foregroundStyle(.red) }
+                }
+                if !a.summary.isEmpty {
+                    VStack(alignment: .leading) {
+                        Text("Résumé généré sur l'appareil, à vérifier dans les extraits cités [n]").bold()
+                        Text(a.summary)
+                    }
                 }
                 if a.citations.isEmpty { Text("Aucun passage trouvé dans les documents locaux.") }
                 ForEach(a.citations, id: \.docId) { c in

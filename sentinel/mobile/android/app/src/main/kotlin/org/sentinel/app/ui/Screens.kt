@@ -336,7 +336,11 @@ private fun AssistantScreen(app: SentinelApp) {
     var answer by remember { mutableStateOf<org.sentinel.core.ffi.AssistantAnswer?>(null) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(q, { q = it }, label = { Text(stringResource(R.string.ask_hint)) }, modifier = Modifier.weight(1f))
-        Button(onClick = { answer = assistant.ask(q, 3u, app.clock.now().toULong()) }, modifier = Modifier.heightIn(min = MinTouch)) {
+        Button(onClick = {
+            // AI level 2 when an on-device model is installed (none bundled yet:
+            // the core then returns the level-1 quotes).
+            answer = assistant.askWithModel(q, 3u, app.clock.now().toULong(), null)
+        }, modifier = Modifier.heightIn(min = MinTouch)) {
             Text(stringResource(R.string.ask))
         }
     }
@@ -345,6 +349,14 @@ private fun AssistantScreen(app: SentinelApp) {
             if (a.isEmergency) item {
                 a.emergency.forEach { n ->
                     Text("${n.service} : ${n.number}", color = MaterialTheme.colorScheme.error, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (a.summary.isNotEmpty()) item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(stringResource(R.string.ai_summary), fontWeight = FontWeight.Bold)
+                        Text(a.summary)
+                    }
                 }
             }
             if (a.citations.isEmpty()) item { Text(stringResource(R.string.no_answer)) }

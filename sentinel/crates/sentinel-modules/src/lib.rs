@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ai;
+pub mod ai2;
 pub mod community;
 pub mod content;
 pub mod eye;
