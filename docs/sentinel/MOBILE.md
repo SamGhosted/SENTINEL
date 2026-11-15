@@ -45,7 +45,21 @@ Le lint a révélé un plantage certain sur Android 8 : la classe `StrongBoxUnav
 - l'état du maillé (téléphones à portée) et le choix du mode relais (actif, économie, coupé) ;
 - la liste des SOS reçus sur la carte, les notes du plan familial et l'icône de l'app.
 
-Le job CI `android` est désormais **bloquant**. L'app n'a pas été lancée : pas d'émulateur possible sans KVM dans la session, et pas de téléphone réel.
+Le job CI `android` est désormais **bloquant**. L'app n'a pas été lancée sur un téléphone ni dans un émulateur : pas de KVM dans la session.
+
+**Tests d'interface sur la JVM** (Robolectric, `app/src/test`). Les vrais écrans Compose tournent au-dessus du vrai cœur Rust compilé pour l'hôte, avec des clés de test générées à l'exécution. Ils vérifient :
+- le stockage verrouillé est annoncé clairement ;
+- sans clé racine, rien n'est officiel ;
+- l'étiquette « OFFICIELLE » ou « EXERCICE » vient du verdict du cœur, et une copie altérée n'est pas affichée ;
+- le mode urgence est proposé, puis ne montre que les actions vitales et envoie un SOS signé ;
+- le mode relais se règle ;
+- **toute cible tactile mesure au moins 48 dp**, dans chaque onglet.
+
+```bash
+cd sentinel/mobile/android && gradle :app:testDebugUnitTest
+```
+
+Ces tests ont révélé un défaut d'ergonomie, corrigé : sur un petit écran, l'état du maillé repoussait l'alerte officielle hors de la vue. L'écran Alertes est désormais une seule liste, alerte et proposition du mode urgence en tête. Sur un réseau limité, `-Probolectric.dependency.dir=<dossier>` permet de fournir l'image Android de Robolectric déjà téléchargée.
 
 Sans SDK (contrôle de typage seulement) :
 
