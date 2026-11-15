@@ -14,7 +14,16 @@
 
 ### Note pour l'audit externe (D13)
 
-Il n'existe pas de bibliothèque auditée de PQXDH publiée en Rust (libsignal n'est pas publiée et est sous AGPL). On **compose** donc deux protocoles de bibliothèques, sans les modifier : le message d'établissement Olm (qui contient la clé éphémère de base de l'expéditeur) ne circule **que** dans une enveloppe HPKE X-Wing. Sans cette clé de base, le secret racine Olm ne peut pas être recalculé à partir du trafic enregistré, même par quelqu'un capable plus tard de casser X25519, tant que ML-KEM-768 tient : c'est la garantie visée par PQXDH (« enregistrer maintenant, déchiffrer plus tard »). Cette composition est isolée dans `pairwise.rs` et `messenger.rs` pour pouvoir être remplacée par une bibliothèque PQXDH auditée. **Elle doit être examinée par l'audit cryptographique externe.**
+Il n'existe pas de bibliothèque auditée de PQXDH publiée en Rust (libsignal n'est pas publiée et est sous AGPL). On **compose** donc deux protocoles de bibliothèques, sans les modifier : le message d'établissement Olm (qui contient la clé éphémère de base de l'expéditeur) ne circule **que** dans une enveloppe HPKE X-Wing. Sans cette clé de base, le secret racine Olm ne peut pas être recalculé à partir du trafic enregistré, même par quelqu'un capable plus tard de casser X25519, tant que ML-KEM-768 tient : c'est la garantie visée par PQXDH (« enregistrer maintenant, déchiffrer plus tard »). Cette composition vit **uniquement** dans `pq_init.rs`, derrière l'interface `InitialEnvelope` (implémentation actuelle : `HpkeXWing`). Une bibliothèque PQXDH auditée, ou un ratchet post-quantique, pourra la remplacer sans toucher au reste de la messagerie. **Elle doit être examinée par l'audit cryptographique externe.**
+
+| Propriété | État | Test |
+|---|---|---|
+| Le message d'établissement (clé de base Olm) ne circule jamais en clair, même avant la première réponse | garanti | `tests/pq_init.rs::prekey_messages_only_travel_inside_the_pq_envelope` |
+| Un message d'établissement glissé dans une trame « normale » est refusé | garanti | idem |
+| L'enveloppe est liée à son destinataire (clé X-Wing **et** empreinte dans les données associées) ; toute altération est détectée | garanti | `pq_init::tests::bound_to_recipient_and_tamper_evident`, `envelope_is_bound_to_its_recipient` |
+| L'expéditeur annoncé dans l'enveloppe est authentifié par Olm : quelqu'un qui connaît les QR publics ne peut pas se faire passer pour un contact vérifié | garanti (vodozemac refuse une clé d'identité différente) | `a_third_party_cannot_impersonate_a_verified_contact` |
+| Confidentialité persistante post-quantique (clés post-quantiques à usage unique, comme dans PQXDH) | **non** : la clé X-Wing du destinataire est de long terme ; sa compromission future, ajoutée à un ordinateur quantique, exposerait les sessions enregistrées | limite documentée (D48) |
+| Ratchet post-quantique après l'établissement | **non** : le ratchet Olm est classique (X25519) ; son secret racine reste protégé par l'enveloppe | limite documentée (D48) |
 
 ## 2. Vérification en personne par QR code
 
@@ -31,7 +40,7 @@ Il n'existe pas de bibliothèque auditée de PQXDH publiée en Rust (libsignal n
 ## 4. Format sur le fil
 
 ```
-"SMG1" | 0x01 | HPKE-XWing(destinataire, empreinte expéditeur || message Olm d'établissement)
+"SMG1" | 0x01 | HPKE-XWing(destinataire, info "sentinel/v1/msg-init", aad "SMG1/init" || empreinte du destinataire ; empreinte expéditeur || message Olm d'établissement)
 "SMG1" | 0x02 | message Olm normal
 ```
 

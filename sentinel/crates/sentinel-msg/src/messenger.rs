@@ -12,11 +12,11 @@
 use crate::card::ContactCard;
 use crate::contacts::{ContactBook, ContactEvent, ContactRecord, Verification};
 use crate::pairwise::{OlmAccount, decode_olm, encode_olm, export_session, import_session};
+use crate::pq_init::{HpkeXWing, InitialEnvelope};
 use crate::receipts::{MSG_ID_LEN, MsgId, OutboxEntry, Receipt, Status};
 use crate::{Fingerprint, MsgError, Result};
 use sentinel_crypto::aead::{self, SymmetricKey};
 use sentinel_crypto::identity::Identity;
-use sentinel_crypto::kem;
 use sentinel_crypto::random;
 use sentinel_crypto::sign::{Signature, hex, unhex};
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use vodozemac::olm::{OlmMessage, Session};
 
 const MAGIC: &[u8; 4] = b"SMG1";
-const INIT_INFO: &[u8] = b"sentinel/v1/msg-init";
 const MAX_SESSIONS_PER_CONTACT: usize = 4;
 const MAX_SEEN: usize = 100_000;
 /// Maximum text length (bytes).
@@ -330,11 +329,9 @@ impl Messenger {
         out.extend_from_slice(MAGIC);
         match &olm {
             OlmMessage::PreKey(_) => {
+                // Never in clear: the pre-key message carries the base key.
                 out.push(1);
-                let mut pt = Vec::with_capacity(32 + plain.len() + 200);
-                pt.extend_from_slice(&fp);
-                pt.extend_from_slice(&encode_olm(&olm));
-                out.extend_from_slice(&kem::seal(&kem_pk, INIT_INFO, MAGIC, &pt)?);
+                out.extend_from_slice(&HpkeXWing::seal(&kem_pk, to, &fp, &encode_olm(&olm))?);
             }
             OlmMessage::Normal(_) => {
                 out.push(2);
@@ -427,23 +424,17 @@ impl Messenger {
     }
 
     fn decrypt_init(&mut self, sealed: &[u8]) -> Result<(Fingerprint, Vec<u8>)> {
-        let pt = self
-            .identity
-            .kem()
-            .open(INIT_INFO, MAGIC, sealed)
-            .map_err(|_| MsgError::DecryptFailed)?;
-        if pt.len() < 34 {
-            return Err(MsgError::DecryptFailed);
-        }
-        let mut from = [0u8; 32];
-        from.copy_from_slice(&pt[..32]);
+        let (from, olm_bytes) = HpkeXWing::open(self.identity.kem(), &self.fp, sealed)?;
+        // `from` is only a claim: the Olm session authenticates it below
+        // (vodozemac refuses a pre-key message whose identity key differs
+        // from the contact's verified Olm identity).
         self.check_sender(&from)?;
         let c = self.contacts.get(&from).ok_or(MsgError::UnknownContact)?;
         if c.pending_change.is_some() {
             return Err(MsgError::KeyChangePending);
         }
         let their_olm = c.card.olm_identity;
-        let olm = decode_olm(&pt[32..])?;
+        let olm = decode_olm(&olm_bytes)?;
         // Existing session from an earlier pre-key message?
         if let OlmMessage::PreKey(pk) = &olm
             && let Some(list) = self.sessions.get_mut(&from)

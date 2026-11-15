@@ -24,6 +24,7 @@ pub mod contacts;
 pub mod group;
 pub mod messenger;
 pub mod pairwise;
+pub mod pq_init;
 pub mod receipts;
 pub mod safety;
 
