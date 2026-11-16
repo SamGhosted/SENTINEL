@@ -22,8 +22,18 @@ object FrameChunker {
     }
 }
 
-/** Reassembles chunks per (link, frame id); stale partial frames expire. */
-class Reassembler(private val ttlMillis: Long = 30_000, private val maxPending: Int = 64) {
+/**
+ * Reassembles chunks per (link, frame id); stale partial frames expire.
+ *
+ * Fairness: each link may hold at most [maxPerLink] partial frames, and when
+ * one starts more it evicts its own oldest, so a neighbour flooding new frame
+ * ids cannot push out the frames of the other neighbours.
+ */
+class Reassembler(
+    private val ttlMillis: Long = 30_000,
+    private val maxPending: Int = 64,
+    private val maxPerLink: Int = 8,
+) {
     private class Partial(val chunks: Array<ByteArray?>, val started: Long)
     private val partials = LinkedHashMap<Pair<Long, Int>, Partial>()
 
@@ -38,7 +48,11 @@ class Reassembler(private val ttlMillis: Long = 30_000, private val maxPending: 
         partials.entries.removeAll { nowMillis - it.value.started > ttlMillis }
         val key = link to fid
         val p = partials[key] ?: Partial(arrayOfNulls(count), nowMillis).also {
-            if (partials.size >= maxPending) partials.remove(partials.keys.first())
+            val own = partials.keys.filter { k -> k.first == link }
+            when {
+                own.size >= maxPerLink -> partials.remove(own.first())
+                partials.size >= maxPending -> partials.remove(partials.keys.first())
+            }
             partials[key] = it
         }
         if (p.chunks.size != count) {
