@@ -87,3 +87,4 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Tests d'interface Android sur la JVM (Robolectric) : vrais écrans Compose au-dessus du vrai cœur ; alertes en tête de l'écran ; cibles tactiles de 48 dp minimum | `sentinel/android-ui-tests` | fait (test sur téléphone réel : hors de portée) |
 | Mise à jour de l'outillage Android : AGP 9.5.1, Gradle 9.9.1, SDK 37, AndroidX et Robolectric à jour | `sentinel/androidx-update` | fait |
 | Durcissement : tables de liens Bluetooth bornées (6 voisins) ; contrôle du résumé AI niveau 2 étendu aux noms de domaine et aux chiffres non latins | `sentinel/robustness-hardening` | fait |
+| Équité du réassemblage des trames Bluetooth (8 trames partielles au plus par voisin) | `sentinel/mesh-fairness` | fait |

@@ -33,4 +33,17 @@ class FrameChunkerTest {
         assertFailsWith<IllegalArgumentException> { FrameChunker.split(1, ByteArray(40_000), 23) }
         assertEquals(1, FrameChunker.split(1, ByteArray(0), 100).size)
     }
+
+    @Test
+    fun aFloodingLinkCannotEvictOtherLinksFrames() {
+        val f = Random(3).nextBytes(1024)
+        val c = FrameChunker.split(9, f, 200)
+        val r = Reassembler()
+        c.dropLast(1).forEach { r.add(1, it, 0) }
+        // Link 2 starts a thousand frames it never finishes.
+        for (fid in 0 until 1000) {
+            r.add(2, FrameChunker.split(fid, ByteArray(400), 200).first(), 0)
+        }
+        assertContentEquals(f, r.add(1, c.last(), 0), "link 1's frame survives the flood")
+    }
 }
