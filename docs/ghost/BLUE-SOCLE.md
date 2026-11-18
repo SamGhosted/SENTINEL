@@ -89,6 +89,35 @@ Puis, pour chaque évènement, la machine (`host`) doit être un **actif du mand
 | `MandateReader`, `AssetReader`, `KillSwitch` | données d'autorisation | registre des mandats, actifs, coupe-circuits de l'instance |
 | `JournalFunc` | écriture au registre d'audit | registre de l'instance |
 
+### Export OCSF
+
+*Ajout de novembre 2026 (§4.2 du rapport, D53).* Le format v1 reste le format interne. Pour un SIEM ou un lac de données, `ghostd blue query … -format ocsf` convertit les évènements vers l'**Open Cybersecurity Schema Framework**, au rythme d'un enregistrement JSON par ligne. Le paquet utilisé est `internal/blue/ocsf`.
+
+| GHOST v1 | OCSF |
+|---|---|
+| `auth` / `login`, `logout` | Authentication (3002) |
+| `auth` / `privilege.use` | Authorize Session (3003) |
+| `config` / `account.*`, `policy.attach` | Account Change (3001) |
+| `config` / `group.member.*` | Group Management (3006) |
+| `process` / `process.*` | Process Activity (1007) |
+| `network` / `conn.*`, `flow` | Network Activity (4001) |
+| `file` / `file.*` | File System Activity (1001) |
+| autre | Base Event (0) |
+
+Correspondance des champs :
+- heure annoncée → `time` ;
+- heure de réception → `metadata.logged_time` ;
+- source → `metadata.log_name` ;
+- organisation → `metadata.tenant_uid` ;
+- empreinte de l'enregistrement → `metadata.uid` ;
+- hôte → `device.hostname` ;
+- compte et processus → `actor` ;
+- adresses → `src_endpoint` et `dst_endpoint`.
+
+**Aucune perte silencieuse.** Les champs sans attribut OCSF vont dans l'objet `unmapped` : le mandat, l'actif, l'identifiant d'origine et les attributs (dont `sensor`). Chaque approximation est listée sur la sortie d'erreur, avec son nombre d'occurrences : une action sans activité OCSF (`activity_id` 99), ou un type sans classe (Base Event).
+
+Les noms suivent OCSF 1.3. La sortie **n'a pas été validée contre les fichiers de schéma officiels** dans cet environnement hors connexion : faites-le avant de s'y fier en production.
+
 ## 9. Choix à valider, limites et suite
 
 - **Coupe-circuit et surveillance** : un coupe-circuit engagé (organisation ou instance), ou un mandat suspendu, **arrête aussi la surveillance** (les lots sont refusés et journalisés). C'est le choix le plus prudent : GHOST ne traite plus aucune donnée du client quand celui-ci dit stop. Mais pendant un incident, cela rendrait le centre de sécurité aveugle. À trancher avec la question D20 lors de C3 (par exemple : coupe-circuit qui arrête les **actions** mais laisse la surveillance passive).

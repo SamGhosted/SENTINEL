@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/improve"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/ocsf"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
@@ -313,7 +315,8 @@ func cmdBlueQuery(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	outcomes := fs.String("outcome", "", "outcomes, comma-separated")
 	limit := fs.Int("limit", 100, "at most this many events (1 to 10000)")
 	newest := fs.Bool("newest", false, "most recent first")
-	if fs.Parse(args) != nil || fs.NArg() != 0 || *org == "" || *as == "" {
+	format := fs.String("format", "json", "output `format`: json (GHOST events) or ocsf (one OCSF 1.3 record per line; fields without an OCSF attribute go to \"unmapped\" and are listed on standard error)")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || *org == "" || *as == "" || (*format != "json" && *format != "ocsf") {
 		fs.Usage()
 		return exitUsage
 	}
@@ -340,10 +343,48 @@ func cmdBlueQuery(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		q.Outcomes = append(q.Outcomes, monitor.Outcome(o))
 	}
 	data, code := call(ctx, c, ctl.OpBlueQuery, *as, q, stdout, stderr)
-	if code == exitOK {
-		printJSON(stdout, data)
+	if code != exitOK {
+		return code
 	}
+	if *format == "ocsf" {
+		return printOCSF(data, stdout, stderr)
+	}
+	printJSON(stdout, data)
 	return code
+}
+
+// printOCSF converts the queried events to OCSF, one JSON record per line,
+// and summarizes on stderr what has no OCSF attribute (kept in "unmapped").
+func printOCSF(data []byte, stdout, stderr io.Writer) int {
+	var res store.Result
+	if err := json.Unmarshal(data, &res); err != nil {
+		return fail(stderr, err)
+	}
+	unmapped := map[string]int{}
+	enc := json.NewEncoder(stdout)
+	for _, e := range res.Events {
+		r, notes := ocsf.Convert(e)
+		if err := enc.Encode(r); err != nil {
+			return fail(stderr, err)
+		}
+		for _, n := range notes {
+			unmapped[n.Field+": "+n.Reason]++
+		}
+	}
+	keys := make([]string, 0, len(unmapped))
+	for k := range unmapped {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	fmt.Fprintf(stderr, "%d event(s) converted to OCSF %s", len(res.Events), ocsf.Version)
+	if res.Truncated {
+		fmt.Fprint(stderr, " (truncated: more events matched)")
+	}
+	fmt.Fprintln(stderr)
+	for _, k := range keys {
+		fmt.Fprintf(stderr, "  %5d  %s\n", unmapped[k], k)
+	}
+	return exitOK
 }
 
 func splitList(s string) []string {

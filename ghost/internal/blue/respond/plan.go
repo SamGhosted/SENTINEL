@@ -30,6 +30,7 @@ const (
 	planned skip = iota
 	inapplicable
 	protectedSubject
+	fragileSubject // a host the administrator declared fragile: nothing acts on it
 )
 
 // plan builds the request of one playbook entry for one alert. It reports
@@ -46,6 +47,9 @@ func plan(s Settings, p Play, prop Proposal, a detect.Alert, now time.Time) (mod
 	}
 	if s.protects(prop, subject) {
 		return model.ActionRequest{}, protectedSubject
+	}
+	if prop.OnHost && s.hostClass(subject) == ClassFragile {
+		return model.ActionRequest{}, fragileSubject
 	}
 	target := subject
 	if !prop.OnHost {

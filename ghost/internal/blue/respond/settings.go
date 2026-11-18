@@ -41,8 +41,42 @@ type Settings struct {
 	// administrator's own addresses, accounts and hosts. The enforcement
 	// points are always protected from isolation.
 	Protected Protected `json:"protected,omitempty"`
+	// Criticality classes hosts (asset identifiers) by what a response may
+	// do on them (§4.4 of the November 2026 report: a domain controller, a
+	// production server, a medical or industrial device do not behave like
+	// a workstation). It applies to the responses applied on the host
+	// itself (isolation): addresses and accounts are governed by Protected.
+	Criticality Criticality `json:"criticality,omitempty"`
 
 	endpoints map[Action]endpoint
+}
+
+// Host classes.
+const (
+	ClassStandard = ""         // a workstation: the playbook applies as written
+	ClassCritical = "critical" // domain controller, production: never automatic, a human submits
+	ClassFragile  = "fragile"  // medical or industrial device: no response on the host at all
+)
+
+// Criticality lists the critical and fragile hosts.
+type Criticality struct {
+	Critical []string `json:"critical,omitempty"`
+	Fragile  []string `json:"fragile,omitempty"`
+}
+
+// hostClass returns the class of a host (asset identifier).
+func (s Settings) hostClass(host string) string {
+	for _, h := range s.Criticality.Fragile {
+		if h == host {
+			return ClassFragile
+		}
+	}
+	for _, h := range s.Criticality.Critical {
+		if h == host {
+			return ClassCritical
+		}
+	}
+	return ClassStandard
 }
 
 // Protected is the administrator's list of subjects no response acts on.
@@ -174,6 +208,23 @@ func (s Settings) Validate(knownRules map[string]bool) (Settings, error) {
 		return Settings{}, err
 	}
 	out.Protected = prot
+	if len(s.Criticality.Critical) > maxProtected || len(s.Criticality.Fragile) > maxProtected {
+		return Settings{}, fmt.Errorf("respond: at most %d critical and %d fragile hosts", maxProtected, maxProtected)
+	}
+	classed := map[string]bool{}
+	for _, list := range []struct {
+		hosts []string
+		dst   *[]string
+	}{{s.Criticality.Fragile, &out.Criticality.Fragile}, {s.Criticality.Critical, &out.Criticality.Critical}} {
+		for _, h := range list.hosts {
+			t, err := policy.NormalizeTarget(h)
+			if err != nil || strings.Contains(t, "/") || classed[t] {
+				return Settings{}, fmt.Errorf("respond: criticality: %q must be one asset identifier, listed once", h)
+			}
+			classed[t] = true
+			*list.dst = append(*list.dst, t)
+		}
+	}
 	return out, nil
 }
 
