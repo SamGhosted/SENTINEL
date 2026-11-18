@@ -110,7 +110,7 @@ Ce que l'administrateur déclare (`world.json`) :
 
 La classe ne joue que pour les réponses appliquées **sur l'hôte**. Un blocage d'adresse ou une révocation de session s'applique sur un point d'application (pare-feu, service d'identité) ; ce qu'ils ne doivent jamais viser se déclare dans `protected`. Un même hôte ne peut pas être à la fois critique et fragile.
 
-Pour la correspondance avec l'échelle B0–B4 du rapport, voir l'[index Blue Team](BLUE-TEAM-INDEX.md) §3.
+Pour la correspondance avec l'échelle B0–B4 du rapport, voir l'index Blue Team (`BLUE-TEAM-INDEX.md` §3, à venir).
 
 ## 4. Arrêt d'urgence et question D20
 
