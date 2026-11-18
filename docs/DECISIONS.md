@@ -589,7 +589,7 @@ closed, lecture seule), documentée ici comme demandé :
 - **Périmètre** : la session autonome travaille aussi sur `ghost/` et `docs/ghost/`. Les branches `ghost/*` en attente sont revues et fusionnées avant tout nouveau chantier.
 - **Capteurs** : pas d'agent de poste GHOST. Les postes utilisent des agents existants (Fluent Bit, OpenTelemetry Collector), qui gardent les événements sur disque pendant une coupure. GHOST ajoute une réception syslog sur TLS mutuel : chaque capteur a son certificat, rattaché à une source déclarée.
 - **Schéma d'événement** : le format GHOST v1 reste le format interne. Un exporteur OCSF est ajouté ; il signale tout champ qu'il ne sait pas convertir (aucune perte silencieuse).
-- **Échelle B0–B4** : c'est un vocabulaire de présentation, traduit vers les niveaux L1–L5 et les modes de réponse existants (index Blue Team, `docs/ghost/BLUE-TEAM-INDEX.md` §3). B2 (« préautorisé ») reste indisponible tant que les réponses préautorisées ne sont pas décidées. B4 n'ouvre que des mesures de préservation.
+- **Échelle B0–B4** : c'est un vocabulaire de présentation, traduit vers les niveaux L1–L5 et les modes de réponse existants ([index Blue Team](ghost/BLUE-TEAM-INDEX.md) §3). B2 (« préautorisé ») reste indisponible tant que les réponses préautorisées ne sont pas décidées. B4 n'ouvre que des mesures de préservation.
 - **Assistant d'analyse** : un moteur déterministe, sans IA générative. Il expose une interface pour brancher plus tard un modèle exécuté sur l'instance du client. Aucune donnée client ne sort de l'instance, et l'assistant n'agit jamais directement.
 - **Ouvert** : le chiffrement des pièces d'investigation au repos (clé locale, KMS du client ou HSM).
 

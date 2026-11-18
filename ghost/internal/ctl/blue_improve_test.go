@@ -67,7 +67,7 @@ func TestBlueImprovementLoop(t *testing.T) {
 
 	// An exercise: one technique emulated and detected, one not covered.
 	x := improve.Exercise{ID: "ex-1", Org: "acme", Title: "check", Start: start.Add(-time.Minute), End: start.Add(time.Hour),
-		Steps: []improve.Step{{Technique: "T1110", At: start.Add(-time.Minute)}, {Technique: "T1486", At: start}}}
+		Steps: []improve.Step{{Technique: "T1110", At: start.Add(-time.Minute)}, {Technique: "T1566", At: start}}}
 	if err := r.improveOp(s, OpBlueExerciseSave, "auditor", BlueImproveRequest{Exercise: &x}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestBlueImprovementLoop(t *testing.T) {
 	if err := r.improveOp(s, OpBlueExerciseEvaluate, "auditor", BlueImproveRequest{ID: "ex-1"}, &ev); err != nil {
 		t.Fatal(err)
 	}
-	if ev.Detected != 1 || ev.NotCovered != 1 || strings.Join(ev.ToAdd, ",") != "T1486" {
+	if ev.Detected != 1 || ev.NotCovered != 1 || strings.Join(ev.ToAdd, ",") != "T1566" {
 		t.Fatalf("%+v", ev)
 	}
 

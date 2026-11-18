@@ -323,7 +323,7 @@ func TestBehaviouralRuleValidation(t *testing.T) {
 func TestAttackCoverage(t *testing.T) {
 	rs, err := Settings{Rules: []RuleSpec{
 		{ID: "custom.unmapped", Version: 1, Title: "x", Severity: "low", Type: TypeMatch, Filter: Filter{Kinds: []monitor.Kind{monitor.KindFile}}, GroupBy: FieldHost},
-		{ID: "custom.unlisted", Version: 1, Title: "y", Severity: "low", Type: TypeMatch, Filter: Filter{Kinds: []monitor.Kind{monitor.KindFile}}, GroupBy: FieldHost, Attack: []string{"T1486"}},
+		{ID: "custom.unlisted", Version: 1, Title: "y", Severity: "low", Type: TypeMatch, Filter: Filter{Kinds: []monitor.Kind{monitor.KindFile}}, GroupBy: FieldHost, Attack: []string{"T1566"}},
 	}}.Build()
 	if err != nil {
 		t.Fatal(err)
@@ -339,7 +339,7 @@ func TestAttackCoverage(t *testing.T) {
 	if tc := byID["T1110.003"]; len(tc.Tactics) != 1 || tc.Tactics[0] != "TA0006" {
 		t.Fatalf("sub-technique tactics: %+v", tc)
 	}
-	if tc := byID["T1486"]; tc.Listed || len(tc.Tactics) != 0 {
+	if tc := byID["T1566"]; tc.Listed || len(tc.Tactics) != 0 {
 		t.Fatalf("unlisted: %+v", tc)
 	}
 	if strings.Join(cov.Unmapped, ",") != "custom.unmapped" {
@@ -352,8 +352,13 @@ func TestAttackCoverage(t *testing.T) {
 		if ta.ID == "TA0006" && (ta.Rules < 5 || len(ta.Techniques) < 3) {
 			t.Fatalf("credential access: %+v", ta)
 		}
-		if ta.ID == "TA0040" && (ta.Rules != 0 || len(ta.Techniques) != 0) {
+		// Impact is covered by the mass file change rule (scenario 3 of the
+		// November 2026 report); Reconnaissance by no rule.
+		if ta.ID == "TA0040" && (ta.Rules != 1 || strings.Join(ta.Techniques, ",") != "T1485,T1486") {
 			t.Fatalf("impact: %+v", ta)
+		}
+		if ta.ID == "TA0043" && (ta.Rules != 0 || len(ta.Techniques) != 0) {
+			t.Fatalf("reconnaissance: %+v", ta)
 		}
 	}
 	// Every built-in rule is mapped, to listed techniques.
