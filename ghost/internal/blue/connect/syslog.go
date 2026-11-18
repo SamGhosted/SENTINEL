@@ -90,6 +90,9 @@ func adaptSyslog(raw []byte, c Context) ([]byte, bool) {
 	}
 	e := v1{Time: stamp(m.time), Host: host, Process: field(m.app), Message: message(m.msg),
 		Attrs: map[string]string{"severity": strconv.Itoa(m.severity), "facility": strconv.Itoa(m.facility)}}
+	if c.Sensor != "" {
+		e.Attrs["sensor"] = c.Sensor // bound to the authenticated sensor
+	}
 	app := strings.ToLower(m.app)
 	switch {
 	case app == "sshd" && sshFailed.MatchString(m.msg):

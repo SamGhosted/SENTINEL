@@ -3,6 +3,7 @@ package connect
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -111,6 +112,10 @@ type ListenerConfig struct {
 	Host    string         // for flows: the exporter's asset identifier (default: its address)
 	Clock   monitor.Clock
 	Queue   int
+	// TLS and Sensors configure the "tls" network (syslog over mutual TLS):
+	// both are required there, ignored otherwise.
+	TLS     *tls.Config
+	Sensors []string
 }
 
 // FormatNetFlow5 is the binary NetFlow v5 format (UDP listener only).
@@ -129,6 +134,8 @@ type Listener struct {
 	wg    sync.WaitGroup
 	once  sync.Once
 	done  chan struct{} // closed by Close
+
+	sensors map[string]bool // over TLS: the declared sensor identities
 }
 
 // Listen binds the socket and starts receiving.
@@ -160,6 +167,28 @@ func Listen(cfg ListenerConfig) (*Listener, error) {
 		if l.ln, err = net.Listen("tcp", cfg.Addr); err != nil {
 			return nil, err
 		}
+		l.wg.Add(1)
+		go l.serveTCP()
+	case "tls":
+		if cfg.Format != FormatSyslog || cfg.TLS == nil || cfg.TLS.ClientAuth != tls.RequireAndVerifyClientCert || len(cfg.Sensors) == 0 {
+			return nil, errors.New("connect: syslog over TLS needs a server certificate, a client CA and the declared sensors")
+		}
+		l.sensors = map[string]bool{}
+		for _, s := range cfg.Sensors {
+			if !sensorRE.MatchString(s) {
+				return nil, fmt.Errorf("connect: invalid sensor identity %q", s)
+			}
+			l.sensors[s] = true
+		}
+		tc := cfg.TLS.Clone()
+		if tc.MinVersion < tls.VersionTLS12 {
+			tc.MinVersion = tls.VersionTLS12
+		}
+		ln, err := net.Listen("tcp", cfg.Addr)
+		if err != nil {
+			return nil, err
+		}
+		l.ln = tls.NewListener(ln, tc)
 		l.wg.Add(1)
 		go l.serveTCP()
 	default:
@@ -317,14 +346,31 @@ func (l *Listener) serveTCP() {
 		go func() {
 			defer conns.Done()
 			defer func() { <-l.conns }()
-			l.serveConn(c, ta.AddrPort().Addr().Unmap().String())
+			sensor := ""
+			if tc, ok := c.(*tls.Conn); ok {
+				// Over TLS: the handshake verifies the certificate; the
+				// identity must also be a declared sensor.
+				_ = tc.SetDeadline(time.Now().Add(tlsHandshakeTimeout))
+				id, ok := "", tc.Handshake() == nil
+				if ok {
+					id, ok = sensorOf(tc.ConnectionState())
+				}
+				if !ok || !l.sensors[id] {
+					l.c.refusedSender.Add(1)
+					_ = c.Close()
+					return
+				}
+				_ = tc.SetDeadline(time.Time{})
+				sensor = id
+			}
+			l.serveConn(c, ta.AddrPort().Addr().Unmap().String(), sensor)
 		}()
 	}
 }
 
 // serveConn reads RFC 6587 framing: octet counting ("LEN SP MSG") when a
 // frame starts with a digit, otherwise one line per message.
-func (l *Listener) serveConn(c net.Conn, sender string) {
+func (l *Listener) serveConn(c net.Conn, sender, sensor string) {
 	defer func() { _ = c.Close() }()
 	stop := make(chan struct{})
 	defer close(stop)
@@ -370,7 +416,7 @@ func (l *Listener) serveConn(c net.Conn, sender string) {
 			}
 			msg = line
 		}
-		l.handle(trimCR(msg), Context{Now: l.cfg.Clock.Now().UTC(), Sender: sender})
+		l.handle(trimCR(msg), Context{Now: l.cfg.Clock.Now().UTC(), Sender: sender, Sensor: sensor})
 	}
 }
 
