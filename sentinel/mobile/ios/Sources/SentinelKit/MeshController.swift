@@ -12,6 +12,11 @@ let historyShown: UInt32 = 2000
 /// here with `swift test`).
 public final class MeshController: RadioEvents, ObservableObject {
     @Published public private(set) var sos: [SosInfo] = []
+    /// COMMUNITY reports nearby, grouped by area and category (unverified).
+    @Published public private(set) var communityReports: [CommunityCluster] = []
+    private let community = CommunityFeed()
+    // Pseudonymous author key, new at each start.
+    private let authorSeed = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
     public private(set) var dropped = 0
     private let node: MeshNode
     private let radio: RadioLink
@@ -55,6 +60,24 @@ public final class MeshController: RadioEvents, ObservableObject {
             run((try? node.tick(now: clock.now())) ?? [])
             try? device.tick(now: clock.now())
             feed.expire()
+            communityReports = (try? community.view(now: clock.now())) ?? []
+        }
+    }
+
+    /// Broadcasts a COMMUNITY report (category: flooding, blocked_road,
+    /// fire_smoke, need_help, resources, other); the core rounds the
+    /// position (~100 m). Returns false if refused.
+    @discardableResult
+    public func reportCommunity(category: String, text: String, lat: Double, lon: Double) -> Bool {
+        locked {
+            let now = clock.now()
+            guard let raw = try? communityReport(authorSeed: authorSeed, at: now, lat: lat, lon: lon,
+                                                 categoryName: category, text: text),
+                  (try? community.receive(raw: raw, now: now)) == "kept" else { return false }
+            communityReports = (try? community.view(now: now)) ?? []
+            if let o = try? node.originate(priorityClass: Priority.community, dest: Data(), payload: raw,
+                                           ttlSecs: 24 * 3600, now: now) { run(o.actions) }
+            return true
         }
     }
 
@@ -144,6 +167,10 @@ public final class MeshController: RadioEvents, ObservableObject {
         case Priority.alert: feed.ingest(payload)
         case Priority.sos:
             if let s = try? device.openSos(payload: payload, now: now) { sos.append(s) }
+        case Priority.community:
+            if (try? community.receive(raw: payload, now: now)) == "kept" {
+                communityReports = (try? community.view(now: now)) ?? []
+            }
         default:
             guard let ev = try? device.receive(wire: payload, now: now) else { dropped += 1; return }
             switch ev.kind {

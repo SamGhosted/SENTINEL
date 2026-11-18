@@ -9,7 +9,8 @@ use std::sync::{Arc, RwLock};
 /// Mesh validator: alert-priority bundles must be either an alert that
 /// verifies with the local, offline alert verifier (signature chain, zone,
 /// expiry, revocation) or an authentic signed revocation list; SOS must carry
-/// a valid self-signature. Fails closed if the verifier lock is poisoned.
+/// a valid self-signature; community reports must be signed by their author
+/// (sentinel_modules::community). Fails closed if the verifier lock is poisoned.
 #[derive(Debug, Clone)]
 pub struct MeshValidator {
     verifier: Arc<RwLock<Verifier>>,
@@ -24,6 +25,16 @@ impl MeshValidator {
 
 impl Validator for MeshValidator {
     fn check(&self, b: &Bundle, now: u64) -> Check {
+        if b.priority == Priority::Community {
+            // A signed, fresh, imprecise report; its author is the origin,
+            // so the mesh's per-origin budget limits each author.
+            return match sentinel_modules::community::open(&b.payload, now) {
+                Some(r) => Check::Accept {
+                    origin: Some(r.author),
+                },
+                None => Check::Reject,
+            };
+        }
         if b.priority != Priority::Alert {
             return base_check(b, now);
         }

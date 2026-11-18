@@ -226,25 +226,83 @@ private fun MapScreen(app: SentinelApp) {
     val points = remember { runCatching { app.device.loadPlan().meetingPoints() }.getOrDefault(emptyList()) }
     val marks = points.map { Triple(it.lat, it.lon, it.name) } +
         sos.filter { !it.lat.isNaN() }.map { Triple(it.lat, it.lon, "SOS") }
-    Text(stringResource(R.string.map_offline))
     val desc = marks.joinToString { "${it.third} (${"%.4f".format(it.first)}, ${"%.4f".format(it.second)})" }
-    Canvas(Modifier.fillMaxWidth().height(280.dp).semantics { contentDescription = desc }) {
-        drawRect(Color(0xFFE8EEF4))
-        if (marks.isEmpty()) return@Canvas
-        val lats = marks.map { it.first }
-        val lons = marks.map { it.second }
-        val (la0, la1) = lats.min() - 0.01 to lats.max() + 0.01
-        val (lo0, lo1) = lons.min() - 0.01 to lons.max() + 0.01
-        for ((lat, lon, name) in marks) {
-            val x = ((lon - lo0) / (lo1 - lo0) * size.width).toFloat()
-            val y = ((la1 - lat) / (la1 - la0) * size.height).toFloat()
-            drawCircle(if (name == "SOS") Color(0xFFB00020) else Color(0xFF0B4F8A), 14f, Offset(x, y))
+    // One scrolling list (the drawing first): on a small, old phone the
+    // SOS received and the reports below must stay reachable.
+    LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        item { Text(stringResource(R.string.map_offline)) }
+        item {
+            Canvas(Modifier.fillMaxWidth().height(220.dp).semantics { contentDescription = desc }) {
+                drawRect(Color(0xFFE8EEF4))
+                if (marks.isEmpty()) return@Canvas
+                val lats = marks.map { it.first }
+                val lons = marks.map { it.second }
+                val (la0, la1) = lats.min() - 0.01 to lats.max() + 0.01
+                val (lo0, lo1) = lons.min() - 0.01 to lons.max() + 0.01
+                for ((lat, lon, name) in marks) {
+                    val x = ((lon - lo0) / (lo1 - lo0) * size.width).toFloat()
+                    val y = ((la1 - lat) / (la1 - la0) * size.height).toFloat()
+                    drawCircle(if (name == "SOS") Color(0xFFB00020) else Color(0xFF0B4F8A), 14f, Offset(x, y))
+                }
+            }
         }
-    }
-    // The same information as text, for screen readers and low vision.
-    LazyColumn {
+        // The same information as text, for screen readers and low vision.
         items(marks) { Text("• ${it.third}") }
         items(sos) { s -> Text("${stringResource(R.string.sos_received)} : ${s.text}", color = MaterialTheme.colorScheme.error) }
+        item { CommunitySection(app, points) }
+    }
+}
+
+private val communityCategories = listOf(
+    "need_help" to R.string.cat_need_help, "flooding" to R.string.cat_flooding,
+    "blocked_road" to R.string.cat_blocked_road, "fire_smoke" to R.string.cat_fire_smoke,
+    "resources" to R.string.cat_resources, "other" to R.string.cat_other,
+)
+
+/** COMMUNITY reports nearby (always "unverified"), and a form to report. */
+@Composable
+private fun CommunitySection(app: SentinelApp, points: List<org.sentinel.core.ffi.PlanMeetingPoint>) {
+    val reports by app.mesh.communityReports.collectAsState()
+    var category by rememberSaveable { mutableStateOf("need_help") }
+    var text by rememberSaveable { mutableStateOf("") }
+    var place by rememberSaveable { mutableIntStateOf(0) }
+    var result by remember { mutableStateOf<Int?>(null) }
+    val label = { c: String -> communityCategories.firstOrNull { it.first == c }?.second ?: R.string.cat_other }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.community), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        if (reports.isEmpty()) Text(stringResource(R.string.community_none))
+        for (r in reports) Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(8.dp)) {
+                Text(stringResource(label(r.category)), fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.community_unverified, r.distinctAuthors.toInt()))
+            }
+        }
+        if (points.isEmpty()) {
+            Text(stringResource(R.string.community_need_place))
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((c, res) in communityCategories.take(3)) TextButton(onClick = { category = c },
+                    modifier = Modifier.heightIn(min = MinTouch).semantics { selected = category == c }) {
+                    Text(stringResource(res), fontWeight = if (category == c) FontWeight.Bold else FontWeight.Normal)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((c, res) in communityCategories.drop(3)) TextButton(onClick = { category = c },
+                    modifier = Modifier.heightIn(min = MinTouch).semantics { selected = category == c }) {
+                    Text(stringResource(res), fontWeight = if (category == c) FontWeight.Bold else FontWeight.Normal)
+                }
+            }
+            val p = points[place.coerceIn(0, points.size - 1)]
+            TextButton(onClick = { place = (place + 1) % points.size }, modifier = Modifier.heightIn(min = MinTouch)) {
+                Text(stringResource(R.string.community_near, p.name))
+            }
+            OutlinedTextField(text, { if (it.length <= 280) text = it }, modifier = Modifier.fillMaxWidth())
+            Button(onClick = {
+                result = if (app.mesh.reportCommunity(category, text, p.lat, p.lon)) R.string.community_sent else R.string.community_refused
+                text = ""
+            }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch)) { Text(stringResource(R.string.community_report)) }
+            result?.let { Text(stringResource(it)) }
+        }
     }
 }
 
@@ -338,22 +396,48 @@ private fun QrImage(text: String) {
 @Composable
 private fun PlanScreen(app: SentinelApp) {
     val plan: PlanHandle = remember { app.device.loadPlan() }
+    val now = { app.clock.now().toULong() }
     var kit by remember { mutableStateOf(plan.kit()) }
     var points by remember { mutableStateOf(plan.meetingPoints()) }
+    var reminders by remember { mutableStateOf(plan.reminders(now())) }
     var item by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf(plan.notes()) }
-    fun saved() { app.device.savePlan(plan); kit = plan.kit(); points = plan.meetingPoints() }
-    Text(stringResource(R.string.kit), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(item, { item = it }, modifier = Modifier.weight(1f))
-        Button(onClick = { if (item.isNotBlank()) runCatching { plan.addKitItem(item); item = ""; saved() } },
-            modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.add_item)) }
+    fun saved() {
+        app.device.savePlan(plan); kit = plan.kit(); points = plan.meetingPoints(); reminders = plan.reminders(now())
     }
-    LazyColumn {
+    LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Reminders first: computed on the phone, offline, from the plan.
+        if (reminders.isNotEmpty()) item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(stringResource(R.string.reminders), style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() })
+                    for (r in reminders) Text("• " + reminderText(r.kind, kit.firstOrNull { it.id == r.item }?.label ?: ""))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { plan.markReviewed(now()); saved() }, modifier = Modifier.heightIn(min = MinTouch)) {
+                            Text(stringResource(R.string.plan_reviewed))
+                        }
+                        TextButton(onClick = { plan.markDrill(now()); saved() }, modifier = Modifier.heightIn(min = MinTouch)) {
+                            Text(stringResource(R.string.drill_done))
+                        }
+                    }
+                }
+            }
+        }
+        item { Text(stringResource(R.string.kit), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(item, { item = it }, modifier = Modifier.weight(1f))
+                Button(onClick = { if (item.isNotBlank()) runCatching { plan.addKitItem(item); item = ""; saved() } },
+                    modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.add_item)) }
+            }
+        }
         items(kit, key = { it.id }) { k ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(k.done, { plan.setKitDone(k.id, it); saved() })
-                Text(k.label)
+                Checkbox(k.done, { plan.setKitDone(k.id, it); if (it) plan.setKitChecked(k.id, now(), 0u); saved() })
+                Text(k.label, Modifier.weight(1f))
+                if (k.done) TextButton(onClick = { plan.setKitChecked(k.id, now(), 180u); saved() },
+                    modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.renew_6_months)) }
             }
         }
         item { Text(stringResource(R.string.meeting_points), style = MaterialTheme.typography.titleMedium) }
@@ -367,6 +451,16 @@ private fun PlanScreen(app: SentinelApp) {
             )
         }
     }
+}
+
+@Composable
+private fun reminderText(kind: String, item: String): String = when (kind) {
+    "add_meeting_point" -> stringResource(R.string.reminder_add_meeting_point)
+    "add_contact" -> stringResource(R.string.reminder_add_contact)
+    "prepare_kit_item" -> stringResource(R.string.reminder_prepare_kit_item, item)
+    "renew_kit_item" -> stringResource(R.string.reminder_renew_kit_item, item)
+    "review_plan" -> stringResource(R.string.reminder_review_plan)
+    else -> stringResource(R.string.reminder_family_drill)
 }
 
 // ---- Assistant (AI level 1) -----------------------------------------------

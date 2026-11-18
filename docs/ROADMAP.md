@@ -89,6 +89,7 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Durcissement : tables de liens Bluetooth bornées (6 voisins) ; contrôle du résumé AI niveau 2 étendu aux noms de domaine et aux chiffres non latins | `sentinel/robustness-hardening` | fait |
 | Équité du réassemblage des trames Bluetooth (8 trames partielles au plus par voisin) | `sentinel/mesh-fairness` | fait |
 | Rapport de novembre 2026, §7 (D53) : MAP (points de secours hors ligne en évitant les zones touchées, âge des données, zones peu documentées) ; PREPARE (rappels hors connexion : kit à renouveler, plan à revoir, exercice familial) ; COMMUNITY (anti-inondation dans le maillé, corroboration par auteurs distincts) ; objets FFI `CommunityFeed`, `community_report` et rappels du plan | `sentinel/modules-report-nov` | fait (itinéraires routiers hors ligne : données de routage absentes des paquets ; interfaces mobiles des rappels et de COMMUNITY à brancher) |
+| COMMUNITY dans le réseau maillé (classe 5 : diffusée, jamais vitale, signature de l'auteur vérifiée, budget par auteur) ; écrans Android : rappels du plan et signalements de proximité ; liaison iOS dans `SentinelKit` ; tests Robolectric, Kotlin, Swift | `sentinel/community-mesh-ui` | fait (localisation GPS : signalement situé près d'un point de rendez-vous ; écrans SwiftUI : sur Mac) |
 
 ## Avancement GHOST — rapport de novembre 2026 (D53)
 

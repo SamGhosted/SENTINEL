@@ -100,12 +100,47 @@ class ScreensTest {
         val a = app()
         compose.setContent { SentinelTheme { SentinelScreens(a, noRoot = false) } }
         val density = compose.density.density
-        for (tab in listOf("Alertes", "Messages", "Plan familial", "Aide")) {
+        a.device.loadPlan().also { it.addMeetingPoint("École", 48.85, 2.35); a.device.savePlan(it) }
+        for (tab in listOf("Alertes", "Carte", "Messages", "Plan familial", "Aide")) {
             compose.onNodeWithText(tab).performClick()
             compose.waitForIdle()
             val small = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
-                .filter { it.boundsInRoot.height / density < 47.5f }
+                // The target's own size, not the part visible on screen (a field
+                // cut by the bottom edge of a scrolling list is not small).
+                .filter { it.size.height / density < 47.5f }
             assertTrue("$tab: ${small.size} target(s) under 48dp: ${small.map { it.config }}", small.isEmpty())
         }
+    }
+
+    @Test
+    fun planRemindersAreShownAndClearedOffline() {
+        val a = app()
+        compose.setContent { SentinelTheme { SentinelScreens(a, noRoot = false) } }
+        compose.onNodeWithText("Plan familial").performClick()
+        compose.onNodeWithText("Ajoutez un point de rendez-vous familial", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Relisez le plan en famille", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Plan relu").performClick()
+        compose.waitForIdle()
+        assertTrue("review reminder cleared", compose.onAllNodesWithText("Relisez le plan en famille", substring = true).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Exercice fait").performClick()
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithText("Faites un exercice familial", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun communityReportsAreSentAndShownUnverified() {
+        val a = app()
+        compose.setContent { SentinelTheme { SentinelScreens(a, noRoot = false) } }
+        compose.onNodeWithText("Carte").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Ajoutez un point de rendez-vous dans le plan", substring = true))
+        a.device.loadPlan().also { it.addMeetingPoint("École", 48.85, 2.35); a.device.savePlan(it) }
+        compose.onNodeWithText("Alertes").performClick()
+        compose.onNodeWithText("Carte").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Près de : École"))
+        compose.onNodeWithText("Inondation").performScrollTo().performClick()
+        compose.onNodeWithText("Signaler").performScrollTo().performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Signalement envoyé (non vérifié)"))
+        compose.onNodeWithText("Non vérifié · signalé par 1 personne(s)").performScrollTo().assertIsDisplayed()
+        assertEquals("flooding", a.mesh.communityReports.value.single().category)
     }
 }

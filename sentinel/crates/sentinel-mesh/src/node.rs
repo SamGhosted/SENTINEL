@@ -56,7 +56,8 @@ pub trait Validator: core::fmt::Debug {
     fn check(&self, bundle: &Bundle, now: u64) -> Check;
 }
 
-/// Fail-closed default: alerts are rejected (no verifier configured), SOS
+/// Fail-closed default: alerts and community reports are rejected (no
+/// verifier configured), SOS
 /// must carry a valid self-signature ([`crate::sos`]), everything else is
 /// accepted as opaque (it is end-to-end authenticated by the recipient).
 #[derive(Debug, Default, Clone, Copy)]
@@ -73,7 +74,9 @@ impl Validator for NoAlertValidator {
 /// this for the other classes.
 pub fn base_check(b: &Bundle, now: u64) -> Check {
     match b.priority {
-        Priority::Alert => Check::Reject,
+        // Alerts and community reports need a validator that knows their
+        // format (sentinel-core): fail closed here.
+        Priority::Alert | Priority::Community => Check::Reject,
         Priority::Sos => match crate::sos::open(&b.payload, now) {
             Some(s) => Check::Accept {
                 origin: Some(s.origin),

@@ -20,7 +20,8 @@ Le nœud maillé est une **machine d'états sans entrées-sorties** : on lui sig
 | SOS | épidémique | 32 |
 | Familial, autre, contenu | *spray and wait* binaire, 16 copies (D32) : un porteur de n > 1 copies en donne n/2 à un nouveau voisin ; avec une seule copie il attend et ne la remet qu'au destinataire | 16 |
 
-- Priorités : alerte > SOS > familial > autre > contenu, pour l'ordre d'envoi **et** pour l'éviction.
+- Priorités : alerte > SOS > familial > autre > contenu > signalement COMMUNITY, pour l'ordre d'envoi **et** pour l'éviction.
+- **Signalements COMMUNITY** (classe 5, novembre 2026) : diffusés à tous comme les alertes et les SOS, mais **jamais vitaux**. Ils ne sont pas relayés en mode éco, ni en mode coupé, ni sous le seuil de batterie. Le validateur du cœur n'accepte qu'un signalement signé par son auteur, récent, à position arrondie. L'auteur sert d'origine : le budget par origine du maillé limite chaque auteur, et une copie déjà vue est ignorée. L'application garde en plus son propre filtre anti-inondation pour l'affichage (`Feed`). Un signalement reste toujours affiché « non vérifié ».
 - À chaque rencontre, les voisins échangent un **bonjour** : préfixes des colis déjà détenus (pas de copies inutiles) et étiquettes de réception **salées** (le voisin ne peut que tester s'il détient un colis pour nous ; aucune étiquette n'est réutilisable d'une rencontre à l'autre).
 - Un relais qui accepte un colis renvoie un accusé : l'expéditeur affiche « Reçu par un relais » (jamais « Livré »).
 

@@ -296,6 +296,7 @@ fn priority(p: u8) -> Result<Priority, FfiError> {
         2 => Priority::Family,
         3 => Priority::Other,
         4 => Priority::Content,
+        5 => Priority::Community,
         _ => return Err(invalid("priority")),
     })
 }

@@ -245,7 +245,12 @@ fn signed_alert_floods_and_forged_alert_is_never_relayed() {
 fn relay_stops_below_battery_threshold_except_alerts_and_sos() {
     let mut net = Net::new(3, || Box::new(NoAlertValidator));
     net.nodes[1].set_battery(15);
-    for p in [Priority::Family, Priority::Other, Priority::Content] {
+    for p in [
+        Priority::Family,
+        Priority::Other,
+        Priority::Content,
+        Priority::Community,
+    ] {
         assert!(!net.nodes[1].relays(p));
     }
     assert!(net.nodes[1].relays(Priority::Sos) && net.nodes[1].relays(Priority::Alert));
@@ -279,6 +284,8 @@ fn relay_stops_below_battery_threshold_except_alerts_and_sos() {
     net.nodes[2].set_relay_mode(RelayMode::Off);
     assert!(!net.nodes[2].relays(Priority::Family) && net.nodes[2].relays(Priority::Sos));
     net.nodes[2].set_relay_mode(RelayMode::Eco);
+    // Community reports are broadcast but never vital: not relayed in eco.
+    assert!(!net.nodes[2].relays(Priority::Community));
     assert!(net.nodes[2].relays(Priority::Family) && !net.nodes[2].relays(Priority::Other));
 }
 

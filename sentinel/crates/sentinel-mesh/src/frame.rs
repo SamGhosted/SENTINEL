@@ -43,6 +43,9 @@ pub enum Priority {
     Other = 3,
     /// Content (country pack pieces).
     Content = 4,
+    /// COMMUNITY local reports: broadcast, but never vital (not relayed in
+    /// eco mode nor on a low battery), always "unverified".
+    Community = 5,
 }
 
 impl Priority {
@@ -53,12 +56,13 @@ impl Priority {
             2 => Self::Family,
             3 => Self::Other,
             4 => Self::Content,
+            5 => Self::Community,
             _ => return Err(MeshError::Malformed("priority")),
         })
     }
     /// Broadcast classes spread epidemically (alerts, SOS).
     pub fn is_broadcast(self) -> bool {
-        matches!(self, Self::Alert | Self::Sos)
+        matches!(self, Self::Alert | Self::Sos | Self::Community)
     }
     /// Classes that keep being relayed below the battery threshold.
     pub fn is_vital(self) -> bool {
