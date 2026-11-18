@@ -612,6 +612,40 @@ closed, lecture seule), documentée ici comme demandé :
 - **Sans carte** dans le paquet, ou sans paquet, l'app garde le dessin simple des points.
 - **Coût** : l'APK grossit. La bibliothèque native de MapLibre est ajoutée pour chaque architecture.
 
+### D56 – GHOST : R7, modèle de relais en réseau segmenté (première tranche)
+*18 novembre 2026 – Décidé (porteur de projet). Numérotée D53 sur la branche `ghost/r7-conception`, renumérotée D56 à la reprise du 22 novembre 2026 (D53 à D55 étaient déjà pris sur `main`).*
+
+Applique R7 dans les bornes de D25 (les trois invariants priment sur toute
+autorisation). Conception : `docs/ghost/RELAIS-SEGMENT.md`.
+
+Première tranche autorisée, telle que tranchée par le porteur de projet :
+- **Mécanisme : option A seule** — rebond par un **accès en lecture fourni par le
+  client** (compte borné, transport SSH) sur une machine-relais. GHOST s'en sert
+  pour ouvrir, depuis le relais, des connexions vers les cibles joignables. Aucun
+  dépôt, aucune exécution de commande arbitraire sur le relais (SSH sert au seul
+  transfert de connexions). Les options B et C restent **fermées** jusqu'à une
+  décision ultérieure.
+- **Transit : TCP uniquement.** L'extension du *hand-off* d'isolation aux
+  datagrammes (UDP) n'est pas financée dans cette tranche (voir
+  `RELAIS-SEGMENT.md` §7) : un relais UDP est refusé *fail closed*.
+- **Portée : laboratoire / banc d'épreuve uniquement**, jusqu'à la revue externe
+  R8. Pas de relais sur un réseau client de production dans cette tranche.
+- **Niveau : L4**, approbation humaine requise, chemin gardé complet (mandat →
+  point de décision → §12 → approbation → jeton → egress → isolation).
+
+Invariants rappelés et gatés par construction : le relais **et** chaque cible
+sont des actifs déclarés au mandat (preuve de possession) ; l'**egress reste
+confiné aux cibles du jeton à travers le relais** (une cible hors jeton est
+refusée, relayée comme directe) ; le mécanisme est **éphémère** (la connexion SSH
+est ouverte pour la mission puis fermée ; rien ne survit sur le relais) ; **aucun
+effacement de trace** ; *fail closed* au moindre doute. La bibliothèque SSH est
+auditée (`golang.org/x/crypto/ssh`), jamais de cryptographie maison.
+
+Implémentation **par étapes mesurées**, sous **revue D16 dédiée**, avec des tests
+de bout en bout (confinement d'egress à travers le relais, fermeture vérifiée,
+absence de fuite, refus UDP, refus hors périmètre). Aucune fusion sans ces
+preuves vertes.
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |

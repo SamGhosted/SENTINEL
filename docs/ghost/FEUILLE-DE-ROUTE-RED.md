@@ -100,7 +100,7 @@ Modèle de **relais/pivot encadré** pour évaluer depuis l'intérieur d'un segm
 sans implant persistant ni effacement de traces. Conception et décision de
 sûreté d'abord. **Conception écrite** : `docs/ghost/RELAIS-SEGMENT.md`
 (besoin, invariants D25 appliqués au relais, interdits durs, trois options de
-mécanisme, articulation avec l'isolation §9, décision proposée D53). **[LOCAL]**
+mécanisme, articulation avec l'isolation §9, décision proposée D56). **[LOCAL]**
 conception ✅ ; décision porteur de projet avant toute implémentation (en
 attente).
 

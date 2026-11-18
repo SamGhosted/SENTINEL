@@ -518,8 +518,15 @@ func (s *Session) DialContext(ctx context.Context, network, address string) (net
 	if err != nil {
 		return nil, err
 	}
-	tc := &trackedConn{Conn: conn, s: s, udp: proto == "udp"}
-	// The session may have ended while connecting.
+	return s.register(conn, proto == "udp")
+}
+
+// register wraps a freshly dialed connection so its bytes are metered and it
+// is closed when the session ends, and records it. A connection opened just
+// as the session ended is closed at once (ErrSessionEnded). Both a direct dial
+// and a relayed connection go through it.
+func (s *Session) register(conn net.Conn, udp bool) (*trackedConn, error) {
+	tc := &trackedConn{Conn: conn, s: s, udp: udp}
 	s.mu.Lock()
 	if s.ended {
 		s.mu.Unlock()
@@ -576,11 +583,22 @@ func (s *Session) authorize(ctx context.Context, network, address string, _ sysc
 	if ap.Addr().Zone() != "" {
 		return s.deny(ctx, network, address, errors.New("scoped address"))
 	}
-	ip := ap.Addr().Unmap()
+	return s.gate(ctx, "egress.connect", network, address, proto, ap.Addr().Unmap(), int(ap.Port()), nil)
+}
+
+// gate runs the per-connection authorisation that both a direct socket
+// (authorize, from the dialer's ControlContext) and a relayed connection
+// (Relay.DialContext, docs/ghost/RELAIS-SEGMENT.md) must pass: the
+// forbidden-address check, the token scope, the rate limit, and the ledger
+// entry written *before* the connection is allowed. Sharing one gate is what
+// keeps a relay from reaching — or connecting faster than — what a direct dial
+// could: the destination is the real final target in both cases. event names
+// the ledger entry; extra carries any added fields (the relay host, relayed).
+func (s *Session) gate(ctx context.Context, event, network, address, proto string, ip netip.Addr, port int, extra map[string]string) error {
 	if why := s.c.forbidden(ip); why != "" {
 		return s.deny(ctx, network, address, errors.New(why))
 	}
-	if err := s.scope.permits(proto, ip, int(ap.Port())); err != nil {
+	if err := s.scope.permits(proto, ip, port); err != nil {
 		return s.deny(ctx, network, address, err)
 	}
 	if !s.take() {
@@ -588,7 +606,11 @@ func (s *Session) authorize(ctx context.Context, network, address string, _ sysc
 	}
 	// Journal before the connection is made; if it cannot be recorded, it
 	// does not happen.
-	if err := s.journal(ctx, "egress.connect", map[string]string{"network": network, "destination": address}); err != nil {
+	data := map[string]string{"network": network, "destination": address}
+	for k, v := range extra {
+		data[k] = v
+	}
+	if err := s.journal(ctx, event, data); err != nil {
 		return fmt.Errorf("%w: journaling: %v", ErrDenied, err)
 	}
 	return nil

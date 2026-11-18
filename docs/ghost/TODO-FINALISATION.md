@@ -41,12 +41,14 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   de la branche `ghost/smb-db-snmp` le 22/11/2026
   (`docs/ghost/INVENTAIRE-PROTOCOLES.md`) ; SNMP échoue fermé sous isolation
   `required` (UDP non transmis) ; MongoDB et MSSQL non couverts.
-- 🟡 **R7 — Pivot/relais** en réseau segmenté. **Conception écrite**
-  (`docs/ghost/RELAIS-SEGMENT.md`) : invariants D25 appliqués au relais,
-  interdits durs, trois options de mécanisme, point d'isolation §9, décision
-  proposée D53. Reste : ⬜ décision du porteur de projet, puis implémentation
-  (option A d'abord) sous revue D16 dédiée. Aucun code tant que la décision
-  n'est pas prise.
+- 🟡 **R7 — Pivot/relais** en réseau segmenté. Conception + contrat de sûreté
+  écrits (`docs/ghost/RELAIS-SEGMENT.md`) ; **D56 décidée** (option A, TCP, labo,
+  L4). ✅ **Transport relais (option A)** implémenté et testé dans
+  `internal/egress/relay.go` (`Session.OpenRelay`/`Relay`, porte partagée avec le
+  dial direct, confinement à travers le relais, TCP seul, clé d'hôte vérifiée,
+  démontage en fin de session). Reste : ⬜ déclaration du relais au mandat et
+  exposition (point de décision / moteur / CLI), sous revue D16 dédiée, avant
+  tout usage réel. Options B/C fermées.
 - ✅ **R9 — Orchestration autonome** (`internal/autorun`, fusionné) : à partir
   d'un objectif (mandat, cibles, niveau max, déclaration, export d'identités
   optionnel), le lanceur enchaîne les moteurs existants **uniquement par le

@@ -1,11 +1,19 @@
 # GHOST — conception & contrat de sûreté « relais en réseau segmenté » (R7)
 
-État : **conception — aucune implémentation.** La feuille de route Red impose
-pour R7 « conception et décision de sûreté d'abord ; décision du porteur de
-projet avant toute implémentation » (`FEUILLE-DE-ROUTE-RED.md` §R7). Ce document
-est ce livrable de conception. Il **n'autorise aucun code** : un moteur ou un
-mécanisme de relais n'est écrit, revu ni fusionné qu'après la décision formelle
-du porteur de projet (proposée en §8, à inscrire comme D53). Vocabulaire neutre
+État : **D56 décidée** (option A, TCP, labo, L4 — `docs/DECISIONS.md`).
+Première tranche en cours d'implémentation **par étapes mesurées** :
+
+- ✅ **Transport relais (option A)** : `internal/egress/relay.go` (`Session.OpenRelay`,
+  type `Relay`), avec tests de bout en bout (`relay_test.go`) — confinement
+  d'egress à travers le relais, TCP seul, vérification de clé d'hôte, démontage
+  en fin de session. La porte d'autorisation est **partagée** avec le dial
+  direct (`Session.gate`), donc un relais ne peut atteindre ni dépasser ce qu'un
+  dial direct pourrait.
+- ⬜ **Câblage** : déclaration du relais au mandat (actif + compte en lecture +
+  clé d'hôte), exposition par le point de décision / un moteur / la CLI, sous
+  **revue D16 dédiée**, avant tout usage réel.
+
+Ce document reste la référence de conception et de sûreté. Vocabulaire neutre
 (`docs/GLOSSAIRE.md`).
 
 ## 1. Le besoin
@@ -132,11 +140,11 @@ datagrammes (UDP) sous isolation `required` : le handoff ne remet aujourd'hui qu
 du TCP. **À trancher** : étendre le handoff (relais mesuré au protocole
 d'isolation) ou restreindre R7, dans un premier temps, au transit TCP.
 
-## 8. Décision demandée au porteur de projet (proposition D53)
+## 8. Décision demandée au porteur de projet (proposition D56)
 
 À inscrire dans `docs/DECISIONS.md` après arbitrage :
 
-> **D53 — R7 : modèle de relais en réseau segmenté.** R7 est autorisé **dans les
+> **D56 — R7 : modèle de relais en réseau segmenté.** R7 est autorisé **dans les
 > bornes de D25** (les trois invariants priment sur toute autorisation). Le
 > relais est un actif du périmètre, déclaré au mandat avec preuve de possession.
 > Première tranche limitée à l'**option A** (rebond par compte en lecture fourni
@@ -155,13 +163,14 @@ Points précis à valider :
 4. Niveau et exigence d'approbation (proposé : **L4**, approbation humaine ;
    **L5** si écriture sur le relais).
 
-## 9. Revue et tests (pour la future implémentation)
+## 9. Revue et tests
 
-Aucun moteur n'est écrit avant la décision. Quand elle sera prise, tout
-mécanisme de relais passera une **revue Opus dédiée (D16)** et devra démontrer,
-par des tests de bout en bout : le **confinement d'egress à travers le relais**
-(une cible hors jeton est refusée, relayée comme directe) ; le **retrait vérifié**
-du mécanisme (rien ne survit sur l'actif relais) ; l'**absence d'effacement de
-trace** ; et le comportement ***fail closed*** (refus quand le retrait n'est pas
-garanti, quand le relais n'est pas déclaré, ou quand une cible sort du périmètre).
-Pas de fusion sans ces preuves vertes.
+Le transport (`internal/egress/relay.go`) passe une **revue Opus dédiée (D16)**
+et porte déjà des tests de bout en bout (`internal/egress/relay_test.go`) qui
+démontrent : le **confinement d'egress à travers le relais** (une cible hors
+jeton est refusée, relayée comme directe) ; le **transit TCP seul** (UDP refusé) ;
+la **vérification de la clé d'hôte** (clé inattendue refusée) ; et le **démontage
+en fin de session** (le transport SSH est fermé, plus aucun dial). Le câblage
+au mandat et à la CLI (à venir) passera la même revue et devra démontrer en plus
+le refus *fail closed* quand le relais n'est pas déclaré au mandat. Pas de fusion
+sans ces preuves vertes.
