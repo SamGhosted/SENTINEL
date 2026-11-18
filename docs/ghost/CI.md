@@ -25,7 +25,7 @@ Tous les contrôles sont **bloquants** : un seul échec fait échouer l'exécuti
 
 ## Versions épinglées
 
-- **Go** : la version de la directive `toolchain` de `ghost/go.mod` (aujourd'hui `go1.26.10`). La CI échoue si une autre version est utilisée, et `GOTOOLCHAIN=local` interdit tout téléchargement implicite d'un autre toolchain. Pour changer de version de Go, modifier `go.mod` : la CI suit.
+- **Go** : la version de la directive `toolchain` de `ghost/go.mod` (aujourd'hui `go1.26.11`, montée depuis `go1.26.10` pour corriger la faiblesse standard-library `GO-2026-6859` que `govulncheck` signalait). La CI échoue si une autre version est utilisée, et `GOTOOLCHAIN=local` interdit tout téléchargement implicite d'un autre toolchain. Pour changer de version de Go, modifier `go.mod` : la CI suit.
 - **Outils** : `staticcheck` v0.8.2, `gosec` v2.30.0, `govulncheck` v1.9.0 (variables en tête du workflow). On les met à jour volontairement, pour qu'un résultat ne change pas « tout seul » d'un jour à l'autre.
 - **Actions GitHub** : épinglées par empreinte de commit (`actions/checkout` v7.0.1, `actions/setup-go` v7.0.0, `actions/upload-artifact` v7.0.2), et non par étiquette modifiable. Le jeton de la CI est en **lecture seule** et n'est pas conservé dans le dépôt cloné.
 

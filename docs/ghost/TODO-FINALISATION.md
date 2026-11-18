@@ -111,7 +111,10 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   La CI les découvre automatiquement (`go test -list '^Fuzz'`), rien à
   changer dans le workflow. Chacune vérifiée par une passe réelle (8 s,
   des centaines de milliers d'exécutions, aucun crash) en plus de la passe
-  courte systématique de la CI.
+  courte systématique de la CI. ✅ **Toolchain Go monté à `go1.26.11`**
+  (`ghost/go.mod`) pour corriger `GO-2026-6859` (net/http) que `govulncheck`
+  signalait ; `govulncheck ./...` repasse au vert (« No vulnerabilities
+  found »), vet/test/race/staticcheck/gosec inchangés.
 - ⬜ **Revue de sécurité globale finale** (skill `security-audit`).
 - ✅ **Tous les moteurs exécutables via `ghostd serve`** : le registre du
   processus isolé couvre désormais les 10 moteurs (correctif historique :
