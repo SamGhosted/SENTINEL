@@ -27,6 +27,36 @@ exécution, *fail closed*) comme tout moteur.
 
 Exemples : `ghost/internal/idacquire/testdata/`.
 
+## En ligne de commande (`ghostd idacquire`)
+
+La normalisation est exposée par une sous-commande **hors ligne et en lecture
+seule** (aucun réseau, aucun identifiant, aucune requête à un annuaire) :
+
+```sh
+# une source
+ghostd idacquire -ad inventaire-ad.json > export.json
+
+# plusieurs sources combinées (Combine), au plus une en entrée standard (-)
+ghostd idacquire -ad ad.json -cloud cloud.json -k8s k8s.json > export.json
+
+# résumé lisible plutôt que l'export JSON
+ghostd idacquire -ad ad.json -format text
+```
+
+La sortie par défaut est un `idgraph.Export` (`ghost.idgraph.export.v1`) qui
+s'enchaîne tel quel dans l'analyse, sans passer par le réseau :
+
+```sh
+ghostd idacquire -ad ad.json | ghostd idgraph -in -        # chemins d'élévation
+ghostd idacquire -ad ad.json | ghostd attackpath -in -     # (avec findings + bindings)
+```
+
+Collecte et analyse restent **séparées** : la sous-commande ne fait que
+transformer des octets déjà exportés par le client. Un futur collecteur en
+direct implémenterait l'interface `Source` et passerait par le chemin gardé
+comme tout autre moteur ; la normalisation, la validation et l'analyse en aval
+ne changent pas.
+
 ## Identifiants internes
 
 Préfixes d'`idgraph` : `u:` (utilisateurs et identités de service), `g:`
