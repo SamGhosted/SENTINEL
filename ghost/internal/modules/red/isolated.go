@@ -12,6 +12,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/active"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/dbaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/detectcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/fingerprint"
@@ -20,6 +21,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/remediate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/smbaudit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/snmpaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/sshaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
@@ -71,11 +73,17 @@ func ChildRegistry() isolation.Registry {
 		ldapaudit.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return ldapaudit.New(ldapaudit.Config{Egress: o}), nil
 		},
-		sshaudit.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
-			return sshaudit.New(sshaudit.Config{Egress: o}), nil
-		},
 		smbaudit.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return smbaudit.New(smbaudit.Config{Egress: o}), nil
+		},
+		dbaudit.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			return dbaudit.New(dbaudit.Config{Egress: o}), nil
+		},
+		snmpaudit.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			return snmpaudit.New(snmpaudit.Config{Egress: o}), nil
+		},
+		sshaudit.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			return sshaudit.New(sshaudit.Config{Egress: o}), nil
 		},
 		webcheck.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return webcheck.New(webcheck.Config{Egress: o}), nil

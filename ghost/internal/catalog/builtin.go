@@ -328,6 +328,18 @@ var builtin = []Technique{
 		Refs: []Ref{{FrameworkATTCK, "T1557.001"}, {FrameworkPTES, "vulnerability-analysis"}},
 	},
 	{
+		ID: "database-exposure-inventory", Title: "Database service exposure inventory", Domain: DomainInfrastructure, Level: model.L2,
+		Observable: "the opening step of the database protocol only (MySQL greeting read, PostgreSQL SSLRequest, Redis PING) to read the announced version, TLS support and whether commands run unauthenticated; no login, no query",
+		Engine:     "dbaudit", EngineTechnique: "database-inventory",
+		Refs: []Ref{{FrameworkATTCK, "T1046"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
+		ID: "snmp-default-community-check", Title: "SNMP default community check", Domain: DomainNetwork, Level: model.L3,
+		Observable: "one SNMPv2c GET of sysDescr.0 with the factory-default community per declared port; read-only, never a SET or a walk; announced campaign required",
+		Engine:     "snmpaudit", EngineTechnique: "snmp-default-community-check",
+		Refs: []Ref{{FrameworkATTCK, "T1078.001"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
 		ID: "certificate-transparency-review", Title: "Certificate transparency log review", Domain: DomainCrypto, Level: model.L1,
 		Observable: "offline analysis of public certificate-transparency records for the declared domains; no traffic to the target",
 		Refs:       []Ref{{FrameworkATTCK, "T1596.003"}, {FrameworkPTES, "intelligence-gathering"}},

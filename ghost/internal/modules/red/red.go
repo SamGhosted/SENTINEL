@@ -8,6 +8,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/active"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/dbaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/detectcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/fingerprint"
@@ -16,6 +17,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/remediate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/smbaudit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/snmpaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/sshaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
@@ -37,7 +39,7 @@ func (Module) Name() modules.Name { return modules.Red }
 
 // Engines are the engine names owned by the module.
 func (Module) Engines() []string {
-	return []string{passive.Name, cbom.Name, discovery.Name, fingerprint.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name, sshaudit.Name, ldapaudit.Name, smbaudit.Name, webcheck.Name}
+	return []string{passive.Name, cbom.Name, discovery.Name, fingerprint.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name, sshaudit.Name, ldapaudit.Name, smbaudit.Name, dbaudit.Name, snmpaudit.Name, webcheck.Name}
 }
 
 func (Module) Activate() error { return nil }
@@ -55,6 +57,8 @@ func (Module) Register(stores *policy.MemStore) {
 	sshaudit.Register(stores)
 	ldapaudit.Register(stores)
 	smbaudit.Register(stores)
+	dbaudit.Register(stores)
+	snmpaudit.Register(stores)
 	webcheck.Register(stores)
 }
 
@@ -65,7 +69,9 @@ func (m Module) Factories() []app.EngineFactory {
 		fingerprint.Factory(fingerprint.Config{}),
 		active.Factory(active.Config{}), investigate.Factory(investigate.Config{}),
 		detectcheck.Factory(detectcheck.Config{}), remediate.Factory(remediate.Config{}),
-		sshaudit.Factory(sshaudit.Config{}), ldapaudit.Factory(ldapaudit.Config{}), smbaudit.Factory(smbaudit.Config{}), webcheck.Factory(webcheck.Config{}),
+		sshaudit.Factory(sshaudit.Config{}), ldapaudit.Factory(ldapaudit.Config{}),
+		smbaudit.Factory(smbaudit.Config{}), dbaudit.Factory(dbaudit.Config{}), snmpaudit.Factory(snmpaudit.Config{}),
+		webcheck.Factory(webcheck.Config{}),
 	}
 	if m.Isolation != nil {
 		opts := make([]json.RawMessage, len(fs)) // per engine, in the order above
@@ -92,6 +98,8 @@ func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
 		sshaudit.Name:    sshaudit.Findings,
 		ldapaudit.Name:   ldapaudit.Findings,
 		smbaudit.Name:    smbaudit.Findings,
+		dbaudit.Name:     dbaudit.Findings,
+		snmpaudit.Name:   snmpaudit.Findings,
 		webcheck.Name:    webcheck.Findings,
 	}
 }

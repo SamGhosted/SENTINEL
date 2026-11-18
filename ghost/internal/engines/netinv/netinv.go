@@ -66,6 +66,16 @@ type Spec struct {
 	Impact       string // the honest one-line Impact shown in Describe
 	FragileSafe  bool   // whether the decision point may run it on fragile assets
 	RunIDPrefix  string // short prefix for planned request identifiers
+	// ConnsPerProbe is how many connections one Probe may open (default 1).
+	// The budget and the token deadline are checked against the worst case,
+	// and a Probe opening a further connection must call ProbeEnv.Pace first.
+	ConnsPerProbe int
+	// CheckParams validates the engine-specific request parameters (optional).
+	// It runs in Plan and again in Execute, before anything is opened.
+	CheckParams func(params map[string]string) error
+	// Justification is written in planned requests (default: read-only, no
+	// authentication).
+	Justification string
 }
 
 // State is what one probe found at one address and port.
@@ -99,6 +109,11 @@ type Controller = egress.Controller
 type ProbeEnv struct {
 	ConnectTimeout time.Duration
 	ReadTimeout    time.Duration
+	// Pace waits for the next connection slot. A Probe that opens more than
+	// one connection (Spec.ConnsPerProbe) calls it before each further one.
+	Pace func(context.Context) error
+	// Params are the request parameters, already accepted by CheckParams.
+	Params map[string]string
 }
 
 // Probe makes one connection to addr:port through d and returns what it read.
@@ -166,6 +181,12 @@ func New(spec Spec, cfg Config, probe Probe) *Engine {
 	if spec.Version == "" {
 		spec.Version = "0.1.0"
 	}
+	if spec.ConnsPerProbe <= 0 {
+		spec.ConnsPerProbe = 1
+	}
+	if spec.Justification == "" {
+		spec.Justification = "read-only " + spec.Technique + ", no authentication"
+	}
 	return &Engine{spec: spec, cfg: cfg.withDefaults(), probe: probe}
 }
 
@@ -198,6 +219,11 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 	if len(obj.Targets) == 0 {
 		return nil, fmt.Errorf("%s: no target", e.spec.Name)
 	}
+	if e.spec.CheckParams != nil {
+		if err := e.spec.CheckParams(obj.Params); err != nil {
+			return nil, err
+		}
+	}
 	now := e.cfg.Clock.Now()
 	var out []model.ActionRequest
 	for _, t := range obj.Targets {
@@ -212,11 +238,15 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 		if _, ok := params["rate_rps"]; !ok {
 			params["rate_rps"] = strconv.Itoa(DefaultRate)
 		}
+		// The decision point issues tcp tokens unless told otherwise.
+		if _, ok := params["protocols"]; !ok && e.spec.Network != "tcp" {
+			params["protocols"] = e.spec.Network
+		}
 		out = append(out, model.ActionRequest{
 			ID: e.spec.RunIDPrefix + "-" + hex.EncodeToString(sum[:6]), MandateID: obj.MandateID,
 			Engine: e.spec.Name, Technique: e.spec.Technique, RequestedBy: obj.RequestedBy,
 			Targets: []string{t}, Params: params, Level: e.spec.Level,
-			Justification: "read-only " + e.spec.Technique + ", no authentication", CreatedAt: now,
+			Justification: e.spec.Justification, CreatedAt: now,
 		})
 	}
 	return out, nil
@@ -241,6 +271,11 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	if e.cfg.Egress == nil {
 		return orchestrator.Result{}, fmt.Errorf("%s: no egress controller: execution refused", e.spec.Name)
 	}
+	if e.spec.CheckParams != nil {
+		if err := e.spec.CheckParams(req.Params); err != nil {
+			return orchestrator.Result{}, err
+		}
+	}
 	ports, err := portList(tok.Ports, e.spec.Name)
 	if err != nil {
 		return orchestrator.Result{}, err
@@ -256,10 +291,10 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	if err != nil {
 		return orchestrator.Result{}, err
 	}
-	n := len(addrs) * len(ports)
+	n := len(addrs) * len(ports) * e.spec.ConnsPerProbe
 	if n > e.cfg.MaxConnections {
-		return orchestrator.Result{}, fmt.Errorf("%s: %d addresses x %d ports = %d connections exceed the budget of %d; narrow the request",
-			e.spec.Name, len(addrs), len(ports), n, e.cfg.MaxConnections)
+		return orchestrator.Result{}, fmt.Errorf("%s: %d addresses x %d ports x %d connection(s) = %d connections exceed the budget of %d; narrow the request",
+			e.spec.Name, len(addrs), len(ports), e.spec.ConnsPerProbe, n, e.cfg.MaxConnections)
 	}
 	rate := min(max(tok.MaxRate, 1), e.cfg.MaxRate)
 	var deadline time.Time
@@ -278,10 +313,11 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	}
 	defer sess.Close()
 
+	pace := pacer(rate)
 	sw := &sweeper{
-		spec: e.spec, probe: e.probe, d: sess, pace: pacer(rate),
+		spec: e.spec, probe: e.probe, d: sess, pace: pace,
 		budget: e.cfg.MaxConnections, now: e.cfg.Clock.Now, deadline: deadline,
-		env: ProbeEnv{ConnectTimeout: e.cfg.ConnectTimeout, ReadTimeout: e.cfg.ReadTimeout},
+		env: ProbeEnv{ConnectTimeout: e.cfg.ConnectTimeout, ReadTimeout: e.cfg.ReadTimeout, Pace: pace, Params: req.Params},
 	}
 	hosts, stats, err := sw.run(ctx, addrs, ports)
 	if err != nil {
