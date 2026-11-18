@@ -792,6 +792,12 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 			return nil, err
 		}
 		return s.blueInvestigate(ctx, env.As, r)
+	case OpBlueAnalyze:
+		var r BlueInvestigateRequest
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.blueAnalyze(ctx, env.As, r)
 	case OpBlueDashboard:
 		var r BlueDashboardRequest
 		if len(env.Data) > 0 {

@@ -164,6 +164,11 @@ func TestBlueEndToEnd(t *testing.T) {
 	if code, _, _ := e.cli("", 2, "blue", "investigate", "-alert", "x"); code != exitUsage {
 		t.Fatal("investigate without identity")
 	}
+	// Analysis assistant (§4.7 of the November 2026 report).
+	if an := e.must("", 2, "blue", "analyze", "-alert", res.Alerts[0].ID, "-as", "analyst"); !strings.Contains(an, "Facts") ||
+		!strings.Contains(an, "Hypotheses (to confirm)") || !strings.Contains(an, "the assistant acts on nothing") {
+		t.Fatalf("analyze: %s", an)
+	}
 
 	// Emergency stop of the responses, from the command line.
 	if out := e.must("", 2, "blue", "halt", "-as", "soc-lead", "-reason", "drill"); !strings.Contains(out, `"halted": true`) {
