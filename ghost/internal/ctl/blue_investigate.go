@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/analyst"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
@@ -14,7 +15,13 @@ import (
 const (
 	OpBlueInvestigate = "blue.investigate"
 	OpBlueDashboard   = "blue.dashboard"
+	// OpBlueAnalyze runs the analysis assistant on an alert (§4.7 of the
+	// November 2026 report).
+	OpBlueAnalyze = "blue.analyze"
 )
+
+// JournalAnalysis records that the assistant analysed an alert for whom.
+const JournalAnalysis = "blue.analysis.generated"
 
 // JournalInvestigation records that an operator opened the case of an
 // alert: it shows client data (events, entities).
@@ -69,6 +76,41 @@ func (s *Server) blueInvestigate(ctx context.Context, who string, r BlueInvestig
 		return nil, errors.Join(errors.New("investigation not journaled, nothing shown"), err)
 	}
 	return s.investigator.Case(a.ID, s.clock.Now().UTC())
+}
+
+// blueAnalyze runs the analysis assistant on the case of an alert. Like an
+// investigation, it shows client data: journaled first, nothing shown if
+// the ledger refuses. The assistant acts on nothing.
+func (s *Server) blueAnalyze(ctx context.Context, who string, r BlueInvestigateRequest) (any, error) {
+	mon, err := s.requireBlue(ctx, who)
+	if err != nil {
+		return nil, err
+	}
+	if who == "" {
+		return nil, errors.New("blue.analyze needs the identity of who asks (-as)")
+	}
+	a, ok := mon.Alerts.Get(r.Alert)
+	if !ok {
+		return nil, investigate.ErrUnknownAlert
+	}
+	if err := s.mayRead(ctx, who, a.Org); err != nil {
+		return nil, err
+	}
+	if err := s.journal(ctx, JournalAnalysis, a.MandateID, "", who, map[string]string{"alert": a.ID, "rule": a.Rule}); err != nil {
+		return nil, errors.Join(errors.New("analysis not journaled, nothing shown"), err)
+	}
+	now := s.clock.Now().UTC()
+	c, err := s.investigator.Case(a.ID, now)
+	if err != nil {
+		return nil, err
+	}
+	x := analyst.Context{Now: now}
+	for _, src := range s.investigator.Dashboard(now, time.Hour).Sources {
+		if src.Stale && src.Org == a.Org {
+			x.StaleSources = append(x.StaleSources, src.Source)
+		}
+	}
+	return analyst.Analyze(ctx, c, x, nil), nil
 }
 
 func (s *Server) blueDashboard(ctx context.Context, who string, r BlueDashboardRequest) (any, error) {

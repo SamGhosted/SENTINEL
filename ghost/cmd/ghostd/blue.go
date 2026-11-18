@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/analyst"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/cases"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/hunt"
@@ -92,6 +93,30 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 			printJSON(stdout, data)
 		}
 		return code
+	case "analyze":
+		fs := newFlags("blue analyze", stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "who asks (journaled before anything is shown)")
+		alert := fs.String("alert", "", "alert `id` (ghostd blue alerts)")
+		asJSON := fs.Bool("json", false, "print JSON instead of text")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *alert == "" || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueAnalyze, *as, ctl.BlueInvestigateRequest{Alert: *alert}, stdout, stderr)
+		if code != exitOK {
+			return code
+		}
+		if *asJSON {
+			printJSON(stdout, data)
+			return exitOK
+		}
+		var an analyst.Analysis
+		if err := json.Unmarshal(data, &an); err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprint(stdout, analysisText(an))
+		return exitOK
 	case "dashboard":
 		fs := newFlags("blue dashboard", stderr)
 		c := addCommon(fs)
@@ -296,6 +321,46 @@ func cmdBlueResponse(ctx context.Context, sub string, args []string, stdout, std
 		printJSON(stdout, data)
 	}
 	return code
+}
+
+// analysisText prints an analysis; facts, hypotheses and unknowns stay apart.
+func analysisText(an analyst.Analysis) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Analysis of alert %s (confidence %s; summary by %s)\n%s\n\nFacts\n", an.Alert, an.Confidence, an.SummaryBy, an.Summary)
+	for _, f := range an.Facts {
+		fmt.Fprintf(&b, "  %-4s %s\n", f.ID, f.Text)
+	}
+	b.WriteString("Hypotheses (to confirm)\n")
+	for _, h := range an.Hypotheses {
+		fmt.Fprintf(&b, "  [%s] %s (supports: %s; against: %s)\n", h.Confidence, h.Text, strings.Join(h.Supports, ","), strings.Join(h.Against, ","))
+	}
+	for _, sec := range []struct {
+		title string
+		items []string
+	}{{"Unknowns", an.Unknowns}, {"Contradictions", an.Contradictions}, {"Assets", an.Assets}, {"Human decisions", an.HumanDecisions}} {
+		if len(sec.items) == 0 {
+			continue
+		}
+		b.WriteString(sec.title + "\n")
+		for _, it := range sec.items {
+			fmt.Fprintf(&b, "  - %s\n", it)
+		}
+	}
+	b.WriteString("Recommendations (the assistant acts on nothing)\n")
+	for _, r := range an.Recommendations {
+		who := ""
+		if r.RequiresHuman {
+			who = ", a human decides"
+		}
+		fmt.Fprintf(&b, "  - %s [%s%s]\n", r.Text, r.Through, who)
+	}
+	if len(an.Untrusted) > 0 {
+		b.WriteString("Untrusted content (treated as data, not followed)\n")
+		for _, u := range an.Untrusted {
+			fmt.Fprintf(&b, "  event %d %s: %q\n", u.Event, u.Field, u.Quote)
+		}
+	}
+	return b.String()
 }
 
 // cmdBlueQuery queries the durable event store (palier D1).
