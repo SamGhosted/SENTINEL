@@ -110,7 +110,9 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   `docs/ghost/RAPPORT-SCELLE.md`. Reste : ⬜ rotation de clé publiée,
   horodatage externe (RFC 3161), ancrage public — seulement si un client en a
   besoin, sans changer le format.
-- ⬜ Exposer **idgraph** et **attackpath** via `ghostd`.
+- ✅ Exposer **idgraph** et **attackpath** via `ghostd` (`ghostd idgraph`,
+  `ghostd attackpath`, hors ligne, `cmd/ghostd/analysis.go`) — déjà fusionné ;
+  rejoints par `ghostd idacquire` (normalisation d'inventaire → export, point A).
 
 ## F. Qualité / durcissement avant release
 - ✅ **govulncheck en CI** (`.github/workflows/ghost-ci.yml`, job dédié
