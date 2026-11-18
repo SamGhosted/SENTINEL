@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNetmapUsage(t *testing.T) {
@@ -55,6 +56,23 @@ func TestVulnOffline(t *testing.T) {
 		var out, errb bytes.Buffer
 		if code := run([]string{"vuln", "-data", ds, "-in", ev, "-format", f}, &out, &errb); code != exitOK || !strings.Contains(out.String(), "CVE-2023-38408") {
 			t.Errorf("%s: exit %d %s %s", f, code, out.String(), errb.String())
+		}
+	}
+	// Prioritized with KEV and EPSS (§4.5 of the November 2026 report).
+	kev := filepath.Join(d, "kev.json")
+	epss := filepath.Join(d, "epss.csv")
+	writeFile(t, kev, `{"catalogVersion":"2026.11.17","dateReleased":"`+time.Now().UTC().Format(time.RFC3339)+`","vulnerabilities":[{"cveID":"CVE-2023-38408","dateAdded":"2023-08-01","dueDate":"2023-08-22","knownRansomwareCampaignUse":"Unknown"}]}`)
+	writeFile(t, epss, "#model_version:v2025.03.14,score_date:"+time.Now().UTC().Format(time.RFC3339)+"\ncve,epss,percentile\nCVE-2023-38408,0.5,0.98\n")
+	{
+		var out, errb bytes.Buffer
+		if code := run([]string{"vuln", "-data", ds, "-in", ev, "-format", "priorities", "-kev", kev, "-epss", epss}, &out, &errb); code != exitOK ||
+			!strings.Contains(out.String(), "P1 CVE-2023-38408") || !strings.Contains(out.String(), "exploited_in_the_wild") || strings.Contains(out.String(), "STALE") {
+			t.Errorf("priorities: exit %d %s %s", code, out.String(), errb.String())
+		}
+		out.Reset()
+		if code := run([]string{"vuln", "-data", ds, "-in", ev, "-format", "priorities-json"}, &out, &errb); code != exitOK ||
+			!strings.Contains(out.String(), `"stale": true`) {
+			t.Errorf("priorities without intelligence: %s", out.String())
 		}
 	}
 	var out, errb bytes.Buffer

@@ -3,14 +3,104 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/vuln"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/vulnprio"
 )
+
+// prioritize ranks the matches with the optional KEV and EPSS files.
+func prioritize(rep vuln.Report, kevPath, epssPath, critical, low string) (vulnprio.Result, error) {
+	var kev *vulnprio.KEV
+	var epss *vulnprio.EPSS
+	if kevPath != "" {
+		raw, err := readCapped(kevPath, vulnprio.MaxKEVBytes)
+		if err != nil {
+			return vulnprio.Result{}, err
+		}
+		k, err := vulnprio.ParseKEV(raw)
+		if err != nil {
+			return vulnprio.Result{}, err
+		}
+		kev = &k
+	}
+	if epssPath != "" {
+		raw, err := readCapped(epssPath, vulnprio.MaxEPSSBytes)
+		if err != nil {
+			return vulnprio.Result{}, err
+		}
+		e, err := vulnprio.ParseEPSS(raw)
+		if err != nil {
+			return vulnprio.Result{}, err
+		}
+		epss = &e
+	}
+	crit := map[string]string{}
+	for _, l := range []struct{ list, level string }{{critical, vulnprio.CriticalityHigh}, {low, vulnprio.CriticalityLow}} {
+		for _, t := range strings.Split(l.list, ",") {
+			if t = strings.TrimSpace(t); t != "" {
+				crit[t] = l.level
+			}
+		}
+	}
+	return vulnprio.Prioritize(rep, kev, epss, crit, time.Now()), nil
+}
+
+func readCapped(path string, max int64) ([]byte, error) {
+	f, err := os.Open(path) // #nosec G304 -- the operator's file
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > max {
+		return nil, fmt.Errorf("%s: larger than %d bytes", path, max)
+	}
+	return b, nil
+}
+
+func prioritiesText(r vulnprio.Result) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "Priorities (%s), %d weakness(es)\n", r.Format, len(r.Items))
+	fr := r.Freshness
+	fmt.Fprintf(&sb, "  intelligence: KEV %s (%d day(s) old), EPSS %d day(s) old", orDash(fr.KEVVersion), fr.KEVAgeDays, fr.EPSSAgeDays)
+	if fr.Stale {
+		sb.WriteString(" — STALE OR MISSING: confidence lowered")
+	}
+	sb.WriteString("\n")
+	for _, n := range fr.Notes {
+		fmt.Fprintf(&sb, "  ! %s\n", n)
+	}
+	for _, it := range r.Items {
+		epss := "-"
+		if it.EPSS >= 0 {
+			epss = fmt.Sprintf("%.1f%%", it.EPSS*100)
+		}
+		fmt.Fprintf(&sb, "  %s %-16s %4.1f  EPSS %-6s %-22s %s  %s %s  [%s]\n", it.Priority, it.CVE, it.CVSS, epss, it.Status,
+			it.Component.Target, it.Component.Product, it.Component.Version, it.Confidence)
+		fmt.Fprintf(&sb, "       %s\n       -> %s\n", strings.Join(it.Reasons, "; "), it.Recommendation)
+	}
+	for _, l := range r.Limits {
+		fmt.Fprintf(&sb, "  - %s\n", l)
+	}
+	return sb.String()
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
 
 // cmdVuln correlates a network map or host audit evidence with an OFFLINE CVE
 // data set (docs/ghost/CORRELATION-CVE.md). It reads two files and writes a
@@ -19,13 +109,19 @@ func cmdVuln(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := newFlags("vuln", stderr)
 	data := fs.String("data", "", "CVE data set `file` (ghost.cvedata.v1), supplied offline (required)")
 	in := fs.String("in", "", "evidence `file`: a ghost.netmap.v1 or ghost.hostaudit.v1 document; - for standard input (required)")
-	format := fs.String("format", "text", "output `format`: text, json (correlation evidence) or findings")
+	format := fs.String("format", "text", "output `format`: text, json (correlation evidence), findings, priorities or priorities-json")
+	kevPath := fs.String("kev", "", "CISA KEV catalogue `file` (JSON), supplied offline: weaknesses exploited in the wild")
+	epssPath := fs.String("epss", "", "FIRST EPSS scores `file` (CSV, plain or gzip), supplied offline")
+	critical := fs.String("critical", "", "comma-separated `targets` of high criticality (domain controller, production, medical or industrial)")
+	low := fs.String("low", "", "comma-separated `targets` of low criticality (lab, test)")
 	out := fs.String("out", "", "write to this `file` (created, mode 0600); default standard output")
 	if fs.Parse(args) != nil || fs.NArg() != 0 || *data == "" || *in == "" {
 		return exitUsage
 	}
-	if *format != "text" && *format != "json" && *format != "findings" {
-		fmt.Fprintf(stderr, "unknown format %q (text, json or findings)\n", *format)
+	switch *format {
+	case "text", "json", "findings", "priorities", "priorities-json":
+	default:
+		fmt.Fprintf(stderr, "unknown format %q (text, json, findings, priorities or priorities-json)\n", *format)
 		return exitUsage
 	}
 	ds, err := os.ReadFile(*data) // #nosec G304 -- the operator's file
@@ -42,6 +138,18 @@ func cmdVuln(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	var b []byte
 	switch *format {
+	case "priorities", "priorities-json":
+		res, err := prioritize(rep, *kevPath, *epssPath, *critical, *low)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if *format == "priorities-json" {
+			if b, err = json.MarshalIndent(res, "", "  "); err != nil {
+				return fail(stderr, err)
+			}
+		} else {
+			b = []byte(prioritiesText(res))
+		}
 	case "json":
 		b = evidence
 	case "text":
