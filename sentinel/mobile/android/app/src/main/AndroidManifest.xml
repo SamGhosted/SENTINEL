@@ -2,7 +2,8 @@
 <!--
   Permissions are minimal: Bluetooth for the mesh (never used for location),
   a foreground service while relaying, notifications for alerts, the camera
-  for scanning QR contact cards. No INTERNET permission in this version: the
+  for scanning QR contact cards, an optional approximate position (alert
+  zones, community reports) that never leaves the phone. No INTERNET permission in this version: the
   app works entirely offline (server sync is added with its own review).
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -14,6 +15,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s" />

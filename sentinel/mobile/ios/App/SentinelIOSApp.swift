@@ -9,6 +9,7 @@ final class AppModel: ObservableObject {
     let app: SentinelApp?
     let roots: [String]
     private var ble: BLERadio?
+    private var position: PositionWatcher?
     private var timer: Timer?
 
     init() {
@@ -31,6 +32,9 @@ final class AppModel: ObservableObject {
         let b = BLERadio(events: app.mesh)
         radio.target = b
         ble = b
+        let p = PositionWatcher(app: app)
+        p.start()
+        position = p
         UIDevice.current.isBatteryMonitoringEnabled = true
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
             Task { @MainActor in

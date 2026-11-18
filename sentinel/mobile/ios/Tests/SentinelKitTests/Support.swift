@@ -74,3 +74,8 @@ final class Air {
         }
     }
 }
+
+/// A radio that sends nothing (tests without a mesh).
+final class NullRadio: RadioLink {
+    func send(peer: UInt64, frame: Data) {}
+}

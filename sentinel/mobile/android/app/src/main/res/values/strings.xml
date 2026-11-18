@@ -72,7 +72,8 @@
     <string name="community_none">Aucun signalement à proximité.</string>
     <string name="community_report">Signaler</string>
     <string name="community_near">Près de : %1$s</string>
-    <string name="community_need_place">Ajoutez un point de rendez-vous dans le plan pour situer un signalement.</string>
+    <string name="community_my_position">ma position (environ)</string>
+    <string name="community_need_place">Position inconnue : autorisez la position approximative, ou ajoutez un point de rendez-vous dans le plan, pour situer un signalement.</string>
     <string name="community_sent">Signalement envoyé (non vérifié)</string>
     <string name="community_refused">Signalement refusé (trop de signalements récents)</string>
     <string name="cat_flooding">Inondation</string>

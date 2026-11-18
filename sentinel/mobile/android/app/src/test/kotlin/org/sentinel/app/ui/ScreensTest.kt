@@ -132,7 +132,7 @@ class ScreensTest {
         val a = app()
         compose.setContent { SentinelTheme { SentinelScreens(a, noRoot = false) } }
         compose.onNodeWithText("Carte").performClick()
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Ajoutez un point de rendez-vous dans le plan", substring = true))
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Position inconnue", substring = true))
         a.device.loadPlan().also { it.addMeetingPoint("École", 48.85, 2.35); a.device.savePlan(it) }
         compose.onNodeWithText("Alertes").performClick()
         compose.onNodeWithText("Carte").performClick()
@@ -142,5 +142,18 @@ class ScreensTest {
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Signalement envoyé (non vérifié)"))
         compose.onNodeWithText("Non vérifié · signalé par 1 personne(s)").performScrollTo().assertIsDisplayed()
         assertEquals("flooding", a.mesh.communityReports.value.single().category)
+    }
+
+    @Test
+    fun anApproximatePositionLocatesAReport() {
+        val a = app()
+        a.setPosition(48.8566, 2.3522)
+        a.setPosition(Double.NaN, 500.0) // ignored
+        assertEquals(48.8566, a.position.value!!.lat, 0.0)
+        compose.setContent { SentinelTheme { SentinelScreens(a, noRoot = false) } }
+        compose.onNodeWithText("Carte").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Près de : ma position (environ)"))
+        compose.onNodeWithText("Signaler").performScrollTo().performClick()
+        assertEquals("need_help", a.mesh.communityReports.value.single().category)
     }
 }

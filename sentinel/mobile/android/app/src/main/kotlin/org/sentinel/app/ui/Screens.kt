@@ -263,6 +263,11 @@ private val communityCategories = listOf(
 @Composable
 private fun CommunitySection(app: SentinelApp, points: List<org.sentinel.core.ffi.PlanMeetingPoint>) {
     val reports by app.mesh.communityReports.collectAsState()
+    val here by app.position.collectAsState()
+    val myPosition = stringResource(R.string.community_my_position)
+    // Where a report can be located: the approximate position, if known,
+    // then the family's meeting points.
+    val places = listOfNotNull(here?.let { Triple(myPosition, it.lat, it.lon) }) + points.map { Triple(it.name, it.lat, it.lon) }
     var category by rememberSaveable { mutableStateOf("need_help") }
     var text by rememberSaveable { mutableStateOf("") }
     var place by rememberSaveable { mutableIntStateOf(0) }
@@ -277,7 +282,7 @@ private fun CommunitySection(app: SentinelApp, points: List<org.sentinel.core.ff
                 Text(stringResource(R.string.community_unverified, r.distinctAuthors.toInt()))
             }
         }
-        if (points.isEmpty()) {
+        if (places.isEmpty()) {
             Text(stringResource(R.string.community_need_place))
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -292,13 +297,13 @@ private fun CommunitySection(app: SentinelApp, points: List<org.sentinel.core.ff
                     Text(stringResource(res), fontWeight = if (category == c) FontWeight.Bold else FontWeight.Normal)
                 }
             }
-            val p = points[place.coerceIn(0, points.size - 1)]
-            TextButton(onClick = { place = (place + 1) % points.size }, modifier = Modifier.heightIn(min = MinTouch)) {
-                Text(stringResource(R.string.community_near, p.name))
+            val p = places[place.coerceIn(0, places.size - 1)]
+            TextButton(onClick = { place = (place + 1) % places.size }, modifier = Modifier.heightIn(min = MinTouch)) {
+                Text(stringResource(R.string.community_near, p.first))
             }
             OutlinedTextField(text, { if (it.length <= 280) text = it }, modifier = Modifier.fillMaxWidth())
             Button(onClick = {
-                result = if (app.mesh.reportCommunity(category, text, p.lat, p.lon)) R.string.community_sent else R.string.community_refused
+                result = if (app.mesh.reportCommunity(category, text, p.second, p.third)) R.string.community_sent else R.string.community_refused
                 text = ""
             }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch)) { Text(stringResource(R.string.community_report)) }
             result?.let { Text(stringResource(it)) }

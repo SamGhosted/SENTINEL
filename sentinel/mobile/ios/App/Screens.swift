@@ -14,7 +14,7 @@ struct RootView: View {
             TabView {
                 AlertsView(app: app, alerts: app.alerts, noRoot: model.roots.isEmpty, urgency: $urgency)
                     .tabItem { Label("Alertes", systemImage: "exclamationmark.triangle") }
-                MapView(plan: try? app.device.loadPlan(), mesh: app.mesh)
+                MapView(app: app, plan: try? app.device.loadPlan(), mesh: app.mesh)
                     .tabItem { Label("Carte", systemImage: "map") }
                 MessagesView(app: app, conversations: app.conversations)
                     .tabItem { Label("Messages", systemImage: "bubble.left.and.bubble.right") }
@@ -111,13 +111,21 @@ struct UrgencyView: View {
 // MARK: Map (offline)
 
 struct MapView: View {
+    let app: SentinelApp
     let plan: PlanHandle?
     @ObservedObject var mesh: MeshController
+    @State private var category = "need_help"
+    @State private var text = ""
+    @State private var place = 0
+    @State private var result: String?
+    private let categories = [("need_help", "Besoin d'aide"), ("flooding", "Inondation"), ("blocked_road", "Route bloquée"),
+                              ("fire_smoke", "Feu ou fumée"), ("resources", "Ressources disponibles"), ("other", "Autre")]
 
     var body: some View {
         let points = ((try? plan?.meetingPoints()) ?? []).map { ($0.lat, $0.lon, $0.name) }
         let marks = points + mesh.sos.filter { !$0.lat.isNaN }.map { ($0.lat, $0.lon, "SOS") }
-        VStack(alignment: .leading) {
+        // One scrolling view: on a small phone the SOS and reports stay reachable.
+        ScrollView { VStack(alignment: .leading) {
             Text("Carte hors ligne : points de rendez-vous et SOS reçus")
             Canvas { ctx, size in
                 ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(white: 0.92)))
@@ -130,12 +138,43 @@ struct MapView: View {
                              with: .color(name == "SOS" ? .red : .blue))
                 }
             }
-            .frame(height: 280)
+            .frame(height: 220)
             .accessibilityLabel(marks.map { "\($0.2)" }.joined(separator: ", "))
             // Same information as text for VoiceOver and low vision.
             ForEach(Array(marks.enumerated()), id: \.offset) { Text("• \($0.element.2)") }
+            community(points: points)
         }
-        .padding()
+        .padding() }
+    }
+
+    /// COMMUNITY reports nearby (always "unverified") and a form to report.
+    @ViewBuilder
+    private func community(points: [(Double, Double, String)]) -> some View {
+        let places = (app.position.map { [($0.lat, $0.lon, "ma position (environ)")] } ?? []) + points
+        Text("Signalements de proximité").font(.headline).accessibilityAddTraits(.isHeader)
+        if mesh.communityReports.isEmpty { Text("Aucun signalement à proximité.") }
+        ForEach(Array(mesh.communityReports.enumerated()), id: \.offset) { _, r in
+            VStack(alignment: .leading) {
+                Text(categories.first { $0.0 == r.category }?.1 ?? "Autre").bold()
+                Text("Non vérifié · signalé par \(r.distinctAuthors) personne(s)")
+            }
+        }
+        if places.isEmpty {
+            Text("Position inconnue : autorisez la position approximative, ou ajoutez un point de rendez-vous dans le plan, pour situer un signalement.")
+        } else {
+            Picker("Catégorie", selection: $category) {
+                ForEach(categories, id: \.0) { Text($0.1).tag($0.0) }
+            }
+            let p = places[min(place, places.count - 1)]
+            Button("Près de : \(p.2)") { place = (place + 1) % places.count }.frame(minHeight: 48)
+            TextField("Texte (280 caractères au plus)", text: $text)
+            Button("Signaler") {
+                result = mesh.reportCommunity(category: category, text: String(text.prefix(280)), lat: p.0, lon: p.1)
+                    ? "Signalement envoyé (non vérifié)" : "Signalement refusé (trop de signalements récents)"
+                text = ""
+            }.frame(minHeight: 48)
+            if let result { Text(result) }
+        }
     }
 }
 
@@ -257,10 +296,18 @@ struct PlanView: View {
     let app: SentinelApp
     @State private var plan: PlanHandle?
     @State private var kit: [PlanKitItem] = []
+    @State private var reminders: [PlanReminder] = []
     @State private var item = ""
 
     var body: some View {
         List {
+            if !reminders.isEmpty {
+                Section("À faire") {
+                    ForEach(Array(reminders.enumerated()), id: \.offset) { _, r in Text(reminderText(r)) }
+                    Button("Plan relu") { try? plan?.markReviewed(at: app.clock.now()); save() }
+                    Button("Exercice fait") { try? plan?.markDrill(at: app.clock.now()); save() }
+                }
+            }
             Section("Trousse") {
                 HStack {
                     TextField("Ajouter", text: $item)
@@ -269,19 +316,45 @@ struct PlanView: View {
                     }
                 }
                 ForEach(kit, id: \.id) { k in
-                    Toggle(k.label, isOn: Binding(get: { k.done }, set: { try? plan?.setKitDone(id: k.id, done: $0); save() }))
+                    Toggle(k.label, isOn: Binding(get: { k.done }, set: {
+                        try? plan?.setKitDone(id: k.id, done: $0)
+                        if $0 { try? plan?.setKitChecked(id: k.id, at: app.clock.now(), renewDays: 0) }
+                        save()
+                    }))
+                    if k.done {
+                        Button("À renouveler tous les 6 mois") {
+                            try? plan?.setKitChecked(id: k.id, at: app.clock.now(), renewDays: 180); save()
+                        }
+                    }
                 }
             }
             Section("Points de rendez-vous") {
                 ForEach((try? plan?.meetingPoints()) ?? [], id: \.id) { Text($0.name) }
             }
         }
-        .onAppear { plan = try? app.device.loadPlan(); kit = (try? plan?.kit()) ?? [] }
+        .onAppear { plan = try? app.device.loadPlan(); refresh() }
     }
 
     private func save() {
         if let plan { try? app.device.savePlan(plan: plan) }
+        refresh()
+    }
+
+    private func refresh() {
         kit = (try? plan?.kit()) ?? []
+        reminders = (try? plan?.reminders(now: app.clock.now())) ?? []
+    }
+
+    private func reminderText(_ r: PlanReminder) -> String {
+        let item = kit.first { $0.id == r.item }?.label ?? ""
+        switch r.kind {
+        case "add_meeting_point": return "Ajoutez un point de rendez-vous familial"
+        case "add_contact": return "Ajoutez un contact d'urgence"
+        case "prepare_kit_item": return "À préparer : \(item)"
+        case "renew_kit_item": return "À renouveler : \(item)"
+        case "review_plan": return "Relisez le plan en famille"
+        default: return "Faites un exercice familial (trajet jusqu'au point de rendez-vous)"
+        }
     }
 }
 
