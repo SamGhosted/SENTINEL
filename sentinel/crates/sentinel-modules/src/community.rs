@@ -175,3 +175,150 @@ pub fn moderate(moderation_key: &SigningKey, raw: &[u8]) -> Option<Vec<u8>> {
         .ok()
         .map(|s| s.0.to_vec())
 }
+
+/// Why a report was not kept by a [`Feed`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reject {
+    /// Not a valid report (signature, format, age, precise position).
+    Invalid,
+    /// Already received (replay through the mesh).
+    Duplicate,
+    /// Its author sent too many reports recently.
+    AuthorRate,
+    /// Too many reports recently in this area (~1 km): flooding.
+    AreaRate,
+}
+
+/// Per-author budget: reports per hour.
+pub const AUTHOR_PER_HOUR: usize = 5;
+/// Per-area budget (~1 km cell): reports per hour, all authors.
+pub const AREA_PER_HOUR: usize = 40;
+/// Reports kept at most (oldest dropped first).
+pub const MAX_KEPT: usize = 2000;
+
+/// An area: the report position at 0.01° (~1 km), plus its category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct Cell(i32, i32);
+
+fn cell(lat: f64, lon: f64) -> Cell {
+    // Positions are already rounded to 0.001°: bounded, finite.
+    Cell((lat * 100.0).floor() as i32, (lon * 100.0).floor() as i32)
+}
+
+/// Received reports, with the anti-flooding rules of COMMUNITY in the mesh
+/// (report §7): replays dropped, a budget per author and per area, a bound
+/// on what is kept. Only a kept report is relayed further, so a flood dies
+/// out at the first phones it reaches.
+///
+/// Limit: authors are pseudonymous keys anyone can create. The per-author
+/// budget stops a careless or single sender; the per-area budget bounds
+/// what many fake authors can do; nothing here makes a report true — every
+/// report stays "unverified" and corroboration counts only distinct authors.
+#[derive(Debug, Default)]
+pub struct Feed {
+    kept: Vec<(Report, [u8; 32])>, // report and the SHA-256 of its bytes
+}
+
+impl Feed {
+    /// An empty feed.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Verifies and keeps a report received at `now`. The `Ok` report may
+    /// be shown (as unverified) and relayed; a rejected one is neither.
+    pub fn accept(&mut self, raw: &[u8], now: u64) -> Result<Report, Reject> {
+        let r = open(raw, now).ok_or(Reject::Invalid)?;
+        let digest = sentinel_crypto::hash::sha256(raw);
+        self.kept
+            .retain(|(k, _)| now.saturating_sub(k.created_at) <= MAX_AGE);
+        if self.kept.iter().any(|(_, d)| *d == digest) {
+            return Err(Reject::Duplicate);
+        }
+        let recent = |k: &Report| now.saturating_sub(k.created_at) <= 3600;
+        let by_author = self
+            .kept
+            .iter()
+            .filter(|(k, _)| k.author == r.author && recent(k))
+            .count();
+        if by_author >= AUTHOR_PER_HOUR {
+            return Err(Reject::AuthorRate);
+        }
+        let c = cell(r.lat, r.lon);
+        let in_area = self
+            .kept
+            .iter()
+            .filter(|(k, _)| cell(k.lat, k.lon) == c && recent(k))
+            .count();
+        // A call for help is never refused for the area budget: it is the
+        // one report that must get through.
+        if in_area >= AREA_PER_HOUR && r.category != Category::NeedHelp {
+            return Err(Reject::AreaRate);
+        }
+        if self.kept.len() >= MAX_KEPT {
+            self.kept.remove(0);
+        }
+        self.kept.push((r.clone(), digest));
+        Ok(r)
+    }
+
+    /// Kept reports grouped by area and category, most corroborated first.
+    pub fn view(&self, now: u64) -> Vec<Cluster> {
+        use std::collections::BTreeMap;
+        let mut m: BTreeMap<(Cell, u8), Cluster> = BTreeMap::new();
+        for (r, _) in &self.kept {
+            if now.saturating_sub(r.created_at) > MAX_AGE {
+                continue;
+            }
+            let e = m
+                .entry((cell(r.lat, r.lon), r.category as u8))
+                .or_insert_with(|| Cluster {
+                    category: r.category,
+                    lat: r.lat,
+                    lon: r.lon,
+                    reports: 0,
+                    distinct_authors: 0,
+                    latest: 0,
+                    status: Status::Unverified,
+                    authors: Vec::new(),
+                });
+            e.reports += 1;
+            if !e.authors.contains(&r.author) {
+                e.authors.push(r.author);
+                e.distinct_authors += 1;
+            }
+            if r.created_at >= e.latest {
+                e.latest = r.created_at;
+                e.lat = r.lat;
+                e.lon = r.lon;
+            }
+        }
+        let mut v: Vec<Cluster> = m.into_values().collect();
+        v.sort_by(|a, b| {
+            b.distinct_authors
+                .cmp(&a.distinct_authors)
+                .then(b.latest.cmp(&a.latest))
+        });
+        v
+    }
+}
+
+/// Reports of one category in one area.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cluster {
+    /// Category.
+    pub category: Category,
+    /// Position of the latest report.
+    pub lat: f64,
+    /// Position of the latest report.
+    pub lon: f64,
+    /// Reports kept.
+    pub reports: usize,
+    /// Distinct authors: corroboration, NOT verification.
+    pub distinct_authors: usize,
+    /// Time of the latest report.
+    pub latest: u64,
+    /// Always unverified in the mesh.
+    pub status: Status,
+    authors: Vec<[u8; 32]>,
+}

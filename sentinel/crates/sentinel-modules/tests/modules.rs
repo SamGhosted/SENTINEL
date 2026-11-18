@@ -263,3 +263,127 @@ fn independently_created_plans_merge_without_losing_entries() {
         assert_eq!(a.kit().unwrap().len(), 1);
     }
 }
+
+#[test]
+fn community_feed_limits_replay_and_flooding_and_lets_help_through() {
+    use community::{AREA_PER_HOUR, AUTHOR_PER_HOUR, Feed, Reject};
+    let mut feed = Feed::new();
+    let a = SigningKey::generate().unwrap();
+    let rep = |k: &SigningKey, at: u64, cat: Category, text: &str| {
+        community::create(k, at, 48.8566, 2.3522, cat, text).unwrap()
+    };
+    let first = rep(&a, NOW, Category::Flooding, "Rue inondée");
+    assert!(feed.accept(&first, NOW).is_ok());
+    // Replay through the mesh: dropped, not relayed again.
+    assert_eq!(feed.accept(&first, NOW + 5), Err(Reject::Duplicate));
+    // One author: a budget per hour.
+    for i in 1..AUTHOR_PER_HOUR as u64 {
+        assert!(
+            feed.accept(&rep(&a, NOW + i, Category::Flooding, "encore"), NOW + i)
+                .is_ok()
+        );
+    }
+    assert_eq!(
+        feed.accept(&rep(&a, NOW + 10, Category::Flooding, "spam"), NOW + 10),
+        Err(Reject::AuthorRate)
+    );
+    // A second person confirms (before the area fills up).
+    let b = SigningKey::generate().unwrap();
+    assert!(
+        feed.accept(
+            &rep(&b, NOW + 15, Category::Flooding, "Je confirme"),
+            NOW + 15
+        )
+        .is_ok()
+    );
+    // Many fake authors in one area: bounded, but a call for help passes.
+    let mut refused = 0;
+    for i in 0..AREA_PER_HOUR as u64 {
+        let k = SigningKey::generate().unwrap();
+        if feed
+            .accept(
+                &rep(&k, NOW + 20 + i, Category::Other, "faux"),
+                NOW + 20 + i,
+            )
+            .is_err()
+        {
+            refused += 1;
+        }
+    }
+    // 5 + 1 reports kept before: the area budget refuses the rest.
+    assert_eq!(refused, AUTHOR_PER_HOUR + 1, "area budget not applied");
+    let helper = SigningKey::generate().unwrap();
+    assert!(
+        feed.accept(
+            &rep(&helper, NOW + 100, Category::NeedHelp, "Personne bloquée"),
+            NOW + 100
+        )
+        .is_ok(),
+        "a call for help refused by the area budget"
+    );
+    // Corroboration counts distinct authors only, and stays unverified.
+    let view = feed.view(NOW + 200);
+    let flood = view
+        .iter()
+        .find(|c| c.category == Category::Flooding)
+        .unwrap();
+    assert_eq!(
+        (flood.reports, flood.distinct_authors),
+        (AUTHOR_PER_HOUR + 1, 2)
+    );
+    assert!(view.iter().all(|c| c.status == Status::Unverified));
+    // Old reports leave the feed.
+    assert!(feed.view(NOW + 3 * 86_400).is_empty());
+    // Garbage is invalid.
+    assert_eq!(feed.accept(b"nope", NOW), Err(Reject::Invalid));
+}
+
+#[test]
+fn prepare_reminders_are_computed_offline_and_merge() {
+    use sentinel_modules::prepare::{FamilyPlan, ReminderKind};
+    let day = 86_400;
+    let mut p = FamilyPlan::new().unwrap();
+    let kinds = |p: &FamilyPlan, now: u64| -> Vec<ReminderKind> {
+        p.reminders(now).unwrap().iter().map(|r| r.kind).collect()
+    };
+    // An empty plan: everything to do, most urgent first.
+    assert_eq!(
+        kinds(&p, NOW),
+        vec![
+            ReminderKind::AddMeetingPoint,
+            ReminderKind::AddContact,
+            ReminderKind::ReviewPlan,
+            ReminderKind::FamilyDrill
+        ]
+    );
+    p.add_meeting_point("École", 48.85, 2.35).unwrap();
+    p.add_contact("Tante", "+33 6 00 00 00 00").unwrap();
+    let water = p.add_kit_item("Eau (6 L)").unwrap();
+    let lamp = p.add_kit_item("Lampe").unwrap();
+    p.mark_reviewed(NOW).unwrap();
+    p.mark_drill(NOW).unwrap();
+    assert_eq!(
+        kinds(&p, NOW),
+        vec![ReminderKind::PrepareKitItem, ReminderKind::PrepareKitItem]
+    );
+    p.set_kit_done(&water, true).unwrap();
+    p.set_kit_checked(&water, NOW, 180).unwrap();
+    p.set_kit_done(&lamp, true).unwrap();
+    assert!(kinds(&p, NOW + 10 * day).is_empty());
+    // Six months later the water is to renew, then the plan to review.
+    let r = p.reminders(NOW + 190 * day).unwrap();
+    assert_eq!(r[0].kind, ReminderKind::RenewKitItem);
+    assert_eq!(
+        (r[0].item.as_deref(), r[0].overdue_days),
+        (Some(water.as_str()), 10)
+    );
+    assert_eq!(r[1].kind, ReminderKind::ReviewPlan);
+    assert!(kinds(&p, NOW + 366 * day).contains(&ReminderKind::FamilyDrill));
+    // Another member's copy carries the review: merged, the reminder goes.
+    let mut other = p.fork();
+    other.mark_reviewed(NOW + 200 * day).unwrap();
+    p.merge(&mut other).unwrap();
+    assert!(!kinds(&p, NOW + 201 * day).contains(&ReminderKind::ReviewPlan));
+    assert!(p.set_kit_checked(&water, NOW, 10_000).is_err());
+    assert!(p.set_kit_checked("unknown", NOW, 30).is_err());
+}

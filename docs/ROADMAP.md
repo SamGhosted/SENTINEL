@@ -88,6 +88,7 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Mise à jour de l'outillage Android : AGP 9.5.1, Gradle 9.9.1, SDK 37, AndroidX et Robolectric à jour | `sentinel/androidx-update` | fait |
 | Durcissement : tables de liens Bluetooth bornées (6 voisins) ; contrôle du résumé AI niveau 2 étendu aux noms de domaine et aux chiffres non latins | `sentinel/robustness-hardening` | fait |
 | Équité du réassemblage des trames Bluetooth (8 trames partielles au plus par voisin) | `sentinel/mesh-fairness` | fait |
+| Rapport de novembre 2026, §7 (D53) : MAP (points de secours hors ligne en évitant les zones touchées, âge des données, zones peu documentées) ; PREPARE (rappels hors connexion : kit à renouveler, plan à revoir, exercice familial) ; COMMUNITY (anti-inondation dans le maillé, corroboration par auteurs distincts) ; objets FFI `CommunityFeed`, `community_report` et rappels du plan | `sentinel/modules-report-nov` | fait (itinéraires routiers hors ligne : données de routage absentes des paquets ; interfaces mobiles des rappels et de COMMUNITY à brancher) |
 
 ## Avancement GHOST — rapport de novembre 2026 (D53)
 

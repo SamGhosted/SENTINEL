@@ -56,6 +56,40 @@ pub struct KitItem {
     pub done: bool,
 }
 
+/// How often the family reviews its plan (days).
+pub const REVIEW_EVERY_DAYS: u64 = 180;
+/// How often the family runs a drill (days).
+pub const DRILL_EVERY_DAYS: u64 = 365;
+
+/// A reminder kind, from the most urgent. The UI localizes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ReminderKind {
+    /// No meeting point yet.
+    AddMeetingPoint = 1,
+    /// No emergency contact yet.
+    AddContact = 2,
+    /// A kit item is not ready.
+    PrepareKitItem = 3,
+    /// A kit item is past its renewal date (water, food, batteries…).
+    RenewKitItem = 4,
+    /// The plan has not been reviewed for REVIEW_EVERY_DAYS.
+    ReviewPlan = 5,
+    /// No family drill for DRILL_EVERY_DAYS.
+    FamilyDrill = 6,
+}
+
+/// A reminder due now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reminder {
+    /// What to do.
+    pub kind: ReminderKind,
+    /// The kit item concerned, if any.
+    pub item: Option<String>,
+    /// Days past the due date (0: due now or never done).
+    pub overdue_days: u64,
+}
+
 /// The family plan.
 #[derive(Debug)]
 pub struct FamilyPlan {
@@ -194,6 +228,111 @@ impl FamilyPlan {
     pub fn remove(&mut self, section: &str, id: &str) -> Result<()> {
         let sec = self.section(section)?;
         self.doc.delete(&sec, id).map_err(err)
+    }
+
+    /// Records that a kit item was checked (or bought) at `at`, and how
+    /// often it must be renewed (`renew_days`, 0: never — water, food,
+    /// batteries and medicines expire).
+    pub fn set_kit_checked(&mut self, id: &str, at: u64, renew_days: u32) -> Result<()> {
+        if renew_days > 3650 {
+            return Err(ModuleError::Invalid("renewal period"));
+        }
+        let sec = self.section("kit")?;
+        match self.doc.get(&sec, id).map_err(err)? {
+            Some((Value::Object(ObjType::Map), obj)) => {
+                self.doc.put(&obj, "checked_at", at).map_err(err)?;
+                self.doc
+                    .put(&obj, "renew_days", u64::from(renew_days))
+                    .map_err(err)
+            }
+            _ => Err(ModuleError::Invalid("unknown item")),
+        }
+    }
+
+    /// Records that the family reviewed the plan at `at`.
+    pub fn mark_reviewed(&mut self, at: u64) -> Result<()> {
+        self.doc
+            .put(automerge::ROOT, "reviewed_at", at)
+            .map_err(err)
+    }
+
+    /// Records a family drill (evacuation, meeting point) at `at`.
+    pub fn mark_drill(&mut self, at: u64) -> Result<()> {
+        self.doc.put(automerge::ROOT, "drilled_at", at).map_err(err)
+    }
+
+    fn u(&self, obj: &ObjId, k: &str) -> u64 {
+        match self.scalar(obj, k) {
+            Some(ScalarValue::Uint(x)) => x,
+            Some(ScalarValue::Int(x)) if x >= 0 => x as u64,
+            _ => 0,
+        }
+    }
+
+    /// The reminders due at `now`, most urgent first. They are computed on
+    /// the phone, offline, from the plan alone: no server, no content
+    /// invented here (the UI turns each kind into a localized text; safety
+    /// content comes from the validated country pack).
+    pub fn reminders(&self, now: u64) -> Result<Vec<Reminder>> {
+        let mut out = Vec::new();
+        if self.meeting_points()?.is_empty() {
+            out.push(Reminder {
+                kind: ReminderKind::AddMeetingPoint,
+                item: None,
+                overdue_days: 0,
+            });
+        }
+        if self.contacts()?.is_empty() {
+            out.push(Reminder {
+                kind: ReminderKind::AddContact,
+                item: None,
+                overdue_days: 0,
+            });
+        }
+        for (id, o) in self.entries("kit")? {
+            let done = matches!(self.scalar(&o, "done"), Some(ScalarValue::Boolean(true)));
+            if !done {
+                out.push(Reminder {
+                    kind: ReminderKind::PrepareKitItem,
+                    item: Some(id),
+                    overdue_days: 0,
+                });
+                continue;
+            }
+            let (at, days) = (self.u(&o, "checked_at"), self.u(&o, "renew_days"));
+            if days > 0 && at > 0 {
+                let due = at.saturating_add(days.saturating_mul(86_400));
+                if now >= due {
+                    out.push(Reminder {
+                        kind: ReminderKind::RenewKitItem,
+                        item: Some(id),
+                        overdue_days: (now - due) / 86_400,
+                    });
+                }
+            }
+        }
+        for (key, every, kind) in [
+            ("reviewed_at", REVIEW_EVERY_DAYS, ReminderKind::ReviewPlan),
+            ("drilled_at", DRILL_EVERY_DAYS, ReminderKind::FamilyDrill),
+        ] {
+            let last = match self.doc.get(automerge::ROOT, key) {
+                Ok(Some((Value::Scalar(v), _))) => match v.as_ref() {
+                    ScalarValue::Uint(x) => *x,
+                    _ => 0,
+                },
+                _ => 0,
+            };
+            let due = last.saturating_add(every * 86_400);
+            if last == 0 || now >= due {
+                out.push(Reminder {
+                    kind,
+                    item: None,
+                    overdue_days: if last == 0 { 0 } else { (now - due) / 86_400 },
+                });
+            }
+        }
+        out.sort_by_key(|r| r.kind as u8);
+        Ok(out)
     }
 
     /// Replaces the free-text notes.

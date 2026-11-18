@@ -41,6 +41,19 @@ pub struct PlanKitItem {
     pub done: bool,
 }
 
+/// A reminder due now (PREPARE). `kind` is one of add_meeting_point,
+/// add_contact, prepare_kit_item, renew_kit_item, review_plan, family_drill:
+/// the UI localizes it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanReminder {
+    /// What to do.
+    pub kind: String,
+    /// The kit item concerned, if any.
+    pub item: Option<String>,
+    /// Days past the due date.
+    pub overdue_days: u64,
+}
+
 /// The family plan.
 #[derive(Debug, uniffi::Object)]
 pub struct PlanHandle {
@@ -165,6 +178,46 @@ impl PlanHandle {
             .collect())
     }
 
+    /// Records that a kit item was checked at `at`, renewed every
+    /// `renew_days` (0: never).
+    pub fn set_kit_checked(&self, id: String, at: u64, renew_days: u32) -> Result<(), FfiError> {
+        self.lock()?.set_kit_checked(&id, at, renew_days).map_err(m)
+    }
+
+    /// Records a review of the plan.
+    pub fn mark_reviewed(&self, at: u64) -> Result<(), FfiError> {
+        self.lock()?.mark_reviewed(at).map_err(m)
+    }
+
+    /// Records a family drill.
+    pub fn mark_drill(&self, at: u64) -> Result<(), FfiError> {
+        self.lock()?.mark_drill(at).map_err(m)
+    }
+
+    /// Reminders due at `now`, most urgent first (computed offline).
+    pub fn reminders(&self, now: u64) -> Result<Vec<PlanReminder>, FfiError> {
+        use sentinel_modules::prepare::ReminderKind as K;
+        Ok(self
+            .lock()?
+            .reminders(now)
+            .map_err(m)?
+            .into_iter()
+            .map(|r| PlanReminder {
+                kind: match r.kind {
+                    K::AddMeetingPoint => "add_meeting_point",
+                    K::AddContact => "add_contact",
+                    K::PrepareKitItem => "prepare_kit_item",
+                    K::RenewKitItem => "renew_kit_item",
+                    K::ReviewPlan => "review_plan",
+                    K::FamilyDrill => "family_drill",
+                }
+                .into(),
+                item: r.item,
+                overdue_days: r.overdue_days,
+            })
+            .collect())
+    }
+
     /// Seals the plan with the 32-byte family key (for sync).
     pub fn seal(&self, family_key_bytes: Vec<u8>) -> Result<Vec<u8>, FfiError> {
         self.lock()?
@@ -183,6 +236,30 @@ impl PlanHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reminders_cross_the_ffi() {
+        let p = PlanHandle::new().unwrap();
+        let id = p.add_kit_item("Eau".into()).unwrap();
+        p.set_kit_done(id.clone(), true).unwrap();
+        p.set_kit_checked(id.clone(), 1_000, 1).unwrap();
+        let r = p.reminders(1_000 + 3 * 86_400).unwrap();
+        let kinds: Vec<&str> = r.iter().map(|x| x.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "add_meeting_point",
+                "add_contact",
+                "renew_kit_item",
+                "review_plan",
+                "family_drill"
+            ]
+        );
+        assert_eq!(
+            (r[2].item.as_deref(), r[2].overdue_days),
+            (Some(id.as_str()), 2)
+        );
+    }
 
     #[test]
     fn plans_merge_through_sealed_copies() {
