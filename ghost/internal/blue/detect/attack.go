@@ -90,6 +90,8 @@ func init() {
 		{"T1048", "Exfiltration Over Alternative Protocol", []Tactic{"TA0010"}},
 		{"T1531", "Account Access Removal", []Tactic{"TA0040"}},
 		{"T1489", "Service Stop", []Tactic{"TA0040"}},
+		{"T1486", "Data Encrypted for Impact", []Tactic{"TA0040"}},
+		{"T1485", "Data Destruction", []Tactic{"TA0040"}},
 	} {
 		catalogue[t.ID] = t
 	}

@@ -11,7 +11,7 @@
 **Développement en cours, avant tout pilote terrain.** Le code est là et testé localement ; rien n'est encore déployé ni ouvert au public.
 
 - **SENTINEL** (`sentinel/`) : cœur Rust (identité, chiffrement, alertes signées, réseau maillé, messagerie, paquets pays, modules), simulateur du maillé, backend Go, PWA, applications Android et iOS (couche logique testée ; application iOS à compiler sur un Mac). État détaillé : [feuille de route](docs/ROADMAP.md).
-- **GHOST** (`ghost/`) : noyau Go (mandats, point de décision Cedar, registre d'audit, approbations, coupe-circuit), moteurs d'évaluation de sécurité autorisée, module blue (collecte, détection, réponse, investigation, renseignement) et console. État détaillé : [to-do de finalisation](docs/ghost/TODO-FINALISATION.md).
+- **GHOST** (`ghost/`) : noyau Go (mandats, point de décision Cedar, registre d'audit, approbations, coupe-circuit), moteurs d'évaluation de sécurité autorisée, module blue (collecte, détection, réponse, investigation, renseignement) et console. État détaillé : [to-do de finalisation](docs/ghost/TODO-FINALISATION.md) et [index Blue Team](docs/ghost/BLUE-TEAM-INDEX.md).
 - **Hors de portée du code** : tests sur vrais téléphones, comptes de publication, cérémonie de la clé racine, audits externes, validations médicale et juridique, pilote terrain ([besoins externes](docs/BESOINS-EXTERNES.md)).
 
 ---

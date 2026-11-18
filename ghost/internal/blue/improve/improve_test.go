@@ -167,7 +167,7 @@ func TestExerciseEvaluation(t *testing.T) {
 	x := Exercise{ID: "ex-1", Org: "acme", Title: "Q4 detection check", Start: t0, End: t0.Add(4 * time.Hour), Steps: []Step{
 		{Technique: "T1110.001", At: t0.Add(10 * time.Minute)},
 		{Technique: "T1046", At: t0.Add(20 * time.Minute)},
-		{Technique: "T1486", At: t0.Add(30 * time.Minute)},
+		{Technique: "T1566", At: t0.Add(30 * time.Minute)},
 		{Technique: "T1098", At: t0.Add(40 * time.Minute)},
 	}}
 	if _, err := b.SaveExercise(ctx, x, "auditor"); err != nil {
@@ -186,10 +186,10 @@ func TestExerciseEvaluation(t *testing.T) {
 	for _, s := range ev.Steps {
 		st[s.Technique] = s.Status
 	}
-	if st["T1110.001"] != Detected || st["T1046"] != Missed || st["T1486"] != NotCovered || st["T1098"] != Missed {
+	if st["T1110.001"] != Detected || st["T1046"] != Missed || st["T1566"] != NotCovered || st["T1098"] != Missed {
 		t.Fatalf("%v", st)
 	}
-	if ev.Rate != 0.25 || strings.Join(ev.ToAdd, ",") != "T1486" {
+	if ev.Rate != 0.25 || strings.Join(ev.ToAdd, ",") != "T1566" {
 		t.Fatalf("%+v", ev)
 	}
 	if !strings.Contains(l.all(), "blue.exercise.evaluated") {

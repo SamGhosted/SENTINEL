@@ -71,6 +71,15 @@ func Builtin() []Rule {
 			GroupBy: FieldHost,
 			Attack:  []string{"T1098"},
 		},
+		{
+			// Many files changed in a short time on one host: the shape of a
+			// mass encryption (§10.1 of the November 2026 report, scenario 3).
+			ID: "file.mass-change.host", Version: 1, Severity: SevCritical, Type: TypeThreshold,
+			Title:   "Mass file changes on one host (possible encryption for impact)",
+			Filter:  Filter{Kinds: []monitor.Kind{monitor.KindFile}, Actions: []string{"file.update", "file.write", "file.rename", "file.delete"}},
+			GroupBy: FieldHost, Threshold: 200, Window: time.Minute,
+			Attack: []string{"T1486", "T1485"},
+		},
 		// Behavioural rules (D3): they learn each entity before alerting.
 		{
 			ID: "auth.new-source.account", Version: 2, Severity: SevLow, Type: TypeNewValue,
