@@ -13,6 +13,7 @@
 uniffi::setup_scaffolding!();
 
 pub mod assistant;
+pub mod community;
 pub mod device;
 pub mod plan;
 

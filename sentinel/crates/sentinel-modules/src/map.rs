@@ -6,6 +6,9 @@
 //! - [`offline_style`] produces a MapLibre style (JSON) that reads the
 //!   PMTiles file locally and overlays SENTINEL layers (shelters, health,
 //!   water, affected zones), with a high-contrast variant for emergency mode.
+//! - [`nearest`], [`data_freshness`] and [`sparse_areas`] (report of
+//!   November 2026, §7): the closest help points offline, avoiding affected
+//!   zones; the age of the map data; the areas the data barely covers.
 
 use serde_json::{Value, json};
 
@@ -138,6 +141,211 @@ pub fn offline_style(pmtiles_url: &str, overlays: &[Overlay], high_contrast: boo
             "glyphs": "glyphs/{fontstack}/{range}.pbf" })
 }
 
+/// A point of the map overlays (shelter, health, water…).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Poi {
+    /// Identifier.
+    pub id: String,
+    /// Kind ("shelter", "health", "water"…).
+    pub kind: String,
+    /// Latitude.
+    pub lat: f64,
+    /// Longitude.
+    pub lon: f64,
+}
+
+/// An affected zone (from alerts): a circle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Zone {
+    /// Centre latitude.
+    pub lat: f64,
+    /// Centre longitude.
+    pub lon: f64,
+    /// Radius (km).
+    pub radius_km: f64,
+}
+
+/// Reads the points of an overlay (GeoJSON Point features with a "kind" or
+/// the overlay id as kind). Invalid features are skipped, never guessed.
+pub fn pois(o: &Overlay) -> Vec<Poi> {
+    let mut out = Vec::new();
+    let Some(fs) = o.geojson["features"].as_array() else {
+        return out;
+    };
+    for (i, f) in fs.iter().enumerate().take(100_000) {
+        let c = &f["geometry"]["coordinates"];
+        if f["geometry"]["type"] != "Point" {
+            continue;
+        }
+        let (Some(lon), Some(lat)) = (c[0].as_f64(), c[1].as_f64()) else {
+            continue;
+        };
+        if !((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)) {
+            continue;
+        }
+        let kind = f["properties"]["kind"]
+            .as_str()
+            .unwrap_or(&o.id)
+            .to_string();
+        let id = f["properties"]["id"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{}-{i}", o.id));
+        out.push(Poi { id, kind, lat, lon });
+    }
+    out
+}
+
+fn haversine_km(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (la1, lo1, la2, lo2) = (
+        a.0.to_radians(),
+        a.1.to_radians(),
+        b.0.to_radians(),
+        b.1.to_radians(),
+    );
+    let h = ((la2 - la1) / 2.0).sin().powi(2)
+        + la1.cos() * la2.cos() * ((lo2 - lo1) / 2.0).sin().powi(2);
+    2.0 * 6371.0 * h.sqrt().asin()
+}
+
+/// A help point and how to reach it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Nearby {
+    /// The point.
+    pub poi: Poi,
+    /// Straight-line distance (km): NOT a route.
+    pub distance_km: f64,
+    /// Initial bearing (degrees from north).
+    pub bearing_deg: f64,
+    /// The straight line crosses an affected zone: go around it.
+    pub crosses_affected_zone: bool,
+}
+
+fn bearing(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (la1, la2, dl) = (a.0.to_radians(), b.0.to_radians(), (b.1 - a.1).to_radians());
+    let y = dl.sin() * la2.cos();
+    let x = la1.cos() * la2.sin() - la1.sin() * la2.cos() * dl.cos();
+    (y.atan2(x).to_degrees() + 360.0) % 360.0
+}
+
+/// The `k` closest points of `kind` from (lat, lon), offline. Points inside
+/// an affected zone are left out; those whose straight line crosses one
+/// come after the others (alternatives first). Distances are straight
+/// lines: a route on roads needs routing data the pack does not carry yet.
+pub fn nearest(
+    points: &[Poi],
+    lat: f64,
+    lon: f64,
+    kind: &str,
+    k: usize,
+    affected: &[Zone],
+) -> Vec<Nearby> {
+    let here = (lat, lon);
+    let inside = |p: (f64, f64)| {
+        affected
+            .iter()
+            .any(|z| haversine_km(p, (z.lat, z.lon)) <= z.radius_km)
+    };
+    let crosses = |to: (f64, f64)| {
+        // Sample the segment (enough at city scale).
+        (1..20).any(|i| {
+            let t = f64::from(i) / 20.0;
+            inside((here.0 + (to.0 - here.0) * t, here.1 + (to.1 - here.1) * t))
+        })
+    };
+    let mut v: Vec<Nearby> = points
+        .iter()
+        .filter(|p| p.kind == kind && !inside((p.lat, p.lon)))
+        .map(|p| Nearby {
+            poi: p.clone(),
+            distance_km: haversine_km(here, (p.lat, p.lon)),
+            bearing_deg: bearing(here, (p.lat, p.lon)),
+            crosses_affected_zone: crosses((p.lat, p.lon)),
+        })
+        .collect();
+    v.sort_by(|a, b| {
+        a.crosses_affected_zone
+            .cmp(&b.crosses_affected_zone)
+            .then(a.distance_km.total_cmp(&b.distance_km))
+    });
+    v.truncate(k);
+    v
+}
+
+/// Age of the map data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DataFreshness {
+    /// Less than 90 days old.
+    Recent,
+    /// 90 days to a year: places may have changed.
+    Aging,
+    /// More than a year: to update before relying on it.
+    Old,
+}
+
+/// The freshness of map data produced at `data_date` (from the signed pack
+/// manifest), shown next to the map.
+pub fn data_freshness(data_date: u64, now: u64) -> DataFreshness {
+    match now.saturating_sub(data_date) / 86_400 {
+        0..90 => DataFreshness::Recent,
+        90..365 => DataFreshness::Aging,
+        _ => DataFreshness::Old,
+    }
+}
+
+/// An area of the map that the data barely covers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SparseArea {
+    /// South-west corner.
+    pub min_lat: f64,
+    /// South-west corner.
+    pub min_lon: f64,
+    /// Cell size (degrees).
+    pub size_deg: f64,
+}
+
+/// The cells of the bounding box (min_lat, min_lon, max_lat, max_lon) with
+/// no help point at all, to show as "poorly documented" rather than as
+/// "nothing there". Bounded to 10 000 cells.
+pub fn sparse_areas(points: &[Poi], bbox: (f64, f64, f64, f64), size_deg: f64) -> Vec<SparseArea> {
+    let (s, w, n, e) = bbox;
+    // NaN fails every comparison: refused too.
+    let valid = size_deg > 0.0 && n > s && e > w;
+    if !valid {
+        return Vec::new();
+    }
+    // A tolerance keeps 0.2 / 0.1 at 2 cells despite floating-point error.
+    let rows = ((n - s) / size_deg - 1e-9).ceil() as usize;
+    let cols = ((e - w) / size_deg - 1e-9).ceil() as usize;
+    if rows.saturating_mul(cols) > 10_000 {
+        return Vec::new();
+    }
+    let mut seen = vec![false; rows * cols];
+    for p in points {
+        if p.lat < s || p.lat >= n || p.lon < w || p.lon >= e {
+            continue;
+        }
+        let r = (((p.lat - s) / size_deg) as usize).min(rows - 1);
+        let c = (((p.lon - w) / size_deg) as usize).min(cols - 1);
+        if r < rows && c < cols {
+            seen[r * cols + c] = true;
+        }
+    }
+    let mut out = Vec::new();
+    for r in 0..rows {
+        for c in 0..cols {
+            if !seen[r * cols + c] {
+                out.push(SparseArea {
+                    min_lat: s + r as f64 * size_deg,
+                    min_lon: w + c as f64 * size_deg,
+                    size_deg,
+                });
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,6 +392,74 @@ mod tests {
         let mut bad = header();
         bad[56..64].copy_from_slice(&u64::MAX.to_le_bytes());
         assert!(PmtilesHeader::parse(&bad, 1277).is_none(), "overflow");
+    }
+
+    fn poi(id: &str, kind: &str, lat: f64, lon: f64) -> Poi {
+        Poi {
+            id: id.into(),
+            kind: kind.into(),
+            lat,
+            lon,
+        }
+    }
+
+    #[test]
+    fn nearest_help_points_avoid_affected_zones() {
+        let pts = vec![
+            poi("s1", "shelter", 48.860, 2.350), // ~0.4 km north, inside the flood
+            poi("s2", "shelter", 48.850, 2.330), // ~1.6 km west, line crosses the flood? no
+            poi("s3", "shelter", 48.880, 2.352), // ~2.4 km north, line crosses the flood
+            poi("h1", "health", 48.857, 2.353),
+        ];
+        let flood = [Zone {
+            lat: 48.862,
+            lon: 2.351,
+            radius_km: 0.5,
+        }];
+        let n = nearest(&pts, 48.8566, 2.3522, "shelter", 5, &flood);
+        let ids: Vec<&str> = n.iter().map(|x| x.poi.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["s2", "s3"],
+            "s1 is inside the zone; s3 crosses it, so comes after"
+        );
+        assert!(!n[0].crosses_affected_zone && n[1].crosses_affected_zone);
+        assert!((n[0].distance_km - 1.6).abs() < 0.2 && (240.0..300.0).contains(&n[0].bearing_deg));
+        assert_eq!(nearest(&pts, 48.8566, 2.3522, "shelter", 5, &[]).len(), 3);
+        // Overlay parsing skips invalid features.
+        let o = Overlay {
+            id: "shelters".into(),
+            geojson: json!({"type":"FeatureCollection","features":[
+                {"type":"Feature","geometry":{"type":"Point","coordinates":[2.35,48.86]},"properties":{"id":"a"}},
+                {"type":"Feature","geometry":{"type":"Point","coordinates":[999,48.86]},"properties":{}},
+                {"type":"Feature","geometry":{"type":"LineString","coordinates":[[2,48],[3,49]]}}]}),
+            color: "#00aa00".into(),
+        };
+        let p = pois(&o);
+        assert_eq!(p.len(), 1);
+        assert_eq!((p[0].id.as_str(), p[0].kind.as_str()), ("a", "shelters"));
+    }
+
+    #[test]
+    fn freshness_and_sparse_areas() {
+        let day = 86_400;
+        assert_eq!(data_freshness(0, 30 * day), DataFreshness::Recent);
+        assert_eq!(data_freshness(0, 200 * day), DataFreshness::Aging);
+        assert_eq!(data_freshness(0, 400 * day), DataFreshness::Old);
+        let pts = [
+            poi("a", "shelter", 48.81, 2.31),
+            poi("b", "health", 48.91, 2.41),
+        ];
+        let sparse = sparse_areas(&pts, (48.8, 2.3, 49.0, 2.5), 0.1);
+        assert_eq!(sparse.len(), 2, "4 cells, 2 with a point");
+        assert!(
+            sparse_areas(&pts, (0.0, 0.0, 90.0, 180.0), 0.01).is_empty(),
+            "too many cells: refused"
+        );
+        assert!(
+            sparse_areas(&pts, (49.0, 2.3, 48.8, 2.5), 0.1).is_empty(),
+            "inverted box"
+        );
     }
 
     #[test]
