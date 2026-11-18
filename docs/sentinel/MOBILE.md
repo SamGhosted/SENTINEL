@@ -145,7 +145,14 @@ cd sentinel/mobile/ios && L="$(scripts/build-linux.sh | tail -1)" && SENTINEL_FI
 
   Les boutons « Plan relu » et « Exercice fait » les effacent. Un élément du kit prêt peut être marqué « À renouveler tous les 6 mois ».
 - **Carte** : la section « Signalements de proximité » montre les signalements reçus, regroupés par zone et par catégorie. Chacun est toujours marqué « Non vérifié », avec le nombre de personnes distinctes. Un formulaire permet d'en envoyer un : catégorie, texte de 280 caractères au plus, et lieu.
-- **Position** : l'application n'a pas encore de localisation GPS. Un signalement est donc situé près d'un **point de rendez-vous du plan**, au choix ; sans point de rendez-vous, l'application le dit. La clé d'auteur est pseudonyme et change à chaque démarrage.
-- **Couche logique** : la même liaison existe sur iOS dans `SentinelKit` (`MeshController.reportCommunity`, `communityReports`). Les écrans SwiftUI correspondants restent à écrire, avec l'app iOS, sur un Mac.
+- **Position approximative** : elle est facultative.
+  - Android : `ACCESS_COARSE_LOCATION`, fournisseur réseau ou passif, sans les services Google, au plus une mise à jour toutes les 10 min ou tous les 500 m.
+  - iOS : précision réduite, autorisation « pendant l'utilisation ».
+  - Elle **ne quitte jamais le téléphone** : l'application n'a pas d'accès Internet, et un signalement n'emporte qu'une position arrondie (~100 m), seulement quand l'utilisateur l'envoie.
+  - Elle sert au **filtrage des alertes par zone**. Sans elle, aucune alerte n'est masquée par zone, ce qui était le cas jusqu'ici faute de position.
+  - Elle sert aussi à situer un signalement (« ma position (environ) »). Sinon, le signalement est situé près d'un point de rendez-vous du plan ; s'il n'y a ni l'un ni l'autre, l'application le dit.
+  - Refuser l'autorisation ne change rien d'autre.
+  - La clé d'auteur des signalements est pseudonyme et change à chaque démarrage.
+- **Couche logique** : la même liaison existe sur iOS dans `SentinelKit` (`MeshController.reportCommunity`, `communityReports`). Les écrans SwiftUI (`App/Screens.swift` : rappels, signalements, carte défilante ; `App/PositionWatcher.swift`) sont écrits sur le modèle des écrans existants, mais **ne sont pas compilés ici** : SwiftUI demande un Mac. La couche logique, elle, est testée sous Linux.
 - **Défaut corrigé** : sur un petit écran (320 × 470), le dessin de la carte prenait toute la hauteur, et la liste en dessous (SOS reçus, signalements) avait une hauteur nulle. L'onglet Carte est maintenant une seule liste défilante, le dessin en tête.
 - **Tests** : `ScreensTest` (Robolectric) vérifie les rappels affichés puis effacés, et un signalement envoyé puis montré « non vérifié ». `MeshTest` et `SentinelKitTests` vérifient le passage par le maillé entre deux téléphones simulés.

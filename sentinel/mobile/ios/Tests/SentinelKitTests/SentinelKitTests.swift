@@ -82,6 +82,13 @@ final class MeshTests: XCTestCase {
         XCTAssertEqual(bob.mesh.communityReports.first?.distinctAuthors, 2)
     }
 
+    func testPositionIsValidatedAndKeptOnThePhone() throws {
+        let app = try SentinelApp.ephemeral(roots: [Fixtures.root], radio: NullRadio(), clock: TestClock())
+        app.setPosition(lat: 48.8566, lon: 2.3522)
+        app.setPosition(lat: .nan, lon: 500)
+        XCTAssertEqual(app.position?.lat, 48.8566)
+    }
+
     func testPlanRemindersAreComputedOffline() throws {
         let plan = try PlanHandle()
         XCTAssertEqual(try plan.reminders(now: 1000).map(\.kind),

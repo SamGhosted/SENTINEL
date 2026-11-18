@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import org.sentinel.app.platform.PositionWatcher
 import org.sentinel.app.radio.MeshService
 import org.sentinel.app.ui.SentinelRoot
 import org.sentinel.app.ui.SentinelTheme
@@ -14,6 +15,20 @@ import org.sentinel.app.ui.SentinelTheme
 class MainActivity : ComponentActivity() {
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.all { it }) startForegroundService(Intent(this, MeshService::class.java))
+        // Optional: an approximate position for the alert zones. Refusing it
+        // changes nothing else (alerts are then never hidden by zone).
+        positionPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
+    private var watcher: PositionWatcher? = null
+    private val positionPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        val app = (application as SentinelApplication).app
+        if (ok && app != null && watcher == null) watcher = PositionWatcher(this, app).also { it.start() }
+    }
+
+    override fun onDestroy() {
+        watcher?.stop()
+        watcher = null
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -47,6 +47,18 @@ public final class SentinelApp {
                         radio: radio, clock: clock)
     }
 
+    /// Last approximate position from the phone (never leaves it).
+    public private(set) var position: (lat: Double, lon: Double)?
+
+    /// Updates the approximate position: alerts are then filtered by zone on
+    /// the phone (an unknown position never hides an alert). Invalid values
+    /// are ignored.
+    public func setPosition(lat: Double, lon: Double) {
+        guard lat.isFinite, lon.isFinite, (-90...90).contains(lat), (-180...180).contains(lon) else { return }
+        position = (lat, lon)
+        alerts.setPosition(lat: lat, lon: lon)
+    }
+
     public var fingerprint: String { (try? device.fingerprint()) ?? "" }
     public func myCard() throws -> Data { try device.myCard(now: clock.now()) }
 

@@ -1,5 +1,8 @@
 package org.sentinel.core
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.sentinel.core.ffi.AlertVerifier
 import org.sentinel.core.ffi.NativeVault
 import org.sentinel.core.ffi.SentinelDevice
@@ -9,6 +12,9 @@ import org.sentinel.core.ffi.SentinelDevice
  * provides the storage directory, the hardware key vault, the embedded root
  * keys and the radio; everything security-relevant runs in the Rust core.
  */
+/** An approximate position. */
+data class Position(val lat: Double, val lon: Double)
+
 class SentinelApp private constructor(
     val device: SentinelDevice,
     val verifier: AlertVerifier,
@@ -22,6 +28,21 @@ class SentinelApp private constructor(
     init {
         // Conversations survive restarts: they come from the encrypted store.
         conversations.load(device.history("", HISTORY_SHOWN)) { device.messageStatus(it) }
+    }
+
+    private val positionState = MutableStateFlow<Position?>(null)
+    /** Last approximate position from the phone (never leaves it). */
+    val position: StateFlow<Position?> = positionState.asStateFlow()
+
+    /**
+     * Updates the approximate position: alerts are then filtered by zone on
+     * the phone (an unknown position never hides an alert). Invalid values
+     * are ignored.
+     */
+    fun setPosition(lat: Double, lon: Double) {
+        if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) return
+        positionState.value = Position(lat, lon)
+        alerts.setPosition(lat, lon)
     }
 
     val fingerprint: String get() = device.fingerprint()
