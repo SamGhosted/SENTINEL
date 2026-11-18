@@ -35,12 +35,19 @@ type Spec struct {
 	URL      string
 	Token    string
 	Interval time.Duration
+	// Syslog over mutual TLS: server certificate and key, client CA (file
+	// paths) and the declared sensor identities.
+	TLSCert, TLSKey, TLSClientCA string
+	Sensors                      []string
 }
 
 // String describes the spec without its secret.
 func (s Spec) String() string {
 	switch s.Kind {
 	case KindSyslog, KindNetFlow:
+		if s.Network == "tls" {
+			return fmt.Sprintf("%s %s on tls/%s (mutual TLS, %d sensor(s))", s.Kind, s.Source, s.Addr, len(s.Sensors))
+		}
 		return fmt.Sprintf("%s %s on %s/%s", s.Kind, s.Source, s.Network, s.Addr)
 	case KindFile:
 		return fmt.Sprintf("file %s (%s) %s", s.Source, s.Format, s.Path)
@@ -64,16 +71,21 @@ const (
 	EnvSyslogListen  = "GHOST_BLUE_SYSLOG_LISTEN"
 	EnvSyslogNetwork = "GHOST_BLUE_SYSLOG_PROTOCOL"
 	EnvSyslogAllow   = "GHOST_BLUE_SYSLOG_ALLOW"
-	EnvFlowSource    = "GHOST_BLUE_NETFLOW_SOURCE"
-	EnvFlowListen    = "GHOST_BLUE_NETFLOW_LISTEN"
-	EnvFlowAllow     = "GHOST_BLUE_NETFLOW_ALLOW"
-	EnvFlowHost      = "GHOST_BLUE_NETFLOW_HOST"
-	EnvFiles         = "GHOST_BLUE_FILES"
-	EnvEDRSource     = "GHOST_BLUE_EDR_SOURCE"
-	EnvEDRURL        = "GHOST_BLUE_EDR_URL"
-	EnvEDRToken      = "GHOST_BLUE_EDR_TOKEN" // #nosec G101 -- the name of a variable, not a credential
-	EnvEDRPoll       = "GHOST_BLUE_EDR_POLL_SECONDS"
-	EnvSimulate      = "GHOST_BLUE_SIMULATE"
+	// Syslog over mutual TLS (GHOST_BLUE_SYSLOG_PROTOCOL=tls).
+	EnvSyslogTLSCert     = "GHOST_BLUE_SYSLOG_TLS_CERT"
+	EnvSyslogTLSKey      = "GHOST_BLUE_SYSLOG_TLS_KEY" // #nosec G101 -- the name of a variable holding a path
+	EnvSyslogTLSClientCA = "GHOST_BLUE_SYSLOG_TLS_CLIENT_CA"
+	EnvSyslogSensors     = "GHOST_BLUE_SYSLOG_SENSORS"
+	EnvFlowSource        = "GHOST_BLUE_NETFLOW_SOURCE"
+	EnvFlowListen        = "GHOST_BLUE_NETFLOW_LISTEN"
+	EnvFlowAllow         = "GHOST_BLUE_NETFLOW_ALLOW"
+	EnvFlowHost          = "GHOST_BLUE_NETFLOW_HOST"
+	EnvFiles             = "GHOST_BLUE_FILES"
+	EnvEDRSource         = "GHOST_BLUE_EDR_SOURCE"
+	EnvEDRURL            = "GHOST_BLUE_EDR_URL"
+	EnvEDRToken          = "GHOST_BLUE_EDR_TOKEN" // #nosec G101 -- the name of a variable, not a credential
+	EnvEDRPoll           = "GHOST_BLUE_EDR_POLL_SECONDS"
+	EnvSimulate          = "GHOST_BLUE_SIMULATE"
 )
 
 var idRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -88,11 +100,32 @@ func FromEnv(getenv func(string) string) ([]Spec, error) {
 		if network == "" {
 			network = "udp"
 		}
-		s, err := listenerSpec(KindSyslog, src, network, getenv(EnvSyslogListen), getenv(EnvSyslogAllow))
+		listenNet := network
+		if network == "tls" {
+			listenNet = "tcp" // the address checks are those of TCP
+		}
+		s, err := listenerSpec(KindSyslog, src, listenNet, getenv(EnvSyslogListen), getenv(EnvSyslogAllow))
 		if err != nil {
 			return nil, err
 		}
+		s.Network = network
 		s.Format = FormatSyslog
+		if network == "tls" {
+			s.TLSCert, s.TLSKey, s.TLSClientCA = getenv(EnvSyslogTLSCert), getenv(EnvSyslogTLSKey), getenv(EnvSyslogTLSClientCA)
+			for _, id := range strings.Split(getenv(EnvSyslogSensors), ",") {
+				if id = strings.TrimSpace(id); id != "" {
+					if !sensorRE.MatchString(id) {
+						return nil, fmt.Errorf("connect: %s: invalid sensor identity %q", EnvSyslogSensors, id)
+					}
+					s.Sensors = append(s.Sensors, id)
+				}
+			}
+			if s.TLSCert == "" || s.TLSKey == "" || s.TLSClientCA == "" || len(s.Sensors) == 0 {
+				return nil, fmt.Errorf("connect: syslog over TLS needs %s, %s, %s and %s", EnvSyslogTLSCert, EnvSyslogTLSKey, EnvSyslogTLSClientCA, EnvSyslogSensors)
+			}
+		} else if getenv(EnvSyslogSensors) != "" || getenv(EnvSyslogTLSCert) != "" {
+			return nil, fmt.Errorf("connect: sensors and certificates need %s=tls", EnvSyslogNetwork)
+		}
 		specs = append(specs, s)
 	}
 	if src := getenv(EnvFlowSource); src != "" || getenv(EnvFlowListen) != "" {

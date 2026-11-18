@@ -209,8 +209,16 @@ func (s *Server) buildConnector(c *connector) error {
 	)
 	switch c.spec.Kind {
 	case connect.KindSyslog, connect.KindNetFlow:
-		l, err := connect.Listen(connect.ListenerConfig{Source: c.spec.Source, Network: c.spec.Network, Addr: c.spec.Addr,
-			Allow: c.spec.Allow, Format: c.spec.Format, Host: c.spec.Host, Clock: clock})
+		lc := connect.ListenerConfig{Source: c.spec.Source, Network: c.spec.Network, Addr: c.spec.Addr,
+			Allow: c.spec.Allow, Format: c.spec.Format, Host: c.spec.Host, Clock: clock, Sensors: c.spec.Sensors}
+		if c.spec.Network == "tls" {
+			tc, err := connect.ServerTLS(c.spec.TLSCert, c.spec.TLSKey, c.spec.TLSClientCA)
+			if err != nil {
+				return err
+			}
+			lc.TLS = tc
+		}
+		l, err := connect.Listen(lc)
 		if err != nil {
 			return err
 		}

@@ -46,6 +46,9 @@ type Context struct {
 	Now    time.Time // reception time (injected clock)
 	Sender string    // address of the sending forwarder, if any
 	Host   string    // configured host for formats that do not carry one (flows)
+	// Sensor is the verified identity of the sensor that delivered the
+	// record (syslog over mutual TLS); empty otherwise.
+	Sensor string
 }
 
 // Adapter converts one native record into one v1 record. ok is false when
