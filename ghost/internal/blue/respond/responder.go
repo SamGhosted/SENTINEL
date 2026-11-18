@@ -125,6 +125,8 @@ type Stats struct {
 	Submitted     uint64 `json:"submitted"`
 	Inapplicable  uint64 `json:"inapplicable"` // playbook entries that did not apply to an alert
 	Protected     uint64 `json:"protected"`    // not planned: the subject is protected by the administrator
+	Fragile       uint64 `json:"fragile"`      // not planned: a response on a host declared fragile (medical, industrial)
+	Downgraded    uint64 `json:"downgraded"`   // planned in "propose" instead of "auto": the host is critical
 	Refused       uint64 `json:"refused"`      // submissions refused: who asked may not
 	Held          uint64 `json:"held"`
 	Dropped       uint64 `json:"dropped"`        // not planned: too many responses in progress
@@ -229,6 +231,16 @@ func (r *Responder) handleOne(ctx context.Context, a detect.Alert, after Action)
 			r.stats.Protected++
 			r.mu.Unlock()
 			continue
+		case fragileSubject:
+			r.stats.Fragile++
+			r.mu.Unlock()
+			continue
+		}
+		// On a critical host, a human always submits (B3, never automatic).
+		mode := p.Mode
+		if mode == ModeAuto && prop.OnHost && r.cfg.Settings.hostClass(req.Targets[0]) == ClassCritical {
+			mode = ModePropose
+			r.stats.Downgraded++
 		}
 		// One plan per request, even when the same alert is handled twice
 		// at once: the ID is reserved before the plan is journaled.
@@ -245,7 +257,7 @@ func (r *Responder) handleOne(ctx context.Context, a detect.Alert, after Action)
 		r.mu.Unlock()
 		d := req.Digest()
 		if err := r.cfg.Journal(ctx, JournalPlanned, req.MandateID, r.cfg.Settings.Responder, map[string]string{
-			"response": req.ID, "alert": a.ID, "rule": a.Rule, "action": string(p.Action), "mode": string(p.Mode),
+			"response": req.ID, "alert": a.ID, "rule": a.Rule, "action": string(p.Action), "mode": string(mode),
 			"request_digest": hex.EncodeToString(d[:]),
 		}); err != nil {
 			r.mu.Lock()
@@ -253,7 +265,7 @@ func (r *Responder) handleOne(ctx context.Context, a detect.Alert, after Action)
 			r.mu.Unlock()
 			return out, fmt.Errorf("respond: plan not journaled, nothing done: %w", err)
 		}
-		resp := &Response{ID: req.ID, Alert: a.ID, Rule: a.Rule, Action: p.Action, Mode: p.Mode, After: p.After, Org: a.Org,
+		resp := &Response{ID: req.ID, Alert: a.ID, Rule: a.Rule, Action: p.Action, Mode: mode, After: p.After, Org: a.Org,
 			Status: StatusProposed, Request: req, Updated: r.cfg.Clock.Now().UTC(), alert: a}
 		r.mu.Lock()
 		delete(r.plan, req.ID)
@@ -264,7 +276,7 @@ func (r *Responder) handleOne(ctx context.Context, a detect.Alert, after Action)
 			r.stats.Chained++
 		}
 		r.mu.Unlock()
-		if p.Mode == ModeAuto {
+		if mode == ModeAuto {
 			// A refusal or failure is recorded on the response; only a
 			// journal failure stops the handling.
 			if _, err := r.submit(ctx, req.ID, r.cfg.Settings.Responder); err != nil && errors.Is(err, errJournal) {

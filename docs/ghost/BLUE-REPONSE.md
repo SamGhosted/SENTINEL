@@ -91,6 +91,27 @@ Ce que l'administrateur déclare (`world.json`) :
   - `api` (palier D5) applique les réponses par l'API d'application du client, à travers le contrôleur de sortie : voir [BLUE-REPONSE-AVANCEE.md](BLUE-REPONSE-AVANCEE.md).
 - **Validation au démarrage** : une règle inconnue (ou désactivée), un mode non proposé par GHOST, un point de filtrage manquant, une durée hors bornes, un sujet protégé invalide ou un exécuteur inconnu arrêtent le démarrage. Les réglages sont validés **avant** la construction du moteur, qui reçoit les mêmes choix que le répondeur.
 
+### Criticité des actifs
+
+*Ajout de novembre 2026 (§4.4 du rapport, D53).* Une réponse ne se comporte pas de la même façon sur un poste de travail, un contrôleur de domaine ou un appareil médical. La section `blue.response.criticality` de `world.json` classe les hôtes, par leur identifiant d'actif :
+
+```json
+"criticality": {
+  "critical": ["dc1.acme.example", "erp.acme.example"],
+  "fragile":  ["infusion-pump-3.acme.example", "plc-line2.acme.example"]
+}
+```
+
+| Classe | Exemples | Réponses appliquées sur l'hôte lui-même (isolement) |
+|---|---|---|
+| (non classé) | poste de travail | le playbook s'applique tel qu'écrit |
+| `critical` | contrôleur de domaine, serveur de production | jamais automatique : un mode `auto` devient `propose`, un humain soumet (compteur `downgraded`) |
+| `fragile` | appareil médical, automate industriel | aucune réponse planifiée (compteur `fragile`) |
+
+La classe ne joue que pour les réponses appliquées **sur l'hôte**. Un blocage d'adresse ou une révocation de session s'applique sur un point d'application (pare-feu, service d'identité) ; ce qu'ils ne doivent jamais viser se déclare dans `protected`. Un même hôte ne peut pas être à la fois critique et fragile.
+
+Pour la correspondance avec l'échelle B0–B4 du rapport, voir l'[index Blue Team](BLUE-TEAM-INDEX.md) §3.
+
 ## 4. Arrêt d'urgence et question D20
 
 **Le problème** ([D20](../DECISIONS.md#d20--coupe-circuit-pendant-une-panne-du-registre--on-accepte-lexpiration-naturelle-des-jetons)) : le coupe-circuit du cœur est journalisé **avant** de prendre effet. Pendant une panne du registre, on ne peut donc pas l'engager, et un jeton déjà émis reste valable jusqu'à son expiration (15 min au plus). D20 l'a accepté pour l'évaluation, mais demande de le revoir pour le volet blue : une réponse agit sur les systèmes du client pendant un incident.
