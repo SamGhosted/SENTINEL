@@ -162,9 +162,18 @@ blue) — ce qui rend GHOST réellement utilisable par une entreprise.
   macOS/Windows (aujourd'hui « non disponible »).
 - ✅ **Cartographie réseau autonome** (`internal/netmap`, `ghostd netmap`,
   `CARTOGRAPHIE-RESEAU.md`) : plage → reco → identification → carte
-  `ghost.netmap.v1` avec type d'équipement probable ; e2e réel. Reste : ⬜ UDP,
-  découpage de très grandes plages (la plage doit être un actif du mandat),
-  ⬜ routes de la console web et scénario de banc « réseau » à vérité terrain.
+  `ghost.netmap.v1` avec type d'équipement probable ; e2e réel.
+  ✅ **Affichage de la carte dans la console web** (`ghostd web -netmap MAP.json`,
+  route `/api/netmap` en lecture seule, loopback ; la carte est bornée, validée
+  comme `ghost.netmap.v1` puis ré-encodée avant d'être servie ; section
+  « Network map » affichée seulement si une carte est fournie). Reste : ⬜ UDP ;
+  ⬜ découpage de très grandes plages — **bloqué par conception** : le point de
+  décision exige que la cible corresponde *exactement* à un actif du mandat
+  (`engine.go`, invariant D25) ; un sous-réseau découpé serait refusé « actif
+  inconnu », et affaiblir ce contrôle est interdit. Une très grande plage doit
+  être déclarée comme plusieurs actifs du mandat (chacun ≤ plafond), chacun
+  cartographié ; c'est ce que fait `ghostd assess` avec son mandat en
+  processus. ⬜ scénario de banc « réseau » à vérité terrain.
 - ✅ **Corrélation CVE hors ligne** (`internal/vuln`, `ghostd vuln`,
   `CORRELATION-CVE.md`).
 - ✅ **Mise à jour automatique des vulnérabilités** (`internal/cvefeed`,
