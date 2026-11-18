@@ -16,6 +16,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/cases"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/improve"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 )
 
 // Operations of the continuous improvement (palier D7).
@@ -235,6 +236,7 @@ type ledgerRead struct {
 	alerts    []improve.AlertRecord
 	accepted  int
 	responses map[string]int
+	contained []improve.Milestone // responses executed, by alert
 }
 
 // readLedger reads the verified ledger for one organization and period:
@@ -250,6 +252,7 @@ func (s *Server) readLedger(org string, from, to time.Time) (ledgerRead, error) 
 	if err != nil {
 		return out, err
 	}
+	respAlert := map[string]string{} // response (request) ID -> alert ID, from the plans
 	orgOf := map[string]string{}
 	mandateOrg := func(id string) string {
 		if o, ok := orgOf[id]; ok {
@@ -273,13 +276,23 @@ func (s *Server) readLedger(org string, from, to time.Time) (ledgerRead, error) 
 			if a := ev.Data["attack"]; a != "" {
 				attack = strings.Split(a, ",")
 			}
-			out.alerts = append(out.alerts, improve.AlertRecord{ID: ev.Data["alert"], Rule: ev.Data["rule"], Org: org,
-				Severity: ev.Data["severity"], Attack: attack, At: ev.Time})
+			rec := improve.AlertRecord{ID: ev.Data["alert"], Rule: ev.Data["rule"], Org: org,
+				Severity: ev.Data["severity"], Attack: attack, At: ev.Time}
+			if ls, err := time.Parse(time.RFC3339Nano, ev.Data["last_seen"]); err == nil {
+				rec.LastEvent = ls
+			}
+			out.alerts = append(out.alerts, rec)
 		case ev.Kind == "blue.ingest" && ev.Data["org"] == org:
 			n, _ := strconv.Atoi(ev.Data["accepted"])
 			out.accepted += n
 		case strings.HasPrefix(ev.Kind, "blue.response.") && ev.MandateID != "" && mandateOrg(ev.MandateID) == org:
 			out.responses[strings.TrimPrefix(ev.Kind, "blue.response.")]++
+			if ev.Kind == respond.JournalPlanned && ev.Data["response"] != "" {
+				respAlert[ev.Data["response"]] = ev.Data["alert"]
+			}
+		case ev.Kind == "execution.finish" && ev.RequestID != "" && respAlert[ev.RequestID] != "":
+			// The response was executed by the orchestrator: contained.
+			out.contained = append(out.contained, improve.Milestone{Alert: respAlert[ev.RequestID], At: ev.Time})
 		}
 		return nil
 	})
@@ -314,9 +327,16 @@ func (s *Server) blueReport(ctx context.Context, b *improve.Book, det *detect.En
 		return nil, err
 	}
 	in := improve.ReportInput{Org: r.Org, From: r.From, To: r.To, Alerts: lr.alerts, Responses: lr.responses,
-		Rules: det.Rules(), Ingested: lr.accepted}
+		Rules: det.Rules(), Ingested: lr.accepted, Contained: lr.contained}
 	if s.cases != nil {
 		for _, c := range s.cases.List(r.Org, "") {
+			full, _ := s.cases.Get(c.ID)
+			for _, a := range full.Alerts {
+				in.Acknowledged = append(in.Acknowledged, improve.Milestone{Alert: a, At: c.Opened})
+				if c.Status == cases.StatusClosed {
+					in.Recovered = append(in.Recovered, improve.Milestone{Alert: a, At: c.Updated})
+				}
+			}
 			if !c.Opened.Before(r.From) && !c.Opened.After(r.To) {
 				in.Cases.Opened++
 			}

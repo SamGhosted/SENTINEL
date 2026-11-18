@@ -62,6 +62,11 @@ func (a Alert) journalData() map[string]string {
 		"entity_kind": string(a.Entity.Kind), "entity_digest": hex.EncodeToString(d[:]),
 		"count": strconv.Itoa(a.Count),
 	}
+	if !a.LastSeen.IsZero() {
+		// Reception time of the event that completed the rule: the
+		// detection delay is measured from it (report timings).
+		data["last_seen"] = a.LastSeen.UTC().Format(time.RFC3339Nano)
+	}
 	if a.Matched != "" {
 		data["matched"] = string(a.Matched)
 	}

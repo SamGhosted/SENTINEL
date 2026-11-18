@@ -146,3 +146,26 @@ func (s *Server) runStoreMaintenance(ctx context.Context) {
 		}
 	}
 }
+
+// silenceCheck is the period of the visibility-loss check (§10.1,
+// scenario 4): a silent source is reported within this delay after its own
+// silence delay.
+const silenceCheck = time.Minute
+
+// CheckSilence runs the visibility-loss check once (under the operation
+// lock: it journals alerts). Without the blue module, it does nothing.
+func (s *Server) CheckSilence(ctx context.Context) ([]string, error) {
+	s.op.RLock()
+	defer s.op.RUnlock()
+	if s.blue == nil {
+		return nil, nil
+	}
+	return s.blue.CheckSilence(ctx, s.clock.Now().UTC())
+}
+
+func (s *Server) runSilenceWatch(ctx context.Context) {
+	defer s.connWG.Done()
+	for sleepCtx(ctx, silenceCheck) {
+		_, _ = s.CheckSilence(ctx) // a pending alert is retried at the next check
+	}
+}

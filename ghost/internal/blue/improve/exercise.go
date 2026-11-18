@@ -129,6 +129,9 @@ type AlertRecord struct {
 	Severity string    `json:"severity"`
 	Attack   []string  `json:"attack"`
 	At       time.Time `json:"at"`
+	// LastEvent is when GHOST received the event that completed the rule
+	// (zero for alerts journaled before it was recorded).
+	LastEvent time.Time `json:"last_event,omitempty"`
 }
 
 // Step outcomes.

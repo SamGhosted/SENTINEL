@@ -90,6 +90,11 @@ func TestBlueImprovementLoop(t *testing.T) {
 	if !r.ledgerHas(s, rep.Digest) {
 		t.Fatal("report not journaled")
 	}
+	// Delays (§10 of the November 2026 report): every alert has its
+	// detection delay from the ledger, the verdict acknowledges one.
+	if rep.Timings.Detect.Count != rep.Alerts || rep.Timings.Acknowledge.Count < 1 || !strings.Contains(rep.Text, "MTTD") {
+		t.Fatalf("timings %+v", rep.Timings)
+	}
 	if err := r.improveOp(s, OpBlueReport, "lead", BlueImproveRequest{}, nil); err == nil {
 		t.Fatal("report without organization")
 	}

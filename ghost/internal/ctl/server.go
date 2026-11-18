@@ -513,6 +513,12 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 		_ = ln.Close()
 		return err
 	}
+	if s.blue != nil {
+		// A source that falls silent is an alert, not only a dashboard
+		// line (§10.1, scenario 4).
+		s.connWG.Add(1)
+		go s.runSilenceWatch(ctx)
+	}
 	if s.store != nil {
 		// Retention and sealing also run when no event arrives (D1).
 		s.connWG.Add(1)

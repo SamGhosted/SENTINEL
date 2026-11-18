@@ -85,6 +85,10 @@ type WorldBlue struct {
 	Sources                  []WorldBlueSource `json:"sources"`
 	CorrelationWindowMinutes int               `json:"correlation_window_minutes"` // default 15, at most 1440
 	MaxEventAgeMinutes       int               `json:"max_event_age_minutes"`      // default 1440, at most 10080
+	// SilenceMinutes is how long a source may deliver nothing before a
+	// visibility-loss alert: default 15, at most 10080 (sources may
+	// override it).
+	SilenceMinutes int `json:"silence_minutes,omitempty"`
 	// Detection tunes the built-in rules (disable, thresholds, allowed
 	// entities) and adds the administrator's own (palier C2).
 	Detection *detect.Settings `json:"detection,omitempty"`
@@ -142,6 +146,20 @@ type WorldBlueSource struct {
 	Mandate       string `json:"mandate"`
 	RatePerSecond int    `json:"rate_per_second,omitempty"`
 	Burst         int    `json:"burst,omitempty"`
+	// SilenceMinutes is how long the source may deliver nothing before a
+	// visibility-loss alert (0: the blue section's silence_minutes).
+	SilenceMinutes int `json:"silence_minutes,omitempty"`
+}
+
+// silence returns the default silence delay and the per-source ones.
+func (b *WorldBlue) silence() (time.Duration, map[string]time.Duration) {
+	per := map[string]time.Duration{}
+	for _, s := range b.Sources {
+		if s.SilenceMinutes > 0 {
+			per[s.ID] = time.Duration(s.SilenceMinutes) * time.Minute
+		}
+	}
+	return time.Duration(b.SilenceMinutes) * time.Minute, per
 }
 
 // specs converts the declared sources.
@@ -184,6 +202,15 @@ func (b *WorldBlue) check() error {
 	}
 	if b.MaxEventAgeMinutes < 0 || b.MaxEventAgeMinutes > int(monitor.MaxAgeCeiling/time.Minute) {
 		return fmt.Errorf("world: blue: max_event_age_minutes must be between 1 and %d (0 keeps the default)", int(monitor.MaxAgeCeiling/time.Minute))
+	}
+	maxSilence := int(detect.MaxSilenceAfter / time.Minute)
+	if b.SilenceMinutes < 0 || b.SilenceMinutes > maxSilence {
+		return fmt.Errorf("world: blue: silence_minutes must be between 1 and %d (0 keeps the default)", maxSilence)
+	}
+	for _, src := range b.Sources {
+		if src.SilenceMinutes < 0 || src.SilenceMinutes > maxSilence {
+			return fmt.Errorf("world: blue: source %q: silence_minutes must be between 1 and %d (0 keeps the default)", src.ID, maxSilence)
+		}
 	}
 	seen := map[string]bool{}
 	for _, s := range b.specs() {

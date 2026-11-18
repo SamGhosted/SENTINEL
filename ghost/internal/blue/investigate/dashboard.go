@@ -60,7 +60,7 @@ type DetectionHealth struct {
 
 // StaleAfter: a source that sent nothing for this long is flagged. A silent
 // source may be a broken forwarder, or a monitored system taken over.
-const StaleAfter = 15 * time.Minute
+const StaleAfter = detect.DefaultSilenceAfter
 
 // TopN bounds the ranked lists.
 const TopN = 10

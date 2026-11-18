@@ -88,6 +88,7 @@ Toute modification de la logique ou des valeurs par défaut d'une règle intégr
 - **Adresses** : forme canonique (une adresse IPv4 transposée en IPv6 est ramenée en IPv4 dès la collecte).
 - **Saturation visible** : l'état est borné (50 000 entités par règle, 10 000 alertes en attente). Si un état encore **actif** doit être évincé, ou si une alerte ne peut pas être mise en attente, le moteur lève sa propre alerte `ghost.detect.saturation` (gravité haute, au plus une par 10 min) au lieu de devenir aveugle en silence. Les pertes sont comptées (`evicted`, `dropped`).
 - **Preuves bornées** : une alerte cite au plus 64 numéros d'évènements (les premiers et le dernier).
+- **Perte de visibilité** : une source déclarée qui ne livre plus rien lève l'alerte `ghost.source.silent` (gravité haute, entité `source:<identifiant>`). Le délai par défaut est de 15 min ; il se règle pour toute l'instance (`blue.silence_minutes`) et pour chaque source (`sources[].silence_minutes`, de 1 min à 7 jours) : un pare-feu est bavard, un système de sauvegarde l'est peu. Une source qui n'a jamais rien livré depuis le démarrage est aussi signalée. Le contrôle tourne chaque minute dans `ghostd`. L'alerte est levée **une fois par silence** ; un nouveau lot réarme la source. Comme toute alerte, elle est journalisée avant d'être montrée, et attend si le registre est indisponible. Un silence peut venir d'un relais en panne, d'un capteur arrêté ou d'un système surveillé dont les journaux ont été coupés : GHOST ne devine pas la cause, il dit qu'il ne voit plus.
 
 ## 6. Format d'une alerte
 
@@ -100,6 +101,8 @@ Toute modification de la logique ou des valeurs par défaut d'une règle intégr
 | `count` | nombre d'évènements (ou de valeurs distinctes) ayant déclenché la règle |
 | `evidence` | numéros des évènements, pour l'investigation (`Correlator`, C4) |
 | `first_seen`, `last_seen` | heures de réception du premier et du dernier |
+
+Au registre, l'alerte garde aussi `last_seen` (heure de réception de l'évènement qui a complété la règle) : le rapport en tire le délai de détection.
 
 ## 7. Commandes
 
