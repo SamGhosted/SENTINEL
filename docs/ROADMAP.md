@@ -88,3 +88,12 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Mise à jour de l'outillage Android : AGP 9.5.1, Gradle 9.9.1, SDK 37, AndroidX et Robolectric à jour | `sentinel/androidx-update` | fait |
 | Durcissement : tables de liens Bluetooth bornées (6 voisins) ; contrôle du résumé AI niveau 2 étendu aux noms de domaine et aux chiffres non latins | `sentinel/robustness-hardening` | fait |
 | Équité du réassemblage des trames Bluetooth (8 trames partielles au plus par voisin) | `sentinel/mesh-fairness` | fait |
+
+## Avancement GHOST — rapport de novembre 2026 (D53)
+
+Audit : [AUDIT-2026-11.md](AUDIT-2026-11.md). Une ligne par chantier, mise à jour à chaque fusion.
+
+| Tâche | Branche | Statut |
+|---|---|---|
+| T0 — Intégration des branches `ghost/*` en attente (Go 1.26.11, SMB, LDAP, CVE par version d'OS, `idacquire`, carte réseau web) ; `gofmt` ; README à jour ; audit | `ghost/integrate-pending` | fait |
+

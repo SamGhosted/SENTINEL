@@ -8,7 +8,11 @@
 
 ## Statut du projet
 
-**Phase de conception.** Aucun code n'a encore été écrit. Le dépôt contient le cahier des charges, les architectures, les décisions prises et la feuille de route. Le développement démarrera par le cœur partagé de SENTINEL (Rust) et un simulateur du réseau maillé (voir [feuille de route](docs/ROADMAP.md)).
+**Développement en cours, avant tout pilote terrain.** Le code est là et testé localement ; rien n'est encore déployé ni ouvert au public.
+
+- **SENTINEL** (`sentinel/`) : cœur Rust (identité, chiffrement, alertes signées, réseau maillé, messagerie, paquets pays, modules), simulateur du maillé, backend Go, PWA, applications Android et iOS (couche logique testée ; application iOS à compiler sur un Mac). État détaillé : [feuille de route](docs/ROADMAP.md).
+- **GHOST** (`ghost/`) : noyau Go (mandats, point de décision Cedar, registre d'audit, approbations, coupe-circuit), moteurs d'évaluation de sécurité autorisée, module blue (collecte, détection, réponse, investigation, renseignement) et console. État détaillé : [to-do de finalisation](docs/ghost/TODO-FINALISATION.md).
+- **Hors de portée du code** : tests sur vrais téléphones, comptes de publication, cérémonie de la clé racine, audits externes, validations médicale et juridique, pilote terrain ([besoins externes](docs/BESOINS-EXTERNES.md)).
 
 ---
 
@@ -42,7 +46,7 @@ Principes structurants :
 
 ### GHOST
 
-Centre d'intelligence et de cybersécurité **défensif et offensif autorisé**, pour professionnels, administrateurs et équipes SOC, sur des actifs qu'ils possèdent ou qu'ils sont mandatés pour tester. Techniquement indépendant de SENTINEL (infrastructure et API propres).
+Centre de cybersécurité **défensif et d'évaluation de sécurité autorisée**, pour professionnels, administrateurs et équipes SOC, sur des actifs qu'ils possèdent ou qu'ils sont mandatés pour tester. Techniquement indépendant de SENTINEL (infrastructure et API propres).
 
 GHOST est **puissant et éthique par conception** :
 
@@ -83,21 +87,12 @@ Pour un expert qui découvre le projet, dans cet ordre :
     ├── ROADMAP.md             feuille de route et estimations
     ├── BESOINS-EXTERNES.md    matériel, comptes, expertises
     ├── GLOSSAIRE.md           termes techniques
-    ├── sentinel/ARCHITECTURE.md
-    ├── ghost/ARCHITECTURE.md
+    ├── AUDIT-2026-11.md       audit du dépôt (inventaire, écarts, matrice)
+    ├── sentinel/              documentation SENTINEL
+    ├── ghost/                 documentation GHOST
     └── eye/GODS-EYE-VIEW.md
-```
-
-Structure prévue pour le code (pas encore créée) :
-
-```
-core/        cœur partagé SENTINEL en Rust : identité, chiffrement, alertes, paquets, stockage
-sim/         simulateur du réseau maillé (centaines de téléphones virtuels)
-apps/        interfaces Android, iOS, web
-server/      services SENTINEL en Go
-ghost/       GHOST en Go (noyau, moteurs, outil de vérification du journal)
-eye/         fork adapté de gods-eye-view
-packs/       outils de fabrication des paquets pays
+sentinel/                      SENTINEL : crates Rust, backend Go, PWA, mobile, fork EYE
+ghost/                         GHOST en Go : ghostd, ghost-verify, noyau, moteurs, module blue
 ```
 
 ---

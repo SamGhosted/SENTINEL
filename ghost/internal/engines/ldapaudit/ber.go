@@ -19,13 +19,13 @@ const (
 	tagEnumerated  = 0x0a
 	tagSequence    = 0x30 // constructed SEQUENCE
 
-	appBindRequest        = 0x60 // [APPLICATION 0] constructed
-	appBindResponse       = 0x61 // [APPLICATION 1] constructed
-	appSearchRequest      = 0x63 // [APPLICATION 3] constructed
-	appSearchResultEntry  = 0x64 // [APPLICATION 4] constructed
-	appSearchResultDone   = 0x65 // [APPLICATION 5] constructed
-	ctxSimpleAuth    byte = 0x80 // [0] primitive: simple authentication
-	ctxPresentFilter byte = 0x87 // [7] primitive: present filter
+	appBindRequest            = 0x60 // [APPLICATION 0] constructed
+	appBindResponse           = 0x61 // [APPLICATION 1] constructed
+	appSearchRequest          = 0x63 // [APPLICATION 3] constructed
+	appSearchResultEntry      = 0x64 // [APPLICATION 4] constructed
+	appSearchResultDone       = 0x65 // [APPLICATION 5] constructed
+	ctxSimpleAuth        byte = 0x80 // [0] primitive: simple authentication
+	ctxPresentFilter     byte = 0x87 // [7] primitive: present filter
 )
 
 const maxBERLen = 1 << 20 // 1 MiB: far above any RootDSE reply, bounds a hostile length

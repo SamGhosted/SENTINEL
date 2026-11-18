@@ -72,18 +72,18 @@ type Service struct {
 	Port     int    `json:"port"`
 	Protocol string `json:"protocol"` // "tcp"
 
-	Identified           bool     `json:"identified"` // an LDAP bind response was read
-	AnonymousBindAllowed bool     `json:"anonymous_bind_allowed"`
-	BindResultCode       int      `json:"bind_result_code"`
+	Identified           bool `json:"identified"` // an LDAP bind response was read
+	AnonymousBindAllowed bool `json:"anonymous_bind_allowed"`
+	BindResultCode       int  `json:"bind_result_code"`
 	// CapabilitiesRead is true once the RootDSE search returned an entry: the
 	// capability fields below are then meaningful, and only then is any
 	// weakness about them asserted.
-	CapabilitiesRead bool `json:"capabilities_read"`
-	SupportedVersions    []string `json:"supported_versions,omitempty"`
-	SASLMechanisms       []string `json:"sasl_mechanisms,omitempty"`
-	Extensions           []string `json:"extensions,omitempty"`
-	StartTLSAdvertised   bool     `json:"starttls_advertised"`
-	ControlCount         int      `json:"control_count,omitempty"`
-	NamingContextCount   int      `json:"naming_context_count,omitempty"`
-	Note                 string   `json:"note,omitempty"`
+	CapabilitiesRead   bool     `json:"capabilities_read"`
+	SupportedVersions  []string `json:"supported_versions,omitempty"`
+	SASLMechanisms     []string `json:"sasl_mechanisms,omitempty"`
+	Extensions         []string `json:"extensions,omitempty"`
+	StartTLSAdvertised bool     `json:"starttls_advertised"`
+	ControlCount       int      `json:"control_count,omitempty"`
+	NamingContextCount int      `json:"naming_context_count,omitempty"`
+	Note               string   `json:"note,omitempty"`
 }
