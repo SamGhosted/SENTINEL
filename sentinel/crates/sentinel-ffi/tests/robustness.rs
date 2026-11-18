@@ -301,3 +301,61 @@ fn family_plans_and_maps_survive_random_and_altered_inputs() {
     target.merge_sealed(key.expose().to_vec(), sealed).unwrap();
     assert_eq!(target.kit().unwrap()[0].label, "Eau", "control");
 }
+
+#[test]
+fn community_reports_cross_the_mesh_signed_and_bounded() {
+    use sentinel_ffi::community::{CommunityFeed, community_report};
+    let v = AlertVerifier::new(vec![]).unwrap();
+    let a = MeshNode::new(vec![1; 32], vec![2; 32], v.clone()).unwrap();
+    let b = MeshNode::new(vec![3; 32], vec![4; 32], v).unwrap();
+    a.neighbour_up(2, NOW).unwrap();
+    let report = community_report(
+        vec![9; 32],
+        NOW,
+        48.8566,
+        2.3522,
+        "flooding".into(),
+        "Rue inondée".into(),
+    )
+    .unwrap();
+    let acts = a.originate(5, vec![], report, 3600, NOW).unwrap().actions;
+    let MeshAction::Send { frame, .. } = &acts[0] else {
+        panic!("{acts:?}")
+    };
+    let got = b.frame(1, frame.clone(), NOW).unwrap();
+    let delivered: Vec<Vec<u8>> = got
+        .iter()
+        .filter_map(|x| match x {
+            MeshAction::Deliver {
+                priority: 5,
+                payload,
+            } => Some(payload.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(delivered.len(), 1, "community report not delivered");
+    let feed = CommunityFeed::new();
+    assert_eq!(feed.receive(delivered[0].clone(), NOW).unwrap(), "kept");
+    // An unsigned or altered report never crosses the mesh.
+    let c = MeshNode::new(
+        vec![5; 32],
+        vec![6; 32],
+        AlertVerifier::new(vec![]).unwrap(),
+    )
+    .unwrap();
+    c.neighbour_up(3, NOW).unwrap();
+    let forged = c
+        .originate(5, vec![], b"not a report".to_vec(), 3600, NOW)
+        .unwrap()
+        .actions;
+    let MeshAction::Send { frame, .. } = &forged[0] else {
+        panic!("{forged:?}")
+    };
+    let got = b.frame(3, frame.clone(), NOW).unwrap_or_default();
+    assert!(
+        !got.iter().any(|x| matches!(x, MeshAction::Deliver { .. })),
+        "forged report delivered"
+    );
+    // A community report is broadcast only.
+    assert!(a.originate(5, vec![7; 16], vec![], 60, NOW).is_err());
+}

@@ -2700,6 +2700,7 @@ dependencies = [
  "sentinel-alert",
  "sentinel-crypto",
  "sentinel-mesh",
+ "sentinel-modules",
  "sentinel-msg",
  "sentinel-pack",
  "sentinel-store",

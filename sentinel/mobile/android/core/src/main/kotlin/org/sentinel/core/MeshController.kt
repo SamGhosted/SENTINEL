@@ -3,6 +3,8 @@ package org.sentinel.core
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.sentinel.core.ffi.CommunityCluster
+import org.sentinel.core.ffi.CommunityFeed
 import org.sentinel.core.ffi.MeshAction
 import org.sentinel.core.ffi.MeshNode
 import org.sentinel.core.ffi.OutgoingCopy
@@ -15,6 +17,8 @@ object Priority {
     const val SOS: UByte = 1u
     const val FAMILY: UByte = 2u
     const val OTHER: UByte = 3u
+    /** COMMUNITY local reports: broadcast, never vital, always unverified. */
+    const val COMMUNITY: UByte = 5u
 }
 
 /**
@@ -41,6 +45,14 @@ class MeshController(
     private val relayModeState = MutableStateFlow("active")
     /** "active", "eco" or "off" (battery). */
     val relayMode: StateFlow<String> = relayModeState.asStateFlow()
+
+    private val community = CommunityFeed()
+    private val communityState = MutableStateFlow<List<CommunityCluster>>(emptyList())
+    /** COMMUNITY reports nearby, grouped by area and category (always unverified). */
+    val communityReports: StateFlow<List<CommunityCluster>> = communityState.asStateFlow()
+    // Pseudonymous author key, new at each start: reports of different days
+    // cannot be linked to one phone.
+    private val authorSeed = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
 
     /** Message ids from bundles that could not be decrypted (diagnostics). */
     var dropped: Int = 0
@@ -70,6 +82,7 @@ class MeshController(
         run(node.tick(clock.now().u()))
         device.tick(clock.now().u())
         feed.expire()
+        communityState.value = community.view(clock.now().u())
     }
 
     /** Battery level: below the threshold only alerts and SOS are relayed. */
@@ -97,6 +110,25 @@ class MeshController(
         val now = clock.now()
         val payload = device.sos(text, lat, lon, now.u())
         run(node.originate(Priority.SOS, ByteArray(0), payload, 6uL * 3600uL, now.u()).actions)
+    }
+
+    /**
+     * Broadcasts a COMMUNITY report (category: flooding, blocked_road,
+     * fire_smoke, need_help, resources, other). The position is rounded
+     * (~100 m) by the core. Returns false if the report is refused.
+     */
+    @Synchronized
+    fun reportCommunity(category: String, text: String, lat: Double, lon: Double): Boolean {
+        val now = clock.now().u()
+        val raw = try {
+            org.sentinel.core.ffi.communityReport(authorSeed, now, lat, lon, category, text)
+        } catch (e: org.sentinel.core.ffi.FfiException) {
+            return false
+        }
+        if (community.receive(raw, now) != "kept") return false
+        communityState.value = community.view(now)
+        run(node.originate(Priority.COMMUNITY, ByteArray(0), raw, 24uL * 3600uL, now).actions)
+        return true
     }
 
     /** Relays a verified alert envelope into the mesh (refused if invalid). */
@@ -144,6 +176,7 @@ class MeshController(
         when (priority) {
             Priority.ALERT -> feed.ingest(payload)
             Priority.SOS -> device.openSos(payload, now)?.let { s -> sosState.value = sosState.value + s }
+            Priority.COMMUNITY -> if (community.receive(payload, now) == "kept") communityState.value = community.view(now)
             else -> {
                 val ev = try {
                     device.receive(payload, now)

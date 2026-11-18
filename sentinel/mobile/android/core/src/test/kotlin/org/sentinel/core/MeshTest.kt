@@ -48,6 +48,21 @@ class MeshTest {
     }
 
     @Test
+    fun communityReportsCrossTheMeshUnverifiedAndGrouped() {
+        val air = Air()
+        val (alice, bob) = pair(air)
+        assertTrue(alice.mesh.reportCommunity("flooding", "Rue inondée", 48.8566, 2.3522))
+        assertFalse(alice.mesh.reportCommunity("nope", "x", 48.0, 2.0), "unknown category")
+        air.meetAll()
+        val seen = bob.mesh.communityReports.value
+        assertEquals(1, seen.size)
+        assertEquals("flooding", seen.single().category)
+        assertEquals(1u, seen.single().distinctAuthors)
+        bob.mesh.reportCommunity("flooding", "Je confirme", 48.8567, 2.3521)
+        assertEquals(2u, bob.mesh.communityReports.value.single().distinctAuthors, "corroborated, still unverified")
+    }
+
+    @Test
     fun neighboursAndRelayModeAreTracked() {
         val air = Air()
         val (alice, _) = pair(air)

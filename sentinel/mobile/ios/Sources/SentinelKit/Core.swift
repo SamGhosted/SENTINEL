@@ -17,6 +17,8 @@ public enum Priority {
     public static let sos: UInt8 = 1
     public static let family: UInt8 = 2
     public static let other: UInt8 = 3
+    /// COMMUNITY local reports: broadcast, never vital, always unverified.
+    public static let community: UInt8 = 5
 }
 
 /// The native radio layer (CoreBluetooth, Multipeer). It only moves opaque,

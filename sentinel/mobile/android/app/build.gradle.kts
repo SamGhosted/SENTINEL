@@ -45,6 +45,9 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                // Robolectric and Compose over the native core: the default
+                // 512 MiB heap runs out with the whole screen suite.
+                it.maxHeapSize = "2g"
                 val core = project(":core")
                 it.dependsOn(":core:testFixtures")
                 it.systemProperty("jna.library.path", core.projectDir.resolve("../../../target/debug").canonicalPath)

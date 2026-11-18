@@ -71,6 +71,25 @@ final class MeshTests: XCTestCase {
         XCTAssertEqual(bob.alerts.alerts.count, 1)
     }
 
+    func testCommunityReportsCrossTheMeshUnverified() throws {
+        let air = Air(), clock = TestClock()
+        let (alice, bob) = try pair(air, clock)
+        XCTAssertTrue(alice.mesh.reportCommunity(category: "flooding", text: "Rue inondée", lat: 48.8566, lon: 2.3522))
+        XCTAssertFalse(alice.mesh.reportCommunity(category: "nope", text: "x", lat: 48, lon: 2))
+        air.meetAll()
+        XCTAssertEqual(bob.mesh.communityReports.map(\.category), ["flooding"])
+        bob.mesh.reportCommunity(category: "flooding", text: "Je confirme", lat: 48.8567, lon: 2.3521)
+        XCTAssertEqual(bob.mesh.communityReports.first?.distinctAuthors, 2)
+    }
+
+    func testPlanRemindersAreComputedOffline() throws {
+        let plan = try PlanHandle()
+        XCTAssertEqual(try plan.reminders(now: 1000).map(\.kind),
+                       ["add_meeting_point", "add_contact", "review_plan", "family_drill"])
+        try plan.markReviewed(at: 1000)
+        XCTAssertFalse(try plan.reminders(now: 2000).map(\.kind).contains("review_plan"))
+    }
+
     func testNewDeviceCatchesUpThroughTheMesh() throws {
         let air = Air(), clock = TestClock()
         let (alice, bob) = try pair(air, clock)

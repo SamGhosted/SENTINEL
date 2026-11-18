@@ -14,6 +14,7 @@ sentinel-alert = { path = "../sentinel-alert" }
 sentinel-msg = { path = "../sentinel-msg" }
 sentinel-mesh = { path = "../sentinel-mesh" }
 sentinel-pack = { path = "../sentinel-pack" }
+sentinel-modules = { path = "../sentinel-modules" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

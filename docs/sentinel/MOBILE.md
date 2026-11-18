@@ -134,3 +134,18 @@ cd sentinel/mobile/ios && L="$(scripts/build-linux.sh | tail -1)" && SENTINEL_FI
 - **App SwiftUI** (`App/`) : SwiftUI, CoreBluetooth, AVFoundation et la Secure Enclave n'existent que sur Apple. Ici, seule l'analyse syntaxique a été faite ; la compilation se fait dans le job CI `ios` (macOS), non bloquant jusqu'à son premier passage.
 - **Scan du QR par la caméra :** ajouté (`QRScannerView`, AVFoundation). La saisie collée reste possible sans caméra.
 - **Hors de portée :** le build final signé, l'App Store et les tests sur iPhone.
+
+## Rappels du plan et signalements COMMUNITY (novembre 2026)
+
+- **Plan familial** : une carte « À faire » en tête de l'onglet liste les rappels calculés sur le téléphone, hors connexion :
+  - point de rendez-vous ou contact manquant ;
+  - élément du kit à préparer ou à renouveler ;
+  - plan à relire ;
+  - exercice familial à faire.
+
+  Les boutons « Plan relu » et « Exercice fait » les effacent. Un élément du kit prêt peut être marqué « À renouveler tous les 6 mois ».
+- **Carte** : la section « Signalements de proximité » montre les signalements reçus, regroupés par zone et par catégorie. Chacun est toujours marqué « Non vérifié », avec le nombre de personnes distinctes. Un formulaire permet d'en envoyer un : catégorie, texte de 280 caractères au plus, et lieu.
+- **Position** : l'application n'a pas encore de localisation GPS. Un signalement est donc situé près d'un **point de rendez-vous du plan**, au choix ; sans point de rendez-vous, l'application le dit. La clé d'auteur est pseudonyme et change à chaque démarrage.
+- **Couche logique** : la même liaison existe sur iOS dans `SentinelKit` (`MeshController.reportCommunity`, `communityReports`). Les écrans SwiftUI correspondants restent à écrire, avec l'app iOS, sur un Mac.
+- **Défaut corrigé** : sur un petit écran (320 × 470), le dessin de la carte prenait toute la hauteur, et la liste en dessous (SOS reçus, signalements) avait une hauteur nulle. L'onglet Carte est maintenant une seule liste défilante, le dessin en tête.
+- **Tests** : `ScreensTest` (Robolectric) vérifie les rappels affichés puis effacés, et un signalement envoyé puis montré « non vérifié ». `MeshTest` et `SentinelKitTests` vérifient le passage par le maillé entre deux téléphones simulés.
