@@ -15,6 +15,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/approval"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/emergency"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/mandate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
@@ -84,7 +85,14 @@ type Config struct {
 	// re-verified at start, a damaged journal refusing the start. Empty keeps
 	// both in memory (tests).
 	StateDir string
+	// EmergencyDir holds the local emergency journal (package emergency):
+	// the stops the ledger could not record. Default DataDir/emergency;
+	// another disk than the ledger's is better.
+	EmergencyDir string
 }
+
+// EmergencySubdir is the default emergency journal directory in DataDir.
+const EmergencySubdir = "emergency"
 
 // EngineFactory builds an engine bound to the egress controller.
 type EngineFactory func(*egress.Controller) orchestrator.Engine
@@ -108,6 +116,11 @@ type App struct {
 	// UnsignedApprovals is true when approvals are not strongly
 	// authenticated (no Verifier configured).
 	UnsignedApprovals bool
+	// Emergency is the local emergency journal; EmergencyAtStart lists the
+	// records it held at start that were not in the ledger yet (reconciled
+	// at start when possible): the stops they record stay in force.
+	Emergency        *emergency.Journal
+	EmergencyAtStart []emergency.Record
 
 	closers []io.Closer // durable stores, released by Close
 }
@@ -149,6 +162,29 @@ func New(cfg Config) (*App, error) {
 	if err := writeFileAtomic(pubPath, pemPub, 0o644); err != nil {
 		_ = ledger.Close()
 		return nil, err
+	}
+	// The emergency journal is verified at start: a journal altered by
+	// someone refuses the start (its file is kept for the investigation).
+	emDir := cfg.EmergencyDir
+	if emDir == "" {
+		emDir = filepath.Join(cfg.DataDir, EmergencySubdir)
+	}
+	emj, err := emergency.Open(emDir, signer, []ed25519.PublicKey{signer.Public()})
+	if err == nil {
+		err = emj.Verify()
+	}
+	if err != nil {
+		_ = ledger.Close()
+		return nil, fmt.Errorf("app: emergency journal: %w (move it aside, keep it for the investigation, then restart)", err)
+	}
+	atStart := emj.Pending()
+	ledgerAppend := func(ctx context.Context, ev audit.Event) error {
+		_, err := ledger.Append(ctx, ev)
+		return err
+	}
+	if len(atStart) > 0 {
+		// Best effort: what cannot be reconciled now is retried later.
+		_, _ = emj.Reconcile(context.Background(), ledgerAppend, time.Now().UTC())
 	}
 
 	clock, resolver, stores := cfg.Clock, cfg.Resolver, cfg.Stores
@@ -241,6 +277,7 @@ func New(cfg Config) (*App, error) {
 		Mandates: book, Approvers: stores, Store: data, Kill: killStore{kill, data}, Suspender: book,
 		Authority: killAuthority{approvers: stores, mandates: book, admins: adminSet},
 		Execution: data, Verifier: verifier, Clock: clock, Ledger: ledger, Durations: cfg.Durations,
+		Emergency: emj,
 	})
 	if err != nil {
 		return fail(fmt.Errorf("app: build approval service: %w", err))
@@ -277,6 +314,7 @@ func New(cfg Config) (*App, error) {
 		Engine: eng, Orchestrator: orch, Approvals: svc, Egress: ctl, Ledger: ledger, Stores: stores,
 		Mandates: book, ApprovalData: data, PubPath: pubPath, Dir: dir,
 		UnsignedApprovals: cfg.Verifier == nil && cfg.ApproverKeys == nil, closers: closers,
+		Emergency: emj, EmergencyAtStart: atStart,
 	}, nil
 }
 

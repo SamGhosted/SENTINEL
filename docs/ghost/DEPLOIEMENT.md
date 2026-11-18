@@ -52,6 +52,7 @@ Le répertoire de données (option `-data`, par défaut `.ghost-dev`, ou
 | `ledger/` | le registre d'audit infalsifiable (chaîne de hachage) | intègre-sensible |
 | `ledger-pub.pem` | clé publique de vérification du registre | public |
 | `kill.jsonl` | les arrêts (coupe-circuit) posés | intègre-sensible |
+| `emergency/emergency.jsonl` | journal local d'urgence : les arrêts que le registre n'a pas pu inscrire, chaînés et signés, rapprochés ensuite (voir [GHOSTD.md](GHOSTD.md) §7) | intègre-sensible ; à placer de préférence sur un autre disque que `ledger/` |
 | `ghostd.sock` | socket de contrôle local (0600) | local |
 
 Le répertoire de données d'une instance réelle vit **hors du dépôt Git**. GHOST

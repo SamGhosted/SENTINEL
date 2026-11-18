@@ -123,6 +123,8 @@ D5 ajoute trois choses :
 
 Pendant une panne du registre, l'arrêt coupe tout de suite les réponses à venir et en cours ; ce qui est déjà appliqué reste borné par son terme, indépendamment de GHOST.
 
+**Novembre 2026 (D53)** : l'arrêt posé pendant une panne du registre n'est plus seulement en mémoire. Il est inscrit dans le journal local d'urgence, signé, qui survit à un redémarrage ; la reprise attend son rapprochement avec le registre ([GHOSTD.md](GHOSTD.md) §7).
+
 ## 5. Ce qui ne change pas
 
 - Toutes les réponses et les levées restent **L5**. En développement, les approbations L4/L5 sont refusées sans vérificateur fort (D19) : rien n'est appliqué tant que les approbations réelles n'existent pas.

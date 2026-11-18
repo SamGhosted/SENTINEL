@@ -74,6 +74,15 @@ type Config struct {
 	// value means the ceilings. Use the same value as the decision point.
 	// Validated by New (out of bounds is refused, not clamped).
 	Durations policy.Durations
+	// Emergency keeps a kill switch the ledger could not record (local
+	// emergency journal, reconciled into the ledger later). Optional: nil
+	// keeps the stop in force with no durable trace until the ledger works.
+	Emergency EmergencyRecorder
+}
+
+// EmergencyRecorder keeps an event the ledger refused (package emergency).
+type EmergencyRecorder interface {
+	Record(ctx context.Context, ev audit.Event) error
 }
 
 // Service is the approval service and kill switch. Approval mutations are
@@ -476,7 +485,16 @@ func (s *Service) engage(ctx context.Context, scope KillScope, id, mandateID, su
 		Data: map[string]string{"scope": string(scope), "id": id},
 	}
 	if _, err := s.cfg.Ledger.Append(ctx, ev); err != nil {
-		return errors.Join(fmt.Errorf("%w: %v", ErrKillNotJournaled, err), apply(context.WithoutCancel(ctx)))
+		applied := apply(context.WithoutCancel(ctx))
+		kept := "not kept: no emergency journal"
+		if s.cfg.Emergency != nil {
+			if eerr := s.cfg.Emergency.Record(context.WithoutCancel(ctx), ev); eerr != nil {
+				kept = "not kept: emergency journal: " + eerr.Error()
+			} else {
+				kept = "kept in the emergency journal, reconciled when the ledger works again"
+			}
+		}
+		return errors.Join(fmt.Errorf("%w (%s): %v", ErrKillNotJournaled, kept, err), applied)
 	}
 	return apply(context.WithoutCancel(ctx))
 }

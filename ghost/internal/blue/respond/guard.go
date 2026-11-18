@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
@@ -54,6 +55,39 @@ type Guard struct {
 	stop        chan struct{} // closed while halted; replaced on resume
 	journal     monitor.JournalFunc
 	clock       monitor.Clock
+	emergency   EmergencyJournal
+}
+
+// EmergencyJournal keeps the stops the ledger could not record (package
+// emergency): durable, signed, reconciled into the ledger later.
+type EmergencyJournal interface {
+	Record(ctx context.Context, ev audit.Event) error
+	PendingCount() int
+}
+
+// SetEmergency sets the local emergency journal.
+func (g *Guard) SetEmergency(e EmergencyJournal) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.emergency = e
+}
+
+// Restore puts the guard in the halted state after a restart, for a stop
+// that only the emergency journal held when the instance stopped: a stop
+// never disappears with a restart. Nothing is journaled here (the stop is
+// reconciled into the ledger by the emergency journal).
+func (g *Guard) Restore(by, reason string, since time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.halted {
+		return
+	}
+	g.halted, g.by, g.reason, g.since = true, by, reason, since.UTC()
+	if g.stop == nil {
+		g.stop = make(chan struct{})
+	}
+	close(g.stop)
+	g.gen++
 }
 
 // GuardState is the visible state of the guard.
@@ -63,6 +97,9 @@ type GuardState struct {
 	Reason      string    `json:"reason,omitempty"`
 	Since       time.Time `json:"since,omitempty"`
 	Unjournaled int       `json:"unjournaled_stops"`
+	// KeptLocally counts the records of the emergency journal not yet
+	// reconciled into the ledger.
+	KeptLocally int `json:"kept_locally,omitempty"`
 }
 
 // NewGuard returns a guard, not halted. journal may be set later
@@ -109,8 +146,13 @@ func (g *Guard) Halted() bool {
 // State returns the visible state.
 func (g *Guard) State() GuardState {
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	return GuardState{Halted: g.halted, By: g.by, Reason: g.reason, Since: g.since, Unjournaled: len(g.unjournaled)}
+	st := GuardState{Halted: g.halted, By: g.by, Reason: g.reason, Since: g.since, Unjournaled: len(g.unjournaled)}
+	em := g.emergency
+	g.mu.Unlock()
+	if em != nil {
+		st.KeptLocally = em.PendingCount()
+	}
+	return st
 }
 
 // Halt stops every response at once, then journals the stop. If the ledger
@@ -139,9 +181,41 @@ func (g *Guard) Halt(ctx context.Context, who, reason string) error {
 	g.unjournaled = append(g.unjournaled, entry)
 	g.mu.Unlock()
 	if err := g.RetryJournal(ctx); err != nil {
+		if kept := g.keepLocally(ctx); kept != "" {
+			return fmt.Errorf("%w (%s): %w", ErrHaltNotJournaled, kept, err)
+		}
 		return fmt.Errorf("%w: %w", ErrHaltNotJournaled, err)
 	}
 	return nil
+}
+
+// keepLocally moves the stops the ledger refused into the emergency
+// journal, so that a restart does not lose them. It says what it did.
+func (g *Guard) keepLocally(ctx context.Context) string {
+	g.journalMu.Lock()
+	defer g.journalMu.Unlock()
+	g.mu.Lock()
+	em := g.emergency
+	g.mu.Unlock()
+	if em == nil {
+		return ""
+	}
+	for {
+		g.mu.Lock()
+		if len(g.unjournaled) == 0 {
+			g.mu.Unlock()
+			return "kept in the emergency journal"
+		}
+		e := g.unjournaled[0]
+		g.mu.Unlock()
+		at, _ := time.Parse(time.RFC3339Nano, e["at"])
+		if err := em.Record(context.WithoutCancel(ctx), audit.Event{Time: at, Actor: e["by"], Kind: JournalHalted, Data: e}); err != nil {
+			return "emergency journal refused it too: " + err.Error()
+		}
+		g.mu.Lock()
+		g.unjournaled = g.unjournaled[1:]
+		g.mu.Unlock()
+	}
 }
 
 // RetryJournal journals the stops not yet in the ledger, in order.
@@ -187,8 +261,13 @@ func (g *Guard) Resume(ctx context.Context, who string) error {
 		return fmt.Errorf("%w: a stop is not journaled yet: %w", ErrResumeRefused, err)
 	}
 	g.mu.Lock()
-	halted, gen, haltedBy, j := g.halted, g.gen, g.by, g.journal
+	halted, gen, haltedBy, j, em := g.halted, g.gen, g.by, g.journal, g.emergency
 	g.mu.Unlock()
+	if em != nil && em.PendingCount() > 0 {
+		// Reactivation only once every stop kept locally is in the ledger
+		// (integrity checked, reconciled): §5.2 of the November 2026 report.
+		return fmt.Errorf("%w: %d record(s) of the emergency journal not reconciled into the ledger yet", ErrResumeRefused, em.PendingCount())
+	}
 	if !halted {
 		return nil
 	}
