@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/detect"
@@ -88,6 +89,10 @@ type Monitor struct {
 	// Responder plans and submits the responses of journaled alerts; nil
 	// when the administrator configured none.
 	Responder *respond.Responder
+
+	silence      *detect.Silence
+	silenceAfter time.Duration
+	silenceBySrc map[string]time.Duration
 }
 
 // MonitorConfig assembles a Monitor. Collector.Sinks are appended after the
@@ -103,6 +108,11 @@ type MonitorConfig struct {
 	AlertsKept int
 	// Responder handles the journaled alerts (optional).
 	Responder *respond.Responder
+	// SilenceAfter is how long a source may deliver nothing before a
+	// visibility-loss alert (0: detect.DefaultSilenceAfter); SilenceBySource
+	// overrides it per source.
+	SilenceAfter    time.Duration
+	SilenceBySource map[string]time.Duration
 }
 
 // NewMonitor builds the pipeline. Every authorization input of the collector
@@ -126,7 +136,14 @@ func (Module) NewMonitor(cfg MonitorConfig) (*Monitor, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Monitor{Collector: col, Correlator: corr, Detector: det, Alerts: store, Responder: cfg.Responder}, nil
+	start := time.Now().UTC()
+	if cc.Clock != nil {
+		start = cc.Clock.Now().UTC()
+	}
+	return &Monitor{
+		Collector: col, Correlator: corr, Detector: det, Alerts: store, Responder: cfg.Responder,
+		silence: detect.NewSilence(start), silenceAfter: cfg.SilenceAfter, silenceBySrc: cfg.SilenceBySource,
+	}, nil
 }
 
 // IngestResult is what one batch produced.
@@ -181,6 +198,15 @@ func (m *Monitor) FlushAlerts(ctx context.Context) ([]detect.Alert, []respond.Re
 		}
 	}
 	return alerts, resps, errors.Join(errs...)
+}
+
+// CheckSilence raises a visibility-loss alert for every declared source
+// that delivered nothing for too long, then journals and emits the alerts
+// like any other (§10.1, scenario 4). It returns the sources reported now.
+func (m *Monitor) CheckSilence(ctx context.Context, now time.Time) ([]string, error) {
+	silent := m.silence.Check(m.Detector, now.UTC(), m.Collector.Stats(), m.silenceAfter, m.silenceBySrc)
+	_, _, err := m.FlushAlerts(ctx)
+	return silent, err
 }
 
 // Run pulls src like monitor.Collector.Run, and flushes the alerts after

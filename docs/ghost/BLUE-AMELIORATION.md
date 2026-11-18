@@ -87,6 +87,19 @@ Une **correspondance indicative**, que le responsable de la conformité appréci
 | NIS 2 (UE 2022/2555) | art. 21 §2 b) Gestion des incidents | détection, qualification, réponse, dossiers |
 | NIS 2 (UE 2022/2555) | art. 23 Notification | chronologie et export vérifiable des dossiers (la notification reste au client) |
 
+### Délais (MTTD, MTTA, MTTC, MTTR)
+
+Le rapport mesure quatre délais, chacun en **médiane, 95e centile et maximum** (jamais une simple moyenne : un incident lent doit rester visible), avec le nombre d'alertes mesurées :
+
+| Délai | Depuis | Jusqu'à | Source |
+|---|---|---|---|
+| détection (MTTD) | réception de l'évènement qui complète la règle | alerte journalisée | registre (`last_seen` de l'alerte) |
+| prise en charge (MTTA) | alerte journalisée | premier verdict, ou ouverture d'un dossier qui la contient | livre des verdicts, dossiers |
+| confinement (MTTC) | alerte journalisée | première réponse exécutée (`execution.finish` de la demande) | registre |
+| rétablissement (MTTR) | alerte journalisée | clôture du dossier qui la contient | dossiers |
+
+La détection et la prise en charge sont aussi données par gravité. Les alertes propres à GHOST (`ghost.*` : saturation, perte de visibilité) n'entrent pas dans le délai de détection, faute d'évènement source. Les alertes journalisées avant l'ajout de `last_seen` n'ont pas de délai de détection. Pour un dossier, l'heure d'ouverture vaut prise en charge, même si l'alerte y a été rattachée plus tard : c'est une approximation. Les cibles (par exemple moins de 30 s au 95e centile pour les évènements critiques) restent à fixer par des essais de charge sur un environnement de référence.
+
 Le rapport est **journalisé** (qui, organisation, période, empreinte SHA-256 du rapport) avant d'être montré.
 
 Le rapport et l'évaluation d'un exercice lisent tout le registre : ils prennent le **verrou exclusif**, comme `verify`. Pendant ce temps, aucune écriture n'a lieu : les ingestions et les connecteurs attendent.

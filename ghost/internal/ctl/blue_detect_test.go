@@ -135,3 +135,28 @@ func TestBlueAlertsRequestChecks(t *testing.T) {
 		t.Fatalf("disabled module: %v", err)
 	}
 }
+
+// Scenario 4 of the report (§10.1): through the instance, a source that
+// stops delivering raises a journaled visibility-loss alert.
+func TestBlueSilentSourceAlert(t *testing.T) {
+	r, s := startBlueWith(t, nil)
+	defer r.stop(s)
+	if _, err := r.ingest(s, "forwarder-1", r.record("app.acme.example")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.CheckSilence(context.Background()); err != nil || len(got) != 0 {
+		t.Fatalf("live source reported: %v %v", got, err)
+	}
+	r.clock.Add(16 * time.Minute)
+	got, err := s.CheckSilence(context.Background())
+	if err != nil || len(got) != 1 {
+		t.Fatalf("silent source not reported: %v %v", got, err)
+	}
+	var found bool
+	for _, a := range r.alerts(s, BlueAlertsRequest{}) {
+		found = found || (a.Rule == detect.SilenceRule && a.Entity.Value == got[0])
+	}
+	if !found || !r.ledgerHas(s, detect.SilenceRule) {
+		t.Fatal("visibility-loss alert missing from the alerts or the ledger")
+	}
+}

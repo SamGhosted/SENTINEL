@@ -96,4 +96,4 @@ Audit : [AUDIT-2026-11.md](AUDIT-2026-11.md). Une ligne par chantier, mise à jo
 | Tâche | Branche | Statut |
 |---|---|---|
 | T0 — Intégration des branches `ghost/*` en attente (Go 1.26.11, SMB, LDAP, CVE par version d'OS, `idacquire`, carte réseau web) ; `gofmt` ; README à jour ; audit | `ghost/integrate-pending` | fait |
-
+| T2/T5 — Alerte de perte de visibilité (`ghost.source.silent`, délai par source) ; délais MTTD, MTTA, MTTC, MTTR (médiane, 95e centile) dans le rapport périodique | `ghost/visibility-timings` | fait |

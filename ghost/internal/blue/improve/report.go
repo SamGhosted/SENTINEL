@@ -23,6 +23,10 @@ type ReportInput struct {
 	Rules      []detect.Rule
 	Regression *Regression
 	Ingested   int // events accepted in the period (from the ledger)
+	// Milestones of the alerts, for the delays: cases opened (acknowledged),
+	// responses executed (contained), cases closed (recovered). Verdicts
+	// come from the book itself.
+	Acknowledged, Contained, Recovered []Milestone
 }
 
 // CaseCounts summarize the investigation cases of the period.
@@ -69,6 +73,7 @@ type Report struct {
 	Regression        *Regression       `json:"regression,omitempty"`
 	TuningSuggestions int               `json:"tuning_suggestions"`
 	Compliance        []ControlEvidence `json:"compliance"`
+	Timings           Timings           `json:"timings"`
 }
 
 // Report builds the report of in.Org over [From, To].
@@ -93,6 +98,12 @@ func (b *Book) Report(in ReportInput, now time.Time) Report {
 	// Verdicts given in the period, on this organization.
 	b.mu.Lock()
 	var triage []int64
+	acks := append([]Milestone(nil), in.Acknowledged...)
+	for _, f := range b.feedback { // every verdict: the first one acknowledges
+		if f.Org == in.Org {
+			acks = append(acks, Milestone{Alert: f.Alert, At: f.At})
+		}
+	}
 	for _, i := range b.byAlert {
 		f := b.feedback[i]
 		if f.Org != in.Org || f.At.Before(in.From) || f.At.After(in.To) {
@@ -130,6 +141,7 @@ func (b *Book) Report(in ReportInput, now time.Time) Report {
 	}
 	r.TuningSuggestions = len(b.TuningFor(in.Rules, func(org string) bool { return org == in.Org }).Suggestions)
 	r.Compliance = r.compliance()
+	r.Timings = ComputeTimings(in.Alerts, acks, in.Contained, in.Recovered)
 	return r
 }
 
@@ -220,6 +232,17 @@ func (r Report) Text() string {
 	}
 	f("Qualification : %d vrai(s), %d faux, %d attendu(s) ; précision %s ; délai médian %d s",
 		r.Verdicts[VerdictTrue], r.Verdicts[VerdictFalse], r.Verdicts[VerdictBenign], prec, r.MedianTriage)
+	for _, d := range []struct {
+		name string
+		s    Stat
+	}{{"détection (MTTD)", r.Timings.Detect}, {"prise en charge (MTTA)", r.Timings.Acknowledge},
+		{"confinement (MTTC)", r.Timings.Contain}, {"rétablissement (MTTR)", r.Timings.Recover}} {
+		if d.s.Count == 0 {
+			f("Délai de %s : aucune mesure", d.name)
+			continue
+		}
+		f("Délai de %s : médiane %d s, 95e centile %d s, max %d s (%d alerte(s))", d.name, d.s.MedianSeconds, d.s.P95Seconds, d.s.MaxSeconds, d.s.Count)
+	}
 	for _, e := range r.Exercises {
 		f("Exercice %s : %d détectée(s), %d manquée(s), %d non couverte(s)%s", e.Exercise, e.Detected, e.Missed, e.NotCovered,
 			func() string {

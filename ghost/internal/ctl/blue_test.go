@@ -188,14 +188,16 @@ func TestBlueIngestRequestIsStrict(t *testing.T) {
 
 func TestBlueWorldValidation(t *testing.T) {
 	for name, section := range map[string]any{
-		"duplicate source": map[string]any{"sources": []map[string]any{{"id": "s", "org": "acme", "mandate": "m-1"}, {"id": "s", "org": "acme", "mandate": "m-1"}}},
-		"bad source id":    map[string]any{"sources": []map[string]any{{"id": "../s", "org": "acme", "mandate": "m-1"}}},
-		"missing mandate":  map[string]any{"sources": []map[string]any{{"id": "s", "org": "acme"}}},
-		"rate too high":    map[string]any{"sources": []map[string]any{{"id": "s", "org": "acme", "mandate": "m-1", "rate_per_second": monitor.MaxRatePerSecond + 1}}},
-		"window too long":  map[string]any{"correlation_window_minutes": 1441},
-		"age too long":     map[string]any{"max_event_age_minutes": 10081},
-		"negative window":  map[string]any{"correlation_window_minutes": -1},
-		"unknown field":    map[string]any{"sourcez": []any{}},
+		"duplicate source":        map[string]any{"sources": []map[string]any{{"id": "s", "org": "acme", "mandate": "m-1"}, {"id": "s", "org": "acme", "mandate": "m-1"}}},
+		"bad source id":           map[string]any{"sources": []map[string]any{{"id": "../s", "org": "acme", "mandate": "m-1"}}},
+		"missing mandate":         map[string]any{"sources": []map[string]any{{"id": "s", "org": "acme"}}},
+		"rate too high":           map[string]any{"sources": []map[string]any{{"id": "s", "org": "acme", "mandate": "m-1", "rate_per_second": monitor.MaxRatePerSecond + 1}}},
+		"window too long":         map[string]any{"correlation_window_minutes": 1441},
+		"age too long":            map[string]any{"max_event_age_minutes": 10081},
+		"negative window":         map[string]any{"correlation_window_minutes": -1},
+		"unknown field":           map[string]any{"sourcez": []any{}},
+		"silence too long":        map[string]any{"silence_minutes": 10081},
+		"source silence negative": map[string]any{"sources": []map[string]any{{"id": "s", "org": "acme", "mandate": "m-1", "silence_minutes": -1}}},
 	} {
 		r := rigBlue(t, []string{"blue"}, section)
 		if s, err := NewServer(context.Background(), r.cfg()); err == nil {

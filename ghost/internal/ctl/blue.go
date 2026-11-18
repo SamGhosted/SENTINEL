@@ -148,7 +148,9 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		prev := closeStore
 		closeStore = func() { notifier.Close(); prev() }
 	}
+	silenceAfter, silenceBySrc := cfg.silence()
 	mon, err := blue.Module{}.NewMonitor(blue.MonitorConfig{
+		SilenceAfter: silenceAfter, SilenceBySource: silenceBySrc,
 		Emitters:  emitters,
 		Detection: rules,
 		Responder: responder,

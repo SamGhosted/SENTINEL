@@ -151,7 +151,7 @@ func NewEngine(cfg Config) (*Engine, error) {
 		if err := r.validate(true); err != nil {
 			return nil, err
 		}
-		if seen[r.ID] || r.ID == SaturationRule {
+		if seen[r.ID] || r.ID == SaturationRule || r.ID == SilenceRule {
 			return nil, fmt.Errorf("detect: rule %q declared twice or reserved", r.ID)
 		}
 		seen[r.ID] = true
