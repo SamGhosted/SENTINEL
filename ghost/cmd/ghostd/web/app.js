@@ -60,6 +60,21 @@ function coverage(t, c) {
   t.replaceChildren(el("p", o.covered + "/" + o.total + " techniques covered, " + o.gaps + " gap(s)"), table(rows));
 }
 function reportView(t, md) { t.replaceChildren(el("pre", md)); }
+function netmapView(t, m) {
+  const devices = (m.devices || []).map((d) => ({
+    address: d.address,
+    type: d.type || "",
+    confidence: d.type_confidence || "",
+    "open ports": (d.services || []).map((s) => s.port + (s.service ? "/" + s.service : "")).join(" "),
+  }));
+  const parts = [
+    el("p", "Range " + (m.range || "?") + " — " + devices.length + " device(s), generated " + (m.generated_at || "?")),
+    table(devices),
+  ];
+  const rels = (m.relations || []).map((r) => ({ kind: r.kind, members: (r.members || []).join(" ") }));
+  if (rels.length) { parts.push(el("h3", "Relations"), table(rels)); }
+  t.replaceChildren(...parts);
+}
 
 function refresh() {
   load("/api/mandates", "mandates");
@@ -128,6 +143,7 @@ get("/api/info").then((i) => {
   $("mode").textContent = i.mode + " · as " + i.as;
   if (i.report_available) load("/api/report.md", "report", reportView);
   else $("report").replaceChildren(el("p", "No report: start with -report FINDINGS.json", "muted"));
+  if (i.netmap_available) { $("netmap-section").hidden = false; load("/api/netmap", "netmap", netmapView); }
   if (i.assess_available) $("assess-section").hidden = false;
 }).catch(() => {});
 refresh();

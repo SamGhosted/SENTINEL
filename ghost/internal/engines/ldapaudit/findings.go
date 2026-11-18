@@ -12,8 +12,8 @@ import (
 
 // Rules, at most one of each per service.
 const (
-	RuleAnonymousRead = "LDAPAUDIT-ANONYMOUS-READ" // an anonymous client can read the directory's contents
-	RuleNoTransportTLS = "LDAPAUDIT-NO-TLS"        // plaintext service with no StartTLS option
+	RuleAnonymousRead  = "LDAPAUDIT-ANONYMOUS-READ" // an anonymous client can read the directory's contents
+	RuleNoTransportTLS = "LDAPAUDIT-NO-TLS"         // plaintext service with no StartTLS option
 	RuleLegacyVersion  = "LDAPAUDIT-LEGACY-VERSION" // the obsolete LDAPv2 is offered
 )
 

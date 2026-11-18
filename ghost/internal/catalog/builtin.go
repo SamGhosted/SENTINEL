@@ -322,6 +322,12 @@ var builtin = []Technique{
 		Refs: []Ref{{FrameworkATTCK, "T1087.002"}, {FrameworkPTES, "intelligence-gathering"}},
 	},
 	{
+		ID: "smb-protocol-inventory", Title: "SMB protocol inventory", Domain: DomainNetwork, Level: model.L2,
+		Observable: "one SMB2 and one legacy SMB1 negotiation per declared port to read the signing policy and SMBv1 reachability; no authentication",
+		Engine:     "smbaudit", EngineTechnique: "smb-inventory",
+		Refs: []Ref{{FrameworkATTCK, "T1557.001"}, {FrameworkPTES, "vulnerability-analysis"}},
+	},
+	{
 		ID: "certificate-transparency-review", Title: "Certificate transparency log review", Domain: DomainCrypto, Level: model.L1,
 		Observable: "offline analysis of public certificate-transparency records for the declared domains; no traffic to the target",
 		Refs:       []Ref{{FrameworkATTCK, "T1596.003"}, {FrameworkPTES, "intelligence-gathering"}},

@@ -41,11 +41,11 @@ func mustInner(t *testing.T, msg []byte) []byte {
 // --- a fake LDAP directory ------------------------------------------------
 
 type dirConfig struct {
-	bindCode   int      // 0 = anonymous bind accepted
-	versions   []string // supportedLDAPVersion
-	startTLS   bool     // advertise the StartTLS extension
-	naming     []string // namingContexts
-	garbage    bool     // answer with non-LDAP bytes
+	bindCode int      // 0 = anonymous bind accepted
+	versions []string // supportedLDAPVersion
+	startTLS bool     // advertise the StartTLS extension
+	naming   []string // namingContexts
+	garbage  bool     // answer with non-LDAP bytes
 }
 
 func serveDirectory(t *testing.T, cfg dirConfig) string {
@@ -228,4 +228,3 @@ func fmtSscan(s string, p *int) (int, error) {
 	*p = n
 	return 1, nil
 }
-

@@ -230,7 +230,7 @@ func readMessage(conn io.Reader) ([]byte, error) {
 // empty password — RFC 4511 §4.2, RFC 4513 §5.1.1).
 func bindAnonymous(id int) []byte {
 	bind := tlv(appBindRequest, concat(
-		encInt(tagInteger, 3), // version
+		encInt(tagInteger, 3),     // version
 		octet(tagOctetString, ""), // name
 		octet(ctxSimpleAuth, ""),  // simple authentication, empty
 	))
@@ -245,14 +245,14 @@ func searchRootDSE(id int) []byte {
 		attrList = append(attrList, octet(tagOctetString, a)...)
 	}
 	search := tlv(appSearchRequest, concat(
-		octet(tagOctetString, ""),  // baseObject: the empty DN (RootDSE)
-		encInt(tagEnumerated, 0),   // scope: baseObject
-		encInt(tagEnumerated, 0),   // derefAliases: neverDerefAliases
-		encInt(tagInteger, 0),      // sizeLimit
-		encInt(tagInteger, 10),     // timeLimit (seconds)
-		boolDER(false),             // typesOnly
+		octet(tagOctetString, ""),              // baseObject: the empty DN (RootDSE)
+		encInt(tagEnumerated, 0),               // scope: baseObject
+		encInt(tagEnumerated, 0),               // derefAliases: neverDerefAliases
+		encInt(tagInteger, 0),                  // sizeLimit
+		encInt(tagInteger, 10),                 // timeLimit (seconds)
+		boolDER(false),                         // typesOnly
 		octet(ctxPresentFilter, "objectClass"), // present filter
-		tlv(tagSequence, attrList), // attributes
+		tlv(tagSequence, attrList),             // attributes
 	))
 	return seq(encInt(tagInteger, id), search)
 }

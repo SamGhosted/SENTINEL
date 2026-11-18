@@ -19,6 +19,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/catalog"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/netmap"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/report"
 )
 
@@ -49,6 +50,7 @@ type webConfig struct {
 	call       daemonCall
 	as         string // declared identity for the read operations that take one
 	reportPath string // optional findings set (json) rendered as a report
+	netmapPath string // optional network map (ghost.netmap.v1) shown read-only
 
 	// allowAssess turns on the one write action the console ever offers:
 	// POST /api/assess/run. Off by default (the console stays read-only); the
@@ -153,7 +155,7 @@ func newWebHandler(cfg webConfig) http.Handler {
 			mode = "read-only + guarded assess action"
 		}
 		b, _ := json.Marshal(map[string]any{
-			"mode": mode, "as": cfg.as, "report_available": cfg.reportPath != "", "assess_available": cfg.allowAssess,
+			"mode": mode, "as": cfg.as, "report_available": cfg.reportPath != "", "netmap_available": cfg.netmapPath != "", "assess_available": cfg.allowAssess,
 		})
 		writeJSON(w, http.StatusOK, b)
 	})
@@ -192,6 +194,7 @@ func newWebHandler(cfg webConfig) http.Handler {
 	})
 	mux.HandleFunc("/api/report", func(w http.ResponseWriter, r *http.Request) { serveReport(w, cfg, false) })
 	mux.HandleFunc("/api/report.md", func(w http.ResponseWriter, r *http.Request) { serveReport(w, cfg, true) })
+	mux.HandleFunc("/api/netmap", func(w http.ResponseWriter, r *http.Request) { serveNetmap(w, cfg) })
 	if cfg.allowAssess {
 		// One assess run at a time: a network sweep is not free, and nothing
 		// here should let a page queue up several at once.
@@ -363,6 +366,39 @@ func serveReport(w http.ResponseWriter, cfg webConfig, markdown bool) {
 	writeJSON(w, http.StatusOK, b)
 }
 
+// serveNetmap serves the operator-provided network map (ghost.netmap.v1) as
+// JSON, read-only. The file is read under a size bound, validated by decoding
+// it into netmap.Map and checking its format, then re-marshalled canonically,
+// so only a well-formed map is ever served.
+func serveNetmap(w http.ResponseWriter, cfg webConfig) {
+	if cfg.netmapPath == "" {
+		writeJSONError(w, http.StatusNotFound, "no network map: start the console with -netmap MAP.json")
+		return
+	}
+	f, err := os.Open(cfg.netmapPath) // #nosec G304 -- operator-chosen file, read-only
+	if err != nil {
+		writeJSONError(w, http.StatusNotFound, "network map file not readable")
+		return
+	}
+	defer func() { _ = f.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(f, webMaxReportFile+1))
+	if err != nil || len(raw) > webMaxReportFile {
+		writeJSONError(w, http.StatusRequestEntityTooLarge, "network map file unreadable or too large")
+		return
+	}
+	var m netmap.Map
+	if err := json.Unmarshal(raw, &m); err != nil || m.Format != netmap.ReportFormat {
+		writeJSONError(w, http.StatusUnprocessableEntity, "not a network map (the json of \"ghostd netmap -format json\")")
+		return
+	}
+	b, err := m.Marshal()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "network map could not be encoded")
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
 func writeJSON(w http.ResponseWriter, code int, b []byte) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
@@ -381,6 +417,7 @@ func cmdWeb(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	addr := fl.String("addr", defaultWebAddr, "listen `address` (loopback only)")
 	as := fl.String("as", "console", "declared identity for the read operations that take one")
 	rep := fl.String("report", "", "findings set `file` (json) to show as a report")
+	netmapFile := fl.String("netmap", "", "network map `file` (json, from \"ghostd netmap -format json\") to show read-only")
 	allowAssess := fl.Bool("allow-assess", false, "turn on the one write action the console offers: a guarded, confirmed \"ghostd assess\" run from the page (off by default; read-only otherwise)")
 	if fl.Parse(args) != nil || fl.NArg() != 0 {
 		return exitUsage
@@ -396,6 +433,7 @@ func cmdWeb(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		},
 		as:         *as,
 		reportPath: *rep,
+		netmapPath: *netmapFile,
 	}
 	writeTimeout := 30 * time.Second
 	if *allowAssess {

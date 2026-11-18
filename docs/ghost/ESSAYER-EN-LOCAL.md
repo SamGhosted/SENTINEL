@@ -82,11 +82,17 @@ voir `RAPPORT-SCELLE.md`.
 ./bin/ghostd serve &                                   # le démon
 ./bin/ghostd web                                       # http://127.0.0.1:8765
 ./bin/ghostd web -addr 127.0.0.1:9000 -as alice -report findings.json
+./bin/ghostd web -netmap carte.json                    # + la carte réseau (voir plus bas)
 ./bin/ghostd web -allow-assess                         # + l'action d'évaluation (voir plus bas)
 ```
 La console (thème sombre, thème clair au bouton) affiche mandats, moteurs,
-modules, carte de couverture, état et alertes récentes de la partie blue, et un
-rapport déjà généré (`-report`, l'export JSON de `findings export`). Le registre
+modules, carte de couverture, état et alertes récentes de la partie blue, un
+rapport déjà généré (`-report`, l'export JSON de `findings export`) et, avec
+`-netmap`, une **carte réseau** (`ghost.netmap.v1`, la sortie de
+`ghostd netmap -format json` ; section « Network map », lecture seule : plage,
+appareils, ports ouverts, relations). La carte est lue sous une borne de taille,
+validée puis ré-encodée avant affichage, et la section n'apparaît que si un
+fichier est fourni. Le registre
 se vérifie à la demande (bouton « Verify ledger »). **Lecture seule par défaut** :
 sans `-allow-assess`, aucune action (submit, approbation, arrêt d'urgence,
 évaluation) n'est possible depuis le web ; elles restent sur le chemin gardé en

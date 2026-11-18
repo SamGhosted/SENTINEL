@@ -8,7 +8,11 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
 - 🔄 **R5 — Collecte identités/cloud** (normalisation hors ligne faite : `COLLECTE-IDENTITES.md`) : lecture Active Directory / Entra ID /
   rôles cloud (alimente le graphe d'identités) + IAM cloud + conteneurs/k8s.
   Première étape sûre : normaliser un inventaire fourni en `idgraph.Export`
-  (lecture seule, testé sur fixtures) ; collecteurs en direct ensuite.
+  (lecture seule, testé sur fixtures) ✅, désormais **exposée en ligne de
+  commande** (`ghostd idacquire -ad/-cloud/-k8s [-format json|text]`, hors
+  ligne, s'enchaîne dans `ghostd idgraph`/`attackpath` ; voir
+  `COLLECTE-IDENTITES.md`). Reste : ⬜ collecteurs en direct (réseau +
+  identifiants + chemin gardé).
 - ⬜ **Moteurs de preuve d'impact « vivants »** (R4/R6 vivant) sous le contrat
   `PREUVE-IMPACT.md`, chacun avec revue dédiée.
 - 🔄 **Élargir protocoles/services** au-delà de HTTP/bannières, en lecture
@@ -26,7 +30,14 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   et l'offre de LDAPv2 ; aucun constat si les capacités n'ont pas été lues (pas
   de supposition). Les moteurs d'inventaire partagent un socle commun
   `internal/engines/netinv` (adresses, budget, rythme, fail closed, egress).
-  Reste : ⬜ SMB, ⬜ SNMP, ⬜ bases de données.
+  ✅ **SMB** (`internal/engines/smbaudit`, catalogue
+  `smb-protocol-inventory`, `docs/ghost/SMB.md`) : la négociation SMB de
+  pré-authentification par port, jamais d'authentification ni de session
+  (SMB2 NEGOTIATE MS-SMB2 §2.2.3/§2.2.4, et une négociation SMB1 héritée) ;
+  constats sur la signature de messages non exigée (relais SMB) et sur SMBv1
+  joignable ; dialecte enregistré mais non jugé ; fail-safe par construction
+  (un constat n'est émis que depuis une réponse analysée). Reste : ⬜ SNMP,
+  ⬜ bases de données.
 - ⬜ **R7 — Pivot/relais** en réseau segmenté (conception + décision de sûreté).
 - ✅ **R9 — Orchestration autonome** (`internal/autorun`, fusionné) : à partir
   d'un objectif (mandat, cibles, niveau max, déclaration, export d'identités
@@ -99,7 +110,9 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   `docs/ghost/RAPPORT-SCELLE.md`. Reste : ⬜ rotation de clé publiée,
   horodatage externe (RFC 3161), ancrage public — seulement si un client en a
   besoin, sans changer le format.
-- ⬜ Exposer **idgraph** et **attackpath** via `ghostd`.
+- ✅ Exposer **idgraph** et **attackpath** via `ghostd` (`ghostd idgraph`,
+  `ghostd attackpath`, hors ligne, `cmd/ghostd/analysis.go`) — déjà fusionné ;
+  rejoints par `ghostd idacquire` (normalisation d'inventaire → export, point A).
 
 ## F. Qualité / durcissement avant release
 - ✅ **govulncheck en CI** (`.github/workflows/ghost-ci.yml`, job dédié
@@ -111,7 +124,10 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   La CI les découvre automatiquement (`go test -list '^Fuzz'`), rien à
   changer dans le workflow. Chacune vérifiée par une passe réelle (8 s,
   des centaines de milliers d'exécutions, aucun crash) en plus de la passe
-  courte systématique de la CI.
+  courte systématique de la CI. ✅ **Toolchain Go monté à `go1.26.11`**
+  (`ghost/go.mod`) pour corriger `GO-2026-6859` (net/http) que `govulncheck`
+  signalait ; `govulncheck ./...` repasse au vert (« No vulnerabilities
+  found »), vet/test/race/staticcheck/gosec inchangés.
 - ⬜ **Revue de sécurité globale finale** (skill `security-audit`).
 - ✅ **Tous les moteurs exécutables via `ghostd serve`** : le registre du
   processus isolé couvre désormais les 10 moteurs (correctif historique :
@@ -148,9 +164,18 @@ blue) — ce qui rend GHOST réellement utilisable par une entreprise.
   macOS/Windows (aujourd'hui « non disponible »).
 - ✅ **Cartographie réseau autonome** (`internal/netmap`, `ghostd netmap`,
   `CARTOGRAPHIE-RESEAU.md`) : plage → reco → identification → carte
-  `ghost.netmap.v1` avec type d'équipement probable ; e2e réel. Reste : ⬜ UDP,
-  découpage de très grandes plages (la plage doit être un actif du mandat),
-  ⬜ routes de la console web et scénario de banc « réseau » à vérité terrain.
+  `ghost.netmap.v1` avec type d'équipement probable ; e2e réel.
+  ✅ **Affichage de la carte dans la console web** (`ghostd web -netmap MAP.json`,
+  route `/api/netmap` en lecture seule, loopback ; la carte est bornée, validée
+  comme `ghost.netmap.v1` puis ré-encodée avant d'être servie ; section
+  « Network map » affichée seulement si une carte est fournie). Reste : ⬜ UDP ;
+  ⬜ découpage de très grandes plages — **bloqué par conception** : le point de
+  décision exige que la cible corresponde *exactement* à un actif du mandat
+  (`engine.go`, invariant D25) ; un sous-réseau découpé serait refusé « actif
+  inconnu », et affaiblir ce contrôle est interdit. Une très grande plage doit
+  être déclarée comme plusieurs actifs du mandat (chacun ≤ plafond), chacun
+  cartographié ; c'est ce que fait `ghostd assess` avec son mandat en
+  processus. ⬜ scénario de banc « réseau » à vérité terrain.
 - ✅ **Corrélation CVE hors ligne** (`internal/vuln`, `ghostd vuln`,
   `CORRELATION-CVE.md`).
 - ✅ **Mise à jour automatique des vulnérabilités** (`internal/cvefeed`,
@@ -159,8 +184,16 @@ blue) — ce qui rend GHOST réellement utilisable par une entreprise.
   `ghost.cvedata.v1`, valide et écrit — **le moteur reste hors ligne**. Piloté
   par paquets explicites ou par un audit d'hôte ; planifiable **deux fois par
   semaine** (minuteur systemd/cron fourni) ; échoue en laissant l'ancien jeu en
-  place. Testé en direct (Django 166, Debian openssl 293 entrées). Reste :
-  ⬜ **NVD** en direct (clé d'API = secret), ⬜ dérivation de la release OS exacte
-  depuis l'audit d'hôte.
+  place. Testé en direct (Django 166, Debian openssl 293 entrées).
+  ✅ **Dérivation de la release OS exacte depuis l'audit d'hôte**
+  (`PackagesFromHostaudit`) : la section `host` du rapport
+  (`distribution`=`ID`, `version`=`VERSION_ID`) scope l'écosystème OSV à la
+  release — `Debian:12`, `Alpine:v3.19`, `Rocky Linux:9`, `AlmaLinux:9` (table
+  du schéma `ossf/osv-schema`) —, uniquement pour le gestionnaire natif de la
+  distribution, avec repli fail-closed sur l'écosystème non versionné si la
+  version manque/est malformée ou la distribution est inconnue ; Ubuntu n'est
+  plus confondu avec Debian (gardé non versionné, suffixe `:LTS` non
+  déductible) ; Red Hat reste non versionné (OSV le découpe par CPE). Voir
+  `MISE-A-JOUR-CVE.md`. Reste : ⬜ **NVD** en direct (clé d'API = secret).
 - ✅ Catalogue : `host-hardening-review` couvert ; entrées `host-inventory`,
   `network-device-mapping`, `cve-correlation`.

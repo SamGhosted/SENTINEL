@@ -400,7 +400,7 @@ deux en **séparant deux composants** :
   moteurs et n'intervient **jamais** pendant une évaluation.
 
 Automatisation : une **planification deux fois par semaine** (minuteur systemd
-ou cron fourni dans [`ghost/MISE-A-JOUR-CVE.md`](ghost/MISE-A-JOUR-CVE.md)) lance
+ou cron fourni dans [`docs/ghost/MISE-A-JOUR-CVE.md`](ghost/MISE-A-JOUR-CVE.md)) lance
 `ghostd cve update`. Les hôtes à autoriser sont documentés. Le feed est **borné**
 (taille de réponse, nombre d'entrées, délai) et **piloté par l'inventaire** (les
 paquets de l'hôte audité, par écosystème).
@@ -582,6 +582,16 @@ closed, lecture seule), documentée ici comme demandé :
 - **Couche SENTINEL events** : elle utilise les mêmes règles de filtrage et les mêmes formules de confiance et de fraîcheur que le téléphone, le serveur et la PWA (`eye-core.js` copié, vecteurs partagés). Elle est simulée par défaut, sans clé.
 - **Identité** : le nom, le logo et le bandeau « TOP SECRET » de l'amont sont remplacés (D7 §3.4 : ne pas réutiliser les visuels promotionnels).
 - **Tests amont** : 4 attentes sont modifiées, uniquement là où SENTINEL change volontairement le comportement ; aucun test n'est désactivé. Résultat : 13 019 tests réussis, 0 échec, plus 6 tests SENTINEL et un test navigateur. Un job CI bloquant `eye-advanced` est ajouté.
+
+### D53 – GHOST : reprise du rapport de novembre 2026 (Blue Team en priorité)
+*18 novembre 2026 – Décidé par le porteur de projet, sur proposition de la session autonome ([audit](AUDIT-2026-11.md))*
+
+- **Périmètre** : la session autonome travaille aussi sur `ghost/` et `docs/ghost/`. Les branches `ghost/*` en attente sont revues et fusionnées avant tout nouveau chantier.
+- **Capteurs** : pas d'agent de poste GHOST. Les postes utilisent des agents existants (Fluent Bit, OpenTelemetry Collector), qui gardent les événements sur disque pendant une coupure. GHOST ajoute une réception syslog sur TLS mutuel : chaque capteur a son certificat, rattaché à une source déclarée.
+- **Schéma d'événement** : le format GHOST v1 reste le format interne. Un exporteur OCSF est ajouté ; il signale tout champ qu'il ne sait pas convertir (aucune perte silencieuse).
+- **Échelle B0–B4** : c'est un vocabulaire de présentation, traduit vers les niveaux L1–L5 et les modes de réponse existants (index Blue Team, `docs/ghost/BLUE-TEAM-INDEX.md` §3). B2 (« préautorisé ») reste indisponible tant que les réponses préautorisées ne sont pas décidées. B4 n'ouvre que des mesures de préservation.
+- **Assistant d'analyse** : un moteur déterministe, sans IA générative. Il expose une interface pour brancher plus tard un modèle exécuté sur l'instance du client. Aucune donnée client ne sort de l'instance, et l'assistant n'agit jamais directement.
+- **Ouvert** : le chiffrement des pièces d'investigation au repos (clé locale, KMS du client ou HSM).
 
 ## Propositions en attente de validation
 

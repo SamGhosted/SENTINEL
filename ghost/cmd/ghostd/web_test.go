@@ -251,3 +251,40 @@ func TestWebRefusesNonLoopback(t *testing.T) {
 		t.Fatalf("cmdWeb: %d %s", code, errb.String())
 	}
 }
+
+func TestWebNetmap(t *testing.T) {
+	// No map configured: 404, and /api/info reports it as unavailable.
+	h := newWebHandler(webConfig{call: (&fakeDaemon{}).call})
+	if w := webGet(h, "GET", "/api/netmap", ""); w.Code != 404 {
+		t.Fatalf("no netmap: %d", w.Code)
+	}
+	if w := webGet(h, "GET", "/api/info", ""); !strings.Contains(w.Body.String(), `"netmap_available":false`) {
+		t.Fatalf("info without netmap: %s", w.Body.String())
+	}
+
+	p := filepath.Join(t.TempDir(), "map.json")
+	const good = `{"format":"ghost.netmap.v1","range":"192.0.2.0/30",
+"devices":[{"address":"192.0.2.2","state":"up","services":[{"port":443,"service":"https"}]}]}`
+	if err := os.WriteFile(p, []byte(good), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h = newWebHandler(webConfig{call: (&fakeDaemon{}).call, netmapPath: p})
+	w := webGet(h, "GET", "/api/netmap", "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "192.0.2.2") {
+		t.Fatalf("netmap: %d %s", w.Code, w.Body.String())
+	}
+	if w := webGet(h, "GET", "/api/info", ""); !strings.Contains(w.Body.String(), `"netmap_available":true`) {
+		t.Fatalf("info with netmap: %s", w.Body.String())
+	}
+
+	// A findings set (wrong format) is refused, not served as a map.
+	_ = os.WriteFile(p, []byte(`{"format":"ghost.findings.v1"}`), 0o600)
+	if w := webGet(h, "GET", "/api/netmap", ""); w.Code != 422 {
+		t.Fatalf("wrong format: %d", w.Code)
+	}
+	// Malformed JSON is refused.
+	_ = os.WriteFile(p, []byte(`nope`), 0o600)
+	if w := webGet(h, "GET", "/api/netmap", ""); w.Code != 422 {
+		t.Fatalf("malformed: %d", w.Code)
+	}
+}
