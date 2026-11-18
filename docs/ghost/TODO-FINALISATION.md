@@ -30,7 +30,14 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   et l'offre de LDAPv2 ; aucun constat si les capacités n'ont pas été lues (pas
   de supposition). Les moteurs d'inventaire partagent un socle commun
   `internal/engines/netinv` (adresses, budget, rythme, fail closed, egress).
-  Reste : ⬜ SMB, ⬜ SNMP, ⬜ bases de données.
+  ✅ **SMB** (`internal/engines/smbaudit`, catalogue
+  `smb-protocol-inventory`, `docs/ghost/SMB.md`) : la négociation SMB de
+  pré-authentification par port, jamais d'authentification ni de session
+  (SMB2 NEGOTIATE MS-SMB2 §2.2.3/§2.2.4, et une négociation SMB1 héritée) ;
+  constats sur la signature de messages non exigée (relais SMB) et sur SMBv1
+  joignable ; dialecte enregistré mais non jugé ; fail-safe par construction
+  (un constat n'est émis que depuis une réponse analysée). Reste : ⬜ SNMP,
+  ⬜ bases de données.
 - ⬜ **R7 — Pivot/relais** en réseau segmenté (conception + décision de sûreté).
 - ✅ **R9 — Orchestration autonome** (`internal/autorun`, fusionné) : à partir
   d'un objectif (mandat, cibles, niveau max, déclaration, export d'identités
