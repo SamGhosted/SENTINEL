@@ -114,12 +114,12 @@ func TestBuildSkipsBadPackageButKeepsRest(t *testing.T) {
 
 func TestSanitizeProduct(t *testing.T) {
 	cases := map[string]string{
-		"OpenSSL":       "openssl",
-		"@scope/pkg":    "scope-pkg",
-		"nginx":         "nginx",
+		"OpenSSL":        "openssl",
+		"@scope/pkg":     "scope-pkg",
+		"nginx":          "nginx",
 		"  Apache HTTP ": "apache-http",
-		"":              "",
-		"***":           "",
+		"":               "",
+		"***":            "",
 	}
 	for in, want := range cases {
 		if got := sanitizeProduct(in); got != want {
@@ -129,6 +129,8 @@ func TestSanitizeProduct(t *testing.T) {
 }
 
 func TestPackagesFromHostaudit(t *testing.T) {
+	// No host section: the package manager's unscoped ecosystem is used, and a
+	// manager without an OSV ecosystem is skipped.
 	ev := `{"format":"ghost.hostaudit.v1","packages":[
 		{"manager":"dpkg","name":"openssl","version":"3.0.2"},
 		{"manager":"apk","name":"musl","version":"1.2"},
@@ -145,5 +147,61 @@ func TestPackagesFromHostaudit(t *testing.T) {
 	}
 	if _, err := PackagesFromHostaudit([]byte(`{"format":"wrong"}`)); err == nil {
 		t.Error("expected a format error")
+	}
+}
+
+func TestPackagesFromHostauditReleaseScoped(t *testing.T) {
+	// With a host section, the ecosystem is scoped to the exact OS release.
+	ev := `{"format":"ghost.hostaudit.v1",
+		"host":{"os":"linux","distribution":"debian","version":"12"},
+		"packages":[{"manager":"dpkg","name":"openssl","version":"3.0.11"}]}`
+	pkgs, err := PackagesFromHostaudit([]byte(ev))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkgs) != 1 || pkgs[0].Ecosystem != "Debian:12" || pkgs[0].Name != "openssl" {
+		t.Fatalf("got %v, want [{Debian:12 openssl}]", pkgs)
+	}
+}
+
+func TestEcosystemFor(t *testing.T) {
+	cases := []struct {
+		manager, dist, version, want string
+	}{
+		// Release-scoped, per the OSV ecosystems table.
+		{"dpkg", "debian", "12", "Debian:12"},
+		{"dpkg", "debian", "11", "Debian:11"},
+		{"apk", "alpine", "3.19.1", "Alpine:v3.19"},
+		{"apk", "alpine", "3.19", "Alpine:v3.19"},
+		{"rpm", "rocky", "9.3", "Rocky Linux:9"},
+		{"rpm", "almalinux", "9.3", "AlmaLinux:9"},
+		// Case-insensitive distribution id.
+		{"dpkg", "Debian", "12", "Debian:12"},
+		// Ubuntu uses dpkg but is NOT the Debian ecosystem: corrected, kept
+		// unscoped (its OSV naming needs an LTS suffix VERSION_ID cannot give).
+		{"dpkg", "ubuntu", "22.04", "Ubuntu"},
+		{"dpkg", "ubuntu", "", "Ubuntu"},
+		// Red Hat (rpm) stays unscoped: OSV scopes it by CPE, not release.
+		{"rpm", "rhel", "9.3", "Red Hat"},
+		{"rpm", "centos", "7", "Red Hat"},
+		// No/empty version: fall back to the manager's unscoped ecosystem.
+		{"dpkg", "debian", "", "Debian"},
+		{"apk", "alpine", "", "Alpine"},
+		{"rpm", "rocky", "", "Red Hat"},
+		// Unknown distribution id: manager fallback (earlier behaviour).
+		{"dpkg", "linuxmint", "21", "Debian"},
+		{"apk", "", "", "Alpine"},
+		// Hostile / malformed VERSION_ID never reaches the ecosystem string.
+		{"dpkg", "debian", "not-a-number", "Debian"},
+		{"dpkg", "debian", "99999", "Debian"},
+		{"apk", "alpine", ".19", "Alpine"},
+		// Manager with no OSV ecosystem: empty (caller skips the package).
+		{"snap", "debian", "12", ""},
+		{"", "debian", "12", ""},
+	}
+	for _, c := range cases {
+		if got := ecosystemFor(c.manager, c.dist, c.version); got != c.want {
+			t.Errorf("ecosystemFor(%q,%q,%q) = %q, want %q", c.manager, c.dist, c.version, got, c.want)
+		}
 	}
 }
