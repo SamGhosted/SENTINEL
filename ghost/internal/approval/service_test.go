@@ -603,3 +603,46 @@ func TestDurationsOutOfBoundsRefused(t *testing.T) {
 		}
 	}
 }
+
+type recEmergency struct {
+	events []audit.Event
+	fail   bool
+}
+
+func (r *recEmergency) Record(_ context.Context, ev audit.Event) error {
+	if r.fail {
+		return errors.New("disk full")
+	}
+	r.events = append(r.events, ev)
+	return nil
+}
+
+// Scenario 5 of the November 2026 report (§10.1): with the ledger down, a
+// kill switch still applies and is kept in the local emergency journal.
+func TestKillKeptInEmergencyJournalWhenLedgerDown(t *testing.T) {
+	ctx := context.Background()
+	f := newFx(t)
+	em := &recEmergency{}
+	f.svc.cfg.Emergency = em
+	f.ledger.fail = true
+	err := f.svc.EngageOrganisation(ctx, "org1", "dave")
+	if !errors.Is(err, ErrKillNotJournaled) || !strings.Contains(err.Error(), "kept in the emergency journal") {
+		t.Fatalf("%v", err)
+	}
+	if len(em.events) != 1 || em.events[0].Kind != KindKill || em.events[0].Actor != "dave" || em.events[0].Data["id"] != "org1" {
+		t.Fatalf("%+v", em.events)
+	}
+	if engaged, _ := f.mem.Engaged(ctx, "org1"); !engaged {
+		t.Fatal("kill switch not applied")
+	}
+	// The emergency journal failing too never prevents the stop.
+	em.fail = true
+	if err := f.svc.EngageInstance(ctx, "root"); !errors.Is(err, ErrKillNotJournaled) && !errors.Is(err, ErrForbidden) {
+		t.Fatalf("%v", err)
+	}
+	// Ledger working: nothing goes to the emergency journal.
+	em.fail, f.ledger.fail = false, false
+	if err := f.svc.EngageMandate(ctx, "m1", "dave"); err != nil || len(em.events) != 1 {
+		t.Fatalf("%v %d", err, len(em.events))
+	}
+}

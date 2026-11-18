@@ -168,6 +168,21 @@ L'arrêt est inscrit dans `DATA/kill.jsonl` et **rétabli au redémarrage** (`ki
 
 Aucune commande ne lève un coupe-circuit : c'est une décision humaine distincte, qui n'existe pas encore en v0 (voir Limites).
 
+### Registre indisponible : journal local d'urgence
+
+Un arrêt ne fait que refuser : il s'applique donc **même quand le registre ne peut pas l'inscrire** (disque plein ou défaillant). C'est le cas du coupe-circuit et de l'arrêt d'urgence des réponses (`ghostd blue halt`). Dans ce cas, l'arrêt est inscrit dans le **journal local d'urgence** (`DATA/emergency/emergency.jsonl`, ou un autre répertoire, de préférence sur un autre disque) :
+- chaque ligne est chaînée à la précédente (SHA-256) et **signée** avec la clé de l'instance (Ed25519, bibliothèque standard Go) ;
+- on n'y écrit **que des arrêts**, jamais rien qui autorise une action ;
+- toutes les minutes, et au démarrage, `ghostd` **rapproche** le journal du registre : chaque enregistrement y est recopié (`emergency.reconciled`, avec le type, l'heure et l'empreinte d'origine), puis un repère local est ajouté ; rien n'est effacé ;
+- un arrêt des réponses qui n'était que dans le journal d'urgence **reste en vigueur après un redémarrage** ;
+- la **reprise des réponses** (`blue resume`) est refusée tant qu'un enregistrement du journal d'urgence n'est pas dans le registre : on ne réactive les automatismes qu'après contrôle d'intégrité et rapprochement ;
+- un journal d'urgence **altéré** (chaîne ou signature fausse) **refuse le démarrage**. Le fichier est laissé en place : on le met de côté pour l'investigation, puis on redémarre ; les arrêts qu'il contenait sont alors à rétablir à la main.
+
+Limites :
+- comme pour le registre entre deux points de contrôle, la suppression des **dernières** lignes du journal d'urgence n'est pas détectable localement ; les copies déjà rapprochées dans le registre font foi ;
+- le rapprochement se fait au moins une fois : après un arrêt brutal entre l'entrée du registre et le repère local, un enregistrement peut être recopié deux fois, avec la même empreinte, ce qui identifie le doublon ;
+- le journal est vérifié avec la clé actuelle de l'instance : après un changement de clé, il faut le rapprocher avant.
+
 ## 8. Lire et vérifier le registre
 
 ```sh

@@ -288,6 +288,17 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, err
 	}
 	s.app = a
+	// A stop of the responses that only the emergency journal held when the
+	// instance stopped stays in force: a restart never lifts it.
+	guard.SetEmergency(a.Emergency)
+	for _, r := range a.EmergencyAtStart {
+		if r.Kind == respond.JournalHalted {
+			guard.Restore(r.Data["by"], r.Data["reason"], r.Time)
+		}
+	}
+	if n := len(a.EmergencyAtStart); n > 0 {
+		warn(fmt.Sprintf("%d record(s) of the emergency journal were not in the ledger at start (stops engaged while it was down); %d still to reconcile", n, a.Emergency.PendingCount()))
+	}
 	sort.Slice(s.engines, func(i, j int) bool { return s.engines[i].Name < s.engines[j].Name })
 	// Every engine the instance runs must belong to an enabled, available
 	// module: the grid keys on the engine name, so a stray engine would
@@ -513,6 +524,10 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 		_ = ln.Close()
 		return err
 	}
+	// Stops kept in the emergency journal reach the ledger as soon as it
+	// accepts them (§5.2 of the November 2026 report).
+	s.connWG.Add(1)
+	go s.runEmergencyReconcile(ctx)
 	if s.blue != nil {
 		// A source that falls silent is an alert, not only a dashboard
 		// line (§10.1, scenario 4).

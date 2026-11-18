@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -167,5 +168,28 @@ func (s *Server) runSilenceWatch(ctx context.Context) {
 	defer s.connWG.Done()
 	for sleepCtx(ctx, silenceCheck) {
 		_, _ = s.CheckSilence(ctx) // a pending alert is retried at the next check
+	}
+}
+
+// ReconcileEmergency copies the records of the emergency journal into the
+// ledger (under the operation lock, like every ledger write). It returns
+// how many were copied.
+func (s *Server) ReconcileEmergency(ctx context.Context) (int, error) {
+	s.op.RLock()
+	defer s.op.RUnlock()
+	if s.app == nil || s.app.Emergency == nil || s.app.Emergency.PendingCount() == 0 {
+		return 0, nil
+	}
+	done, err := s.app.Emergency.Reconcile(ctx, func(ctx context.Context, ev audit.Event) error {
+		_, err := s.app.Ledger.Append(ctx, ev)
+		return err
+	}, s.clock.Now().UTC())
+	return len(done), err
+}
+
+func (s *Server) runEmergencyReconcile(ctx context.Context) {
+	defer s.connWG.Done()
+	for sleepCtx(ctx, silenceCheck) {
+		_, _ = s.ReconcileEmergency(ctx) // retried at the next period
 	}
 }

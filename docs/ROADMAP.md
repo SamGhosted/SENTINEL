@@ -97,3 +97,4 @@ Audit : [AUDIT-2026-11.md](AUDIT-2026-11.md). Une ligne par chantier, mise à jo
 |---|---|---|
 | T0 — Intégration des branches `ghost/*` en attente (Go 1.26.11, SMB, LDAP, CVE par version d'OS, `idacquire`, carte réseau web) ; `gofmt` ; README à jour ; audit | `ghost/integrate-pending` | fait |
 | T2/T5 — Alerte de perte de visibilité (`ghost.source.silent`, délai par source) ; délais MTTD, MTTA, MTTC, MTTR (médiane, 95e centile) dans le rapport périodique | `ghost/visibility-timings` | fait |
+| T3 — Journal local d'urgence (§5.2) : arrêts inscrits quand le registre est indisponible, chaînés et signés, rapprochés au démarrage et chaque minute ; arrêt des réponses conservé après redémarrage ; reprise après rapprochement seulement ; journal altéré = démarrage refusé | `ghost/emergency-journal` | fait |
