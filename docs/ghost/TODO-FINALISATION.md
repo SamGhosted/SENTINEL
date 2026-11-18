@@ -36,9 +36,17 @@ réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.
   (SMB2 NEGOTIATE MS-SMB2 §2.2.3/§2.2.4, et une négociation SMB1 héritée) ;
   constats sur la signature de messages non exigée (relais SMB) et sur SMBv1
   joignable ; dialecte enregistré mais non jugé ; fail-safe par construction
-  (un constat n'est émis que depuis une réponse analysée). Reste : ⬜ SNMP,
-  ⬜ bases de données.
-- ⬜ **R7 — Pivot/relais** en réseau segmenté (conception + décision de sûreté).
+  (un constat n'est émis que depuis une réponse analysée). 
+  ✅ **Bases de données** (`dbaudit`, L2) et **SNMP** (`snmpaudit`, L3), repris
+  de la branche `ghost/smb-db-snmp` le 22/11/2026
+  (`docs/ghost/INVENTAIRE-PROTOCOLES.md`) ; SNMP échoue fermé sous isolation
+  `required` (UDP non transmis) ; MongoDB et MSSQL non couverts.
+- 🟡 **R7 — Pivot/relais** en réseau segmenté. **Conception écrite**
+  (`docs/ghost/RELAIS-SEGMENT.md`) : invariants D25 appliqués au relais,
+  interdits durs, trois options de mécanisme, point d'isolation §9, décision
+  proposée D53. Reste : ⬜ décision du porteur de projet, puis implémentation
+  (option A d'abord) sous revue D16 dédiée. Aucun code tant que la décision
+  n'est pas prise.
 - ✅ **R9 — Orchestration autonome** (`internal/autorun`, fusionné) : à partir
   d'un objectif (mandat, cibles, niveau max, déclaration, export d'identités
   optionnel), le lanceur enchaîne les moteurs existants **uniquement par le
