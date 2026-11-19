@@ -101,8 +101,11 @@ final class MeshTests: XCTestCase {
         let plan = try PlanHandle()
         let mp = try plan.addMeetingPoint(name: "Gymnase", lat: 48.85, lon: 2.35)
         XCTAssertThrowsError(try plan.setScenario(hazardCode: "alien", meetingPoint: nil, contact: nil, note: ""))
-        try plan.setScenario(hazardCode: "power_cut", meetingPoint: mp, contact: nil, note: "Lampes")
+        let ct = try plan.addContact(name: "Tante", phone: "+33 1 23 45 67 89")
+        try plan.setScenario(hazardCode: "power_cut", meetingPoint: mp, contact: ct, note: "Lampes")
         XCTAssertEqual(try plan.scenarios().map(\.hazard), ["power_cut"])
+        XCTAssertEqual(try plan.scenarios().first?.contact, ct)
+        XCTAssertFalse(try plan.reminders(now: 0).map(\.kind).contains("add_contact"))
         try plan.remove(section: "meeting_points", id: mp)
         XCTAssertTrue(try plan.reminders(now: 0).contains { $0.kind == "fix_scenario" && $0.item == "power_cut" })
     }

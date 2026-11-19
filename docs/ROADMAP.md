@@ -93,6 +93,7 @@ Tenu à jour à chaque chantier fusionné (voir [Développement](sentinel/DEVELO
 | Position approximative facultative, gardée sur le téléphone (Android `ACCESS_COARSE_LOCATION` sans services Google ; iOS précision réduite) : filtrage des alertes par zone enfin alimenté, signalement « près de ma position » ; écrans SwiftUI des rappels et des signalements | `sentinel/approx-position` | fait (écrans SwiftUI et suivi de position iOS : écrits, à compiler sur un Mac ; essai sur téléphone réel hors de portée) |
 | ACADEMY / FITNESS : parcours à niveaux (déblocage dans l'ordre, prochain contenu, remise à niveau selon la période du responsable) ; un niveau contenant un contenu non validé n'est jamais affiché comme acquis | `sentinel/academy-paths` | fait (logique du cœur ; écrans à faire quand les paquets pays contiendront des parcours) |
 | PREPARE : scénarios de la famille par situation (10 situations, dont coupures de courant et d'eau) : point de rendez-vous, contact, « qui fait quoi », fusionnés hors connexion ; rappel si un élément nommé est retiré ; écran Android (test Robolectric), liaison et écran iOS | `sentinel/prepare-scenarios` | fait (écran SwiftUI : à compiler sur un Mac) |
+| Plan familial modifiable depuis les écrans : point de rendez-vous enregistré sur place (position approximative), contacts d'urgence du plan, contact à appeler dans un scénario (Android : test Robolectric ; iOS : test de liaison, écran à compiler sur un Mac) | `sentinel/plan-editing` | fait |
 
 ## Avancement GHOST — rapport de novembre 2026 (D53)
 

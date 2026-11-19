@@ -411,9 +411,17 @@ private fun PlanScreen(app: SentinelApp) {
     var hazard by remember { mutableIntStateOf(0) }
     var scenarioPoint by remember { mutableIntStateOf(-1) }
     var scenarioNote by remember { mutableStateOf("") }
+    var scenarioContact by remember { mutableIntStateOf(-1) }
+    var planContacts by remember { mutableStateOf(plan.contacts()) }
+    var pointName by remember { mutableStateOf("") }
+    var contactName by remember { mutableStateOf("") }
+    var contactPhone by remember { mutableStateOf("") }
+    val here by app.position.collectAsState()
     fun saved() {
         app.device.savePlan(plan); kit = plan.kit(); points = plan.meetingPoints(); reminders = plan.reminders(now())
-        scenarios = plan.scenarios()
+        scenarios = plan.scenarios(); planContacts = plan.contacts()
+        if (scenarioPoint >= points.size) scenarioPoint = -1
+        if (scenarioContact >= planContacts.size) scenarioContact = -1
     }
     LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // Reminders first: computed on the phone, offline, from the plan.
@@ -450,8 +458,60 @@ private fun PlanScreen(app: SentinelApp) {
                     modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.renew_6_months)) }
             }
         }
-        item { Text(stringResource(R.string.meeting_points), style = MaterialTheme.typography.titleMedium) }
-        items(points, key = { it.id }) { Text("• ${it.name}") }
+        item {
+            Text(stringResource(R.string.meeting_points), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() })
+        }
+        items(points, key = { it.id }) { p ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("• ${p.name}", Modifier.weight(1f))
+                TextButton(onClick = { runCatching { plan.remove("meeting_points", p.id); saved() } },
+                    modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.remove)) }
+            }
+        }
+        item {
+            // A meeting point is placed at the approximate position of the
+            // phone (taken on site): no typed coordinates, no online map.
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(pointName, { pointName = it }, label = { Text(stringResource(R.string.point_name)) },
+                    modifier = Modifier.fillMaxWidth())
+                val pos = here
+                Button(
+                    onClick = {
+                        if (pos != null && pointName.isNotBlank()) runCatching {
+                            plan.addMeetingPoint(pointName.trim(), pos.lat, pos.lon); pointName = ""; saved()
+                        }
+                    },
+                    enabled = pos != null && pointName.isNotBlank(),
+                    modifier = Modifier.heightIn(min = MinTouch),
+                ) { Text(stringResource(R.string.add_point_here)) }
+                if (pos == null) Text(stringResource(R.string.point_needs_position), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        item {
+            Text(stringResource(R.string.plan_contacts), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() })
+        }
+        items(planContacts, key = { it.id }) { c ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("• ${c.name} — ${c.phone}", Modifier.weight(1f))
+                TextButton(onClick = { runCatching { plan.remove("contacts", c.id); saved() } },
+                    modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.remove)) }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(contactName, { contactName = it }, label = { Text(stringResource(R.string.contact_name)) },
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(contactPhone, { contactPhone = it }, label = { Text(stringResource(R.string.contact_phone)) },
+                    modifier = Modifier.fillMaxWidth())
+                Button(onClick = {
+                    if (contactName.isNotBlank() && contactPhone.isNotBlank()) runCatching {
+                        plan.addContact(contactName.trim(), contactPhone.trim()); contactName = ""; contactPhone = ""; saved()
+                    }
+                }, modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.add_plan_contact)) }
+            }
+        }
         // Scenarios: the family's own choices per hazard. The official
         // procedure comes from the country pack, never from here.
         item {
@@ -461,7 +521,8 @@ private fun PlanScreen(app: SentinelApp) {
         items(scenarios, key = { it.hazard }) { sc ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val where = points.firstOrNull { it.id == sc.meetingPoint }?.name
-                Text("• " + hazardName(sc.hazard) + (where?.let { " — $it" } ?: "") +
+                val who = planContacts.firstOrNull { it.id == sc.contact }?.name
+                Text("• " + hazardName(sc.hazard) + (where?.let { " — $it" } ?: "") + (who?.let { " — ☎ $it" } ?: "") +
                     (if (sc.note.isNotBlank()) " — ${sc.note}" else ""), Modifier.weight(1f))
                 TextButton(onClick = { runCatching { plan.clearScenario(sc.hazard); saved() } },
                     modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.remove)) }
@@ -479,11 +540,17 @@ private fun PlanScreen(app: SentinelApp) {
                         Text(stringResource(R.string.scenario_point,
                             points.getOrNull(scenarioPoint)?.name ?: stringResource(R.string.none)))
                     }
+                    TextButton(onClick = { scenarioContact = if (scenarioContact + 1 >= planContacts.size) -1 else scenarioContact + 1 },
+                        modifier = Modifier.heightIn(min = MinTouch)) {
+                        Text(stringResource(R.string.scenario_contact,
+                            planContacts.getOrNull(scenarioContact)?.name ?: stringResource(R.string.none)))
+                    }
                     OutlinedTextField(scenarioNote, { scenarioNote = it },
                         label = { Text(stringResource(R.string.scenario_note)) }, modifier = Modifier.fillMaxWidth())
                     Button(onClick = {
                         runCatching {
-                            plan.setScenario(HAZARDS[hazard], points.getOrNull(scenarioPoint)?.id, null, scenarioNote)
+                            plan.setScenario(HAZARDS[hazard], points.getOrNull(scenarioPoint)?.id,
+                                planContacts.getOrNull(scenarioContact)?.id, scenarioNote)
                             scenarioNote = ""; saved()
                         }
                     }, modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.scenario_save)) }

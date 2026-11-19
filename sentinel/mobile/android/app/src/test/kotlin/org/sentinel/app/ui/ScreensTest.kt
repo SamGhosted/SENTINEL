@@ -3,7 +3,9 @@ package org.sentinel.app.ui
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -148,6 +150,34 @@ class ScreensTest {
         a.device.loadPlan().also { it.remove("meeting_points", mp); a.device.savePlan(it) }
         val r = a.device.loadPlan().reminders(0u)
         assertTrue(r.any { it.kind == "fix_scenario" && it.item == "earthquake" })
+    }
+
+    @Test
+    fun meetingPointsAndPlanContactsAreAddedFromThePlanTab() {
+        val a = app()
+        compose.setContent { SentinelTheme { SentinelScreens(a, noRoot = false) } }
+        compose.onNodeWithText("Plan familial").performClick()
+        val list = compose.onNode(hasScrollAction())
+        // Without a position, a point cannot be placed, and the screen says why.
+        list.performScrollToNode(hasText("Position inconnue", substring = true))
+        compose.onNodeWithText("Position inconnue", substring = true).assertIsDisplayed()
+        a.setPosition(48.85, 2.35)
+        list.performScrollToNode(hasText("Nom du point", substring = true))
+        compose.onNode(hasSetTextAction() and hasText("Nom du point", substring = true)).performTextInput("Gymnase")
+        compose.onNodeWithText("Ajouter à ma position actuelle").performClick()
+        compose.waitForIdle()
+        val p = a.device.loadPlan().meetingPoints()
+        assertEquals(listOf("Gymnase"), p.map { it.name })
+        assertEquals(48.85, p[0].lat, 1e-9)
+        list.performScrollToNode(hasText("Téléphone"))
+        compose.onNode(hasSetTextAction() and hasText("Nom du contact")).performTextInput("Tante")
+        compose.onNode(hasSetTextAction() and hasText("Téléphone")).performTextInput("+33 1 23 45 67 89")
+        compose.onNodeWithText("Ajouter le contact").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("Tante"), a.device.loadPlan().contacts().map { it.name })
+        // Both reminders are gone.
+        val kinds = a.device.loadPlan().reminders(1_800_000_100uL).map { it.kind }
+        assertTrue(kinds.toString(), "add_meeting_point" !in kinds && "add_contact" !in kinds)
     }
 
     @Test

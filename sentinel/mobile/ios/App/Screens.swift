@@ -302,6 +302,10 @@ struct PlanView: View {
     @State private var hazard = "flood"
     @State private var scenarioPoint = ""
     @State private var scenarioNote = ""
+    @State private var scenarioContact = ""
+    @State private var pointName = ""
+    @State private var contactName = ""
+    @State private var contactPhone = ""
 
     var body: some View {
         List {
@@ -333,7 +337,44 @@ struct PlanView: View {
                 }
             }
             Section("Points de rendez-vous") {
-                ForEach((try? plan?.meetingPoints()) ?? [], id: \.id) { Text($0.name) }
+                ForEach((try? plan?.meetingPoints()) ?? [], id: \.id) { p in
+                    HStack {
+                        Text(p.name)
+                        Spacer()
+                        Button("Retirer") { try? plan?.remove(section: "meeting_points", id: p.id); save() }
+                    }
+                }
+                // Placed at the approximate position of the phone, on site:
+                // no typed coordinates, no online map.
+                TextField("Nom du point (ex. : gymnase)", text: $pointName)
+                Button("Ajouter à ma position actuelle") {
+                    if let pos = app.position, !pointName.isEmpty,
+                       (try? plan?.addMeetingPoint(name: pointName, lat: pos.lat, lon: pos.lon)) != nil {
+                        pointName = ""; save()
+                    }
+                }
+                .disabled(app.position == nil || pointName.isEmpty)
+                if app.position == nil {
+                    Text("Position inconnue : autorisez la position approximative, puis rendez-vous sur place pour enregistrer le point.")
+                        .font(.footnote)
+                }
+            }
+            Section("Contacts d'urgence du plan") {
+                ForEach((try? plan?.contacts()) ?? [], id: \.id) { c in
+                    HStack {
+                        Text("\(c.name) — \(c.phone)")
+                        Spacer()
+                        Button("Retirer") { try? plan?.remove(section: "contacts", id: c.id); save() }
+                    }
+                }
+                TextField("Nom du contact", text: $contactName)
+                TextField("Téléphone", text: $contactPhone).keyboardType(.phonePad)
+                Button("Ajouter le contact") {
+                    if !contactName.isEmpty, !contactPhone.isEmpty,
+                       (try? plan?.addContact(name: contactName, phone: contactPhone)) != nil {
+                        contactName = ""; contactPhone = ""; save()
+                    }
+                }
             }
             // The family's own choices per hazard; the official procedure
             // comes from the country pack, never from here.
@@ -355,10 +396,15 @@ struct PlanView: View {
                     Text("aucun").tag("")
                     ForEach(points, id: \.id) { Text($0.name).tag($0.id) }
                 }
+                Picker("Contact à appeler", selection: $scenarioContact) {
+                    Text("aucun").tag("")
+                    ForEach((try? plan?.contacts()) ?? [], id: \.id) { Text($0.name).tag($0.id) }
+                }
                 TextField("Qui fait quoi", text: $scenarioNote)
                 Button("Enregistrer le scénario") {
                     if (try? plan?.setScenario(hazardCode: hazard, meetingPoint: scenarioPoint.isEmpty ? nil : scenarioPoint,
-                                               contact: nil, note: scenarioNote)) != nil {
+                                               contact: scenarioContact.isEmpty ? nil : scenarioContact,
+                                               note: scenarioNote)) != nil {
                         scenarioNote = ""; save()
                     }
                 }
