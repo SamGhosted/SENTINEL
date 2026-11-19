@@ -149,6 +149,25 @@ func TestBlueEndToEnd(t *testing.T) {
 		t.Fatalf("tuning: %s", out)
 	}
 
+	// Prometheus text format, written atomically for the textfile collector.
+	prom := filepath.Join(data, "ghost.prom")
+	e.must("", 2, "blue", "metrics", "-out", prom)
+	mb, err := os.ReadFile(prom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"# TYPE ghost_blue_healthy gauge\nghost_blue_healthy 1\n",
+		`ghost_blue_source_accepted_total{source="fw-1",org="acme"} 1500`,
+		`ghost_blue_source_rejected_total{source="fw-1",org="acme",reason="malformed"} 1`,
+		`ghost_blue_check_ok{check="ledger"} 1`,
+		"ghost_blue_alerts_journaled_total 1\n",
+	} {
+		if !strings.Contains(string(mb), want) {
+			t.Fatalf("metrics lack %q:\n%s", want, mb)
+		}
+	}
+
 	// The two refused records: the malformed one with an excerpt, the
 	// out-of-scope one as a digest only.
 	var q monitor.QuarantineView
