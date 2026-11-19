@@ -36,7 +36,7 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|health|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|health|quarantine|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
@@ -60,6 +60,20 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 			return exitError // degraded: a supervisor alerts or fails over
 		}
 		return exitOK
+	case "quarantine":
+		fs := newFlags("blue quarantine", stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "who reads (journaled before anything is shown)")
+		source := fs.String("source", "", "source `id` whose refused records to show")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *source == "" || *as == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueQuarantine, *as, ctl.BlueQuarantineRequest{Source: *source}, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
 	case "hunt":
 		return cmdBlueHunt(ctx, args[1:], stdin, stdout, stderr)
 	case "case":
