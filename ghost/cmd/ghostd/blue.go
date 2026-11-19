@@ -36,7 +36,7 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|health|metrics|quarantine|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|health|metrics|quarantine|sigma|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
@@ -59,6 +59,27 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		if err := json.Unmarshal(data, &h); err != nil || h.Status != "ok" {
 			return exitError // degraded: a supervisor alerts or fails over
 		}
+		return exitOK
+	case "sigma":
+		// Offline: reads one Sigma rule (JSON, e.g. from yq -o=json) and
+		// prints the GHOST rule to review and add to world.json, or why it
+		// cannot be translated exactly. Nothing is loaded.
+		fs := newFlags("blue sigma", stderr)
+		in := fs.String("in", "", "Sigma rule in JSON (`file`, - for stdin)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *in == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		raw, err := readInput(*in, stdin)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		spec, err := detect.FromSigma(raw)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		out, _ := json.MarshalIndent(spec, "", "  ")
+		fmt.Fprintln(stdout, string(out))
 		return exitOK
 	case "metrics":
 		return cmdBlueMetrics(ctx, args[1:], stdout, stderr)
