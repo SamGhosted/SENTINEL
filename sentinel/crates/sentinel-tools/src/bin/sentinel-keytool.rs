@@ -7,6 +7,7 @@
 //! sentinel-keytool relay-claim  <secret-hex> <tag-hex> <ts>   (JSON claim body)
 //! sentinel-keytool relay-take   <secret-hex> <tag-hex> <ts>   ("ts nonce sig")
 //! sentinel-keytool dev-alert    <devdir> <actual|exercise> <lat,lon> <now> <out>
+//! sentinel-keytool dev-pack     <devdir> <CC> <version> <now> <outdir>
 //! ```
 //!
 //! `dev-ceremony` creates **throwaway development keys** (root, one alert
@@ -130,6 +131,97 @@ fn main() {
                 "DEVELOPMENT KEYS ONLY — never use them in production. Written to {}",
                 out.display()
             );
+        }
+        Some("dev-pack") if args.len() >= 6 => {
+            // Test fixture for the native apps: a small pack signed with the
+            // throwaway pack signer of `dev-ceremony`, as the server serves it
+            // (manifest.spk, chunks/<sha256>) and as one bundle file
+            // (<CC>.spkb). Its texts are marked as test data.
+            let dir = std::path::Path::new(&args[1]);
+            let cc = &args[2];
+            let version: u64 = args[3].parse().unwrap_or_else(|_| die("bad version"));
+            let now = now_arg(args.get(4));
+            let out = std::path::Path::new(&args[5]);
+            let read = |f: &str| std::fs::read(dir.join(f)).unwrap_or_else(|e| die(&e.to_string()));
+            let cert = SignerCert::decode(&read("pack-signer.cert"))
+                .unwrap_or_else(|_| die("pack-signer.cert"));
+            let seed = sentinel_crypto::sign::unhex(
+                String::from_utf8_lossy(&read("pack-signer.key")).trim(),
+            )
+            .unwrap_or_else(|_| die("pack-signer.key"));
+            let key = SigningKey::from_seed(&seed).unwrap_or_else(|_| die("pack-signer.key"));
+            let core = serde_json::json!({
+                "country": cc, "languages": ["fr"],
+                "emergency_numbers": [{"service": "Urgence européenne", "number": "112"}, {"service": "SAMU", "number": "15"}],
+                "alert_issuer_certs": [hex(&read("issuer.cert"))],
+            });
+            let doc = |id: &str, title: &str, medical: bool| {
+                serde_json::json!({
+                    "meta": {"id": id, "kind": "Academy", "title": title, "lang": "fr", "path": format!("docs/{id}.json"),
+                        "owner": "[TEST] données de test", "validated_at": now - 86_400, "review_at": now + 300 * 86_400,
+                        "medical": medical, "medical_validated_by": if medical { Some("[TEST]") } else { None }},
+                    "sections": [{"heading": "[TEST]", "text": format!("[TEST] {title} : appelez le 112 en cas d'urgence.")}],
+                })
+            };
+            let path = serde_json::json!({"id": "test-secours", "kind": "Academy", "title": "[TEST] Parcours",
+                "levels": [{"title": "[TEST] Niveau 1", "steps": ["test-alerter", "test-pls"]}]});
+            let blobs: Vec<(String, Vec<u8>)> = vec![
+                ("core.json".into(), core.to_string().into_bytes()),
+                (
+                    "docs/test-alerter.json".into(),
+                    doc("test-alerter", "[TEST] Alerter", false)
+                        .to_string()
+                        .into_bytes(),
+                ),
+                (
+                    "docs/test-pls.json".into(),
+                    doc("test-pls", "[TEST] Position d'attente", true)
+                        .to_string()
+                        .into_bytes(),
+                ),
+                (
+                    "paths/test-secours.json".into(),
+                    path.to_string().into_bytes(),
+                ),
+            ];
+            let files: Vec<(&str, &[u8])> = blobs
+                .iter()
+                .map(|(p, b)| (p.as_str(), b.as_slice()))
+                .collect();
+            let m = sentinel_pack::manifest::Manifest::build(cc, version, now, &files)
+                .unwrap_or_else(|e| die(&e.to_string()));
+            let signed = sentinel_pack::manifest::SignedManifest::sign(&cert, &key, &m)
+                .unwrap_or_else(|e| die(&e.to_string()))
+                .encode();
+            let chunks = sentinel_pack::sync::MemorySource::from_files(&files);
+            std::fs::create_dir_all(out.join("chunks")).unwrap_or_else(|e| die(&e.to_string()));
+            std::fs::write(out.join("manifest.spk"), &signed)
+                .unwrap_or_else(|e| die(&e.to_string()));
+            for (h, c) in &chunks.0 {
+                std::fs::write(out.join("chunks").join(h), c)
+                    .unwrap_or_else(|e| die(&e.to_string()));
+            }
+            // The bundle, written by an installation like a phone would.
+            let root = decode_root(String::from_utf8_lossy(&read("root.pub")).trim())
+                .unwrap_or_else(|| die("root.pub"));
+            let tmp = out.join("install.tmp");
+            let mut pm = sentinel_pack::sync::PackManager::open(
+                &tmp,
+                PackVerifier::new(&[root]),
+                sentinel_pack::sync::MemoryGuard::default(),
+            )
+            .unwrap_or_else(|e| die(&e.to_string()));
+            let offer = pm
+                .offer(&signed, now)
+                .unwrap_or_else(|e| die(&e.to_string()));
+            pm.install(&offer, &chunks)
+                .unwrap_or_else(|e| die(&e.to_string()));
+            let mut f = std::fs::File::create(out.join(format!("{cc}.spkb")))
+                .unwrap_or_else(|e| die(&e.to_string()));
+            pm.export_bundle(cc, &mut f)
+                .unwrap_or_else(|e| die(&e.to_string()));
+            drop(pm);
+            let _ = std::fs::remove_dir_all(&tmp);
         }
         Some("dev-alert") if args.len() >= 6 => {
             // Test fixture for the native apps: signs a sample alert with the

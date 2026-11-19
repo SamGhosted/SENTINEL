@@ -593,6 +593,14 @@ closed, lecture seule), documentée ici comme demandé :
 - **Assistant d'analyse** : un moteur déterministe, sans IA générative. Il expose une interface pour brancher plus tard un modèle exécuté sur l'instance du client. Aucune donnée client ne sort de l'instance, et l'assistant n'agit jamais directement.
 - **Ouvert** : le chiffrement des pièces d'investigation au repos (clé locale, KMS du client ou HSM).
 
+### D54 – SENTINEL : acheminement des paquets pays vers les téléphones
+*19 novembre 2026 – Décidé par le porteur de projet : « les deux : téléchargement direct et partage hors ligne »*
+
+- **Téléchargement direct** : l'app reçoit la permission Internet, utilisée par un seul morceau de code : le téléchargement des paquets (`GET /v1/packs/{pays}`, `GET /v1/chunks/{empreinte}`). Connexions HTTPS seulement, avec les autorités de certification du système (pas celles ajoutées par l'utilisateur). Rien n'identifie le téléphone : pas de cookie, pas de compte, un agent utilisateur fixe, aucune redirection suivie. L'adresse du serveur est fixée à la construction de l'app ; si elle est vide, seul le partage par fichier fonctionne.
+- **Partage hors ligne** : un paquet installé s'exporte en **un seul fichier** (`.spkb` : manifeste signé et morceaux). Ce fichier passe par n'importe quel moyen : partage du téléphone, Bluetooth, clé USB, application de fichiers.
+- **Confiance** : aucune source n'est de confiance, ni le serveur, ni un proche, ni un fichier. Seul un manifeste signé sous une racine embarquée est accepté. Chaque morceau est comparé au manifeste et l'installation est atomique. Une version égale ou plus ancienne que celle installée est refusée, grâce à un compteur gardé dans la base chiffrée.
+- **Ce que l'app tire du paquet** : les certificats des émetteurs d'alertes, les numéros d'urgence, les documents de l'assistant et d'ACADEMY / FITNESS, et les parcours.
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |

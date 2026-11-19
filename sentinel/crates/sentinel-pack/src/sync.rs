@@ -265,6 +265,18 @@ impl<G: VersionGuard> PackManager<G> {
         )?)
     }
 
+    /// The verified manifest of the installed pack of `country`.
+    pub fn installed_manifest(&self, country: &str) -> Option<Manifest> {
+        self.installed.get(country).cloned()
+    }
+
+    /// Countries with an installed pack, sorted.
+    pub fn countries(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.installed.keys().cloned().collect();
+        v.sort();
+        v
+    }
+
     /// The signed manifest to offer to a neighbour (shared unchanged).
     pub fn signed_manifest(&self, country: &str) -> Option<Vec<u8>> {
         std::fs::read(self.dir.join(country).join("manifest.spk")).ok()

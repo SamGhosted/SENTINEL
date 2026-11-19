@@ -107,4 +107,24 @@
     <string name="cat_need_help">Besoin d\'aide</string>
     <string name="cat_resources">Ressources disponibles</string>
     <string name="cat_other">Autre</string>
+    <string name="pack_title">Paquet pays</string>
+    <string name="pack_none">Aucun paquet pays installé : l\'aide ne connaît que le numéro d\'urgence 112.</string>
+    <string name="pack_status">%1$s — version %2$s, mis à jour le %3$s</string>
+    <string name="pack_no_server">Téléchargement non configuré dans cette version : recevez le paquet sous forme de fichier.</string>
+    <string name="pack_country">Pays (ex. : FR)</string>
+    <string name="pack_download">Télécharger</string>
+    <string name="pack_import">Ouvrir un fichier reçu</string>
+    <string name="pack_share">Partager le paquet</string>
+    <string name="pack_busy">Vérification en cours…</string>
+    <string name="pack_installed">Paquet vérifié et installé.</string>
+    <string name="pack_up_to_date">Déjà à jour : la version proposée n\'est pas plus récente.</string>
+    <string name="pack_unreachable">Serveur injoignable, ou aucun paquet pour ce pays.</string>
+    <string name="pack_refused">Refusé : le paquet n\'est pas authentique ou est abîmé. Rien n\'a été installé.</string>
+    <string name="pack_note">Un paquet n\'est installé que s\'il est signé par l\'autorité de SENTINEL, quelle que soit sa provenance (serveur, proche, clé USB).</string>
+    <string name="paths_title">Parcours</string>
+    <string name="level_locked">verrouillé</string>
+    <string name="level_in_progress">en cours</string>
+    <string name="level_complete">acquis</string>
+    <string name="level_refresh_due">à revoir</string>
+    <string name="level_withheld">en attente de validation</string>
 </resources>

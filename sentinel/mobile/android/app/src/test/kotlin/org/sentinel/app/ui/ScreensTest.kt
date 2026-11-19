@@ -181,6 +181,30 @@ class ScreensTest {
     }
 
     @Test
+    fun packReceivedAsFileFeedsTheHelpTab() {
+        val a = app()
+        compose.setContent { SentinelTheme { SentinelScreens(a, noRoot = false) } }
+        compose.onNodeWithText("Aide").performClick()
+        compose.onNodeWithText("Aucun paquet pays installé", substring = true).assertIsDisplayed()
+        // Download is not configured in test builds: the screen says so.
+        compose.onNodeWithText("Téléchargement non configuré", substring = true).assertIsDisplayed()
+        // A pack file received offline (what "Ouvrir un fichier reçu" installs).
+        assertTrue(a.installPackFile(File(fixtures, "pack/FR.spkb").path) is org.sentinel.core.PackResult.Installed)
+        compose.waitForIdle()
+        compose.onNodeWithText("FR — version 1", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Partager le paquet").assertIsDisplayed()
+        // The assistant now quotes the pack's documents, with their source.
+        compose.onNode(hasSetTextAction()).performTextInput("alerter")
+        compose.onNodeWithText("Chercher").performClick()
+        compose.waitForIdle()
+        val list = compose.onNode(hasScrollAction())
+        list.performScrollToNode(hasText("[TEST] données de test", substring = true))
+        // And the pack's learning path is listed.
+        list.performScrollToNode(hasText("[TEST] Parcours"))
+        compose.onNodeWithText("[TEST] Niveau 1 — en cours", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun communityReportsAreSentAndShownUnverified() {
         val a = app()
         compose.setContent { SentinelTheme { SentinelScreens(a, noRoot = false) } }

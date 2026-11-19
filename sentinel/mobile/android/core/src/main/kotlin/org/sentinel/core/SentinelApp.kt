@@ -3,8 +3,10 @@ package org.sentinel.core
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.sentinel.core.ffi.EmergencyContact
 import org.sentinel.core.ffi.AlertVerifier
 import org.sentinel.core.ffi.NativeVault
+import org.sentinel.core.ffi.PackStore
 import org.sentinel.core.ffi.SentinelDevice
 
 /**
@@ -20,7 +22,14 @@ class SentinelApp private constructor(
     val verifier: AlertVerifier,
     radio: RadioLink,
     val clock: Clock,
+    packDir: String,
+    roots: List<String>,
 ) : AutoCloseable {
+    /** Country packs: verified against the embedded roots, counter in the encrypted store. */
+    val packs = PackStore(device, packDir, roots)
+    private val packState = MutableStateFlow(PackContents())
+    val packContents: StateFlow<PackContents> = packState.asStateFlow()
+
     val alerts = AlertFeed(verifier, clock)
     val conversations = Conversations()
     val mesh = MeshController(device.meshNode(verifier), radio, device, alerts, conversations, clock)
@@ -28,7 +37,50 @@ class SentinelApp private constructor(
     init {
         // Conversations survive restarts: they come from the encrypted store.
         conversations.load(device.history("", HISTORY_SHOWN)) { device.messageStatus(it) }
+        refreshPacks()
     }
+
+    /**
+     * Applies the installed packs: alert issuer certificates to the
+     * verifier, emergency numbers and documents to the UI. A pack whose
+     * core cannot be read is skipped.
+     */
+    fun refreshPacks() {
+        val installed = runCatching { packs.installed() }.getOrDefault(emptyList())
+        val emergency = mutableListOf<EmergencyContact>()
+        val documents = mutableListOf<ByteArray>()
+        for (p in installed) {
+            runCatching {
+                val core = packs.core(p.country)
+                core.issuerCerts.forEach { runCatching { verifier.addCertificate(it) } }
+                emergency += core.emergency
+                documents += packs.documents(p.country)
+            }
+        }
+        packState.value = PackContents(installed, emergency.distinctBy { it.number }, documents)
+    }
+
+    /** Downloads (or updates) the pack of [country]. Blocking: call off the main thread. */
+    fun downloadPack(server: PackServer, country: String): PackResult {
+        val signed = server.manifest(country) ?: return PackResult.Unreachable
+        val result = runCatching {
+            packs.offer(signed, clock.now().u())
+            PackResult.Installed(packs.install(country, server.fetcher))
+        }.getOrElse { refusal(it) }
+        if (result is PackResult.Installed) refreshPacks()
+        return result
+    }
+
+    /** Installs a pack file received offline (untrusted, verified like a download). */
+    fun installPackFile(path: String): PackResult {
+        val result = runCatching { PackResult.Installed(packs.installBundle(path, clock.now().u())) }
+            .getOrElse { refusal(it) }
+        if (result is PackResult.Installed) refreshPacks()
+        return result
+    }
+
+    /** Writes the installed pack of [country] as one file, to share offline. */
+    fun exportPackFile(country: String, path: String) = packs.exportBundle(country, path)
 
     private val positionState = MutableStateFlow<Position?>(null)
     /** Last approximate position from the phone (never leaves it). */
@@ -71,6 +123,7 @@ class SentinelApp private constructor(
     fun addIssuerCertificate(cert: ByteArray) = verifier.addCertificate(cert)
 
     override fun close() {
+        packs.close()
         device.close()
         verifier.close()
     }
@@ -78,10 +131,13 @@ class SentinelApp private constructor(
     companion object {
         /** Opens (or creates) the installation in [dir]. */
         fun open(dir: String, vault: NativeVault, roots: List<String>, radio: RadioLink, clock: Clock = Clock.SYSTEM) =
-            SentinelApp(SentinelDevice.open(dir, vault), AlertVerifier(roots), radio, clock)
+            SentinelApp(SentinelDevice.open(dir, vault), AlertVerifier(roots), radio, clock, "$dir/packs", roots)
 
         /** In-memory installation (previews, tests). */
         fun ephemeral(roots: List<String>, radio: RadioLink, clock: Clock = Clock.SYSTEM) =
-            SentinelApp(SentinelDevice.ephemeral(), AlertVerifier(roots), radio, clock)
+            SentinelApp(
+                SentinelDevice.ephemeral(), AlertVerifier(roots), radio, clock,
+                java.nio.file.Files.createTempDirectory("sentinel-packs").toString(), roots,
+            )
     }
 }

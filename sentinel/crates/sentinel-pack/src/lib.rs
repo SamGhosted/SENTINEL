@@ -10,9 +10,12 @@
 //! - **No rollback**: a version lower than or equal to the installed one is
 //!   refused.
 //! - The manifest date is always available for display.
+//! - **Offline sharing**: a whole pack fits in one bundle file
+//!   ([`bundle`]), as untrusted as any other source.
 
 #![forbid(unsafe_code)]
 
+pub mod bundle;
 pub mod contents;
 pub mod manifest;
 pub mod radio;

@@ -3,8 +3,9 @@
   Permissions are minimal: Bluetooth for the mesh (never used for location),
   a foreground service while relaying, notifications for alerts, the camera
   for scanning QR contact cards, an optional approximate position (alert
-  zones, community reports) that never leaves the phone. No INTERNET permission in this version: the
-  app works entirely offline (server sync is added with its own review).
+  zones, community reports) that never leaves the phone. INTERNET is used by one piece of code only:
+  the country pack download (HTTPS, system CAs, no identifier sent; see docs/sentinel/MOBILE.md).
+  Everything else works offline, and a pack can also be received as a file.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
@@ -25,6 +26,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".SentinelApplication"
@@ -33,6 +35,7 @@
         android:fullBackupContent="false"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar"
         tools:targetApi="s">
@@ -46,6 +49,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.packs"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/pack_share_paths" />
+        </provider>
 
         <service
             android:name=".radio.MeshService"

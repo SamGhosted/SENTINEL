@@ -229,6 +229,11 @@ fn status_name(s: Status) -> &'static str {
 const PLAN_NS: &str = "prepare";
 
 impl SentinelDevice {
+    /// Runs `f` with the encrypted store (country packs, learning progress).
+    pub(crate) fn with_store<T>(&self, f: impl FnOnce(&Store) -> T) -> Result<T, FfiError> {
+        Ok(f(&self.lock()?.store))
+    }
+
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Inner>, FfiError> {
         self.inner.lock().map_err(|_| FfiError::Internal)
     }

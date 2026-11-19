@@ -236,3 +236,63 @@ fn altered_or_misissued_manifests_refused() {
         Err(PackError::BadSignature(_))
     ));
 }
+
+#[test]
+fn offline_bundle_installs_and_tampering_installs_nothing() {
+    use sentinel_pack::bundle::BundleSource;
+    let f = factory("FR");
+    let (c, m1) = (core(), big(7));
+    let files: Vec<(&str, &[u8])> = vec![(CORE_PATH, &c), ("maps/region.pmtiles", &m1)];
+    // Phone A got the pack from the server and exports it as one file.
+    let da = tempfile::tempdir().unwrap();
+    let mut a = manager(&f, da.path());
+    let offer = a.offer(&publish(&f, 1, &files), NOW).unwrap();
+    a.install(&offer, &MemorySource::from_files(&files))
+        .unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let path = out.path().join("FR.spkb");
+    let mut file = std::fs::File::create(&path).unwrap();
+    a.export_bundle("FR", &mut file).unwrap();
+    drop(file);
+
+    // A tampered copy: one byte of a chunk changed. Nothing is installed.
+    let mut bytes = std::fs::read(&path).unwrap();
+    let last = bytes.len() - 10;
+    bytes[last] ^= 0x01;
+    let bad = out.path().join("bad.spkb");
+    std::fs::write(&bad, &bytes).unwrap();
+    let db = tempfile::tempdir().unwrap();
+    let mut b = manager(&f, db.path());
+    let (raw, src) = BundleSource::open(&bad).unwrap();
+    let offer_b = b.offer(&raw, NOW).unwrap();
+    assert!(b.install(&offer_b, &src).is_err());
+    assert!(b.info("FR").is_none());
+
+    // The genuine file: phone B installs without any server.
+    let (raw, src) = BundleSource::open(&path).unwrap();
+    assert_eq!(src.len(), offer_b.needed.len());
+    let offer_b = b.offer(&raw, NOW).unwrap();
+    assert_eq!(b.install(&offer_b, &src).unwrap().version, 1);
+    assert_eq!(b.read("FR", "maps/region.pmtiles").unwrap(), m1);
+    // The same file again is not newer.
+    assert!(matches!(
+        b.offer(&raw, NOW),
+        Err(PackError::Rollback { .. })
+    ));
+
+    // A manifest from another root inside a bundle is refused like any other.
+    let other = factory("FR");
+    let dc = tempfile::tempdir().unwrap();
+    assert!(manager(&other, dc.path()).offer(&raw, NOW).is_err());
+
+    // Not a bundle, truncated, oversize chunk length.
+    std::fs::write(out.path().join("x"), b"hello").unwrap();
+    assert!(BundleSource::open(&out.path().join("x")).is_err());
+    let good = std::fs::read(&path).unwrap();
+    std::fs::write(out.path().join("t"), &good[..good.len() - 3]).unwrap();
+    assert!(BundleSource::open(&out.path().join("t")).is_err());
+    let mut huge = good[..5 + 4 + raw.len()].to_vec();
+    huge.extend_from_slice(&((CHUNK as u32) + 1).to_be_bytes());
+    std::fs::write(out.path().join("h"), &huge).unwrap();
+    assert!(BundleSource::open(&out.path().join("h")).is_err());
+}

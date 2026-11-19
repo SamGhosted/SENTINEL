@@ -85,7 +85,8 @@ impl SignerCert {
         v
     }
 
-    fn decode(b: &[u8]) -> Result<Self> {
+    /// Decodes a certificate (signature checked by [`PackVerifier`]).
+    pub fn decode(b: &[u8]) -> Result<Self> {
         if b.len() < 6 || &b[..4] != b"SPC1" {
             return Err(PackError::Invalid("signer cert"));
         }
