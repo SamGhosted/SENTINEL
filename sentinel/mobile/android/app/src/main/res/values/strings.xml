@@ -66,6 +66,13 @@
     <string name="reminder_fix_scenario">Scénario « %1$s » : le point de rendez-vous ou le contact a été retiré</string>
     <string name="remove">Retirer</string>
     <string name="none">aucun</string>
+    <string name="point_name">Nom du point (ex. : gymnase)</string>
+    <string name="add_point_here">Ajouter à ma position actuelle</string>
+    <string name="point_needs_position">Position inconnue : autorisez la position approximative, puis rendez-vous sur place pour enregistrer le point.</string>
+    <string name="plan_contacts">Contacts d\'urgence du plan</string>
+    <string name="contact_phone">Téléphone</string>
+    <string name="add_plan_contact">Ajouter le contact</string>
+    <string name="scenario_contact">Contact à appeler : %1$s</string>
     <string name="scenarios">Scénarios de la famille</string>
     <string name="scenario_hazard">Situation : %1$s</string>
     <string name="scenario_point">Point de rendez-vous : %1$s</string>
