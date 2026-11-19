@@ -407,8 +407,13 @@ private fun PlanScreen(app: SentinelApp) {
     var reminders by remember { mutableStateOf(plan.reminders(now())) }
     var item by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf(plan.notes()) }
+    var scenarios by remember { mutableStateOf(plan.scenarios()) }
+    var hazard by remember { mutableIntStateOf(0) }
+    var scenarioPoint by remember { mutableIntStateOf(-1) }
+    var scenarioNote by remember { mutableStateOf("") }
     fun saved() {
         app.device.savePlan(plan); kit = plan.kit(); points = plan.meetingPoints(); reminders = plan.reminders(now())
+        scenarios = plan.scenarios()
     }
     LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // Reminders first: computed on the phone, offline, from the plan.
@@ -417,7 +422,7 @@ private fun PlanScreen(app: SentinelApp) {
                 Column(Modifier.padding(12.dp)) {
                     Text(stringResource(R.string.reminders), style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { heading() })
-                    for (r in reminders) Text("• " + reminderText(r.kind, kit.firstOrNull { it.id == r.item }?.label ?: ""))
+                    for (r in reminders) Text("• " + reminderText(r.kind, kit.firstOrNull { it.id == r.item }?.label ?: hazardName(r.item ?: "")))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { plan.markReviewed(now()); saved() }, modifier = Modifier.heightIn(min = MinTouch)) {
                             Text(stringResource(R.string.plan_reviewed))
@@ -447,6 +452,44 @@ private fun PlanScreen(app: SentinelApp) {
         }
         item { Text(stringResource(R.string.meeting_points), style = MaterialTheme.typography.titleMedium) }
         items(points, key = { it.id }) { Text("• ${it.name}") }
+        // Scenarios: the family's own choices per hazard. The official
+        // procedure comes from the country pack, never from here.
+        item {
+            Text(stringResource(R.string.scenarios), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() })
+        }
+        items(scenarios, key = { it.hazard }) { sc ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val where = points.firstOrNull { it.id == sc.meetingPoint }?.name
+                Text("• " + hazardName(sc.hazard) + (where?.let { " — $it" } ?: "") +
+                    (if (sc.note.isNotBlank()) " — ${sc.note}" else ""), Modifier.weight(1f))
+                TextButton(onClick = { runCatching { plan.clearScenario(sc.hazard); saved() } },
+                    modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.remove)) }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // Tap to go to the next choice: large targets, no dropdown.
+                    TextButton(onClick = { hazard = (hazard + 1) % HAZARDS.size }, modifier = Modifier.heightIn(min = MinTouch)) {
+                        Text(stringResource(R.string.scenario_hazard, hazardName(HAZARDS[hazard])))
+                    }
+                    TextButton(onClick = { scenarioPoint = if (scenarioPoint + 1 >= points.size) -1 else scenarioPoint + 1 },
+                        modifier = Modifier.heightIn(min = MinTouch)) {
+                        Text(stringResource(R.string.scenario_point,
+                            points.getOrNull(scenarioPoint)?.name ?: stringResource(R.string.none)))
+                    }
+                    OutlinedTextField(scenarioNote, { scenarioNote = it },
+                        label = { Text(stringResource(R.string.scenario_note)) }, modifier = Modifier.fillMaxWidth())
+                    Button(onClick = {
+                        runCatching {
+                            plan.setScenario(HAZARDS[hazard], points.getOrNull(scenarioPoint)?.id, null, scenarioNote)
+                            scenarioNote = ""; saved()
+                        }
+                    }, modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.scenario_save)) }
+                }
+            }
+        }
         item {
             OutlinedTextField(
                 notes,
@@ -465,7 +508,29 @@ private fun reminderText(kind: String, item: String): String = when (kind) {
     "prepare_kit_item" -> stringResource(R.string.reminder_prepare_kit_item, item)
     "renew_kit_item" -> stringResource(R.string.reminder_renew_kit_item, item)
     "review_plan" -> stringResource(R.string.reminder_review_plan)
+    "fix_scenario" -> stringResource(R.string.reminder_fix_scenario, item)
     else -> stringResource(R.string.reminder_family_drill)
+}
+
+/** Hazard codes of the core, in display order. */
+private val HAZARDS = listOf(
+    "flood", "earthquake", "wildfire", "storm", "heatwave",
+    "power_cut", "water_cut", "evacuation", "shelter_in_place", "industrial",
+)
+
+@Composable
+private fun hazardName(code: String): String = when (code) {
+    "flood" -> stringResource(R.string.hazard_flood)
+    "earthquake" -> stringResource(R.string.hazard_earthquake)
+    "wildfire" -> stringResource(R.string.hazard_wildfire)
+    "storm" -> stringResource(R.string.hazard_storm)
+    "heatwave" -> stringResource(R.string.hazard_heatwave)
+    "power_cut" -> stringResource(R.string.hazard_power_cut)
+    "water_cut" -> stringResource(R.string.hazard_water_cut)
+    "evacuation" -> stringResource(R.string.hazard_evacuation)
+    "shelter_in_place" -> stringResource(R.string.hazard_shelter_in_place)
+    "industrial" -> stringResource(R.string.hazard_industrial)
+    else -> code
 }
 
 // ---- Assistant (AI level 1) -----------------------------------------------

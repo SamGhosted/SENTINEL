@@ -298,6 +298,10 @@ struct PlanView: View {
     @State private var kit: [PlanKitItem] = []
     @State private var reminders: [PlanReminder] = []
     @State private var item = ""
+    @State private var scenarios: [PlanScenario] = []
+    @State private var hazard = "flood"
+    @State private var scenarioPoint = ""
+    @State private var scenarioNote = ""
 
     var body: some View {
         List {
@@ -331,6 +335,34 @@ struct PlanView: View {
             Section("Points de rendez-vous") {
                 ForEach((try? plan?.meetingPoints()) ?? [], id: \.id) { Text($0.name) }
             }
+            // The family's own choices per hazard; the official procedure
+            // comes from the country pack, never from here.
+            Section("Scénarios de la famille") {
+                let points = (try? plan?.meetingPoints()) ?? []
+                ForEach(scenarios, id: \.hazard) { sc in
+                    HStack {
+                        Text([Self.hazardName(sc.hazard),
+                              points.first { $0.id == sc.meetingPoint }?.name,
+                              sc.note.isEmpty ? nil : sc.note].compactMap { $0 }.joined(separator: " — "))
+                        Spacer()
+                        Button("Retirer") { try? plan?.clearScenario(hazardCode: sc.hazard); save() }
+                    }
+                }
+                Picker("Situation", selection: $hazard) {
+                    ForEach(Self.hazards, id: \.self) { Text(Self.hazardName($0)).tag($0) }
+                }
+                Picker("Point de rendez-vous", selection: $scenarioPoint) {
+                    Text("aucun").tag("")
+                    ForEach(points, id: \.id) { Text($0.name).tag($0.id) }
+                }
+                TextField("Qui fait quoi", text: $scenarioNote)
+                Button("Enregistrer le scénario") {
+                    if (try? plan?.setScenario(hazardCode: hazard, meetingPoint: scenarioPoint.isEmpty ? nil : scenarioPoint,
+                                               contact: nil, note: scenarioNote)) != nil {
+                        scenarioNote = ""; save()
+                    }
+                }
+            }
         }
         .onAppear { plan = try? app.device.loadPlan(); refresh() }
     }
@@ -343,6 +375,27 @@ struct PlanView: View {
     private func refresh() {
         kit = (try? plan?.kit()) ?? []
         reminders = (try? plan?.reminders(now: app.clock.now())) ?? []
+        scenarios = (try? plan?.scenarios()) ?? []
+    }
+
+    /// Hazard codes of the core, in display order.
+    static let hazards = ["flood", "earthquake", "wildfire", "storm", "heatwave",
+                          "power_cut", "water_cut", "evacuation", "shelter_in_place", "industrial"]
+
+    static func hazardName(_ code: String) -> String {
+        switch code {
+        case "flood": return "Inondation"
+        case "earthquake": return "Séisme"
+        case "wildfire": return "Feu de forêt"
+        case "storm": return "Tempête"
+        case "heatwave": return "Canicule"
+        case "power_cut": return "Coupure de courant"
+        case "water_cut": return "Coupure d'eau"
+        case "evacuation": return "Évacuation"
+        case "shelter_in_place": return "Mise à l'abri"
+        case "industrial": return "Accident industriel"
+        default: return code
+        }
     }
 
     private func reminderText(_ r: PlanReminder) -> String {
@@ -353,6 +406,8 @@ struct PlanView: View {
         case "prepare_kit_item": return "À préparer : \(item)"
         case "renew_kit_item": return "À renouveler : \(item)"
         case "review_plan": return "Relisez le plan en famille"
+        case "fix_scenario":
+            return "Scénario « \(Self.hazardName(r.item ?? "")) » : le point de rendez-vous ou le contact a été retiré"
         default: return "Faites un exercice familial (trajet jusqu'au point de rendez-vous)"
         }
     }

@@ -42,8 +42,8 @@ pub struct PlanKitItem {
 }
 
 /// A reminder due now (PREPARE). `kind` is one of add_meeting_point,
-/// add_contact, prepare_kit_item, renew_kit_item, review_plan, family_drill:
-/// the UI localizes it.
+/// add_contact, prepare_kit_item, renew_kit_item, review_plan, family_drill,
+/// fix_scenario (`item` is then the hazard code): the UI localizes it.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PlanReminder {
     /// What to do.
@@ -52,6 +52,26 @@ pub struct PlanReminder {
     pub item: Option<String>,
     /// Days past the due date.
     pub overdue_days: u64,
+}
+
+/// The family's choices for one hazard (PREPARE). `hazard` is one of flood,
+/// earthquake, wildfire, storm, heatwave, power_cut, water_cut, evacuation,
+/// shelter_in_place, industrial: the UI localizes it. The official
+/// procedure comes from the country pack, never from here.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanScenario {
+    /// Hazard code.
+    pub hazard: String,
+    /// Meeting point id, if any.
+    pub meeting_point: Option<String>,
+    /// Contact id to call first, if any.
+    pub contact: Option<String>,
+    /// Who does what.
+    pub note: String,
+}
+
+fn hazard(code: &str) -> Result<sentinel_modules::prepare::Hazard, FfiError> {
+    sentinel_modules::prepare::Hazard::from_code(code).ok_or_else(|| invalid("hazard"))
 }
 
 /// The family plan.
@@ -210,10 +230,51 @@ impl PlanHandle {
                     K::RenewKitItem => "renew_kit_item",
                     K::ReviewPlan => "review_plan",
                     K::FamilyDrill => "family_drill",
+                    K::FixScenario => "fix_scenario",
                 }
                 .into(),
                 item: r.item,
                 overdue_days: r.overdue_days,
+            })
+            .collect())
+    }
+
+    /// Records the family's choices for a hazard (ids must exist).
+    pub fn set_scenario(
+        &self,
+        hazard_code: String,
+        meeting_point: Option<String>,
+        contact: Option<String>,
+        note: String,
+    ) -> Result<(), FfiError> {
+        self.lock()?
+            .set_scenario(
+                hazard(&hazard_code)?,
+                meeting_point.as_deref(),
+                contact.as_deref(),
+                &note,
+            )
+            .map_err(m)
+    }
+
+    /// Removes the family's choices for a hazard.
+    pub fn clear_scenario(&self, hazard_code: String) -> Result<(), FfiError> {
+        self.lock()?
+            .clear_scenario(hazard(&hazard_code)?)
+            .map_err(m)
+    }
+
+    /// The scenarios filled in, in display order.
+    pub fn scenarios(&self) -> Result<Vec<PlanScenario>, FfiError> {
+        Ok(self
+            .lock()?
+            .scenarios()
+            .into_iter()
+            .map(|s| PlanScenario {
+                hazard: s.hazard.code().into(),
+                meeting_point: s.meeting_point,
+                contact: s.contact,
+                note: s.note,
             })
             .collect())
     }
@@ -275,5 +336,32 @@ mod tests {
         let wrong = SymmetricKey::generate().unwrap();
         assert!(a.merge_sealed(wrong.expose().to_vec(), sealed).is_err());
         assert!(a.add_meeting_point("x".into(), 91.0, 0.0).is_err());
+    }
+
+    #[test]
+    fn scenarios_cross_the_ffi() {
+        let p = PlanHandle::new().unwrap();
+        let mp = p.add_meeting_point("Gymnase".into(), 48.0, 2.0).unwrap();
+        assert!(
+            p.set_scenario("alien".into(), None, None, String::new())
+                .is_err()
+        );
+        p.set_scenario("power_cut".into(), Some(mp.clone()), None, "Lampes".into())
+            .unwrap();
+        let s = p.scenarios().unwrap();
+        assert_eq!(s.len(), 1);
+        assert_eq!(
+            (s[0].hazard.as_str(), s[0].meeting_point.as_deref()),
+            ("power_cut", Some(mp.as_str()))
+        );
+        p.remove("meeting_points".into(), mp).unwrap();
+        assert!(
+            p.reminders(0)
+                .unwrap()
+                .iter()
+                .any(|r| r.kind == "fix_scenario" && r.item.as_deref() == Some("power_cut"))
+        );
+        p.clear_scenario("power_cut".into()).unwrap();
+        assert!(p.scenarios().unwrap().is_empty());
     }
 }

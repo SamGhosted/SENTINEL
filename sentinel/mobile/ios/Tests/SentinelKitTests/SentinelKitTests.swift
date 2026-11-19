@@ -97,6 +97,16 @@ final class MeshTests: XCTestCase {
         XCTAssertFalse(try plan.reminders(now: 2000).map(\.kind).contains("review_plan"))
     }
 
+    func testFamilyScenariosCrossTheBindings() throws {
+        let plan = try PlanHandle()
+        let mp = try plan.addMeetingPoint(name: "Gymnase", lat: 48.85, lon: 2.35)
+        XCTAssertThrowsError(try plan.setScenario(hazardCode: "alien", meetingPoint: nil, contact: nil, note: ""))
+        try plan.setScenario(hazardCode: "power_cut", meetingPoint: mp, contact: nil, note: "Lampes")
+        XCTAssertEqual(try plan.scenarios().map(\.hazard), ["power_cut"])
+        try plan.remove(section: "meeting_points", id: mp)
+        XCTAssertTrue(try plan.reminders(now: 0).contains { $0.kind == "fix_scenario" && $0.item == "power_cut" })
+    }
+
     func testNewDeviceCatchesUpThroughTheMesh() throws {
         let air = Air(), clock = TestClock()
         let (alice, bob) = try pair(air, clock)
