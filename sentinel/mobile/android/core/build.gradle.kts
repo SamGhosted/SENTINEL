@@ -56,7 +56,8 @@ val testFixtures = tasks.register<Exec>("testFixtures") {
         "set -e; rm -rf '$dir'; mkdir -p '$dir'; " +
             "'$keytool' dev-ceremony '$dir' FR 41,-5.5,51.5,10 1800000000 2>/dev/null; " +
             "'$keytool' dev-alert '$dir' actual 48.85,2.35 1800000000 '$dir/actual.sal'; " +
-            "'$keytool' dev-alert '$dir' exercise 48.85,2.35 1800000010 '$dir/exercise.sal'",
+            "'$keytool' dev-alert '$dir' exercise 48.85,2.35 1800000010 '$dir/exercise.sal'; " +
+            "'$keytool' dev-pack '$dir' FR 1 1800000000 '$dir/pack'",
     )
 }
 

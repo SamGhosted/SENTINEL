@@ -20,6 +20,12 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        // Base URL of the SENTINEL server for pack downloads (https://…), set
+        // at build time: -Psentinel.packServer=https://… . Empty: download
+        // disabled, packs are received as files only.
+        val packServer = providers.gradleProperty("sentinel.packServer").orElse("").get()
+        require(packServer.isEmpty() || packServer.startsWith("https://")) { "sentinel.packServer must be https" }
+        buildConfigField("String", "PACK_SERVER", "\"$packServer\"")
     }
 
     buildTypes {
@@ -35,7 +41,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     packaging { jniLibs { useLegacyPackaging = false } }
 

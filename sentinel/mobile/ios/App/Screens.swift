@@ -2,6 +2,7 @@ import CoreImage.CIFilterBuiltins
 import SentinelFFI
 import SentinelKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 private let emergencyNumber = "112"
 
@@ -465,14 +466,102 @@ struct AssistantView: View {
     let app: SentinelApp
     @State private var q = ""
     @State private var answer: AssistantAnswer?
-    // Documents come from the verified country pack; none are bundled yet.
+    @State private var contents = PackContents()
+    @State private var country = Locale.current.region?.identifier ?? ""
+    @State private var busy = false
+    @State private var message: String?
+    @State private var importing = false
+    @State private var shareURL: URL?
+    /// Base URL of the SENTINEL server (Info.plist SENTINEL_PACK_SERVER, https). Empty: files only.
+    private let server = (Bundle.main.object(forInfoDictionaryKey: "SENTINEL_PACK_SERVER") as? String) ?? ""
+    // Documents and numbers come from the verified country pack; without
+    // one, only the built-in emergency number.
     private var assistant: Assistant? {
-        try? Assistant(documents: [], numbers: [EmergencyContact(service: "Urgences", number: emergencyNumber)],
+        try? Assistant(documents: contents.documents,
+                       numbers: contents.emergency.isEmpty
+                           ? [EmergencyContact(service: "Urgences", number: emergencyNumber)] : contents.emergency,
                        now: app.clock.now())
+    }
+    private var paths: [PathView] {
+        contents.installed.flatMap { (try? app.packs.learningPaths(country: $0.country, now: app.clock.now())) ?? [] }
+    }
+
+    private func say(_ r: PackResult) {
+        contents = app.packContents
+        switch r {
+        case .installed: message = "Paquet vérifié et installé."
+        case .upToDate: message = "Déjà à jour : la version proposée n'est pas plus récente."
+        case .unreachable: message = "Serveur injoignable, ou aucun paquet pour ce pays."
+        case .refused: message = "Refusé : le paquet n'est pas authentique ou est abîmé. Rien n'a été installé."
+        }
+    }
+
+    private var packSection: some View {
+        Section("Paquet pays") {
+            if contents.installed.isEmpty {
+                Text("Aucun paquet pays installé : l'aide ne connaît que le numéro d'urgence 112.")
+            }
+            ForEach(contents.installed, id: \.country) { p in
+                Text("\(p.country) — version \(p.version), mis à jour le \(Date(timeIntervalSince1970: TimeInterval(p.updatedAt)).formatted(date: .long, time: .omitted))")
+            }
+            if server.hasPrefix("https://") {
+                HStack {
+                    TextField("Pays (ex. : FR)", text: $country)
+                    Button("Télécharger") {
+                        busy = true
+                        let c = country.uppercased()
+                        DispatchQueue.global().async {
+                            let r = app.downloadPack(server: PackServer(baseURL: server), country: c)
+                            DispatchQueue.main.async { busy = false; say(r) }
+                        }
+                    }.disabled(busy || country.count != 2)
+                }
+            } else {
+                Text("Téléchargement non configuré dans cette version : recevez le paquet sous forme de fichier.").font(.footnote)
+            }
+            Button("Ouvrir un fichier reçu") { importing = true }.disabled(busy)
+            if let p = contents.installed.first {
+                Button("Préparer le partage") {
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("sentinel-\(p.country).spkb")
+                    try? FileManager.default.removeItem(at: url)
+                    if (try? app.exportPackFile(country: p.country, path: url.path)) != nil { shareURL = url }
+                }
+                if let url = shareURL { ShareLink("Partager le paquet", item: url) }
+            }
+            if busy { Text("Vérification en cours…") }
+            if let m = message { Text(m).bold() }
+            Text("Un paquet n'est installé que s'il est signé par l'autorité de SENTINEL, quelle que soit sa provenance (serveur, proche, fichier).").font(.caption)
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
+            guard case .success(let url) = result else { return }
+            busy = true
+            DispatchQueue.global().async {
+                // A received file is untrusted: copied, then verified by the core.
+                let ok = url.startAccessingSecurityScopedResource()
+                defer { if ok { url.stopAccessingSecurityScopedResource() } }
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("received.spkb")
+                try? FileManager.default.removeItem(at: tmp)
+                let r: PackResult = (try? FileManager.default.copyItem(at: url, to: tmp)) != nil
+                    ? app.installPackFile(path: tmp.path) : .refused
+                try? FileManager.default.removeItem(at: tmp)
+                DispatchQueue.main.async { busy = false; say(r) }
+            }
+        }
+    }
+
+    private func levelText(_ s: String) -> String {
+        switch s {
+        case "locked": return "verrouillé"
+        case "in_progress": return "en cours"
+        case "complete": return "acquis"
+        case "refresh_due": return "à revoir"
+        default: return "en attente de validation"
+        }
     }
 
     var body: some View {
         List {
+            packSection
             HStack {
                 TextField("Votre question (ex. : stocker de l'eau)", text: $q)
                 // AI level 2 when an on-device model is installed (none bundled yet).
@@ -498,6 +587,19 @@ struct AssistantView: View {
                 }
                 Text(a.notice).font(.caption)
             }
+            if !paths.isEmpty {
+                Section("Parcours") {
+                    ForEach(paths, id: \.id) { p in
+                        VStack(alignment: .leading) {
+                            Text(p.title).bold()
+                            ForEach(Array(p.levels.enumerated()), id: \.offset) { _, l in
+                                Text("• \(l.title) — \(levelText(l.state)) (\(l.done)/\(l.total))")
+                            }
+                        }
+                    }
+                }
+            }
         }
+        .onAppear { contents = app.packContents }
     }
 }

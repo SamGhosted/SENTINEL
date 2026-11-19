@@ -61,6 +61,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import java.text.DateFormat
 import java.util.Base64
 import java.util.Date
+import kotlinx.coroutines.launch
 import org.sentinel.app.R
 import org.sentinel.app.SentinelApplication
 import org.sentinel.core.ShownAlert
@@ -600,28 +601,40 @@ private fun hazardName(code: String): String = when (code) {
     else -> code
 }
 
-// ---- Assistant (AI level 1) -----------------------------------------------
+// ---- Help: country pack, assistant (AI level 1), learning paths ----------
 
 @Composable
 private fun AssistantScreen(app: SentinelApp) {
-    // Documents come from the verified country pack; none are bundled yet.
-    val assistant = remember {
-        Assistant(emptyList(), listOf(EmergencyContact("Urgences", EMERGENCY_NUMBER)), app.clock.now().toULong())
+    val pack by app.packContents.collectAsState()
+    // Documents and numbers come from the verified country pack; without
+    // one, the assistant only gives the built-in emergency number.
+    val assistant = remember(pack) {
+        Assistant(
+            pack.documents,
+            pack.emergency.ifEmpty { listOf(EmergencyContact("Urgences", EMERGENCY_NUMBER)) },
+            app.clock.now().toULong(),
+        )
+    }
+    val paths = remember(pack) {
+        pack.installed.flatMap { p -> runCatching { app.packs.learningPaths(p.country, app.clock.now().toULong()) }.getOrDefault(emptyList()) }
     }
     var q by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf<org.sentinel.core.ffi.AssistantAnswer?>(null) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(q, { q = it }, label = { Text(stringResource(R.string.ask_hint)) }, modifier = Modifier.weight(1f))
-        Button(onClick = {
-            // AI level 2 when an on-device model is installed (none bundled yet:
-            // the core then returns the level-1 quotes).
-            answer = assistant.askWithModel(q, 3u, app.clock.now().toULong(), null)
-        }, modifier = Modifier.heightIn(min = MinTouch)) {
-            Text(stringResource(R.string.ask))
+    LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { PackSection(app, pack) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(q, { q = it }, label = { Text(stringResource(R.string.ask_hint)) }, modifier = Modifier.weight(1f))
+                Button(onClick = {
+                    // AI level 2 when an on-device model is installed (none bundled yet:
+                    // the core then returns the level-1 quotes).
+                    answer = assistant.askWithModel(q, 3u, app.clock.now().toULong(), null)
+                }, modifier = Modifier.heightIn(min = MinTouch)) {
+                    Text(stringResource(R.string.ask))
+                }
+            }
         }
-    }
-    answer?.let { a ->
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        answer?.let { a ->
             if (a.isEmergency) item {
                 a.emergency.forEach { n ->
                     Text("${n.service} : ${n.number}", color = MaterialTheme.colorScheme.error, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -647,6 +660,114 @@ private fun AssistantScreen(app: SentinelApp) {
                 }
             }
             item { Text(a.notice, style = MaterialTheme.typography.bodySmall) }
+        }
+        if (paths.isNotEmpty()) item {
+            Text(stringResource(R.string.paths_title), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() })
+        }
+        items(paths, key = { it.id }) { p ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(p.title, fontWeight = FontWeight.Bold)
+                    p.levels.forEach { l -> Text("• ${l.title} — ${levelText(l.state)} (${l.done}/${l.total})") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun levelText(state: String): String = when (state) {
+    "locked" -> stringResource(R.string.level_locked)
+    "in_progress" -> stringResource(R.string.level_in_progress)
+    "complete" -> stringResource(R.string.level_complete)
+    "refresh_due" -> stringResource(R.string.level_refresh_due)
+    else -> stringResource(R.string.level_withheld)
+}
+
+/** Default country for a download: the phone's region, if it has one. */
+private fun defaultCountry(): String =
+    java.util.Locale.getDefault().country.uppercase().takeIf { Regex("^[A-Z]{2}$").matches(it) } ?: ""
+
+/**
+ * The country pack: download from the SENTINEL server, or receive and give
+ * it as one file, offline. Every source is verified by the core.
+ */
+@Composable
+private fun PackSection(app: SentinelApp, pack: org.sentinel.core.PackContents) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var country by rememberSaveable { mutableStateOf(defaultCountry()) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val msgInstalled = stringResource(R.string.pack_installed)
+    val msgUpToDate = stringResource(R.string.pack_up_to_date)
+    val msgUnreachable = stringResource(R.string.pack_unreachable)
+    val msgRefused = stringResource(R.string.pack_refused)
+    fun say(r: org.sentinel.core.PackResult) {
+        message = when (r) {
+            is org.sentinel.core.PackResult.Installed -> msgInstalled
+            org.sentinel.core.PackResult.UpToDate -> msgUpToDate
+            org.sentinel.core.PackResult.Unreachable -> msgUnreachable
+            is org.sentinel.core.PackResult.Refused -> msgRefused
+        }
+    }
+    val import = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                org.sentinel.app.platform.PackFiles.receive(context, uri)?.let { f ->
+                    try { app.installPackFile(f.path) } finally { f.delete() }
+                } ?: org.sentinel.core.PackResult.Refused("unreadable")
+            }
+            busy = false; say(r)
+        }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.pack_title), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() })
+            if (pack.installed.isEmpty()) Text(stringResource(R.string.pack_none))
+            pack.installed.forEach { p ->
+                Text(stringResource(R.string.pack_status, p.country, p.version.toString(),
+                    DateFormat.getDateInstance().format(Date(p.updatedAt.toLong() * 1000))))
+            }
+            val server = org.sentinel.app.BuildConfig.PACK_SERVER
+            if (server.isEmpty()) {
+                Text(stringResource(R.string.pack_no_server), style = MaterialTheme.typography.bodySmall)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(country, { country = it.uppercase().take(2) },
+                        label = { Text(stringResource(R.string.pack_country)) }, modifier = Modifier.weight(1f))
+                    Button(onClick = {
+                        busy = true
+                        scope.launch {
+                            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                app.downloadPack(org.sentinel.core.PackServer(server), country)
+                            }
+                            busy = false; say(r)
+                        }
+                    }, enabled = !busy && country.length == 2, modifier = Modifier.heightIn(min = MinTouch)) {
+                        Text(stringResource(R.string.pack_download))
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { import.launch(arrayOf("*/*")) }, enabled = !busy,
+                    modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.pack_import)) }
+                pack.installed.firstOrNull()?.let { p ->
+                    TextButton(onClick = {
+                        runCatching { org.sentinel.app.platform.PackFiles.share(context, app, p.country) }
+                            .onFailure { message = msgRefused }
+                    }, enabled = !busy, modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.pack_share)) }
+                }
+            }
+            if (busy) Text(stringResource(R.string.pack_busy))
+            message?.let { Text(it, fontWeight = FontWeight.Bold) }
+            Text(stringResource(R.string.pack_note), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

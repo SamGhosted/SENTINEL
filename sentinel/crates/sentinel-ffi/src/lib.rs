@@ -15,6 +15,7 @@ uniffi::setup_scaffolding!();
 pub mod assistant;
 pub mod community;
 pub mod device;
+pub mod pack;
 pub mod plan;
 
 use sentinel_alert::verify::{RevocationOutcome, Verdict, Verifier};
@@ -50,7 +51,7 @@ pub(crate) fn invalid(r: &str) -> FfiError {
 }
 
 /// Parses a root key `hex(ed25519):hex(ml-dsa-65)`.
-fn parse_root(s: &str) -> Result<HybridVerifyingKey, FfiError> {
+pub(crate) fn parse_root(s: &str) -> Result<HybridVerifyingKey, FfiError> {
     let (a, b) = s
         .trim()
         .split_once(':')

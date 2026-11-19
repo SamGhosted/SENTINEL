@@ -150,7 +150,7 @@ cd sentinel/mobile/ios && L="$(scripts/build-linux.sh | tail -1)" && SENTINEL_FI
 - **Position approximative** : elle est facultative.
   - Android : `ACCESS_COARSE_LOCATION`, fournisseur réseau ou passif, sans les services Google, au plus une mise à jour toutes les 10 min ou tous les 500 m.
   - iOS : précision réduite, autorisation « pendant l'utilisation ».
-  - Elle **ne quitte jamais le téléphone** : l'application n'a pas d'accès Internet, et un signalement n'emporte qu'une position arrondie (~100 m), seulement quand l'utilisateur l'envoie.
+  - Elle **ne quitte jamais le téléphone** : le seul code réseau de l'application télécharge les paquets pays et n'envoie que le code du pays choisi, jamais la position (D54) ; un signalement n'emporte qu'une position arrondie (~100 m), seulement quand l'utilisateur l'envoie.
   - Elle sert au **filtrage des alertes par zone**. Sans elle, aucune alerte n'est masquée par zone, ce qui était le cas jusqu'ici faute de position.
   - Elle sert aussi à situer un signalement (« ma position (environ) »). Sinon, le signalement est situé près d'un point de rendez-vous du plan ; s'il n'y a ni l'un ni l'autre, l'application le dit.
   - Refuser l'autorisation ne change rien d'autre.
@@ -158,3 +158,29 @@ cd sentinel/mobile/ios && L="$(scripts/build-linux.sh | tail -1)" && SENTINEL_FI
 - **Couche logique** : la même liaison existe sur iOS dans `SentinelKit` (`MeshController.reportCommunity`, `communityReports`). Les écrans SwiftUI (`App/Screens.swift` : rappels, signalements, carte défilante ; `App/PositionWatcher.swift`) sont écrits sur le modèle des écrans existants, mais **ne sont pas compilés ici** : SwiftUI demande un Mac. La couche logique, elle, est testée sous Linux.
 - **Défaut corrigé** : sur un petit écran (320 × 470), le dessin de la carte prenait toute la hauteur, et la liste en dessous (SOS reçus, signalements) avait une hauteur nulle. L'onglet Carte est maintenant une seule liste défilante, le dessin en tête.
 - **Tests** : `ScreensTest` (Robolectric) vérifie les rappels affichés puis effacés, et un signalement envoyé puis montré « non vérifié ». `MeshTest` et `SentinelKitTests` vérifient le passage par le maillé entre deux téléphones simulés.
+
+## Paquets pays dans les apps (novembre 2026, D54)
+
+- **Onglet Aide, section « Paquet pays »** :
+  - l'état du paquet : pays, version, date de mise à jour ;
+  - **Télécharger**, depuis le serveur SENTINEL ;
+  - **Ouvrir un fichier reçu**, avec le sélecteur de fichiers du système ;
+  - **Partager le paquet**, avec la feuille de partage du système (Android : `FileProvider` limité au dossier de partage ; iOS : `ShareLink`).
+
+  Chaque résultat est annoncé en clair : installé, déjà à jour, serveur injoignable, ou refusé sans rien installer.
+- **Réseau** :
+  - Android : permission `INTERNET`, avec une configuration de sécurité réseau qui n'autorise que HTTPS et les autorités de certification du système. Le code réseau tient dans `HttpsTransport` (`core/Packs.kt`) : agent utilisateur fixe, pas de cache, aucune redirection suivie, taille bornée.
+  - iOS : session éphémère, sans cookie ni cache.
+- **Adresse du serveur** : fixée à la construction de l'app.
+  - Android : `-Psentinel.packServer=https://…`. La construction échoue si l'adresse n'est pas en HTTPS.
+  - iOS : clé `SENTINEL_PACK_SERVER` de `Info.plist`.
+
+  Si l'adresse est vide, l'écran l'indique et seul le partage par fichier fonctionne. Aucune adresse n'est fixée dans le dépôt.
+- **Effets d'un paquet installé** :
+  - les certificats des émetteurs d'alertes passent au vérificateur ;
+  - l'assistant cite les documents du paquet et donne ses numéros d'urgence (sans paquet : seulement le 112) ;
+  - les parcours s'affichent avec leurs niveaux.
+- **Tests** :
+  - `PacksTest` (Kotlin) et `PacksTests` (Swift) : téléchargement depuis un faux serveur ; un morceau corrompu n'installe rien ; uniquement les deux routes des paquets sont appelées ; même version refusée ; pays inconnu ; fichier partagé installé sur un second appareil ; fichier altéré refusé ; HTTP refusé.
+  - `ScreensTest` : un fichier reçu alimente l'onglet Aide (état, citation d'un document du paquet, parcours).
+  - L'écran SwiftUI n'est pas compilé ici (il faut un Mac).
