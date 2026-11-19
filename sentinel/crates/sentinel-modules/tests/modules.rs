@@ -387,3 +387,76 @@ fn prepare_reminders_are_computed_offline_and_merge() {
     assert!(p.set_kit_checked(&water, NOW, 10_000).is_err());
     assert!(p.set_kit_checked("unknown", NOW, 30).is_err());
 }
+
+#[test]
+fn prepare_scenarios_merge_and_flag_removed_entries() {
+    use sentinel_modules::prepare::{Hazard, ReminderKind};
+    let mut a = FamilyPlan::new().unwrap();
+    let mp = a.add_meeting_point("Gymnase", 48.85, 2.35).unwrap();
+    let ct = a.add_contact("Tante", "+33 1 23 45 67 89").unwrap();
+    // Only existing entries can be named.
+    assert!(
+        a.set_scenario(Hazard::Flood, Some("nope"), None, "")
+            .is_err()
+    );
+    assert!(
+        a.set_scenario(Hazard::Flood, None, Some("nope"), "")
+            .is_err()
+    );
+    assert!(
+        a.set_scenario(Hazard::Flood, None, None, "bad\u{7}")
+            .is_err()
+    );
+    a.set_scenario(
+        Hazard::Flood,
+        Some(&mp),
+        Some(&ct),
+        "Papa prend les enfants",
+    )
+    .unwrap();
+    let mut b = a.fork();
+    // Offline, concurrently: B fills another hazard, A changes the note.
+    b.set_scenario(Hazard::PowerCut, None, Some(&ct), "Lampes dans l'entrée")
+        .unwrap();
+    a.set_scenario(
+        Hazard::Flood,
+        Some(&mp),
+        Some(&ct),
+        "Maman prend les enfants",
+    )
+    .unwrap();
+    a.merge(&mut b).unwrap();
+    b.merge(&mut a).unwrap();
+    let sa = a.scenarios();
+    assert_eq!(sa, b.scenarios());
+    assert_eq!(
+        sa.iter().map(|s| s.hazard).collect::<Vec<_>>(),
+        [Hazard::Flood, Hazard::PowerCut]
+    );
+    assert_eq!(sa[0].note, "Maman prend les enfants");
+    assert_eq!(sa[1].meeting_point, None);
+    // B removes the meeting point offline: the flood scenario is flagged.
+    b.remove("meeting_points", &mp).unwrap();
+    a.merge(&mut b).unwrap();
+    let r = a.reminders(0).unwrap();
+    let fix: Vec<_> = r
+        .iter()
+        .filter(|x| x.kind == ReminderKind::FixScenario)
+        .collect();
+    assert_eq!(fix.len(), 1);
+    assert_eq!(fix[0].item.as_deref(), Some("flood"));
+    // Cleared, it disappears; it survives a save and load.
+    a.clear_scenario(Hazard::Flood).unwrap();
+    let a2 = FamilyPlan::load(&a.save()).unwrap();
+    assert_eq!(a2.scenarios().len(), 1);
+    assert!(
+        a2.reminders(0)
+            .unwrap()
+            .iter()
+            .all(|x| x.kind != ReminderKind::FixScenario)
+    );
+    for h in Hazard::ALL {
+        assert_eq!(Hazard::from_code(h.code()), Some(h));
+    }
+    assert_eq!(Hazard::from_code("alien"), None);
+}

@@ -144,6 +144,7 @@ cd sentinel/mobile/ios && L="$(scripts/build-linux.sh | tail -1)" && SENTINEL_FI
   - exercice familial à faire.
 
   Les boutons « Plan relu » et « Exercice fait » les effacent. Un élément du kit prêt peut être marqué « À renouveler tous les 6 mois ».
+- **Scénarios de la famille** (onglet Plan) : pour une situation (inondation, coupure de courant, évacuation…), la famille choisit un point de rendez-vous et écrit « qui fait quoi ». Les choix se fusionnent hors connexion entre les téléphones. Si un autre membre retire le point nommé, la carte « À faire » le signale. La consigne officielle reste celle du paquet pays : le scénario ne la remplace pas. Sur Android, la situation et le point se choisissent par appuis successifs (grandes cibles, pas de liste déroulante) ; sur iOS, par sélecteurs.
 - **Carte** : la section « Signalements de proximité » montre les signalements reçus, regroupés par zone et par catégorie. Chacun est toujours marqué « Non vérifié », avec le nombre de personnes distinctes. Un formulaire permet d'en envoyer un : catégorie, texte de 280 caractères au plus, et lieu.
 - **Position approximative** : elle est facultative.
   - Android : `ACCESS_COARSE_LOCATION`, fournisseur réseau ou passif, sans les services Google, au plus une mise à jour toutes les 10 min ou tous les 500 m.

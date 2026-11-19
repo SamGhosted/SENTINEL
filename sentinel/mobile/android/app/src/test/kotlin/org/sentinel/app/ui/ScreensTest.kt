@@ -128,6 +128,29 @@ class ScreensTest {
     }
 
     @Test
+    fun familyScenarioIsSavedAndFlaggedWhenItsPointIsRemoved() {
+        val a = app()
+        val mp = a.device.loadPlan().let { p -> p.addMeetingPoint("Gymnase", 48.85, 2.35).also { a.device.savePlan(p) } }
+        compose.setContent { SentinelTheme { SentinelScreens(a, noRoot = false) } }
+        compose.onNodeWithText("Plan familial").performClick()
+        val list = compose.onNode(hasScrollAction())
+        list.performScrollToNode(hasText("Situation : Inondation"))
+        compose.onNodeWithText("Situation : Inondation").performClick()
+        compose.onNodeWithText("Situation : Séisme").assertIsDisplayed()
+        compose.onNodeWithText("Point de rendez-vous : aucun").performClick()
+        list.performScrollToNode(hasText("Enregistrer le scénario"))
+        compose.onNodeWithText("Enregistrer le scénario").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("earthquake"), a.device.loadPlan().scenarios().map { it.hazard })
+        assertEquals(mp, a.device.loadPlan().scenarios()[0].meetingPoint)
+        list.performScrollToNode(hasText("Séisme — Gymnase", substring = true))
+        // Another member removes the point: the plan says so, offline.
+        a.device.loadPlan().also { it.remove("meeting_points", mp); a.device.savePlan(it) }
+        val r = a.device.loadPlan().reminders(0u)
+        assertTrue(r.any { it.kind == "fix_scenario" && it.item == "earthquake" })
+    }
+
+    @Test
     fun communityReportsAreSentAndShownUnverified() {
         val a = app()
         compose.setContent { SentinelTheme { SentinelScreens(a, noRoot = false) } }

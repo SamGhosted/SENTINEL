@@ -77,6 +77,85 @@ pub enum ReminderKind {
     ReviewPlan = 5,
     /// No family drill for DRILL_EVERY_DAYS.
     FamilyDrill = 6,
+    /// A scenario names a meeting point or a contact that was removed.
+    FixScenario = 7,
+}
+
+/// A hazard the family prepares for (closed list; the UI localizes it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Hazard {
+    /// Flood.
+    Flood,
+    /// Earthquake.
+    Earthquake,
+    /// Wildfire.
+    Wildfire,
+    /// Storm.
+    Storm,
+    /// Heatwave.
+    Heatwave,
+    /// Power cut.
+    PowerCut,
+    /// Water cut.
+    WaterCut,
+    /// Evacuation order.
+    Evacuation,
+    /// Order to stay indoors (shelter in place).
+    ShelterInPlace,
+    /// Industrial accident.
+    Industrial,
+}
+
+impl Hazard {
+    /// Every hazard, in display order.
+    pub const ALL: [Hazard; 10] = [
+        Hazard::Flood,
+        Hazard::Earthquake,
+        Hazard::Wildfire,
+        Hazard::Storm,
+        Hazard::Heatwave,
+        Hazard::PowerCut,
+        Hazard::WaterCut,
+        Hazard::Evacuation,
+        Hazard::ShelterInPlace,
+        Hazard::Industrial,
+    ];
+
+    /// Stable code (stored in the plan, crossed through the FFI).
+    pub fn code(self) -> &'static str {
+        match self {
+            Hazard::Flood => "flood",
+            Hazard::Earthquake => "earthquake",
+            Hazard::Wildfire => "wildfire",
+            Hazard::Storm => "storm",
+            Hazard::Heatwave => "heatwave",
+            Hazard::PowerCut => "power_cut",
+            Hazard::WaterCut => "water_cut",
+            Hazard::Evacuation => "evacuation",
+            Hazard::ShelterInPlace => "shelter_in_place",
+            Hazard::Industrial => "industrial",
+        }
+    }
+
+    /// Parses a code.
+    pub fn from_code(c: &str) -> Option<Hazard> {
+        Hazard::ALL.into_iter().find(|h| h.code() == c)
+    }
+}
+
+/// What the family decided for one hazard. Only the family's own choices:
+/// the official procedure comes from the validated country pack, never
+/// from here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scenario {
+    /// Hazard.
+    pub hazard: Hazard,
+    /// Meeting point to use (id in the plan), if any.
+    pub meeting_point: Option<String>,
+    /// Contact to call first (id in the plan), if any.
+    pub contact: Option<String>,
+    /// Who does what (free text, e.g. who picks up the children).
+    pub note: String,
 }
 
 /// A reminder due now.
@@ -331,8 +410,110 @@ impl FamilyPlan {
                 });
             }
         }
+        // A scenario pointing at a removed entry (another member may have
+        // deleted it, offline) would send the family to nowhere.
+        let (mps, cts) = (self.meeting_points()?, self.contacts()?);
+        for sc in self.scenarios() {
+            let lost_mp = sc
+                .meeting_point
+                .as_ref()
+                .is_some_and(|id| !mps.iter().any(|m| &m.id == id));
+            let lost_ct = sc
+                .contact
+                .as_ref()
+                .is_some_and(|id| !cts.iter().any(|c| &c.id == id));
+            if lost_mp || lost_ct {
+                out.push(Reminder {
+                    kind: ReminderKind::FixScenario,
+                    item: Some(sc.hazard.code().to_string()),
+                    overdue_days: 0,
+                });
+            }
+        }
         out.sort_by_key(|r| r.kind as u8);
         Ok(out)
+    }
+
+    // Scenarios live in flat root keys ("scn/<hazard>/<field>") rather than
+    // in a section: the genesis change must stay the same for every plan
+    // (see `new`), and scalar keys merge without hiding anything.
+    fn scn_key(h: Hazard, field: &str) -> String {
+        format!("scn/{}/{field}", h.code())
+    }
+
+    fn root_str(&self, key: &str) -> Option<String> {
+        match self.doc.get(automerge::ROOT, key).ok()?? {
+            (Value::Scalar(v), _) => match v.as_ref() {
+                ScalarValue::Str(t) => Some(t.to_string()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Records the family's choices for a hazard. The meeting point and the
+    /// contact must exist in the plan now; empty strings clear them.
+    pub fn set_scenario(
+        &mut self,
+        hazard: Hazard,
+        meeting_point: Option<&str>,
+        contact: Option<&str>,
+        note: &str,
+    ) -> Result<()> {
+        check(note)?;
+        let mp = meeting_point.filter(|s| !s.is_empty());
+        let ct = contact.filter(|s| !s.is_empty());
+        if let Some(id) = mp
+            && !self.meeting_points()?.iter().any(|m| m.id == id)
+        {
+            return Err(ModuleError::Invalid("unknown meeting point"));
+        }
+        if let Some(id) = ct
+            && !self.contacts()?.iter().any(|c| c.id == id)
+        {
+            return Err(ModuleError::Invalid("unknown contact"));
+        }
+        for (field, v) in [
+            ("mp", mp.unwrap_or("")),
+            ("contact", ct.unwrap_or("")),
+            ("note", note),
+        ] {
+            self.doc
+                .put(automerge::ROOT, Self::scn_key(hazard, field), v)
+                .map_err(err)?;
+        }
+        self.doc
+            .put(automerge::ROOT, Self::scn_key(hazard, "set"), true)
+            .map_err(err)
+    }
+
+    /// Removes the family's choices for a hazard.
+    pub fn clear_scenario(&mut self, hazard: Hazard) -> Result<()> {
+        for field in ["set", "mp", "contact", "note"] {
+            self.doc
+                .delete(automerge::ROOT, Self::scn_key(hazard, field))
+                .map_err(err)?;
+        }
+        Ok(())
+    }
+
+    /// The scenarios the family filled in, in display order.
+    pub fn scenarios(&self) -> Vec<Scenario> {
+        Hazard::ALL
+            .into_iter()
+            .filter(|h| {
+                matches!(
+                    self.doc.get(automerge::ROOT, Self::scn_key(*h, "set")),
+                    Ok(Some((Value::Scalar(v), _))) if matches!(v.as_ref(), ScalarValue::Boolean(true))
+                )
+            })
+            .map(|h| Scenario {
+                hazard: h,
+                meeting_point: self.root_str(&Self::scn_key(h, "mp")).filter(|s| !s.is_empty()),
+                contact: self.root_str(&Self::scn_key(h, "contact")).filter(|s| !s.is_empty()),
+                note: self.root_str(&Self::scn_key(h, "note")).unwrap_or_default(),
+            })
+            .collect()
     }
 
     /// Replaces the free-text notes.
