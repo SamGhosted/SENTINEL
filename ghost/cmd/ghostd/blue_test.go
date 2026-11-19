@@ -149,6 +149,16 @@ func TestBlueEndToEnd(t *testing.T) {
 		t.Fatalf("tuning: %s", out)
 	}
 
+	// The two refused records: the malformed one with an excerpt, the
+	// out-of-scope one as a digest only.
+	var q monitor.QuarantineView
+	if err := json.Unmarshal([]byte(e.must("", 2, "blue", "quarantine", "-source", "fw-1", "-as", "analyst")), &q); err != nil || len(q.Records) != 2 {
+		t.Fatalf("quarantine: %v %+v", err, q)
+	}
+	if code, _, _ := e.cli("", 2, "blue", "quarantine", "-source", "fw-1"); code != exitUsage {
+		t.Fatal("quarantine without -as")
+	}
+
 	if out := e.must("", 2, "blue", "health"); !strings.Contains(out, `"status": "ok"`) {
 		t.Fatalf("health: %s", out)
 	}

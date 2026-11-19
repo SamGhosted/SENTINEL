@@ -82,6 +82,9 @@ type Config struct {
 	// StartSeq is the last event number already used (the store's, after a
 	// restart): numbering resumes after it.
 	StartSeq uint64
+	// QuarantineSize bounds the refused records kept per source for
+	// operators (default 64, at most 1024; see quarantine.go).
+	QuarantineSize int
 }
 
 // BatchStore durably records accepted events, in Seq order. Append must
@@ -128,6 +131,8 @@ type sourceState struct {
 	next  int
 
 	stats SourceStats
+
+	quarantine []Quarantined
 }
 
 // SourceStats are the running counters of one source.
@@ -175,6 +180,12 @@ func NewCollector(cfg Config) (*Collector, error) {
 	}
 	if cfg.DedupSize < 0 || cfg.DedupSize > 1<<20 {
 		return nil, errors.New("monitor: dedup size must be between 1 and 1048576")
+	}
+	if cfg.QuarantineSize == 0 {
+		cfg.QuarantineSize = DefaultQuarantineSize
+	}
+	if cfg.QuarantineSize < 0 || cfg.QuarantineSize > MaxQuarantineSize {
+		return nil, fmt.Errorf("monitor: quarantine size must be between 1 and %d", MaxQuarantineSize)
 	}
 	c := &Collector{cfg: cfg, lim: cfg.Limits.WithDefaults(), sources: map[string]*sourceState{}, seq: cfg.StartSeq}
 	for _, s := range cfg.Sources {
@@ -253,26 +264,33 @@ func (c *Collector) Ingest(ctx context.Context, sourceID, actor string, records 
 	tokens := src.refill(now)
 	batchIDs := map[string]bool{}
 	var accepted []Event
+	var refused []Quarantined
+	reject := func(raw []byte, why Reason) {
+		res.Rejected[why]++
+		if q, ok := quarantined(raw, why, now); ok {
+			refused = append(refused, q)
+		}
+	}
 	for _, raw := range records {
 		// The budget applies before decoding: a flood costs nothing to refuse.
 		if tokens < 1 {
-			res.Rejected[ReasonRateLimited]++
+			reject(raw, ReasonRateLimited)
 			continue
 		}
 		tokens--
 		ev, err := Decode(raw, now, c.lim)
 		if err != nil {
-			res.Rejected[ReasonOf(err)]++
+			reject(raw, ReasonOf(err))
 			continue
 		}
 		assetID, why := sc.attribute(ev.Host)
 		if why != "" {
-			res.Rejected[why]++
+			reject(raw, why)
 			continue
 		}
 		if id := ev.SourceEventID; id != "" {
 			if src.seen[id] || batchIDs[id] {
-				res.Rejected[ReasonDuplicate]++
+				reject(raw, ReasonDuplicate)
 				continue
 			}
 			batchIDs[id] = true
@@ -326,6 +344,7 @@ func (c *Collector) Ingest(ctx context.Context, sourceID, actor string, records 
 		src.stats.Rejected[r] += count(n)
 	}
 	src.stats.LastBatch = now
+	src.keep(refused, c.cfg.QuarantineSize)
 	for i := range accepted {
 		c.seq = accepted[i].Seq
 		for _, s := range c.cfg.Sinks {

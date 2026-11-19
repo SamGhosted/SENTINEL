@@ -72,6 +72,22 @@ Puis, pour chaque évènement, la machine (`host`) doit être un **actif du mand
 - **Budget par source** (seau à jetons sur l'horloge de GHOST) : 200 enregistrements/s et rafale de 2 000 par défaut, réglables jusqu'à 100 000/s. Le budget s'applique **avant** le décodage : un déluge d'enregistrements invalides ne coûte presque rien à refuser. Les enregistrements au-delà sont refusés (`rate_limited`) et comptés.
 - **Doublons** : un enregistrement portant un `id` déjà vu récemment pour la même source est refusé (`duplicate`) ; la mémoire est bornée (65 536 identifiants par source, les plus anciens oubliés). Un enregistrement **sans** `id` n'est jamais dédoublonné : deux échecs de connexion identiques à la même seconde sont deux évènements.
 
+### Quarantaine des enregistrements refusés
+
+Pour qu'un opérateur comprenne pourquoi une source est refusée et corrige sa configuration, le collecteur garde les derniers refus de chaque source (`ghostd blue quarantine -source ID -as QUI`, opération `blue.quarantine`) :
+
+| Raison du refus | Ce qui est gardé |
+|---|---|
+| forme (`malformed`, `bad_time`, `bad_host`…) | heure, raison, empreinte SHA-256, taille et un **extrait échappé** de 256 octets au plus (caractères de contrôle, bidirectionnels et octets invalides neutralisés : l'extrait s'affiche tel quel sans risque) |
+| hors périmètre (`out_of_scope`, `excluded`) | heure, raison, empreinte et taille **seulement** : le contenu ne relève pas du mandat et n'est jamais conservé |
+| débit (`rate_limited`) et doublon (`duplicate`) | rien : un déluge ou un rejeu n'apporte rien et ne doit rien coûter |
+
+Garde-fous :
+- **mémoire seulement**, 64 refus par source par défaut (jusqu'à 1 024, `QuarantineSize`), les plus anciens sortent en premier ;
+- mise à jour **après** la journalisation du lot, comme les compteurs ;
+- lecture réservée à qui peut lire l'organisation de la source (multi-clients), **journalisée avant** l'affichage (`blue.quarantine.read`) ; une source inconnue et une source d'un autre client reçoivent la même réponse ;
+- le registre d'audit ne reçoit toujours que des raisons fixes et des nombres, jamais d'extrait.
+
 ## 7. Corrélation
 
 - Chaque évènement est indexé par entité : machine, utilisateur, adresse source, adresse destination. Les entités sont **cloisonnées par organisation**.
