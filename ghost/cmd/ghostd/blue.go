@@ -36,7 +36,7 @@ const (
 
 func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd blue status|health|quarantine|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|health|metrics|quarantine|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 	switch args[0] {
@@ -60,6 +60,8 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 			return exitError // degraded: a supervisor alerts or fails over
 		}
 		return exitOK
+	case "metrics":
+		return cmdBlueMetrics(ctx, args[1:], stdout, stderr)
 	case "quarantine":
 		fs := newFlags("blue quarantine", stderr)
 		c := addCommon(fs)
