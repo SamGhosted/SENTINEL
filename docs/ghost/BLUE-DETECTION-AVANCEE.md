@@ -128,6 +128,26 @@ Le téléchargement automatique de flux (TAXII, MISP) n'est pas intégré. Une t
 - Réglage par l'administrateur, dans les bornes (`tune`) : `threshold`, `window_seconds`, `cooldown_seconds`, `severity`, et désormais `learn_seconds` et `sigma`.
 - Exemptions (`allow`) et désactivation (`disable`) comme pour toute règle. Les tests vérifient l'absence d'alerte sur une activité ordinaire.
 
+## Import de règles Sigma
+
+`ghostd blue sigma -in REGLE.json` traduit une règle Sigma en règle GHOST de type `match`, **hors ligne**, sans rien charger : le résultat s'affiche, à relire puis à ajouter à `blue.detection.rules` dans `world.json`. Les règles Sigma sont en YAML et GHOST n'embarque pas d'analyseur YAML (aucune dépendance de plus) : on convertit d'abord le fichier, par exemple avec `yq -o=json regle.yml > regle.json`.
+
+**Traduction exacte ou refus.** Une règle n'est jamais élargie ni restreinte en silence : si une seule construction ne s'exprime pas avec le même sens dans un filtre GHOST, toute la règle est refusée, avec la raison.
+
+| Accepté | Traduction |
+|---|---|
+| source `product: ghost` | champs GHOST : `kind`, `action`, `outcome`, `user`, `attrs.<clé>` |
+| source `product: windows`, `service: security` ou `system` | champ `channel` imposé ; `EventID` → `attrs.event_id`, plus le type et les actions que le connecteur Windows donne à cet évènement ; `Channel`, `ServiceName`, `TargetGroupName` → attributs ; `TargetUserName` → compte, seulement pour les évènements 4624, 4625 et 4720 (ailleurs, le connecteur y met un autre nom) |
+| valeur seule ou liste (« ou ») | comparaison exacte, sans tenir compte de la casse (comme Sigma) |
+| `TargetUserName\|endswith` ou `user\|endswith` | suffixe de compte |
+| condition `a`, `a and b…`, `a and b and not c` | filtre, et exclusion (`except`) pour la partie `not` |
+| `level`, étiquettes `attack.tNNNN` | gravité, techniques ATT&CK |
+| identifiant UUID | identifiant de la règle : `sigma.<uuid>` |
+
+Refusé : les modificateurs `contains`, `startswith`, `re`, `base64`… ; les jokers `*` et `?` ; `or`, `1 of`, `all of`, les parenthèses ; les listes de sélections et les mots-clés (qui valent « ou ») ; `timeframe` et les agrégations ; un champ que les évènements GHOST ne portent pas (`CommandLine`, `Image`…) ; un identifiant d'évènement Windows que le connecteur ne décode pas ; les règles `deprecated` et `unsupported`.
+
+C'est volontairement étroit : la plupart des règles publiques utilisent `contains` ou des champs de ligne de commande, que les évènements GHOST ne portent pas aujourd'hui. Les élargir demanderait d'abord d'enrichir le format d'évènement, pas d'approximer la règle. Tests : traduction et comportement sur des évènements (`TestSigmaTranslatesExactly`), quatorze refus nommés, et `FuzzFromSigma` (toute règle produite est acceptée par la validation de GHOST).
+
 ## 5. Format des règles de l'administrateur
 
 En plus des champs de C2 :
