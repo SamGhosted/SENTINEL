@@ -202,6 +202,16 @@ class ScreensTest {
         // And the pack's learning path is listed.
         list.performScrollToNode(hasText("[TEST] Parcours"))
         compose.onNodeWithText("[TEST] Niveau 1 — en cours", substring = true).assertIsDisplayed()
+        // Read the next content, mark it done; then the second; the level is acquired.
+        for (title in listOf("[TEST] Alerter", "[TEST] Position d'attente")) {
+            compose.onNode(hasScrollAction()).performScrollToNode(hasText("Ouvrir : $title"))
+            compose.onNodeWithText("Ouvrir : $title").performClick()
+            compose.onNodeWithText("Source : [TEST] données de test", substring = true).assertIsDisplayed()
+            compose.onNode(hasScrollAction()).performScrollToNode(hasText("J'ai terminé"))
+            compose.onNodeWithText("J'ai terminé").performClick()
+            compose.waitForIdle()
+        }
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("[TEST] Niveau 1 — acquis", substring = true))
     }
 
     @Test

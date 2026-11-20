@@ -615,8 +615,20 @@ private fun AssistantScreen(app: SentinelApp) {
             app.clock.now().toULong(),
         )
     }
-    val paths = remember(pack) {
-        pack.installed.flatMap { p -> runCatching { app.packs.learningPaths(p.country, app.clock.now().toULong()) }.getOrDefault(emptyList()) }
+    var progressTick by remember { mutableIntStateOf(0) }
+    val paths = remember(pack, progressTick) {
+        pack.installed.flatMap { p ->
+            runCatching { app.packs.learningPaths(p.country, app.clock.now().toULong()) }.getOrDefault(emptyList())
+                .map { p.country to it }
+        }
+    }
+    var reading by remember { mutableStateOf<Pair<String, org.sentinel.core.ffi.ContentView>?>(null) }
+    reading?.let { (country, c) ->
+        ContentReader(c, onDone = {
+            runCatching { app.packs.completeContent(c.id, app.clock.now().toULong()) }
+            reading = null; progressTick++
+        }, onBack = { reading = null })
+        return
     }
     var q by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf<org.sentinel.core.ffi.AssistantAnswer?>(null) }
@@ -665,13 +677,45 @@ private fun AssistantScreen(app: SentinelApp) {
             Text(stringResource(R.string.paths_title), style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() })
         }
-        items(paths, key = { it.id }) { p ->
+        items(paths, key = { it.second.id }) { (country, p) ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(p.title, fontWeight = FontWeight.Bold)
                     p.levels.forEach { l -> Text("• ${l.title} — ${levelText(l.state)} (${l.done}/${l.total})") }
+                    p.next?.let { id ->
+                        // Only a validated content opens; the core refuses the others.
+                        val c = remember(id, pack) { runCatching { app.packs.content(country, id, app.clock.now().toULong()) }.getOrNull() }
+                        if (c != null) TextButton(onClick = { reading = country to c }, modifier = Modifier.heightIn(min = MinTouch)) {
+                            Text(stringResource(R.string.path_open, c.title))
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+/** Reading a validated content of the pack, with its source. */
+@Composable
+private fun ContentReader(c: org.sentinel.core.ffi.ContentView, onDone: () -> Unit, onBack: () -> Unit) {
+    LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.back)) }
+        }
+        item { Text(c.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }) }
+        item {
+            Text(stringResource(R.string.source, c.owner,
+                DateFormat.getDateInstance().format(Date(c.validatedAt.toLong() * 1000))), style = MaterialTheme.typography.bodySmall)
+        }
+        if (c.reviewOverdue) item { Text(stringResource(R.string.review_overdue), color = MaterialTheme.colorScheme.error) }
+        items(c.sections) { sec ->
+            Column {
+                Text(sec.heading, fontWeight = FontWeight.Bold)
+                Text(sec.text)
+            }
+        }
+        item {
+            Button(onClick = onDone, modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.content_done)) }
         }
     }
 }

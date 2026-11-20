@@ -74,6 +74,35 @@ pub struct PackCore {
     pub emergency: Vec<EmergencyContact>,
     /// Alert issuer certificates (for `AlertVerifier.add_certificate`).
     pub issuer_certs: Vec<Vec<u8>>,
+    /// Latest signed revocation list of alert issuers, if the pack carries
+    /// one (for `AlertVerifier.apply_revocation`, which checks it).
+    pub alert_revocation: Option<Vec<u8>>,
+}
+
+/// One section of a content.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ContentSection {
+    /// Heading.
+    pub heading: String,
+    /// Text.
+    pub text: String,
+}
+
+/// A content of the pack, to read. Only validated contents are returned.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ContentView {
+    /// Identifier.
+    pub id: String,
+    /// Title.
+    pub title: String,
+    /// Person or organization responsible.
+    pub owner: String,
+    /// Validation date.
+    pub validated_at: u64,
+    /// Review date passed: show a warning with the text.
+    pub review_overdue: bool,
+    /// Sections.
+    pub sections: Vec<ContentSection>,
 }
 
 /// One level of a learning path, for display.
@@ -330,6 +359,10 @@ impl PackStore {
         let c = CountryCore::parse(&b).map_err(pack_err)?;
         Ok(PackCore {
             issuer_certs: c.issuer_certs().iter().map(|x| x.encode()).collect(),
+            alert_revocation: c
+                .alert_revocation
+                .as_deref()
+                .and_then(|h| sentinel_crypto::sign::unhex(h).ok()),
             country: c.country,
             languages: c.languages,
             emergency: c
@@ -404,6 +437,49 @@ impl PackStore {
         Ok(out)
     }
 
+    /// A content of the pack to read, by id. A content that is not
+    /// validated, or medical without medical validation, is refused: it is
+    /// never shown as reference material (ACADEMY, CdC §4.5).
+    pub fn content(&self, country: String, id: String, now: u64) -> Result<ContentView, FfiError> {
+        #[derive(serde::Deserialize)]
+        struct S {
+            heading: String,
+            text: String,
+        }
+        #[derive(serde::Deserialize)]
+        struct Doc {
+            meta: ContentMeta,
+            sections: Vec<S>,
+        }
+        let doc = self
+            .documents(country)?
+            .iter()
+            .filter_map(|b| serde_json::from_slice::<Doc>(b).ok())
+            .find(|d| d.meta.id == id)
+            .ok_or_else(|| invalid("unknown content"))?;
+        let overdue = match doc.meta.standing(now) {
+            sentinel_modules::content::Standing::Valid => false,
+            sentinel_modules::content::Standing::ReviewOverdue => true,
+            _ => return Err(invalid("content not validated")),
+        };
+        Ok(ContentView {
+            id: doc.meta.id,
+            title: doc.meta.title,
+            owner: doc.meta.owner,
+            validated_at: doc.meta.validated_at,
+            review_overdue: overdue,
+            sections: doc
+                .sections
+                .into_iter()
+                .take(512)
+                .map(|s| ContentSection {
+                    heading: s.heading,
+                    text: s.text,
+                })
+                .collect(),
+        })
+    }
+
     /// Records that the user completed a content (kept in the encrypted
     /// store; the first completion time is kept).
     pub fn complete_content(&self, id: String, at: u64) -> Result<(), FfiError> {
@@ -468,13 +544,19 @@ mod tests {
             },
         )
         .unwrap();
-        let core = br#"{"country":"FR","languages":["fr"],"emergency_numbers":[{"service":"Urgence europeenne","number":"112"}]}"#;
+        let core = br#"{"country":"FR","languages":["fr"],"emergency_numbers":[{"service":"Urgence europeenne","number":"112"}],"alert_revocation":"53525631"}"#;
         let path = br#"{"id":"secours","kind":"Academy","title":"Premiers secours","levels":[{"title":"Bases","steps":["alerter","pls"]}]}"#;
         let (d1, d2) = (doc("alerter", false), doc("pls", true));
+        // Medical, without a recorded medical validation: never readable.
+        let d3 = String::from_utf8(doc("brut", true))
+            .unwrap()
+            .replace("\"Dr X\"", "null")
+            .into_bytes();
         let files: Vec<(&str, &[u8])> = vec![
             ("core.json", core),
             ("docs/alerter.json", &d1),
             ("docs/pls.json", &d2),
+            ("docs/brut.json", &d3),
             ("paths/secours.json", path),
         ];
         let m = Manifest::build("FR", 1, NOW - 50, &files).unwrap();
@@ -488,7 +570,7 @@ mod tests {
         let o = a.offer(signed.clone(), NOW).unwrap();
         assert_eq!(
             (o.country.as_str(), o.version, o.needed_chunks),
-            ("FR", 1, 4)
+            ("FR", 1, 5)
         );
         assert!(o.needed_bytes > 0);
         assert!(
@@ -500,16 +582,25 @@ mod tests {
         let i = a
             .install("FR".into(), Arc::new(Server(chunks, false)))
             .unwrap();
-        assert_eq!((i.version, i.updated_at, i.files), (1, NOW - 50, 4));
+        assert_eq!((i.version, i.updated_at, i.files), (1, NOW - 50, 5));
         assert!(a.offer(signed.clone(), NOW).is_err(), "same version again");
 
         // Contents.
         let c = a.core("FR".into()).unwrap();
         assert_eq!(c.emergency[0].number, "112");
-        assert_eq!(a.documents("FR".into()).unwrap().len(), 2);
+        assert_eq!(a.documents("FR".into()).unwrap().len(), 3);
+        assert!(a.content("FR".into(), "brut".into(), NOW).is_err());
         let p = a.learning_paths("FR".into(), NOW).unwrap();
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].next.as_deref(), Some("alerter"));
+        let v = a.content("FR".into(), "pls".into(), NOW).unwrap();
+        assert_eq!((v.title.as_str(), v.review_overdue), ("T pls", false));
+        assert!(a.content("FR".into(), "nope".into(), NOW).is_err());
+        // Passed as is to the alert verifier, which checks the root signature.
+        assert_eq!(
+            a.core("FR".into()).unwrap().alert_revocation.as_deref(),
+            Some(&b"SRV1"[..])
+        );
         a.complete_content("alerter".into(), NOW).unwrap();
         a.complete_content("pls".into(), NOW).unwrap();
         let p = a.learning_paths("FR".into(), NOW).unwrap();

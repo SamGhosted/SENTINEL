@@ -127,4 +127,6 @@
     <string name="level_complete">acquis</string>
     <string name="level_refresh_due">à revoir</string>
     <string name="level_withheld">en attente de validation</string>
+    <string name="path_open">Ouvrir : %1$s</string>
+    <string name="content_done">J\'ai terminé</string>
 </resources>

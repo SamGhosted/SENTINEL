@@ -53,6 +53,8 @@ class SentinelApp private constructor(
             runCatching {
                 val core = packs.core(p.country)
                 core.issuerCerts.forEach { runCatching { verifier.addCertificate(it) } }
+                // Signed by the root, checked by the core; an older list is ignored.
+                core.alertRevocation?.let { runCatching { verifier.applyRevocation(it) } }
                 emergency += core.emergency
                 documents += packs.documents(p.country)
             }

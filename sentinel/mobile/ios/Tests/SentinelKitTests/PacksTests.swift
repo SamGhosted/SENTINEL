@@ -44,6 +44,10 @@ final class PacksTests: XCTestCase {
         XCTAssertEqual(a.downloadPack(server: PackServer(baseURL: "https://packs.test", transport: server), country: "FR"), .upToDate)
         XCTAssertEqual(a.downloadPack(server: PackServer(baseURL: "https://packs.test", transport: server), country: "BE"), .unreachable)
         XCTAssertEqual(try a.packs.learningPaths(country: "FR", now: 1_800_000_100).first?.next, "test-alerter")
+        // Read, then mark done: the path moves on.
+        XCTAssertEqual(try a.packs.content(country: "FR", id: "test-alerter", now: 1_800_000_100).title, "[TEST] Alerter")
+        try a.packs.completeContent(id: "test-alerter", at: 1_800_000_100)
+        XCTAssertEqual(try a.packs.learningPaths(country: "FR", now: 1_800_000_100).first?.next, "test-pls")
     }
 
     func testPackFileSharedOfflineAndTamperedFileRefused() throws {
