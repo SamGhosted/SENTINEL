@@ -472,6 +472,8 @@ struct AssistantView: View {
     @State private var message: String?
     @State private var importing = false
     @State private var shareURL: URL?
+    @State private var reading: (country: String, content: ContentView)?
+    @State private var progressTick = 0
     /// Base URL of the SENTINEL server (Info.plist SENTINEL_PACK_SERVER, https). Empty: files only.
     private let server = (Bundle.main.object(forInfoDictionaryKey: "SENTINEL_PACK_SERVER") as? String) ?? ""
     // Documents and numbers come from the verified country pack; without
@@ -482,8 +484,11 @@ struct AssistantView: View {
                            ? [EmergencyContact(service: "Urgences", number: emergencyNumber)] : contents.emergency,
                        now: app.clock.now())
     }
-    private var paths: [PathView] {
-        contents.installed.flatMap { (try? app.packs.learningPaths(country: $0.country, now: app.clock.now())) ?? [] }
+    private var paths: [(country: String, path: PathView)] {
+        _ = progressTick
+        return contents.installed.flatMap { p in
+            ((try? app.packs.learningPaths(country: p.country, now: app.clock.now())) ?? []).map { (p.country, $0) }
+        }
     }
 
     private func say(_ r: PackResult) {
@@ -560,6 +565,28 @@ struct AssistantView: View {
     }
 
     var body: some View {
+        if let r = reading {
+            // A validated content of the pack, with its source; the core
+            // refuses to open the others.
+            List {
+                Button("Retour") { reading = nil }
+                Text(r.content.title).font(.title2.bold())
+                Text("Source : \(r.content.owner)").font(.caption)
+                if r.content.reviewOverdue { Text("Révision en retard : vérifiez les consignes officielles.").foregroundStyle(.red) }
+                ForEach(Array(r.content.sections.enumerated()), id: \.offset) { _, sec in
+                    VStack(alignment: .leading) { Text(sec.heading).bold(); Text(sec.text) }
+                }
+                Button("J'ai terminé") {
+                    try? app.packs.completeContent(id: r.content.id, at: app.clock.now())
+                    reading = nil; progressTick += 1
+                }
+            }
+        } else {
+            mainList
+        }
+    }
+
+    private var mainList: some View {
         List {
             packSection
             HStack {
@@ -589,11 +616,15 @@ struct AssistantView: View {
             }
             if !paths.isEmpty {
                 Section("Parcours") {
-                    ForEach(paths, id: \.id) { p in
+                    ForEach(paths, id: \.path.id) { item in
                         VStack(alignment: .leading) {
-                            Text(p.title).bold()
-                            ForEach(Array(p.levels.enumerated()), id: \.offset) { _, l in
+                            Text(item.path.title).bold()
+                            ForEach(Array(item.path.levels.enumerated()), id: \.offset) { _, l in
                                 Text("• \(l.title) — \(levelText(l.state)) (\(l.done)/\(l.total))")
+                            }
+                            if let id = item.path.next,
+                               let c = try? app.packs.content(country: item.country, id: id, now: app.clock.now()) {
+                                Button("Ouvrir : \(c.title)") { reading = (item.country, c) }
                             }
                         }
                     }

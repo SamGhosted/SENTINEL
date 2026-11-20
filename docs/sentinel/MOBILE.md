@@ -179,8 +179,10 @@ cd sentinel/mobile/ios && L="$(scripts/build-linux.sh | tail -1)" && SENTINEL_FI
 - **Effets d'un paquet installé** :
   - les certificats des émetteurs d'alertes passent au vérificateur ;
   - l'assistant cite les documents du paquet et donne ses numéros d'urgence (sans paquet : seulement le 112) ;
-  - les parcours s'affichent avec leurs niveaux.
+  - la **liste de révocation** des émetteurs d'alertes portée par `core.json` est appliquée ; le cœur vérifie la signature de la racine et ignore une liste plus ancienne que celle déjà appliquée ;
+  - les parcours s'affichent avec leurs niveaux. **Ouvrir** montre le prochain contenu, avec sa source et sa date de validation ; **J'ai terminé** enregistre la progression dans la base chiffrée, et le parcours passe à l'étape suivante. Le cœur refuse d'ouvrir un contenu non validé, ou médical sans validation médicale.
 - **Tests** :
   - `PacksTest` (Kotlin) et `PacksTests` (Swift) : téléchargement depuis un faux serveur ; un morceau corrompu n'installe rien ; uniquement les deux routes des paquets sont appelées ; même version refusée ; pays inconnu ; fichier partagé installé sur un second appareil ; fichier altéré refusé ; HTTP refusé.
   - `ScreensTest` : un fichier reçu alimente l'onglet Aide (état, citation d'un document du paquet, parcours).
   - L'écran SwiftUI n'est pas compilé ici (il faut un Mac).
+- **APK vérifié le 20 novembre 2026** : NDK r28c installé, cœur recompilé pour les trois architectures (`arm64-v8a`, `armeabi-v7a`, `x86_64`) et symboles des paquets présents. L'APK de débogage et l'APK release minifié par R8 se construisent avec ces bibliothèques ; la permission `INTERNET` figure bien dans le manifeste fusionné. L'app n'a pas été lancée sur un téléphone ni sur un émulateur.

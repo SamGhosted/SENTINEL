@@ -36,6 +36,8 @@ public final class SentinelApp {
         for p in c.installed {
             guard let core = try? packs.core(country: p.country) else { continue }
             core.issuerCerts.forEach { try? verifier.addCertificate(cert: $0) }
+            // Signed by the root, checked by the core; an older list is ignored.
+            if let list = core.alertRevocation { _ = try? verifier.applyRevocation(list: list) }
             for n in core.emergency where !c.emergency.contains(where: { $0.number == n.number }) {
                 c.emergency.append(n)
             }
