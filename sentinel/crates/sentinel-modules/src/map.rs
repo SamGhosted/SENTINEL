@@ -101,9 +101,48 @@ pub struct Overlay {
     pub color: String,
 }
 
+/// Font stack of the labels; a pack that ships glyphs ships this one
+/// (`glyphs/NotoSans-Regular/<range>.pbf`, SIL Open Font License; pack
+/// paths have no spaces).
+pub const LABEL_FONT: &str = "NotoSans-Regular";
+
 /// MapLibre style for an offline PMTiles base map (Protomaps basemap layer
 /// names) plus overlays. `high_contrast` is the emergency-mode variant.
+/// Glyphs are read from `glyphs/` relative to the style.
 pub fn offline_style(pmtiles_url: &str, overlays: &[Overlay], high_contrast: bool) -> Value {
+    offline_style_with(
+        pmtiles_url,
+        Some("glyphs/{fontstack}/{range}.pbf"),
+        overlays,
+        high_contrast,
+    )
+}
+
+fn overlay_id_ok(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 32
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-')
+        && !matches!(id, "base" | "background" | "water" | "roads" | "places")
+}
+
+fn color_ok(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Same as [`offline_style`], with the glyphs URL template given (or none:
+/// the labels layer is left out, since MapLibre cannot draw text without
+/// glyphs and must not fetch them from the network). Every source is local:
+/// the style never names a remote URL. An overlay whose id is not a short
+/// token, or that is not a GeoJSON FeatureCollection, is left out; a colour
+/// that is not `#rrggbb` is replaced.
+pub fn offline_style_with(
+    pmtiles_url: &str,
+    glyphs_url: Option<&str>,
+    overlays: &[Overlay],
+    high_contrast: bool,
+) -> Value {
     let (bg, water, road, text) = if high_contrast {
         ("#000000", "#0050ff", "#ffffff", "#ffff00")
     } else {
@@ -119,11 +158,25 @@ pub fn offline_style(pmtiles_url: &str, overlays: &[Overlay], high_contrast: boo
         json!({ "id": "water", "type": "fill", "source": "base", "source-layer": "water", "paint": { "fill-color": water } }),
         json!({ "id": "roads", "type": "line", "source": "base", "source-layer": "roads",
                 "paint": { "line-color": road, "line-width": if high_contrast { 3 } else { 1 } } }),
-        json!({ "id": "places", "type": "symbol", "source": "base", "source-layer": "places",
-                "layout": { "text-field": ["get", "name"], "text-size": if high_contrast { 18 } else { 12 } },
-                "paint": { "text-color": text } }),
     ];
+    if glyphs_url.is_some() {
+        layers.push(
+            json!({ "id": "places", "type": "symbol", "source": "base", "source-layer": "places",
+                "layout": { "text-field": ["get", "name"], "text-font": [LABEL_FONT],
+                            "text-size": if high_contrast { 18 } else { 12 } },
+                "paint": { "text-color": text } }),
+        );
+    }
     for o in overlays {
+        let fc = o.geojson.get("type").and_then(Value::as_str) == Some("FeatureCollection");
+        if !overlay_id_ok(&o.id) || !fc || sources.contains_key(&o.id) {
+            continue;
+        }
+        let color = if color_ok(&o.color) {
+            o.color.as_str()
+        } else {
+            "#cc0000"
+        };
         sources.insert(
             o.id.clone(),
             json!({ "type": "geojson", "data": o.geojson }),
@@ -132,13 +185,16 @@ pub fn offline_style(pmtiles_url: &str, overlays: &[Overlay], high_contrast: boo
             "id": o.id, "type": "circle", "source": o.id,
             "paint": {
                 "circle-radius": if high_contrast { 10 } else { 6 },
-                "circle-color": if high_contrast { "#ffff00" } else { o.color.as_str() },
+                "circle-color": if high_contrast { "#ffff00" } else { color },
                 "circle-stroke-width": 2, "circle-stroke-color": if high_contrast { "#000000" } else { "#ffffff" }
             }
         }));
     }
-    json!({ "version": 8, "name": "SENTINEL hors ligne", "sources": sources, "layers": layers,
-            "glyphs": "glyphs/{fontstack}/{range}.pbf" })
+    let mut style = json!({ "version": 8, "name": "SENTINEL hors ligne", "sources": sources, "layers": layers });
+    if let Some(g) = glyphs_url {
+        style["glyphs"] = json!(g);
+    }
+    style
 }
 
 /// A point of the map overlays (shelter, health, water…).
@@ -472,7 +528,48 @@ mod tests {
         let s = offline_style("maps/region.pmtiles", std::slice::from_ref(&o), false);
         assert_eq!(s["sources"]["base"]["url"], "pmtiles://maps/region.pmtiles");
         assert_eq!(s["layers"].as_array().unwrap().len(), 5);
-        let hc = offline_style("maps/region.pmtiles", &[o], true);
+        let hc = offline_style("maps/region.pmtiles", std::slice::from_ref(&o), true);
         assert_eq!(hc["layers"][0]["paint"]["background-color"], "#000000");
+        // Without glyphs: no labels layer, no glyphs URL to fetch.
+        let ng = offline_style_with("file:///x.pmtiles", None, std::slice::from_ref(&o), false);
+        assert!(ng.get("glyphs").is_none());
+        assert!(
+            ng["layers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|l| l["id"] != "places")
+        );
+        // Bad overlays are left out; a bad colour is replaced.
+        let bad = [
+            Overlay {
+                id: "Bad Id".into(),
+                ..o.clone()
+            },
+            Overlay {
+                id: "base".into(),
+                ..o.clone()
+            },
+            Overlay {
+                id: "x".into(),
+                geojson: json!({"type":"Feature"}),
+                color: "#00aa00".into(),
+            },
+            Overlay {
+                id: "y".into(),
+                color: "red;".into(),
+                ..o.clone()
+            },
+        ];
+        let s = offline_style_with("file:///x.pmtiles", None, &bad, false);
+        let ids: Vec<&str> = s["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|l| l["id"].as_str())
+            .collect();
+        assert_eq!(ids, ["background", "water", "roads", "y"]);
+        assert_eq!(s["layers"][3]["paint"]["circle-color"], "#cc0000");
+        assert_eq!(s["sources"]["base"]["url"], "pmtiles://file:///x.pmtiles");
     }
 }

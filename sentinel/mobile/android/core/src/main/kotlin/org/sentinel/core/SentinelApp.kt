@@ -81,6 +81,24 @@ class SentinelApp private constructor(
         return result
     }
 
+    /**
+     * The offline map of the first installed pack that has one, with the
+     * family's meeting points and the approximate position drawn above.
+     * Every source is a local file. Null: no map in the installed packs.
+     */
+    fun offlineMap(meetingPoints: List<MapPoint>, highContrast: Boolean = false): OfflineMap? {
+        val overlays = buildList {
+            if (meetingPoints.isNotEmpty()) add(org.sentinel.core.ffi.MapOverlay("meeting", "#0b4f8a", pointsGeoJson(meetingPoints)))
+            position.value?.let { add(org.sentinel.core.ffi.MapOverlay("me", "#d1242f", pointsGeoJson(listOf(MapPoint(it.lat, it.lon, ""))))) }
+        }
+        for (p in packContents.value.installed) {
+            val info = runCatching { packs.mapInfo(p.country) }.getOrNull() ?: continue
+            val style = runCatching { packs.mapStyle(p.country, overlays, highContrast) }.getOrNull() ?: continue
+            return OfflineMap(p.country, info, style)
+        }
+        return null
+    }
+
     /** Writes the installed pack of [country] as one file, to share offline. */
     fun exportPackFile(country: String, path: String) = packs.exportBundle(country, path)
 

@@ -228,11 +228,29 @@ private fun MapScreen(app: SentinelApp) {
     val marks = points.map { Triple(it.lat, it.lon, it.name) } +
         sos.filter { !it.lat.isNaN() }.map { Triple(it.lat, it.lon, "SOS") }
     val desc = marks.joinToString { "${it.third} (${"%.4f".format(it.first)}, ${"%.4f".format(it.second)})" }
-    // One scrolling list (the drawing first): on a small, old phone the
+    val context = LocalContext.current
+    val pack by app.packContents.collectAsState()
+    val here by app.position.collectAsState()
+    var highContrast by rememberSaveable { mutableStateOf(false) }
+    // The pack's vector map when it has one; otherwise the simple drawing.
+    val offline = remember(pack, here, points, highContrast) {
+        if (!org.sentinel.app.platform.nativeMapAvailable(context)) null
+        else app.offlineMap(points.map { org.sentinel.core.MapPoint(it.lat, it.lon, it.name) }, highContrast)
+    }
+    // One scrolling list (the map first): on a small, old phone the
     // SOS received and the reports below must stay reachable.
     LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item { Text(stringResource(R.string.map_offline)) }
-        item {
+        if (offline != null) item {
+            Column {
+                org.sentinel.app.platform.OfflineMapView(offline,
+                    Modifier.fillMaxWidth().height(300.dp).semantics { contentDescription = desc })
+                TextButton(onClick = { highContrast = !highContrast }, modifier = Modifier.heightIn(min = MinTouch)) {
+                    Text(stringResource(if (highContrast) R.string.map_normal else R.string.map_high_contrast))
+                }
+                Text(stringResource(R.string.map_source, offline.country), style = MaterialTheme.typography.bodySmall)
+            }
+        } else item {
             Canvas(Modifier.fillMaxWidth().height(220.dp).semantics { contentDescription = desc }) {
                 drawRect(Color(0xFFE8EEF4))
                 if (marks.isEmpty()) return@Canvas

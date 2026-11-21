@@ -129,4 +129,7 @@
     <string name="level_withheld">en attente de validation</string>
     <string name="path_open">Ouvrir : %1$s</string>
     <string name="content_done">J\'ai terminé</string>
+    <string name="map_high_contrast">Contraste élevé</string>
+    <string name="map_normal">Couleurs normales</string>
+    <string name="map_source">Carte hors ligne du paquet %1$s · © les contributeurs d\'OpenStreetMap</string>
 </resources>

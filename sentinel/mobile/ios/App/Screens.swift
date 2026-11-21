@@ -119,15 +119,25 @@ struct MapView: View {
     @State private var text = ""
     @State private var place = 0
     @State private var result: String?
+    @State private var highContrast = false
     private let categories = [("need_help", "Besoin d'aide"), ("flooding", "Inondation"), ("blocked_road", "Route bloquée"),
                               ("fire_smoke", "Feu ou fumée"), ("resources", "Ressources disponibles"), ("other", "Autre")]
 
     var body: some View {
         let points = ((try? plan?.meetingPoints()) ?? []).map { ($0.lat, $0.lon, $0.name) }
         let marks = points + mesh.sos.filter { !$0.lat.isNaN }.map { ($0.lat, $0.lon, "SOS") }
+        let offline = app.offlineMap(meetingPoints: points.map { MapPoint(lat: $0.0, lon: $0.1, name: $0.2) },
+                                     highContrast: highContrast)
         // One scrolling view: on a small phone the SOS and reports stay reachable.
         ScrollView { VStack(alignment: .leading) {
             Text("Carte hors ligne : points de rendez-vous et SOS reçus")
+            if let offline {
+                // The pack's vector map; otherwise the simple drawing below.
+                OfflineMapView(map: offline).frame(height: 300)
+                    .accessibilityLabel(marks.map(\.2).joined(separator: ", "))
+                Button(highContrast ? "Couleurs normales" : "Contraste élevé") { highContrast.toggle() }
+                Text("Carte hors ligne du paquet \(offline.country) · © les contributeurs d'OpenStreetMap").font(.caption)
+            } else {
             Canvas { ctx, size in
                 ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(white: 0.92)))
                 guard let la0 = marks.map(\.0).min(), let la1 = marks.map(\.0).max(),
@@ -141,6 +151,7 @@ struct MapView: View {
             }
             .frame(height: 220)
             .accessibilityLabel(marks.map { "\($0.2)" }.joined(separator: ", "))
+            }
             // Same information as text for VoiceOver and low vision.
             ForEach(Array(marks.enumerated()), id: \.offset) { Text("• \($0.element.2)") }
             community(points: points)

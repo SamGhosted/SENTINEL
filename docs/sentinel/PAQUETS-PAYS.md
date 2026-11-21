@@ -45,7 +45,10 @@ Le fichier ne fait l'objet d'aucune confiance. Il fournit seulement un manifeste
 | `core.json` | obligatoire, voir §5 |
 | fichiers JSON sous `docs/` | documents `{"meta", "sections"}` de l'assistant, d'ACADEMY et de FITNESS ; un document non validé n'est jamais cité |
 | fichiers JSON sous `paths/` | parcours à niveaux ([MODULES.md](MODULES.md)) ; un parcours mal formé est ignoré |
-| autres (cartes…) | lus par chemin depuis le manifeste |
+| `.pmtiles` sous `maps/` | fond de carte vectoriel (tuiles MVT) ; le premier fichier dont l'en-tête PMTiles v3 est valide pour sa taille est utilisé, les autres sont ignorés |
+| `.geojson` sous `maps/` | calques de points du paquet (`shelters`, `health`, `water`…) : un `FeatureCollection` de 4 Mio au plus, nommé par le fichier |
+| `glyphs/NotoSans-Regular/<plage>.pbf` | polices des étiquettes (SIL OFL) ; sans elles, la carte s'affiche sans noms |
+| autres | lus par chemin depuis le manifeste |
 
 Données de test : `sentinel-keytool dev-pack <devdir> <CC> <version> <now> <outdir>` fabrique un petit paquet signé avec les clés jetables de `dev-ceremony`, dans les deux formes servies (manifeste et morceaux, fichier `.spkb`). Ses textes sont marqués `[TEST]`. Il est généré au lancement des tests, jamais versionné.
 

@@ -265,6 +265,24 @@ impl<G: VersionGuard> PackManager<G> {
         )?)
     }
 
+    /// Absolute path of an installed file (verified at install), for the
+    /// native readers that need a file (map renderer). `None` if the file is
+    /// not in the installed manifest.
+    pub fn file_path(&self, country: &str, path: &str) -> Option<PathBuf> {
+        let m = self.installed.get(country)?;
+        m.files
+            .iter()
+            .any(|f| f.path == path)
+            .then(|| self.version_dir(country, m.version).join(path))
+    }
+
+    /// Directory of the installed version of `country` (relative URLs of
+    /// the map style, such as glyphs, resolve against it).
+    pub fn version_path(&self, country: &str) -> Option<PathBuf> {
+        let m = self.installed.get(country)?;
+        Some(self.version_dir(country, m.version))
+    }
+
     /// The verified manifest of the installed pack of `country`.
     pub fn installed_manifest(&self, country: &str) -> Option<Manifest> {
         self.installed.get(country).cloned()

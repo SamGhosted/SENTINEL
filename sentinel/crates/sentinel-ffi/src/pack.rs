@@ -79,6 +79,40 @@ pub struct PackCore {
     pub alert_revocation: Option<Vec<u8>>,
 }
 
+/// The offline base map of a pack (header of its PMTiles file, validated).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct MapInfo {
+    /// Bounds: west, south, east, north (degrees).
+    pub west: f64,
+    /// South.
+    pub south: f64,
+    /// East.
+    pub east: f64,
+    /// North.
+    pub north: f64,
+    /// Zoom range.
+    pub min_zoom: u8,
+    /// Maximum zoom.
+    pub max_zoom: u8,
+    /// Initial view: zoom, longitude, latitude.
+    pub center_zoom: u8,
+    /// Longitude.
+    pub center_lon: f64,
+    /// Latitude.
+    pub center_lat: f64,
+}
+
+/// An overlay of points drawn above the map (GeoJSON FeatureCollection).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MapOverlay {
+    /// Short id (a-z, 0-9, _ and -).
+    pub id: String,
+    /// Colour, #rrggbb.
+    pub color: String,
+    /// GeoJSON FeatureCollection.
+    pub geojson: String,
+}
+
 /// One section of a content.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ContentSection {
@@ -238,6 +272,40 @@ impl PackStore {
             }
         }
         Ok(out)
+    }
+
+    /// The pack's base map file, if any: the first `.pmtiles` file under
+    /// `maps/` whose header is valid for its size.
+    fn map_file(
+        &self,
+        country: &str,
+    ) -> Result<Option<(std::path::PathBuf, sentinel_modules::map::PmtilesHeader)>, FfiError> {
+        use std::io::Read;
+        let pm = self.manager()?;
+        let Some(m) = pm.installed_manifest(country) else {
+            return Ok(None);
+        };
+        for f in m
+            .files
+            .iter()
+            .filter(|f| f.path.starts_with("maps/") && f.path.ends_with(".pmtiles"))
+        {
+            let Some(path) = pm.file_path(country, &f.path) else {
+                continue;
+            };
+            let mut head = [0u8; sentinel_modules::map::HEADER_LEN];
+            let ok = std::fs::File::open(&path)
+                .and_then(|mut file| file.read_exact(&mut head))
+                .is_ok();
+            if let Some(h) = ok
+                .then(|| sentinel_modules::map::PmtilesHeader::parse(&head, f.size))
+                .flatten()
+                .filter(|h| h.tile_type == 1)
+            {
+                return Ok(Some((path, h)));
+            }
+        }
+        Ok(None)
     }
 
     fn progress(&self) -> Result<Progress, FfiError> {
@@ -435,6 +503,94 @@ impl PackStore {
         }
         out.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(out)
+    }
+
+    /// The offline base map of an installed pack, if it has a valid one
+    /// (vector tiles).
+    pub fn map_info(&self, country: String) -> Result<Option<MapInfo>, FfiError> {
+        Ok(self.map_file(&country)?.map(|(_, h)| MapInfo {
+            west: h.bounds.0,
+            south: h.bounds.1,
+            east: h.bounds.2,
+            north: h.bounds.3,
+            min_zoom: h.min_zoom,
+            max_zoom: h.max_zoom,
+            center_zoom: h.center.0,
+            center_lon: h.center.1,
+            center_lat: h.center.2,
+        }))
+    }
+
+    /// The MapLibre style (JSON) of the pack's offline map, with the
+    /// pack's own overlays (GeoJSON files under `maps/`) and the app's
+    /// (`overlays`: meeting points, position…). Every URL is a local file;
+    /// labels only if the pack ships glyphs. `None` without a valid map.
+    pub fn map_style(
+        &self,
+        country: String,
+        overlays: Vec<MapOverlay>,
+        high_contrast: bool,
+    ) -> Result<Option<String>, FfiError> {
+        use sentinel_modules::map::{Overlay, offline_style_with};
+        let Some((map, _)) = self.map_file(&country)? else {
+            return Ok(None);
+        };
+        let pm = self.manager()?;
+        let m = pm
+            .installed_manifest(&country)
+            .ok_or_else(|| invalid("no pack"))?;
+        let mut all = Vec::new();
+        for f in m.files.iter().filter(|f| {
+            f.path.starts_with("maps/") && f.path.ends_with(".geojson") && f.size <= 4 * 1024 * 1024
+        }) {
+            let id = f.path["maps/".len()..f.path.len() - ".geojson".len()].to_string();
+            let Ok(b) = pm.read(&country, &f.path) else {
+                continue;
+            };
+            let Ok(geojson) = serde_json::from_slice(&b) else {
+                continue;
+            };
+            let color = match id.as_str() {
+                "shelters" => "#1a7f37",
+                "health" => "#d1242f",
+                "water" => "#0969da",
+                _ => "#8250df",
+            };
+            all.push(Overlay {
+                id,
+                geojson,
+                color: color.into(),
+            });
+        }
+        for o in overlays {
+            if let Ok(geojson) = serde_json::from_str(&o.geojson) {
+                all.push(Overlay {
+                    id: o.id,
+                    geojson,
+                    color: o.color,
+                });
+            }
+        }
+        let has_glyphs = m
+            .files
+            .iter()
+            .any(|f| f.path.starts_with("glyphs/") && f.path.ends_with(".pbf"));
+        let base = pm
+            .version_path(&country)
+            .ok_or_else(|| invalid("no pack"))?;
+        let glyphs = has_glyphs.then(|| {
+            format!(
+                "file://{}/glyphs/{{fontstack}}/{{range}}.pbf",
+                base.display()
+            )
+        });
+        let style = offline_style_with(
+            &format!("file://{}", map.display()),
+            glyphs.as_deref(),
+            &all,
+            high_contrast,
+        );
+        Ok(Some(style.to_string()))
     }
 
     /// A content of the pack to read, by id. A content that is not
@@ -643,5 +799,106 @@ mod tests {
         drop(b);
         let b = PackStore::new(dev_b, dir_b.path().display().to_string(), roots).unwrap();
         assert_eq!(b.installed().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn map_style_reads_only_local_files_and_refuses_bad_maps() {
+        let root = RootAuthority::generate().unwrap();
+        let vk = root.verifying_key();
+        let roots = vec![format!(
+            "{}:{}",
+            hex(vk.ed25519.as_bytes()),
+            hex(&vk.mldsa.0)
+        )];
+        let key = SigningKey::generate().unwrap();
+        let cert = SignerCert::issue(
+            &root,
+            &SignerBody {
+                serial: 1,
+                country: "FR".into(),
+                key: hex(key.verifying_key().as_bytes()),
+                not_before: NOW - 10,
+                not_after: NOW + 86_400,
+            },
+        )
+        .unwrap();
+        let core = br#"{"country":"FR","languages":["fr"],"emergency_numbers":[{"service":"U","number":"112"}]}"#;
+        let mut tiles = vec![0u8; 1277];
+        tiles[..7].copy_from_slice(b"PMTiles");
+        tiles[7] = 3;
+        for (i, v) in [
+            (8usize, 127u64),
+            (16, 100),
+            (24, 227),
+            (32, 50),
+            (56, 277),
+            (64, 1000),
+        ] {
+            tiles[i..i + 8].copy_from_slice(&v.to_le_bytes());
+        }
+        tiles[99] = 1;
+        tiles[101] = 14;
+        for (i, v) in [(102usize, -5.5f64), (106, 41.0), (110, 10.0), (114, 51.5)] {
+            tiles[i..i + 4].copy_from_slice(&((v * 1e7) as i32).to_le_bytes());
+        }
+        let mut broken = tiles.clone();
+        broken[64..72].copy_from_slice(&u64::MAX.to_le_bytes()); // tile data past the end
+        let shelters = br#"{"type":"FeatureCollection","features":[]}"#;
+        let install = |files: Vec<(&str, &[u8])>, version: u64| {
+            let m = Manifest::build("FR", version, NOW - 50, &files).unwrap();
+            let signed = SignedManifest::sign(&cert, &key, &m).unwrap().encode();
+            let dir = tempfile::tempdir().unwrap();
+            let s = PackStore::new(
+                SentinelDevice::ephemeral().unwrap(),
+                dir.path().display().to_string(),
+                roots.clone(),
+            )
+            .unwrap();
+            s.offer(signed, NOW).unwrap();
+            s.install(
+                "FR".into(),
+                Arc::new(Server(MemorySource::from_files(&files).0, false)),
+            )
+            .unwrap();
+            (s, dir)
+        };
+        // No map: no style, the app keeps its simple view.
+        let (s, _d) = install(vec![("core.json", core)], 1);
+        assert!(s.map_info("FR".into()).unwrap().is_none());
+        assert!(s.map_style("FR".into(), vec![], false).unwrap().is_none());
+        // A map whose header does not fit the file: refused.
+        let (s, _d) = install(vec![("core.json", core), ("maps/x.pmtiles", &broken)], 1);
+        assert!(s.map_style("FR".into(), vec![], false).unwrap().is_none());
+        // A valid map, the pack's shelters, the app's meeting points.
+        let (s, d) = install(
+            vec![
+                ("core.json", core),
+                ("maps/x.pmtiles", &tiles),
+                ("maps/shelters.geojson", shelters),
+            ],
+            1,
+        );
+        let info = s.map_info("FR".into()).unwrap().unwrap();
+        assert_eq!((info.max_zoom, info.north), (14, 51.5));
+        let mine = MapOverlay {
+            id: "meeting".into(),
+            color: "#ff8800".into(),
+            geojson: shelters.iter().map(|&b| b as char).collect(),
+        };
+        let style: serde_json::Value =
+            serde_json::from_str(&s.map_style("FR".into(), vec![mine], true).unwrap().unwrap())
+                .unwrap();
+        let url = style["sources"]["base"]["url"].as_str().unwrap();
+        assert!(
+            url.starts_with("pmtiles://file://") && url.contains(&d.path().display().to_string()),
+            "{url}"
+        );
+        assert!(
+            style["sources"]["shelters"].is_object() && style["sources"]["meeting"].is_object()
+        );
+        // No glyphs in this pack: no labels, nothing to fetch.
+        assert!(style.get("glyphs").is_none());
+        let text = style.to_string();
+        assert!(!text.contains("http://") && !text.contains("https://"));
     }
 }
