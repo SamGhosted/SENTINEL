@@ -601,6 +601,17 @@ closed, lecture seule), documentée ici comme demandé :
 - **Confiance** : aucune source n'est de confiance, ni le serveur, ni un proche, ni un fichier. Seul un manifeste signé sous une racine embarquée est accepté. Chaque morceau est comparé au manifeste et l'installation est atomique. Une version égale ou plus ancienne que celle installée est refusée, grâce à un compteur gardé dans la base chiffrée.
 - **Ce que l'app tire du paquet** : les certificats des émetteurs d'alertes, les numéros d'urgence, les documents de l'assistant et d'ACADEMY / FITNESS, et les parcours.
 
+### D55 – SENTINEL : carte hors ligne avec MapLibre Native
+*21 novembre 2026 – Décidé par le porteur de projet (« oui, ajoute MapLibre pour la carte hors ligne »)*
+
+- **Bibliothèque** : MapLibre Native, licence BSD-2-Clause, sans compte ni télémétrie.
+  - Android : `org.maplibre.gl:android-sdk` 13.7.1 ;
+  - iOS : paquet Swift `maplibre-gl-native-distribution` 6.31.0. La version 7.0.0, une version majeure publiée le 28 octobre, est écartée pour l'instant.
+- **Données** : le fond de carte est le fichier PMTiles du paquet pays, vérifié à l'installation (D54), lu depuis le stockage de l'app. Le style est construit par le cœur et ne nomme **que des fichiers locaux** : aucune adresse distante, donc aucune requête réseau pour afficher la carte.
+- **Étiquettes** : le paquet fournit lui-même les polices (`glyphs/NotoSans-Regular/…`). Sans police dans le paquet, la carte s'affiche sans noms de lieux plutôt que de les chercher en ligne.
+- **Sans carte** dans le paquet, ou sans paquet, l'app garde le dessin simple des points.
+- **Coût** : l'APK grossit. La bibliothèque native de MapLibre est ajoutée pour chaque architecture.
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |

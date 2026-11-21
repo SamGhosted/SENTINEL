@@ -96,3 +96,26 @@ internal fun refusal(e: Throwable): PackResult {
     val m = e.message ?: ""
     return if (m.contains("rollback")) PackResult.UpToDate else PackResult.Refused(m)
 }
+
+/** A point drawn above the offline map. */
+data class MapPoint(val lat: Double, val lon: Double, val name: String)
+
+/** GeoJSON FeatureCollection of points (names escaped for JSON). */
+fun pointsGeoJson(points: List<MapPoint>): String {
+    fun esc(s: String) = buildString {
+        for (c in s) when {
+            c == '"' -> append("\\\"")
+            c == '\\' -> append("\\\\")
+            c < ' ' -> append("\\u%04x".format(c.code))
+            else -> append(c)
+        }
+    }
+    return points.filter { it.lat.isFinite() && it.lon.isFinite() }.joinToString(
+        prefix = """{"type":"FeatureCollection","features":[""", postfix = "]}",
+    ) { p ->
+        """{"type":"Feature","geometry":{"type":"Point","coordinates":[${p.lon},${p.lat}]},"properties":{"name":"${esc(p.name)}"}}"""
+    }
+}
+
+/** The offline map of an installed pack, ready for MapLibre. */
+data class OfflineMap(val country: String, val info: org.sentinel.core.ffi.MapInfo, val styleJson: String)

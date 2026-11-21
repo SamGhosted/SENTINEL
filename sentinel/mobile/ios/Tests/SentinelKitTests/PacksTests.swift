@@ -72,4 +72,16 @@ final class PacksTests: XCTestCase {
         XCTAssertNil(PackServer(baseURL: "https://packs.test", transport: FakeServer()).fetch(hash: "../../etc/passwd"))
         XCTAssertNil(PackServer(baseURL: "https://packs.test", transport: FakeServer()).manifest(country: "fr/../x"))
     }
+
+    func testOfflineMapStyleIsLocalWithMeetingPoints() throws {
+        let a = try app()
+        XCTAssertNil(a.offlineMap(meetingPoints: []))
+        _ = a.installPackFile(path: Fixtures.dir.appendingPathComponent("pack/FR.spkb").path)
+        a.setPosition(lat: 48.85, lon: 2.35)
+        let m = try XCTUnwrap(a.offlineMap(meetingPoints: [MapPoint(lat: 48.86, lon: 2.34, name: "Gymnase \"Nord\"")]))
+        XCTAssertEqual(m.info.maxZoom, 14)
+        XCTAssertTrue(m.styleJSON.contains("pmtiles://file://"))
+        XCTAssertTrue(m.styleJSON.contains("\"meeting\"") && m.styleJSON.contains("\"me\"") && m.styleJSON.contains("\"shelters\""))
+        XCTAssertFalse(m.styleJSON.contains("http://") || m.styleJSON.contains("https://"))
+    }
 }

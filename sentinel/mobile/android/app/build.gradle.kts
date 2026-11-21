@@ -86,6 +86,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.core:core-ktx:1.19.1")
 
+    // Offline vector map: MapLibre Native (BSD-2-Clause), reading the
+    // country pack's PMTiles file from local storage (D55). No account, no
+    // telemetry; the style built by the core names local files only.
+    implementation("org.maplibre.gl:android-sdk:13.7.1")
+
     // QR codes: generation (ZXing core) and scanning (embedded scanner).
     implementation("com.google.zxing:core:3.5.4")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")

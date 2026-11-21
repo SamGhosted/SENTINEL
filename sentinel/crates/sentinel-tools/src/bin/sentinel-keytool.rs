@@ -165,7 +165,45 @@ fn main() {
             };
             let path = serde_json::json!({"id": "test-secours", "kind": "Academy", "title": "[TEST] Parcours",
                 "levels": [{"title": "[TEST] Niveau 1", "steps": ["test-alerter", "test-pls"]}]});
+            // A tiny map: a PMTiles v3 header valid for its size (empty
+            // tiles, enough to exercise validation and style building), one
+            // overlay of shelters, one glyph range.
+            let mut tiles = vec![0u8; 1277];
+            tiles[..7].copy_from_slice(b"PMTiles");
+            tiles[7] = 3;
+            for (i, v) in [
+                (8usize, 127u64),
+                (16, 100),
+                (24, 227),
+                (32, 50),
+                (56, 277),
+                (64, 1000),
+            ] {
+                tiles[i..i + 8].copy_from_slice(&v.to_le_bytes());
+            }
+            tiles[99] = 1;
+            tiles[101] = 14;
+            for (i, v) in [
+                (102usize, -5.5f64),
+                (106, 41.0),
+                (110, 10.0),
+                (114, 51.5),
+                (119, 2.35),
+                (123, 48.85),
+            ] {
+                tiles[i..i + 4].copy_from_slice(&((v * 1e7) as i32).to_le_bytes());
+            }
+            tiles[118] = 5;
+            let shelters = serde_json::json!({"type": "FeatureCollection", "features": [
+                {"type": "Feature", "geometry": {"type": "Point", "coordinates": [2.35, 48.85]},
+                 "properties": {"name": "[TEST] Abri"}}]});
             let blobs: Vec<(String, Vec<u8>)> = vec![
+                ("maps/test.pmtiles".into(), tiles),
+                (
+                    "maps/shelters.geojson".into(),
+                    shelters.to_string().into_bytes(),
+                ),
+                ("glyphs/NotoSans-Regular/0-255.pbf".into(), vec![0u8; 16]),
                 ("core.json".into(), core.to_string().into_bytes()),
                 (
                     "docs/test-alerter.json".into(),

@@ -78,4 +78,22 @@ class PacksTest {
         assertNull(PackServer("https://packs.test", FakeServer(dir)).chunk("../../etc/passwd"))
         assertNull(PackServer("https://packs.test", FakeServer(dir)).manifest("fr/../x"))
     }
+
+    @Test
+    fun offlineMapStyleIsLocalWithMeetingPointsAndLabels() {
+        val a = app()
+        assertNull(a.offlineMap(emptyList()), "no pack, no map")
+        assertIs<PackResult.Installed>(a.installPackFile(File(dir, "FR.spkb").path))
+        a.setPosition(48.85, 2.35)
+        val m = a.offlineMap(listOf(MapPoint(48.86, 2.34, "Gymnase \"Nord\"")))!!
+        assertEquals("FR", m.country)
+        assertEquals(14, m.info.maxZoom.toInt())
+        assertTrue(m.styleJson.contains("\"pmtiles://file://"))
+        assertTrue(m.styleJson.contains("glyphs/{fontstack}/{range}.pbf") && m.styleJson.contains("file://"))
+        assertTrue(m.styleJson.contains("\"meeting\"") && m.styleJson.contains("\"me\"") && m.styleJson.contains("\"shelters\""))
+        assertTrue(m.styleJson.contains("Gymnase \\\"Nord\\\""), "name escaped")
+        assertTrue(!m.styleJson.contains("http://") && !m.styleJson.contains("https://"))
+        val hc = a.offlineMap(emptyList(), highContrast = true)!!
+        assertTrue(hc.styleJson.contains("#000000"))
+    }
 }

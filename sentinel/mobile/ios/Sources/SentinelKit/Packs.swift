@@ -89,3 +89,26 @@ public enum PackResult: Equatable {
 func packRefusal(_ e: Error) -> PackResult {
     "\(e)".contains("rollback") ? .upToDate : .refused
 }
+
+/// A point drawn above the offline map.
+public struct MapPoint {
+    public let lat: Double, lon: Double, name: String
+    public init(lat: Double, lon: Double, name: String) { self.lat = lat; self.lon = lon; self.name = name }
+}
+
+/// GeoJSON FeatureCollection of points (names encoded by JSONSerialization).
+public func pointsGeoJSON(_ points: [MapPoint]) -> String {
+    let features: [[String: Any]] = points.filter { $0.lat.isFinite && $0.lon.isFinite }.map {
+        ["type": "Feature", "geometry": ["type": "Point", "coordinates": [$0.lon, $0.lat]], "properties": ["name": $0.name]]
+    }
+    let fc: [String: Any] = ["type": "FeatureCollection", "features": features]
+    guard let d = try? JSONSerialization.data(withJSONObject: fc) else { return #"{"type":"FeatureCollection","features":[]}"# }
+    return String(decoding: d, as: UTF8.self)
+}
+
+/// The offline map of an installed pack, ready for MapLibre.
+public struct OfflineMap {
+    public let country: String
+    public let info: MapInfo
+    public let styleJSON: String
+}

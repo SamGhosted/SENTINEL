@@ -66,6 +66,26 @@ public final class SentinelApp {
         } catch { return packRefusal(error) }
     }
 
+    /// The offline map of the first installed pack that has one, with the
+    /// family's meeting points and the approximate position drawn above.
+    /// Every source is a local file. Nil: no map in the installed packs.
+    public func offlineMap(meetingPoints: [MapPoint], highContrast: Bool = false) -> OfflineMap? {
+        var overlays: [MapOverlay] = []
+        if !meetingPoints.isEmpty {
+            overlays.append(MapOverlay(id: "meeting", color: "#0b4f8a", geojson: pointsGeoJSON(meetingPoints)))
+        }
+        if let p = position {
+            overlays.append(MapOverlay(id: "me", color: "#d1242f", geojson: pointsGeoJSON([MapPoint(lat: p.lat, lon: p.lon, name: "")])))
+        }
+        for p in packContents.installed {
+            guard let info = (try? packs.mapInfo(country: p.country)) ?? nil,
+                  let style = (try? packs.mapStyle(country: p.country, overlays: overlays, highContrast: highContrast)) ?? nil
+            else { continue }
+            return OfflineMap(country: p.country, info: info, styleJSON: style)
+        }
+        return nil
+    }
+
     /// Writes the installed pack of `country` as one file, to share offline.
     public func exportPackFile(country: String, path: String) throws {
         try packs.exportBundle(country: country, path: path)
