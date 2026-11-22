@@ -238,7 +238,7 @@ func (s *Server) buildConnector(c *connector) error {
 		}
 		src, stats, errs = p, p.Stats, p.Errors
 	case connect.KindProbe:
-		pr, err := connect.NewProbe(connect.ProbeConfig{Source: c.spec.Source, URL: c.spec.URL, Host: c.spec.Host, Interval: c.spec.Interval, Clock: clock})
+		pr, err := connect.NewProbe(connect.ProbeConfig{Source: c.spec.Source, URL: c.spec.URL, Host: c.spec.Host, Interval: c.spec.Interval, Scripts: c.spec.Scripts, Clock: clock})
 		if err != nil {
 			return err
 		}
