@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"math/bits"
@@ -12,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -60,7 +62,7 @@ func cmdAssess(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	portsArg := fs.String("ports", "", "TCP `ports` to look at, comma separated (default: a short list of common service ports)")
 	out := fs.String("out", "", "write the report to this `file`; default: report.(md|json|txt) under -data")
 	format := fs.String("format", "text", "report `format`: text (plain language), markdown or json")
-	isol := fs.String("engine-isolation", "auto", "engine isolation: auto (isolate if the OS allows, else degraded), required, degraded or off")
+	isol := fs.String("engine-isolation", "auto", "engine isolation: auto (isolate; on Linux refuse if isolation is unavailable, elsewhere degraded), required, degraded or off")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
@@ -194,7 +196,7 @@ func runAssess(ctx context.Context, opt assessRunOptions) (assessResult, report.
 		Fingerprint: fingerprint.New(fingerprint.Config{}),
 	}
 
-	res := assessResult{Ranges: opt.Chunks}
+	res := assessResult{Ranges: opt.Chunks, Ports: opt.Ports}
 	seen := map[string]bool{}
 	for i, c := range opt.Chunks {
 		ev, m, err := driver.Map(ctx, netmap.Params{
@@ -234,6 +236,7 @@ type assessResult struct {
 	Ranges     []netip.Prefix
 	Devices    []netmap.Device
 	Findings   []finding.Finding
+	Ports      []int
 	CVEChecked bool
 	Partial    bool
 }
@@ -324,28 +327,27 @@ func assessIsolation(mode string, stderr io.Writer) (*isolation.Config, error) {
 		if isolation.Available() {
 			return &isolation.Config{}, nil
 		}
-		fmt.Fprintln(stderr, "note: OS-level engine isolation is not available here; running degraded (engines in the host process, still only through the egress controller). For full isolation, run on Linux.")
+		if runtime.GOOS == "linux" {
+			// On Linux isolation is the promise: its absence is a host
+			// problem (user namespaces disabled, a restricted container),
+			// not something to work around silently (audit AUD-03).
+			return nil, errIsolationUnavailable
+		}
+		fmt.Fprintln(stderr, "note: OS-level engine isolation exists only on Linux; running degraded (engines in the host process, still only through the egress controller).")
 		return &isolation.Config{AllowDegraded: true}, nil
 	default:
 		return nil, fmt.Errorf("unknown -engine-isolation %q (auto, required, degraded or off)", mode)
 	}
 }
 
-// assessRanges returns the network(s) to assess: the given CIDR, or the
-// private IPv4 networks of this machine's own interfaces.
-func assessRanges(arg string) ([]netip.Prefix, error) {
-	if strings.TrimSpace(arg) != "" {
-		p, err := netip.ParsePrefix(strings.TrimSpace(arg))
-		if err != nil {
-			return nil, fmt.Errorf("%q is not a network range (CIDR)", arg)
-		}
-		return []netip.Prefix{p.Masked()}, nil
-	}
+// interfacePrefixes lists the networks directly connected to this machine
+// (every up, non-loopback interface, IPv4 and IPv6). It is a variable so
+// that tests can stand in for the host's interfaces.
+var interfacePrefixes = func() ([]netip.Prefix, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil, fmt.Errorf("listing interfaces: %w", err)
 	}
-	seen := map[netip.Prefix]bool{}
 	var out []netip.Prefix
 	for _, ifc := range ifaces {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
@@ -364,29 +366,89 @@ func assessRanges(arg string) ([]netip.Prefix, error) {
 			if !ok {
 				continue
 			}
-			ip = ip.Unmap()
-			if !ip.Is4() || !ip.IsPrivate() {
-				continue
-			}
 			ones, _ := n.Mask.Size()
-			// Skip very large auto-detected networks (e.g. a container bridge
-			// on a /16): they are rarely what the operator means and would need
-			// a huge sweep. The operator can still target them with -range.
-			if ones < 22 {
-				continue
+			out = append(out, netip.PrefixFrom(ip.Unmap(), ones).Masked())
+		}
+	}
+	return out, nil
+}
+
+// errIsolationUnavailable stops "auto" on a Linux host where the engines
+// cannot be isolated: running them in the host process must be an explicit
+// operator choice (-engine-isolation degraded), never a silent fallback.
+var errIsolationUnavailable = errors.New("engine isolation is not available on this Linux host " +
+	"(unprivileged user namespaces disabled, or a container without them); fix the host " +
+	"(e.g. sysctl kernel.unprivileged_userns_clone=1, or run the container with user namespaces), " +
+	"or accept explicitly to run the engines in the host process with -engine-isolation degraded")
+
+// errRangeNotLocal refuses a -range that is not a private network directly
+// connected to this machine. "assess" builds its own development mandate
+// from the operator's confirmation: that shortcut is only acceptable for the
+// operator's own local network. Anything else (a public range, a remote
+// site reached through a VPN, a client network) needs a published mandate
+// and a verified ownership proof: "ghostd netmap -mandate" or "ghostd autorun".
+var errRangeNotLocal = errors.New("this range is not a private network directly connected to this machine; " +
+	"assess only covers your own local network. For any other range, publish a mandate with a verified " +
+	"ownership proof (DNS TXT, .well-known or signed attestation) and use \"ghostd netmap -mandate\" or \"ghostd autorun\"")
+
+// privateAddr reports whether a is in a private range: RFC 1918 (IPv4) or
+// unique local addresses fc00::/7 (IPv6).
+func privateAddr(a netip.Addr) bool { return a.IsPrivate() }
+
+// assessRanges returns the network(s) to assess: the given CIDR, which must be
+// private and contained in a network directly connected to this machine, or
+// by default the private IPv4 networks of this machine's own interfaces.
+func assessRanges(arg string) ([]netip.Prefix, error) {
+	local, err := interfacePrefixes()
+	if err != nil {
+		return nil, err
+	}
+	if s := strings.TrimSpace(arg); s != "" {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return nil, fmt.Errorf("%q is not a network range (CIDR)", arg)
+		}
+		p = p.Masked()
+		last := lastAddr(p)
+		if !privateAddr(p.Addr()) || !privateAddr(last) {
+			return nil, errRangeNotLocal
+		}
+		for _, l := range local {
+			if privateAddr(l.Addr()) && l.Bits() <= p.Bits() && l.Contains(p.Addr()) {
+				return []netip.Prefix{p}, nil
 			}
-			p := netip.PrefixFrom(ip, ones).Masked()
-			if !seen[p] {
-				seen[p] = true
-				out = append(out, p)
-			}
+		}
+		return nil, errRangeNotLocal
+	}
+	seen := map[netip.Prefix]bool{}
+	var out []netip.Prefix
+	for _, p := range local {
+		// Skip very large auto-detected networks (e.g. a container bridge
+		// on a /16): they are rarely what the operator means and would need
+		// a huge sweep. The operator can still target a part with -range.
+		if !p.Addr().Is4() || !privateAddr(p.Addr()) || p.Bits() < 22 {
+			continue
+		}
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("no private IPv4 network found on this machine; pass -range CIDR")
+		return nil, fmt.Errorf("no private IPv4 network found on this machine; pass -range CIDR (a part of a private network of this machine)")
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
 	return out, nil
+}
+
+// lastAddr returns the last address of a masked prefix.
+func lastAddr(p netip.Prefix) netip.Addr {
+	b := p.Addr().AsSlice()
+	for i := p.Bits(); i < len(b)*8; i++ {
+		b[i/8] |= 1 << (7 - uint(i%8))
+	}
+	a, _ := netip.AddrFromSlice(b)
+	return a
 }
 
 // assessChunks splits the prefixes into sub-prefixes small enough that one

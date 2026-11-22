@@ -204,10 +204,24 @@ func TestWebAssessGateSerializes(t *testing.T) {
 // TestWebAssessRun: a full run, end to end, through the HTTP handler: a
 // small range nothing answers on, confirmed and attributed to an operator,
 // journaled under its own data directory (never the daemon's).
+// AUD-01: the console's assess action is held to the operator's own local
+// network, exactly like the command line.
+func TestWebAssessRefusesNonLocalRange(t *testing.T) {
+	withInterfaces(t, "10.255.255.0/24")
+	h := newWebHandler(webConfig{call: (&fakeDaemon{}).call, allowAssess: true, assessDataDir: t.TempDir()})
+	for _, r := range []string{"8.8.8.0/30", "10.1.0.0/24", "0.0.0.0/0"} {
+		w := webPost(h, webAssessRoute, "application/json", `{"operator":"alice","confirm":true,"range":"`+r+`","ports":"80"}`)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "not a private network directly connected") {
+			t.Errorf("%s: got %d %s, want 400 not-local", r, w.Code, w.Body)
+		}
+	}
+}
+
 func TestWebAssessRun(t *testing.T) {
 	dir := t.TempDir()
+	withInterfaces(t, "10.255.255.0/24")
 	h := newWebHandler(webConfig{call: (&fakeDaemon{}).call, allowAssess: true, assessDataDir: dir})
-	body := `{"operator":"alice","confirm":true,"range":"192.0.2.0/31","ports":"80"}`
+	body := `{"operator":"alice","confirm":true,"range":"10.255.255.254/31","ports":"80"}`
 	w := webPost(h, webAssessRoute, "application/json", body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("assess run: %d %s", w.Code, w.Body)

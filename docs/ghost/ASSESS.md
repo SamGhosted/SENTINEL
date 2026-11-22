@@ -17,6 +17,14 @@ ghostd assess -i-own-this-network -operator "Sam" [-range CIDR] \
   sans elle.
 - `-range` est **facultatif** : sans lui, GHOST prend les **réseaux privés de
   tes propres interfaces** (ex. `192.168.1.0/24`). Jamais la loopback.
+  Avec `-range`, la plage doit être **privée** (RFC 1918 ou ULA `fc00::/7`) et
+  **contenue dans un réseau directement branché sur cette machine**. Toute
+  autre plage (adresse publique, site distant joint par VPN, réseau d'un
+  client) est refusée : `assess` fabrique son mandat à partir de ta seule
+  déclaration, ce qui n'est acceptable que pour ton propre réseau local. Pour
+  le reste, publie un mandat avec une **preuve de possession vérifiée** (DNS
+  TXT, `.well-known` ou attestation signée) et utilise `ghostd netmap
+  -mandate` ou `ghostd autorun` (audit du 22/11/2026, AUD-01).
 - `-cve` (facultatif) compare les versions trouvées à une base CVE fournie
   **hors ligne** (format `ghost.cvedata.v1`). Sans elle, pas de comparaison.
 
@@ -39,10 +47,35 @@ ghostd assess -i-own-this-network -operator "Sam" [-range CIDR] \
 
 ## Isolation des moteurs
 
-`-engine-isolation` : `auto` (défaut : isole si l'OS le permet — Linux —, sinon
-dégradé avec avertissement), `required`, `degraded`, `off`. Sous Windows, il n'y
-a pas d'isolation noyau : `auto` bascule en dégradé (moteur en processus, mais
-toujours derrière le contrôleur d'egress). Pour l'isolation complète : Linux.
+`-engine-isolation` : `auto` (défaut), `required`, `degraded`, `off`.
+
+- **Linux** : `auto` isole les moteurs. Si l'isolation est indisponible
+  (espaces de noms utilisateur désactivés, conteneur restreint), `assess`
+  **refuse de démarrer** et explique comment corriger la machine. Lancer les
+  moteurs sans isolation reste possible, mais seulement par un choix explicite :
+  `-engine-isolation degraded` (audit du 22/11/2026, AUD-03).
+- **Autres systèmes** (Windows, macOS) : il n'y a pas d'isolation noyau ; `auto`
+  bascule en dégradé avec un avertissement (moteur dans le processus, toujours
+  derrière le contrôleur d'egress).
+
+## Ce que le bilan vérifie, et ce qu'il ne vérifie pas
+
+Le bilan liste toujours, à la fin, **ce qui a été vérifié** et **ce qui ne l'a
+pas été**. « Aucun problème trouvé » ne veut jamais dire « réseau sûr ».
+
+Sans trafic supplémentaire, à partir de ce que la cartographie a déjà observé :
+
+| Règle | Gravité | Constat |
+|---|---|---|
+| `NETMAP-EXPOSED-SERVICE` | faible à moyenne | service sensible joignable (Telnet, FTP, SMB, RDP, VNC, bases de données) |
+| `NETMAP-CLEARTEXT-WEB` | faible | site ou interface web sans chiffrement (HTTP) |
+| `NETMAP-VERSION-DISCLOSED` | faible | logiciel qui annonce son nom et sa version (en-tête `Server`, bannière) |
+| `NETMAP-CERTIFICATE` | élevée (expiré) ou moyenne (moins de 30 jours) | certificat TLS expiré ou proche de l'expiration |
+| `NETMAP-OLD-TLS` | moyenne | TLS 1.0 ou 1.1, ou SSL 3.0 |
+
+Les en-têtes de sécurité, les pages et les formulaires d'un site ne sont **pas**
+examinés par `assess` : c'est le moteur `webcheck`, de niveau L3, qui exige une
+campagne annoncée et une approbation humaine (`ghostd autorun`, sous mandat).
 
 ## Depuis la console web
 

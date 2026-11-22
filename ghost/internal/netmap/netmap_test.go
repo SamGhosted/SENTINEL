@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"strings"
 	"testing"
 	"time"
@@ -253,5 +254,40 @@ func TestRenderTextAndJSON(t *testing.T) {
 	}
 	if b, err := m.Marshal(); err != nil || !json.Valid(b) {
 		t.Error("json")
+	}
+}
+
+// AUD-02: weaknesses readable from what the map already observed.
+func TestDerivedFindings(t *testing.T) {
+	gen := "2026-11-22T12:00:00Z"
+	rules := func(s Service) map[string]finding.Severity {
+		out := map[string]finding.Severity{}
+		for _, x := range derived(s, gen) {
+			out[x.rule] = x.severity
+		}
+		return out
+	}
+	// The audit laboratory: Python's http.server, clear text, version announced.
+	got := rules(Service{Port: 8080, Service: "http", Banner: "SimpleHTTP/0.6 Python/3.12.3"})
+	if got[RuleClearTextWeb] != finding.Low || got[RuleVersionDisclosed] != finding.Low || len(got) != 2 {
+		t.Errorf("clear-text web server: %v", got)
+	}
+	// A hardened HTTPS service: nothing.
+	ok := Service{Port: 443, Service: "https", Banner: "nginx", TLS: &TLS{Version: "TLS 1.3", NotAfter: "2027-06-01T00:00:00Z"}}
+	if got := rules(ok); len(got) != 0 {
+		t.Errorf("hardened service: %v", got)
+	}
+	expired := ok
+	expired.TLS = &TLS{Version: "TLS 1.0", NotAfter: "2026-11-01T00:00:00Z"}
+	if got := rules(expired); got[RuleCertificate] != finding.High || got[RuleOldTLS] != finding.Medium {
+		t.Errorf("expired certificate and old TLS: %v", got)
+	}
+	soon := ok
+	soon.TLS = &TLS{Version: "TLS 1.2", NotAfter: "2026-12-05T00:00:00Z"}
+	if got := rules(soon); got[RuleCertificate] != finding.Medium || len(got) != 1 {
+		t.Errorf("certificate expiring soon: %v", got)
+	}
+	if got := rules(Service{Port: 22, Service: "ssh", Banner: "SSH-2.0-OpenSSH_9.6"}); got[RuleVersionDisclosed] != finding.Low {
+		t.Errorf("ssh banner: %v", got)
 	}
 }

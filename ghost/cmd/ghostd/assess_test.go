@@ -1,7 +1,11 @@
 package main
 
 import (
+	"errors"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
+	"io"
 	"net/netip"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +72,22 @@ func TestAssessChunksRefusesTooLarge(t *testing.T) {
 	}
 }
 
+// withInterfaces stands in for the host's interfaces during a test.
+func withInterfaces(t *testing.T, prefixes ...string) {
+	t.Helper()
+	prev := interfacePrefixes
+	t.Cleanup(func() { interfacePrefixes = prev })
+	interfacePrefixes = func() ([]netip.Prefix, error) {
+		var out []netip.Prefix
+		for _, p := range prefixes {
+			out = append(out, netip.MustParsePrefix(p))
+		}
+		return out, nil
+	}
+}
+
 func TestAssessRangesRejectsBadCIDR(t *testing.T) {
+	withInterfaces(t, "192.168.5.0/24")
 	if _, err := assessRanges("not-a-cidr"); err == nil {
 		t.Fatal("expected an error for a bad CIDR")
 	}
@@ -78,6 +97,44 @@ func TestAssessRangesRejectsBadCIDR(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].String() != "192.168.5.0/24" {
 		t.Fatalf("got %v, want [192.168.5.0/24] (masked)", got)
+	}
+}
+
+// AUD-01: assess builds its own mandate from the operator's word, so it must
+// never reach beyond the private networks directly connected to this machine.
+func TestAssessRangesOnlyLocalPrivateNetworks(t *testing.T) {
+	withInterfaces(t, "192.168.5.0/24", "172.17.0.0/16", "203.0.113.0/24", "fd00:1::/64")
+	accepted := []string{"192.168.5.0/24", "192.168.5.128/25", "172.17.3.0/24", "fd00:1::/120"}
+	for _, r := range accepted {
+		if _, err := assessRanges(r); err != nil {
+			t.Errorf("%s: unexpected refusal: %v", r, err)
+		}
+	}
+	refused := []string{
+		"8.8.8.0/30",     // public, not local
+		"203.0.113.0/24", // public even though on an interface
+		"10.255.0.0/16",  // private but not connected here
+		"192.168.0.0/16", // wider than the connected network
+		"0.0.0.0/0",      // everything
+		"2001:db8::/64",  // public IPv6
+		"fd00:2::/64",    // ULA not connected here
+	}
+	for _, r := range refused {
+		_, err := assessRanges(r)
+		if !errors.Is(err, errRangeNotLocal) {
+			t.Errorf("%s: want errRangeNotLocal, got %v", r, err)
+		}
+	}
+}
+
+func TestAssessRangesDefaultSkipsPublicAndHuge(t *testing.T) {
+	withInterfaces(t, "203.0.113.0/24", "10.0.0.0/8", "192.168.1.0/24")
+	got, err := assessRanges("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].String() != "192.168.1.0/24" {
+		t.Fatalf("got %v, want only 192.168.1.0/24", got)
 	}
 }
 
@@ -162,5 +219,24 @@ func TestFrServiceAndDeviceType(t *testing.T) {
 	}
 	if frService("http", 80) != "web" {
 		t.Error("http label")
+	}
+}
+
+// AUD-03: on Linux, "auto" never falls back silently to unisolated engines.
+func TestAssessIsolationAutoFailsClosedOnLinux(t *testing.T) {
+	cfg, err := assessIsolation("auto", io.Discard)
+	switch {
+	case isolation.Available():
+		if err != nil || cfg == nil || cfg.AllowDegraded {
+			t.Fatalf("isolation available: got %+v, %v", cfg, err)
+		}
+	case runtime.GOOS == "linux":
+		if !errors.Is(err, errIsolationUnavailable) {
+			t.Fatalf("Linux without isolation: want errIsolationUnavailable, got %+v, %v", cfg, err)
+		}
+	default:
+		if err != nil || cfg == nil || !cfg.AllowDegraded {
+			t.Fatalf("non-Linux: got %+v, %v", cfg, err)
+		}
 	}
 }
