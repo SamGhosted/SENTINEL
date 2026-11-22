@@ -333,7 +333,7 @@ func TestAttackCoverage(t *testing.T) {
 	for _, tc := range cov.Techniques {
 		byID[tc.ID] = tc
 	}
-	if tc := byID["T1110"]; !tc.Listed || tc.Name != "Brute Force" || strings.Join(tc.Rules, ",") != "auth.failures-spike.host,auth.failures.source,auth.success-after-failures" {
+	if tc := byID["T1110"]; !tc.Listed || tc.Name != "Brute Force" || strings.Join(tc.Rules, ",") != "auth.failures-spike.host,auth.failures.source,auth.success-after-failures,web.admin-login.source" {
 		t.Fatalf("%+v", tc)
 	}
 	if tc := byID["T1110.003"]; len(tc.Tactics) != 1 || tc.Tactics[0] != "TA0006" {
@@ -353,11 +353,13 @@ func TestAttackCoverage(t *testing.T) {
 			t.Fatalf("credential access: %+v", ta)
 		}
 		// Impact is covered by the mass file change rule (scenario 3 of the
-		// November 2026 report); Reconnaissance by no rule.
-		if ta.ID == "TA0040" && (ta.Rules != 1 || strings.Join(ta.Techniques, ",") != "T1485,T1486") {
+		// November 2026 report), the website server-errors surge and the
+		// website outage;
+		// Reconnaissance by the website scanner rule (audit AUD-04).
+		if ta.ID == "TA0040" && (ta.Rules != 3 || strings.Join(ta.Techniques, ",") != "T1485,T1486,T1499") {
 			t.Fatalf("impact: %+v", ta)
 		}
-		if ta.ID == "TA0043" && (ta.Rules != 0 || len(ta.Techniques) != 0) {
+		if ta.ID == "TA0043" && (ta.Rules != 1 || strings.Join(ta.Techniques, ",") != "T1595.002,T1595.003") {
 			t.Fatalf("reconnaissance: %+v", ta)
 		}
 	}

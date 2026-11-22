@@ -18,6 +18,7 @@ Chaque maillon est un paquet de `ghost/internal/blue/` et reste soumis au modèl
 | `BLUE-TEAM-ARCHITECTURE.md` | [ARCHITECTURE.md](ARCHITECTURE.md), [BLUE-SOCLE.md](BLUE-SOCLE.md) (dont l'export OCSF), ce fichier | composants, flux, frontières |
 | `BLUE-TEAM-POLICIES.md` | [ARCHITECTURE.md](ARCHITECTURE.md) §4, [BLUE-REPONSE.md](BLUE-REPONSE.md), §3 ci-dessous | niveaux, rôles, approbations |
 | `BLUE-TEAM-INGESTION.md` | [BLUE-CONNECTEURS.md](BLUE-CONNECTEURS.md), [BLUE-SOCLE.md](BLUE-SOCLE.md), [BLUE-CAPTEURS.md](BLUE-CAPTEURS.md), [BLUE-ENTREPOT.md](BLUE-ENTREPOT.md) | sources, format, identité des capteurs, reprise |
+| `BLUE-TEAM-WEB.md` | [BLUE-WEB.md](BLUE-WEB.md) | site web et boutique en ligne : journal d'accès Nginx/Apache, sonde de disponibilité et de certificat, règles `web.*` |
 | `BLUE-TEAM-DETECTION.md` | [BLUE-DETECTION.md](BLUE-DETECTION.md), [BLUE-DETECTION-AVANCEE.md](BLUE-DETECTION-AVANCEE.md), [BLUE-CHASSE.md](BLUE-CHASSE.md) | règles, ATT&CK, anomalies, faux positifs, chasse |
 | `BLUE-TEAM-RESPONSE.md` | [BLUE-REPONSE.md](BLUE-REPONSE.md), [BLUE-REPONSE-AVANCEE.md](BLUE-REPONSE-AVANCEE.md) | catalogue, playbooks, retour arrière |
 | `BLUE-TEAM-FORENSICS.md` | [BLUE-DOSSIERS.md](BLUE-DOSSIERS.md), [BLUE-INVESTIGATION.md](BLUE-INVESTIGATION.md), [RAPPORT-SCELLE.md](RAPPORT-SCELLE.md) | dossiers, pièces, chronologie, export |

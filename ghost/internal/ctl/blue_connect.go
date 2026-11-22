@@ -237,6 +237,12 @@ func (s *Server) buildConnector(c *connector) error {
 			return err
 		}
 		src, stats, errs = p, p.Stats, p.Errors
+	case connect.KindProbe:
+		pr, err := connect.NewProbe(connect.ProbeConfig{Source: c.spec.Source, URL: c.spec.URL, Host: c.spec.Host, Interval: c.spec.Interval, Clock: clock})
+		if err != nil {
+			return err
+		}
+		src, stats = pr, pr.Stats
 	case connect.KindSimulated:
 		sim, err := connect.NewSimulated(connect.SimConfig{Source: c.spec.Source, Format: c.spec.Format, Host: c.spec.Host, Clock: clock})
 		if err != nil {

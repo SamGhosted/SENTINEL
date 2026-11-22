@@ -127,6 +127,12 @@ func (s *Simulated) native(i int, now time.Time) string {
 		}
 		return fmt.Sprintf(`{"ts":%d.5,"uid":"Csim%d","id.orig_h":%q,"id.orig_p":%d,"id.resp_h":"192.0.2.10","id.resp_p":%d,"proto":"tcp","conn_state":%q}`,
 			now.Unix(), i, src, 40000+i, 20+i%40, state)
+	case FormatWebAccess:
+		req, status := "GET /produits/chaussures HTTP/1.1", 200
+		if failure {
+			req, status = "GET /../../etc/passwd HTTP/1.1", 404
+		}
+		return fmt.Sprintf(`%s - - [%s] "%s" %d 512 "-" "Mozilla/5.0"`, src, now.Format("02/Jan/2006:15:04:05 -0700"), req, status)
 	default: // FormatEDR
 		action, outcome := "process.start", "success"
 		if failure {

@@ -84,6 +84,42 @@ var explanations = map[string]Plain{
 		Action:      "Regarder d'où viennent ces essais et bloquer les adresses inconnues.",
 		Urgency:     "dans la journée",
 	},
+	"web.attack-requests.source": {
+		What:        "Une même adresse a envoyé à votre site plusieurs requêtes qui cherchent une faille (lecture de fichiers du serveur, injection dans la base de données, insertion de script).",
+		Consequence: "Si le site a une faille de ce type, quelqu'un pourrait lire des données (clients, commandes) ou modifier les pages.",
+		Action:      "Bloquer l'adresse (pare-feu, WAF ou hébergeur), vérifier que le site, ses extensions et son thème sont à jour, et regarder si ces requêtes ont reçu une réponse normale (code 200).",
+		Urgency:     "dans l'heure",
+	},
+	"web.scanner.source": {
+		What:        "Votre site est exploré par un outil automatique qui cherche des failles connues ou des fichiers sensibles oubliés (sauvegardes, configuration).",
+		Consequence: "C'est très fréquent sur Internet, mais si un fichier sensible est accessible, des mots de passe ou des données peuvent fuiter.",
+		Action:      "Vérifier qu'aucun fichier de sauvegarde ou de configuration (.env, .git, .sql) n'est accessible depuis Internet ; bloquer l'adresse si le volume gêne.",
+		Urgency:     "dans la journée",
+	},
+	"web.admin-login.source": {
+		What:        "Une même adresse tente de nombreuses connexions à l'espace d'administration de votre site.",
+		Consequence: "Quelqu'un essaie peut-être de deviner le mot de passe administrateur pour prendre le contrôle du site ou de la boutique.",
+		Action:      "Bloquer l'adresse, activer la double authentification sur les comptes administrateurs et limiter l'accès à l'administration (adresses autorisées, extension de protection).",
+		Urgency:     "dans l'heure",
+	},
+	"web.server-errors-spike.host": {
+		What:        "Votre site renvoie beaucoup plus d'erreurs serveur que d'habitude.",
+		Consequence: "Des visiteurs ou des clients ne peuvent peut-être plus commander ; cela peut venir d'une panne, d'une mise à jour ratée ou d'une surcharge volontaire.",
+		Action:      "Ouvrir le site pour vérifier qu'il fonctionne et prévenir l'hébergeur ou le prestataire du site.",
+		Urgency:     "immédiatement",
+	},
+	"web.site-down.host": {
+		What:        "Votre site ne répond plus, ou répond par des erreurs, depuis plusieurs vérifications de suite.",
+		Consequence: "Vos visiteurs et vos clients ne peuvent plus l'utiliser. C'est le plus souvent une panne (hébergeur, mise à jour, certificat), parfois une surcharge volontaire.",
+		Action:      "Ouvrir le site pour confirmer, puis prévenir l'hébergeur ou le prestataire du site.",
+		Urgency:     "immédiatement",
+	},
+	"web.certificate.host": {
+		What:        "Le certificat de sécurité de votre site (le cadenas du navigateur) a expiré, n'est pas valide ou expire dans moins de 30 jours.",
+		Consequence: "Les visiteurs voient ou verront une alerte de sécurité et beaucoup quitteront le site ; les échanges ne sont plus protégés de façon fiable.",
+		Action:      "Renouveler le certificat (souvent automatique chez l'hébergeur : vérifier que le renouvellement fonctionne).",
+		Urgency:     "dans la semaine si l'expiration est proche, immédiatement s'il a expiré",
+	},
 	"ghost.detect.saturation": {
 		What:        "GHOST a reçu plus d'évènements qu'il ne peut en analyser.",
 		Consequence: "Des alertes ont pu être manquées pendant ce pic.",

@@ -19,6 +19,8 @@ func Builtin() []Rule {
 	// notPeople exempts accounts that are not people from the rules that
 	// reason about one person's accounts (see NonPersonAccounts).
 	notPeople := NonPersonAccounts()
+	network := []monitor.Kind{monitor.KindNetwork}
+	web := []string{"http.request"}
 	return []Rule{
 		{
 			ID: "auth.failures.source", Version: 1, Severity: SevMedium, Type: TypeThreshold,
@@ -101,6 +103,59 @@ func Builtin() []Rule {
 			Filter:  Filter{Kinds: auth, Outcomes: failure},
 			GroupBy: FieldHost, Threshold: 30, Window: 10 * time.Minute, Learn: 24 * time.Hour, Sigma: 4,
 			Attack: []string{"T1110"},
+		},
+		// Websites and online shops (audit AUD-04), from the web server's
+		// access log (connect format "webaccess"): the adapter classes the
+		// requests that look like an attack; the rules count them.
+		{
+			ID: "web.attack-requests.source", Version: 1, Severity: SevHigh, Type: TypeThreshold,
+			Title: "Web requests carrying attack patterns from one address (traversal, injection, script)",
+			Filter: Filter{Kinds: network, Actions: web,
+				Attrs: map[string][]string{"web_class": {"traversal", "injection", "script"}}},
+			GroupBy: FieldSrcIP, Threshold: 5, Window: 10 * time.Minute,
+			Attack: []string{"T1190"},
+		},
+		{
+			ID: "web.scanner.source", Version: 1, Severity: SevMedium, Type: TypeThreshold,
+			Title: "Website explored by a vulnerability scanner or for sensitive files",
+			Filter: Filter{Kinds: network, Actions: web,
+				Attrs: map[string][]string{"web_class": {"scanner", "probe"}}},
+			GroupBy: FieldSrcIP, Threshold: 10, Window: 10 * time.Minute,
+			Attack: []string{"T1595.002", "T1595.003"},
+		},
+		{
+			ID: "web.admin-login.source", Version: 1, Severity: SevMedium, Type: TypeThreshold,
+			Title: "Many requests to the site's administration login from one address",
+			Filter: Filter{Kinds: network, Actions: web,
+				Attrs: map[string][]string{"web_class": {"admin-login"}, "http_method": {"POST"}}},
+			GroupBy: FieldSrcIP, Threshold: 15, Window: 5 * time.Minute,
+			Attack: []string{"T1110"},
+		},
+		{
+			ID: "web.server-errors-spike.host", Version: 1, Severity: SevMedium, Type: TypeSpike,
+			Title: "Unusual surge of server errors (5xx) on a website",
+			Filter: Filter{Kinds: network, Actions: web,
+				Attrs: map[string][]string{"http_status_class": {"5xx"}}},
+			GroupBy: FieldHost, Threshold: 50, Window: 10 * time.Minute, Learn: 24 * time.Hour, Sigma: 4,
+			Attack: []string{"T1499"},
+		},
+		// Website probes (connect kind "probe"): availability and
+		// certificate. The ATT&CK mapping says what such a state exposes
+		// to; most outages are failures, not attacks (the explanation says so).
+		{
+			ID: "web.site-down.host", Version: 1, Severity: SevHigh, Type: TypeThreshold,
+			Title:   "Website unreachable or answering with server errors on consecutive checks",
+			Filter:  Filter{Kinds: []monitor.Kind{monitor.KindSystem}, Actions: []string{"http.check"}, Outcomes: []monitor.Outcome{monitor.OutcomeFailure}},
+			GroupBy: FieldHost, Threshold: 3, Window: 10 * time.Minute,
+			Attack: []string{"T1499"},
+		},
+		{
+			ID: "web.certificate.host", Version: 1, Severity: SevMedium, Type: TypeMatch,
+			Title: "Website TLS certificate expired, invalid or expiring within 30 days",
+			Filter: Filter{Kinds: []monitor.Kind{monitor.KindSystem}, Actions: []string{"http.check"},
+				Attrs: map[string][]string{"cert_state": {"soon", "expired", "invalid"}}},
+			GroupBy: FieldHost, Cooldown: 24 * time.Hour,
+			Attack: []string{"T1557"},
 		},
 	}
 }

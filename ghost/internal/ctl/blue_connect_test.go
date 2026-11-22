@@ -359,3 +359,48 @@ func TestBlueConnectorFileResumesAfterRestart(t *testing.T) {
 		t.Fatalf("%v", r.warns)
 	}
 }
+
+// AUD-04: an online shop is watched from its web server's access log, with
+// no change to the site; requests that look for a weakness raise an alert.
+func TestBlueWebShopAccessLog(t *testing.T) {
+	r := rigBlue(t, []string{"red", "blue"}, oneSource)
+	m := r.signed(1, []string{"a-dom", "a-net"}, r.clock.Now().Add(24*time.Hour))
+	path := filepath.Join(t.TempDir(), "access.log")
+	ts := r.clock.Now().Format("02/Jan/2006:15:04:05 -0700")
+	var b strings.Builder
+	b.WriteString(`198.51.100.4 - - [` + ts + `] "GET /produits HTTP/1.1" 200 5120 "-" "Mozilla/5.0"` + "\n")
+	for i, p := range []string{"/../../etc/passwd", "/item?id=1%27%20OR%20%271%27=%271", "/search?q=%3Cscript%3E", "/..%2f..%2fwp-config.php",
+		"/cart?id=1%20UNION%20SELECT%20password%20FROM%20users", "/img/../../../etc/shadow"} {
+		b.WriteString(`203.0.113.9 - - [` + ts + `] "GET ` + p + ` HTTP/1.1" ` + strconv.Itoa(400+i) + ` 0 "-" "curl/8"` + "\n")
+	}
+	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := startWithEnv(t, r, map[string]string{"GHOST_BLUE_FILES": "source=s-1,format=webaccess,host=app.acme.example,path=" + path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.stop(s)
+	if _, err := r.op(s, OpMandatePublish, "officer", m); err != nil {
+		t.Fatal(err)
+	}
+	stop := serve(t, s)
+	defer func() { _ = stop() }()
+	eventually(t, "web events", func() bool {
+		st := r.status(s)
+		return len(st.Sources) == 1 && st.Sources[0].Accepted == 7
+	})
+	eventually(t, "web alert", func() bool {
+		for _, a := range r.alerts(s, BlueAlertsRequest{}) {
+			if a.Rule == "web.attack-requests.source" && a.Entity.Value == "203.0.113.9" {
+				return true
+			}
+		}
+		return false
+	})
+	for _, a := range r.alerts(s, BlueAlertsRequest{}) {
+		if a.Entity.Value == "198.51.100.4" {
+			t.Fatalf("an ordinary visitor raised an alert: %+v", a)
+		}
+	}
+}
