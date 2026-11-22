@@ -237,3 +237,26 @@ Le cinquième onglet devient **Plus**, ce qui garde cinq grandes cibles en bas d
   - rappel de confidentialité.
 
 Android : le projet `tools/typecheck` ne signale aucune erreur nouvelle (ses 50 erreurs préexistantes viennent de stubs périmés sur `main`). Un test Robolectric du menu est ajouté, mais il n'a pas pu tourner ici faute de SDK Android. iOS : à compiler sur un Mac.
+
+### Assistant de niveau 2 : un vrai modèle sur le téléphone (22 novembre 2026)
+
+Jusqu'ici, l'interface `NativeGenerator` n'avait que des faux dans les tests. Elle a désormais deux mises en œuvre réelles. Les règles de sûreté restent toutes dans le cœur (`sentinel_modules::ai2`) :
+- aucune génération en cas d'urgence vitale ;
+- une question n'est envoyée au modèle qu'accompagnée des seuls passages validés ;
+- les citations sont vérifiées ;
+- toute réponse qui introduit un numéro, un lien ou un chiffre absent des sources est écartée, et l'utilisateur voit alors les extraits exacts.
+
+| | Android | iOS |
+|---|---|---|
+| Moteur | **MediaPipe LLM Inference** (`com.google.mediapipe:tasks-genai:0.10.35`), `MediaPipeGenerator` | **Apple Foundation Models** (iOS 26, Apple Intelligence), `SystemModelGenerator` |
+| Modèle | fichier proposé par le **paquet pays signé** (`ai/model.json` : nom, format, taille, mémoire minimale, SHA-256, licence) | celui du système : rien à télécharger |
+| Téléchargement | `ModelManager` (`:core`) : seulement si le cœur l'autorise (`ai_model_decision` : mémoire, stockage, Wi-Fi, en charge, batterie ≥ 50 %), par adresse de contenu `GET /v1/models/{sha256}` du serveur SENTINEL (HTTPS, reprise), puis **vérifié** (`verify_model_file`) ; un fichier qui ne correspond pas est supprimé | — |
+| Réglage | Profil → « Assistant sur le téléphone » : état, télécharger, supprimer | automatique si le modèle système est disponible, sinon niveau 1 |
+
+**Vérifié** :
+- `cargo test -p sentinel-ffi` : le descripteur de modèle est lu depuis le paquet signé ;
+- `go test` du backend : la route des modèles, avec reprise par plage et refus des chemins ;
+- `gradle :core:test` exécuté ici : `ModelManagerTest`, avec téléchargement, vérification, fichier altéré supprimé et décision du cœur ;
+- les signatures de l'API MediaPipe ont été lues dans l'AAR publiée avec `javap`, et le projet `tools/typecheck` ne signale aucune erreur nouvelle.
+
+**Non vérifié** : aucune génération réelle n'a tourné (ni téléphone Android, ni iPhone sous iOS 26). Le choix du modèle (par exemple un modèle de 1 Md de paramètres quantifié en int4), sa licence et sa qualité en français restent à décider et à mesurer. Le serveur doit placer le fichier sous `SENTINEL_MODELS_DIR/<sha256>`.

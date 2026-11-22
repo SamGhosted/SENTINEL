@@ -158,4 +158,14 @@
     <string name="profile_about">À propos</string>
     <string name="profile_core_version">Cœur SENTINEL %1$s</string>
     <string name="profile_privacy">Vos messages, votre plan familial et vos contacts restent chiffrés sur ce téléphone. SENTINEL ne suit pas vos déplacements.</string>
+    <string name="model_title">Assistant sur le téléphone (niveau 2)</string>
+    <string name="model_none">Le paquet de votre pays ne propose pas de modèle : l\'assistant répond par des extraits cités.</string>
+    <string name="model_not_capable">Ce téléphone n\'a pas assez de mémoire pour le modèle : l\'assistant répond par des extraits cités.</string>
+    <string name="model_later">Le modèle se télécharge en Wi-Fi, téléphone en charge et batterie à 50 % au moins.</string>
+    <string name="model_available">%1$s (%2$d Mo, licence : %3$s) peut être installé. Il fonctionne ensuite sans réseau.</string>
+    <string name="model_download">Télécharger le modèle</string>
+    <string name="model_downloading">Téléchargement et vérification…</string>
+    <string name="model_ready">%1$s est installé et vérifié.</string>
+    <string name="model_remove">Supprimer le modèle (libérer la place)</string>
+    <string name="model_rules">Le modèle ne fait que résumer des passages validés, toujours affichés avec leurs sources. En cas d\'urgence vitale, il n\'intervient pas : les numéros d\'urgence s\'affichent.</string>
 </resources>

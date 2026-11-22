@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -638,15 +639,24 @@ private fun AssistantScreen(app: SentinelApp) {
     }
     var q by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf<org.sentinel.core.ffi.AssistantAnswer?>(null) }
+    val context = LocalContext.current
+    val generator = remember(pack) {
+        val mm = app.modelManager(java.io.File(context.filesDir, "models"), org.sentinel.app.BuildConfig.PACK_SERVER)
+        when (val st = mm.state(org.sentinel.app.ai.deviceCapabilities(context))) {
+            is org.sentinel.core.ModelManager.State.Ready ->
+                runCatching { org.sentinel.app.ai.MediaPipeGenerator(context, st.path) }.getOrNull()
+            else -> null
+        }
+    }
     LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { PackSection(app, pack) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(q, { q = it }, label = { Text(stringResource(R.string.ask_hint)) }, modifier = Modifier.weight(1f))
                 Button(onClick = {
-                    // AI level 2 when an on-device model is installed (none bundled yet:
-                    // the core then returns the level-1 quotes).
-                    answer = assistant.askWithModel(q, 3u, app.clock.now().toULong(), null)
+                    // AI level 2 when the pack's model is downloaded and verified;
+                    // otherwise (null) the core returns the level-1 quotes.
+                    answer = assistant.askWithModel(q, 3u, app.clock.now().toULong(), generator)
                 }, modifier = Modifier.heightIn(min = MinTouch)) {
                     Text(stringResource(R.string.ask))
                 }
@@ -925,6 +935,7 @@ private fun ProfileScreen(app: SentinelApp) {
         item { Text(stringResource(R.string.profile_settings), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
         item { MeshCard(app) }
         item { Text(stringResource(R.string.profile_relay_help), style = MaterialTheme.typography.bodySmall) }
+        item { ModelCard(app) }
         item { Text(stringResource(R.string.profile_packs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
         if (pack.installed.isEmpty()) item { Text(stringResource(R.string.profile_no_pack)) }
         items(pack.installed, key = { "p-" + it.country }) { p ->
@@ -936,5 +947,46 @@ private fun ProfileScreen(app: SentinelApp) {
             Text(stringResource(R.string.profile_core_version, runCatching { org.sentinel.core.ffi.coreVersion() }.getOrDefault("?")))
         }
         item { Text(stringResource(R.string.profile_privacy)) }
+    }
+}
+
+/** The on-device model (AI level 2): state, download when allowed, removal. */
+@Composable
+private fun ModelCard(app: SentinelApp) {
+    val context = LocalContext.current
+    val pack by app.packContents.collectAsState()
+    val mm = remember(pack) { app.modelManager(java.io.File(context.filesDir, "models"), org.sentinel.app.BuildConfig.PACK_SERVER) }
+    var tick by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    val state = remember(mm, tick) { mm.state(org.sentinel.app.ai.deviceCapabilities(context)) }
+    val scope = rememberCoroutineScope()
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.model_title), fontWeight = FontWeight.Bold)
+            when (state) {
+                is org.sentinel.core.ModelManager.State.None -> Text(stringResource(R.string.model_none))
+                is org.sentinel.core.ModelManager.State.NotCapable -> Text(stringResource(R.string.model_not_capable))
+                is org.sentinel.core.ModelManager.State.Later -> Text(stringResource(R.string.model_later))
+                is org.sentinel.core.ModelManager.State.Available -> {
+                    Text(stringResource(R.string.model_available, state.model.name, state.model.sizeMb.toInt(), state.model.licence))
+                    Button(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            mm.fetch(org.sentinel.app.ai.deviceCapabilities(context))
+                            busy = false; tick++
+                        }
+                    }, modifier = Modifier.heightIn(min = MinTouch)) {
+                        Text(stringResource(if (busy) R.string.model_downloading else R.string.model_download))
+                    }
+                }
+                is org.sentinel.core.ModelManager.State.Ready -> {
+                    Text(stringResource(R.string.model_ready, state.model.name))
+                    TextButton(onClick = { mm.remove(); tick++ }, modifier = Modifier.heightIn(min = MinTouch)) {
+                        Text(stringResource(R.string.model_remove))
+                    }
+                }
+            }
+            Text(stringResource(R.string.model_rules), style = MaterialTheme.typography.bodySmall)
+        }
     }
 }

@@ -602,8 +602,16 @@ struct AssistantView: View {
             packSection
             HStack {
                 TextField("Votre question (ex. : stocker de l'eau)", text: $q)
-                // AI level 2 when an on-device model is installed (none bundled yet).
-                Button("Chercher") { answer = assistant?.askWithModel(question: q, k: 3, now: app.clock.now(), generator: nil) }
+                // AI level 2 with the system model where available (iOS 26), else
+                // the core returns the level-1 quotes. Off the main thread.
+                Button("Chercher") {
+                    let question = q
+                    let a = assistant
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let r = a?.askWithModel(question: question, k: 3, now: app.clock.now(), generator: SystemModel.generator())
+                        DispatchQueue.main.async { answer = r }
+                    }
+                }
             }
             if let a = answer {
                 if a.isEmergency {
