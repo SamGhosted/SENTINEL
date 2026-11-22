@@ -19,6 +19,15 @@ run() { if [ $apply = 1 ]; then "$@"; else echo "would run: $*"; fi; }
 
 git fetch --prune origin
 
+# GitHub refuses to delete the default branch, and main must be it before
+# anything else is removed (on 2026-11-22 the default was
+# claude/ghost-architecture). Settings > General > Default branch > main.
+default="$(git ls-remote --symref origin HEAD | sed -n 's|^ref: refs/heads/\(.*\)\tHEAD$|\1|p')"
+if [ "$default" != "main" ]; then
+	echo "stop: the default branch on GitHub is '$default', not main; make main the default branch first" >&2
+	exit 1
+fi
+
 # Branches with commits not in main: archived as tags first.
 UNMERGED="
 claude/ghost-architecture

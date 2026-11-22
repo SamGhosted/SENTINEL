@@ -27,8 +27,9 @@ Le proxy Git de la session n'autorise la poussée que sur la branche de travail 
 
 ## 3. Ce que le propriétaire doit faire
 
-1. Relire puis fusionner `claude/sweet-dijkstra-cv3pau` dans `main`.
-2. Lancer le script, d'abord à blanc, puis pour de bon :
+1. **Faire de `main` la branche par défaut sur GitHub.** Le 22 novembre, la branche par défaut était `claude/ghost-architecture`, une branche périmée de 4 commits. C'est elle qu'on voit en ouvrant le dépôt, et GitHub refuse de supprimer la branche par défaut. Le script s'arrête tant que `main` n'est pas la branche par défaut.
+2. Relire puis fusionner `claude/sweet-dijkstra-cv3pau` dans `main`.
+3. Lancer le script, d'abord à blanc, puis pour de bon :
 
 ```sh
 sh scripts/cleanup-branches.sh            # simulation : affiche chaque action
