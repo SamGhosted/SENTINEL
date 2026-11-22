@@ -90,8 +90,10 @@ node sentinel/eye-advanced/tests/browser.mjs
 | Identité : titre « SENTINEL EYE », logo SENTINEL, bandeau « TOP SECRET // NOFORN » remplacé par « données publiques, événements, jamais des personnes » ; catalogues de traduction régénérés par l'outil amont | correctif 0005 | suite amont (catalogues i18n) |
 | Attentes de 4 tests amont adaptées à la politique (une couche de plus, garde serveur en tête, « flights » masqué et séismes visibles) | correctif 0003 | suite amont : 13 019 tests réussis, 0 échec |
 
-- **Configuration** : `VITE_SENTINEL_API_URL` (adresse du serveur SENTINEL ; vide = mode simulé). Les clés facultatives de l'amont (Cesium ion, NASA FIRMS…) restent dans `.env`, jamais dans Git. Les clés des sources refusées sont inutiles.
+- **Configuration** : `VITE_SENTINEL_API_URL` (adresse du serveur SENTINEL ; vide = mode simulé). **Aucune clé n'est nécessaire.** Les clés facultatives de l'amont (Cesium ion, Google, NASA FIRMS…) restent dans `.env`, jamais dans Git. Les clés des sources refusées sont inutiles.
 - **Limites** :
-  - sans jeton Cesium ion, le fond photoréaliste ne se charge pas ;
+  - **sans aucune clé, la vue fonctionne** (vérifié le 22 novembre 2026, audit AUD-07). Le fond par défaut est l'imagerie satellite **Esri World Imagery**, avec le relief **Re:Earth / Mapterhorn** (CC BY 4.0) et OpenStreetMap en secours. Seule la couche « photoréaliste » (tuiles 3D Google) demande une clé Google ou Cesium ion. Le test navigateur vérifie désormais qu'aucune requête ne part vers Cesium ion et que l'imagerie sans clé est chargée ;
+  - l'invitation « POWER UP · N KEYS WAITING » n'existe qu'avec le serveur de développement ; l'amont la retire d'une version de production ;
+  - l'habillage hérité de l'amont garde des références d'allure militaire (« KH11 », « NIIRS », « MGRS », « AIS ») qui ne conviennent pas à SENTINEL : à remplacer par un correctif d'interface (non fait) ;
   - l'app n'a été vérifiée qu'en navigateur sans écran, pas sur un appareil réel ;
   - l'assistant vocal amont (OpenAI, Gemini) reste présent mais ne peut piloter que les couches autorisées.
