@@ -104,6 +104,23 @@ altéré après signature est refusé à la publication.
 - Sauvegardez la clé de signature et les ancres hors ligne. Une clé poussée par
   erreur dans Git est compromise : régénérez-la.
 
+### Identités authentifiées par le système (plusieurs opérateurs)
+
+Sans configuration, l'identité donnée par `-as` est **déclarée** : quiconque peut utiliser le socket (son propriétaire) peut agir comme n'importe quel opérateur, approbateur ou administrateur. Pour une équipe, liez chaque identité GHOST à un **compte Linux** :
+
+```json
+"local_users": [
+  {"uid": 1001, "subject": "alice"},
+  {"uid": 1002, "subject": "bob"}
+],
+"socket_group_id": 1500
+```
+
+- Le démon lit l'UID de l'appelant **dans le noyau** (`SO_PEERCRED`), jamais dans la requête ; un `-as` différent du compte de l'appelant est refusé ; un compte non déclaré est refusé.
+- Le socket passe en `0660`, groupe `socket_group_id` (les opérateurs en sont membres). Son répertoire doit être traversable par ce groupe et **non inscriptible** par lui (sinon le démon refuse de démarrer).
+- Linux seulement. Repris de la branche `codex/red-team-center` lors du nettoyage du 22 novembre 2026 ; testé sous un compte non-root (`TestServerAuthenticatesLocalUsersOnSharedSocket`).
+- Ce n'est pas encore une authentification à distance : la console web et l'accès hors de la machine restent à faire.
+
 ## 6. Lancer l'instance
 
 ```

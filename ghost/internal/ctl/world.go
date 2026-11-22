@@ -56,10 +56,17 @@ func ValidID(s string) bool { return idRE.MatchString(s) }
 // as verified when the server starts and expire after ProofTTLHours. The
 // ownership package that produces real proofs is not wired in yet.
 type World struct {
-	Assets         []WorldAsset        `json:"assets"`
-	Proofs         []WorldProof        `json:"proofs"`
-	Operators      []WorldMember       `json:"operators"`
-	Approvers      []WorldApprover     `json:"approvers"`
+	Assets    []WorldAsset    `json:"assets"`
+	Proofs    []WorldProof    `json:"proofs"`
+	Operators []WorldMember   `json:"operators"`
+	Approvers []WorldApprover `json:"approvers"`
+	// LocalUsers binds Linux accounts (UID of the control socket's peer,
+	// read from the kernel) to GHOST subjects. When set, -as must match the
+	// caller's account. Linux only; needs SocketGroupID.
+	LocalUsers []WorldLocalUser `json:"local_users,omitempty"`
+	// SocketGroupID opens the control socket to this group (mode 0660) so
+	// that several operators, each with their own Linux account, share it.
+	SocketGroupID  *uint32             `json:"socket_group_id,omitempty"`
 	Notifications  []WorldNotification `json:"notifications"`   // SOC / client officer warned before an L3 campaign
 	Presence       []WorldPresence     `json:"presence"`        // responsible person present for a maintenance window (§12.2)
 	Resolve        map[string][]string `json:"resolve"`         // fixed addresses, bypassing DNS
@@ -419,6 +426,33 @@ func validSubject(s string) bool {
 
 // check validates every entry of the world.
 func (w World) check() error {
+	if len(w.LocalUsers) > 0 {
+		if runtime.GOOS != "linux" {
+			return errors.New("world: local_users authentication currently requires Linux Unix peer credentials")
+		}
+		if w.SocketGroupID == nil || *w.SocketGroupID == 0 {
+			return errors.New("world: local_users requires a non-zero socket_group_id for group-restricted socket access")
+		}
+		if uint64(*w.SocketGroupID) > uint64(^uint(0)>>1) {
+			return errors.New("world: socket_group_id is outside this platform's supported range")
+		}
+	} else if w.SocketGroupID != nil {
+		return errors.New("world: socket_group_id requires local_users authentication")
+	}
+	seenUID, seenSubject := map[uint32]bool{}, map[string]bool{}
+	for _, u := range w.LocalUsers {
+		subject, ok := policy.NormalizeSubject(u.Subject)
+		if !ok {
+			return errors.New("world: a local user needs a valid subject")
+		}
+		if seenUID[u.UID] {
+			return fmt.Errorf("world: duplicate local user uid %d", u.UID)
+		}
+		if seenSubject[subject] {
+			return fmt.Errorf("world: duplicate local user subject %q", subject)
+		}
+		seenUID[u.UID], seenSubject[subject] = true, true
+	}
 	if _, err := modules.Parse(w.Modules); err != nil {
 		return fmt.Errorf("world: %w", err)
 	}
@@ -726,4 +760,10 @@ func writeFileExclusive(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	return nil
+}
+
+// WorldLocalUser binds one Linux account to a GHOST subject.
+type WorldLocalUser struct {
+	UID     uint32 `json:"uid"`
+	Subject string `json:"subject"`
 }

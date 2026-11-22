@@ -102,10 +102,15 @@ type Config struct {
 
 // Server drives the assembled GHOST core for one operator.
 type Server struct {
-	cfg     Config
-	app     *app.App
-	keys    *SignerStore
-	engines []EngineJSON
+	cfg Config
+	// localSubjects binds Linux peer UIDs of the control socket to GHOST
+	// subjects (world.json local_users). Empty: -as is declared, not
+	// authenticated. socketGroupID opens the socket to that group (0660).
+	localSubjects map[uint32]string
+	socketGroupID *uint32
+	app           *app.App
+	keys          *SignerStore
+	engines       []EngineJSON
 	// Module boundary (D21): enabled set, engine ownership, and the
 	// availability of each enabled module (nil error = available).
 	mods        modules.Set
@@ -173,6 +178,11 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 	if _, err := os.Stat(filepath.Join(cfg.DataDir, WorldFile)); errors.Is(err, os.ErrNotExist) {
 		warn("no " + WorldFile + " in the data directory: no asset is in scope, every request will be refused")
+	}
+	localSubjects := make(map[uint32]string, len(world.LocalUsers))
+	for _, u := range world.LocalUsers {
+		subject, _ := policy.NormalizeSubject(u.Subject) // validated by world.check
+		localSubjects[u.UID] = subject
 	}
 	keys, err := OpenSigners(filepath.Join(cfg.DataDir, SignersFile))
 	if err != nil {
@@ -267,7 +277,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		}
 	}
 
-	s := &Server{cfg: cfg, keys: keys, clock: clock, stopped: map[string]bool{}, engines: []EngineJSON{},
+	s := &Server{cfg: cfg, localSubjects: localSubjects, socketGroupID: world.SocketGroupID, keys: keys, clock: clock, stopped: map[string]bool{}, engines: []EngineJSON{},
 		mods: mods, registry: registry, modState: modState, adapters: adapters, guard: guard, simulated: simulated, respSet: respSettings, apiExecutor: apiCfg != nil,
 		assessments: investigate.NewAssessments(0)}
 	guard.SetJournal(s.blueJournal)
@@ -321,9 +331,13 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		_ = a.Close(ctx)
 		return nil, fmt.Errorf("ctl: journaling the isolation policy: %w", err)
 	}
-	// The identity of every operation (-as) is declared by the client and
-	// taken as is: the socket (mode 0600) is the only barrier.
-	warn("identities given with -as are declared, not authenticated: whoever can use the socket (its owner) can act as any operator, approver, signatory or administrator")
+	if len(localSubjects) == 0 {
+		// The identity of every operation (-as) is declared by the client and
+		// taken as is: the socket (mode 0600) is the only barrier.
+		warn("identities given with -as are declared, not authenticated: whoever can use the socket (its owner) can act as any operator, approver, signatory or administrator; configure world.json local_users and socket_group_id (Linux) to bind them to system accounts")
+	} else {
+		warn("identities are bound to the Linux accounts of world.json local_users (kernel peer credentials): -as must match the caller's account")
+	}
 	if a.UnsignedApprovals {
 		warn("approvals are not strongly authenticated (development): L4 and L5 are refused")
 	}
@@ -505,9 +519,21 @@ func newID() string {
 // Serve listens on the socket until ctx is cancelled, then waits for the
 // operations in flight (their contexts are cancelled too, so engines stop).
 func (s *Server) Serve(ctx context.Context) error {
+	if s.socketGroupID != nil {
+		if err := checkSocketParent(filepath.Dir(s.SocketPath())); err != nil {
+			return fmt.Errorf("ctl: socket directory %s: %w", filepath.Dir(s.SocketPath()), err)
+		}
+	}
 	ln, err := listenUnix(s.SocketPath())
 	if err != nil {
 		return err
+	}
+	if s.socketGroupID != nil {
+		if err := setSocketGroup(s.SocketPath(), *s.socketGroupID); err != nil {
+			_ = ln.Close()
+			_ = os.Remove(s.SocketPath())
+			return fmt.Errorf("ctl: socket group: %w", err)
+		}
 	}
 	defer func() { _ = os.Remove(s.SocketPath()) }()
 	return s.ServeListener(ctx, ln)
@@ -604,7 +630,13 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 			// The operation itself may run long (an engine); only the read
 			// above is bounded by the idle deadline.
 			_ = c.SetDeadline(time.Time{})
-			resp = s.dispatch(ctx, env)
+			subject, authErr := s.authenticatedSubject(c, env.As)
+			if authErr != nil {
+				resp = Response{Error: authErr.Error()}
+			} else {
+				env.As = subject
+				resp = s.dispatch(ctx, env)
+			}
 		}
 	}
 	b, err := json.Marshal(resp)
@@ -613,6 +645,51 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 	}
 	_ = c.SetWriteDeadline(time.Now().Add(connIdle))
 	_, _ = c.Write(append(b, '\n'))
+}
+
+// authenticatedSubject returns the subject of the request. With
+// world.json local_users, it is the subject bound to the caller's Linux
+// account, read from the kernel (SO_PEERCRED) and never from the request: a
+// declared -as must match it. Without local_users, the declared subject is
+// taken as is (development, single-operator instance).
+func (s *Server) authenticatedSubject(c net.Conn, declared string) (string, error) {
+	if len(s.localSubjects) == 0 {
+		return declared, nil
+	}
+	uid, err := peerUID(c)
+	if err != nil {
+		return "", fmt.Errorf("authenticate local peer: %w", err)
+	}
+	subject, ok := s.localSubjects[uid]
+	if !ok {
+		return "", errors.New("local account is not registered for this GHOST instance")
+	}
+	if declared != "" {
+		normalized, valid := policy.NormalizeSubject(declared)
+		if !valid || normalized != subject {
+			return "", errors.New("declared identity does not match the authenticated local account")
+		}
+	}
+	return subject, nil
+}
+
+// checkSocketParent ensures the members of the socket group can traverse
+// the socket directory but cannot replace or unlink the socket.
+func checkSocketParent(path string) error {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return errors.New("must be a real directory")
+	}
+	if fi.Mode().Perm()&0o022 != 0 {
+		return errors.New("must not be writable by group or others")
+	}
+	if fi.Mode().Perm()&0o011 == 0 {
+		return errors.New("must allow group or other directory traversal")
+	}
+	return nil
 }
 
 func (s *Server) dispatch(ctx context.Context, env Envelope) Response {
