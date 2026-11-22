@@ -10,11 +10,14 @@
 //	SENTINEL_CAP_INTERVAL    poll interval (default 2m)
 //	SENTINEL_CAP_AUTHORITY_CERTS "url|cert.pem;…" pinned authority certificates
 //	                         (XML-DSig of the feeds; public, optional)
-//	SENTINEL_EYE_SOURCES     EYE providers: "usgs,firms,simulated" (empty: EYE off)
+//	SENTINEL_EYE_SOURCES     EYE providers: "usgs,gdacs,firms,simulated"; empty: the
+//	                         public sources without any key ("usgs,gdacs", plus
+//	                         "firms" when NASA_FIRMS_MAP_KEY is set); "none": EYE off
 //	SENTINEL_EYE_SIM_CENTER  "lat,lon" for the simulated provider
 //	SENTINEL_EYE_FIRMS_BBOX  "west,south,east,north" for NASA FIRMS
 //	NASA_FIRMS_MAP_KEY       NASA FIRMS key (secret, optional)
-//	SENTINEL_EYE_ADVANCED    globe view mode: "off", "simulated" (default), "live"
+//	SENTINEL_EYE_ADVANCED    globe view mode: "off", "simulated", "live"; empty:
+//	                         "live" when a real source is configured, else "simulated"
 package main
 
 import (
@@ -169,10 +172,23 @@ func ingestLoop(ctx context.Context, st store.Store, feeds []ingest.Feed) {
 func eyeFromEnv() *eye.Aggregator {
 	client := &http.Client{Timeout: 20 * time.Second}
 	var ps []eye.Provider
-	for _, name := range strings.Split(os.Getenv("SENTINEL_EYE_SOURCES"), ",") {
+	sources := strings.TrimSpace(os.Getenv("SENTINEL_EYE_SOURCES"))
+	switch sources {
+	case "none", "off":
+		return nil
+	case "":
+		// Real public events by default, without any key (audit AUD-07).
+		sources = "usgs,gdacs"
+		if os.Getenv("NASA_FIRMS_MAP_KEY") != "" {
+			sources += ",firms"
+		}
+	}
+	for _, name := range strings.Split(sources, ",") {
 		switch strings.TrimSpace(name) {
 		case "usgs":
 			ps = append(ps, &eye.USGS{Client: client})
+		case "gdacs":
+			ps = append(ps, &eye.GDACS{Client: client})
 		case "firms":
 			ps = append(ps, &eye.FIRMS{Client: client, Key: os.Getenv("NASA_FIRMS_MAP_KEY"), BBox: env("SENTINEL_EYE_FIRMS_BBOX", "-5.5,41,10,51.5")})
 		case "simulated":

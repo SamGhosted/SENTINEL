@@ -43,9 +43,12 @@ type Server struct {
 	Limits Limits          // zero value: DefaultLimits
 	Eye    *eye.Aggregator // optional EYE aggregation
 	// EyeView is the advanced (globe) view mode: "off", "simulated" or
-	// "live" (SENTINEL_EYE_ADVANCED). Empty means "simulated".
+	// "live" (SENTINEL_EYE_ADVANCED). Empty means "live" when a real source
+	// is configured, else "simulated".
 	EyeView string
 	nonces  nonces
+	// perAccount limits each authenticated account (set by Handler).
+	perAccount *keyedBuckets
 }
 
 // Handler returns the HTTP routes.
@@ -55,6 +58,7 @@ func (s *Server) Handler() http.Handler {
 		l = DefaultLimits
 	}
 	relay, reg, syn := newBucket(l.Relay), newBucket(l.Register), newBucket(l.Sync)
+	s.perAccount = newKeyedBuckets(l.PerAccount, 100_000)
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /v1/relay/{tag}", s.limited(relay, s.relayPut))
 	mux.HandleFunc("POST /v1/relay/{tag}/take", s.limited(relay, s.relayTake))
@@ -303,6 +307,9 @@ func (s *Server) syncPut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	if !s.accountAllowed(w, acc.ID) {
+		return
+	}
 	expect, err := strconv.ParseInt(r.Header.Get("X-Sentinel-Version"), 10, 64)
 	if err != nil || expect < 0 {
 		http.Error(w, "version header required", http.StatusBadRequest)
@@ -320,6 +327,16 @@ func (s *Server) syncPut(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// accountAllowed applies the per-account limit (429 when exceeded).
+func (s *Server) accountAllowed(w http.ResponseWriter, id string) bool {
+	if s.perAccount == nil || s.perAccount.allow(id, s.Now()) {
+		return true
+	}
+	w.Header().Set("Retry-After", "1")
+	http.Error(w, "busy", http.StatusTooManyRequests)
+	return false
+}
+
 func (s *Server) syncGet(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !reName.MatchString(name) {
@@ -329,6 +346,9 @@ func (s *Server) syncGet(w http.ResponseWriter, r *http.Request) {
 	acc, err := s.authenticate(r, nil)
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !s.accountAllowed(w, acc.ID) {
 		return
 	}
 	b, v, err := s.Store.SyncGet(r.Context(), acc.ID, name)
@@ -346,15 +366,26 @@ func (s *Server) syncGet(w http.ResponseWriter, r *http.Request) {
 
 // eyeConfig tells the web globe view which mode to use. "live" is only
 // reported when the aggregator runs; nothing secret is returned.
+//
+// With no explicit mode, the view is "live" as soon as a real source is
+// configured: simulated data are shown only when there is nothing real to
+// show (audit AUD-07). The state of every source is returned so that the
+// user knows what feeds the view; it never holds a URL or a key.
 func (s *Server) eyeConfig(w http.ResponseWriter, r *http.Request) {
 	mode := s.EyeView
 	switch {
 	case mode == "off":
 	case mode == "live" && s.Eye != nil:
+	case mode == "" && s.Eye != nil && s.Eye.HasRealSource():
+		mode = "live"
 	default:
 		mode = "simulated"
 	}
-	writeJSON(w, map[string]any{"mode": mode})
+	out := map[string]any{"mode": mode}
+	if s.Eye != nil && mode != "off" {
+		out["sources"] = s.Eye.Sources()
+	}
+	writeJSON(w, out)
 }
 
 // eyeNear serves aggregated public events around a point (EYE, §7.2).
@@ -378,7 +409,8 @@ func (s *Server) eyeNear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{
-		"events": eye.Rate(evs, uint64(s.Now().Unix())),
-		"notice": "Événements publics, jamais des personnes. Les consignes officielles priment.",
+		"sources": s.Eye.Sources(),
+		"events":  eye.Rate(evs, uint64(s.Now().Unix())),
+		"notice":  "Événements publics, jamais des personnes. Les consignes officielles priment.",
 	})
 }

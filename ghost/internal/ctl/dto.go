@@ -197,6 +197,11 @@ type MandateInfo struct {
 type ApprovalRequest struct {
 	Request RequestJSON `json:"request"`
 	Reason  string      `json:"reason,omitempty"` // refusal
+	// KeyID and Signature carry the approver's Ed25519 signature over
+	// approval.ApprovalSigningMessage (standard base64). Required at L4 and
+	// above once world.json declares approval_keys.
+	KeyID     string `json:"key_id,omitempty"`
+	Signature string `json:"signature,omitempty"`
 }
 
 // KillRequest is the payload of the "kill" operation.

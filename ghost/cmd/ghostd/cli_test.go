@@ -177,10 +177,21 @@ func TestOperatorEndToEnd(t *testing.T) {
 	}
 
 	var engines []ctl.EngineJSON
-	if err := json.Unmarshal([]byte(e.must("", 1, "engines")), &engines); err != nil || len(engines) != 12 ||
-		engines[0].Name != "active" || engines[1].Name != "cbom" || engines[2].Name != "detectcheck" || engines[3].Name != "discovery" ||
-		engines[4].Name != "fingerprint" || engines[5].Name != "investigate" || engines[6].Name != "ldapaudit" || engines[7].Name != "passive" || engines[8].Name != "remediate" ||
-		engines[9].Name != "smbaudit" || engines[10].Name != "sshaudit" || engines[11].Name != "webcheck" {
+	if err := json.Unmarshal([]byte(e.must("", 1, "engines")), &engines); err != nil || len(engines) != 14 ||
+		engines[0].Name != "active" ||
+		engines[1].Name != "cbom" ||
+		engines[2].Name != "dbaudit" ||
+		engines[3].Name != "detectcheck" ||
+		engines[4].Name != "discovery" ||
+		engines[5].Name != "fingerprint" ||
+		engines[6].Name != "investigate" ||
+		engines[7].Name != "ldapaudit" ||
+		engines[8].Name != "passive" ||
+		engines[9].Name != "remediate" ||
+		engines[10].Name != "smbaudit" ||
+		engines[11].Name != "snmpaudit" ||
+		engines[12].Name != "sshaudit" ||
+		engines[13].Name != "webcheck" {
 		t.Fatalf("engines: %v %+v", err, engines)
 	}
 

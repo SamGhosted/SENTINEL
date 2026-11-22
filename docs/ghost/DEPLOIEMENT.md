@@ -104,6 +104,42 @@ altéré après signature est refusé à la publication.
 - Sauvegardez la clé de signature et les ancres hors ligne. Une clé poussée par
   erreur dans Git est compromise : régénérez-la.
 
+### Identités authentifiées par le système (plusieurs opérateurs)
+
+Sans configuration, l'identité donnée par `-as` est **déclarée** : quiconque peut utiliser le socket (son propriétaire) peut agir comme n'importe quel opérateur, approbateur ou administrateur. Pour une équipe, liez chaque identité GHOST à un **compte Linux** :
+
+```json
+"local_users": [
+  {"uid": 1001, "subject": "alice"},
+  {"uid": 1002, "subject": "bob"}
+],
+"socket_group_id": 1500
+```
+
+- Le démon lit l'UID de l'appelant **dans le noyau** (`SO_PEERCRED`), jamais dans la requête ; un `-as` différent du compte de l'appelant est refusé ; un compte non déclaré est refusé.
+- Le socket passe en `0660`, groupe `socket_group_id` (les opérateurs en sont membres). Son répertoire doit être traversable par ce groupe et **non inscriptible** par lui (sinon le démon refuse de démarrer).
+- Linux seulement. Repris de la branche `codex/red-team-center` lors du nettoyage du 22 novembre 2026 ; testé sous un compte non-root (`TestServerAuthenticatesLocalUsersOnSharedSocket`).
+- Ce n'est pas encore une authentification à distance : la console web et l'accès hors de la machine restent à faire.
+
+### Approbations signées (L4 et L5)
+
+Sans clé déclarée, les approbations ne sont pas fortement authentifiées et **L4 et L5 sont refusés**. Pour les ouvrir, chaque approbateur garde sa clé privée Ed25519 et l'instance enregistre sa clé publique :
+
+```json
+"approval_keys": [
+  {"subject": "bob", "key_id": "bob-2026", "public_key": "BASE64_ED25519_PUBLIC_KEY"}
+]
+```
+
+```sh
+# l'approbateur signe localement la demande exactement telle que renvoyée par submit
+ghostd approval approve -in demande.json -as bob -key-id bob-2026 -signing-key ~/.ghost/bob.key
+# ou signe ailleurs (machine hors ligne) et ne transmet que la signature
+ghostd approval approve -in demande.json -as bob -key-id bob-2026 -signature BASE64
+```
+
+La signature porte sur `approval.ApprovalSigningMessage` (approbateur, identifiant de clé, empreinte de la demande) : elle ne vaut que pour cette demande. Une approbation sans signature, ou signée avec la clé d'un autre approbateur, est refusée (`TestSignedApprovalsUnlockL4`). Repris de la branche `codex/red-team-center` lors du nettoyage du 22 novembre 2026.
+
 ## 6. Lancer l'instance
 
 ```
@@ -211,3 +247,49 @@ Avant d'ouvrir une instance à un client :
       périodique planifiée.
 - [ ] procédure de coupe-circuit connue de l'équipe ; contact du centre de
       sécurité du client renseigné dans le mandat.
+- [ ] `ghostd selfcheck` passe sans échec (§12).
+
+## 12. Paquets d'installation (audit AUD-13)
+
+Fichiers fournis dans `ghost/deploy/` :
+
+| Fichier | Rôle |
+|---|---|
+| `ghost@.service` | unité systemd **une instance par client** (`ghost@acme`) : compte `ghost`, répertoires créés par systemd en `0700`, secrets dans `/etc/ghost/<client>.env` (`0600`), exactement les trois capacités de l'isolation, durcissement compatible avec elle, `ghostd selfcheck` avant le démarrage |
+| `Dockerfile`, `docker-entrypoint.sh` | image conteneur (Debian minimale) ; même vérification avant le démarrage ; les droits nécessaires et leur raison sont écrits en tête du fichier |
+| `ghost-backup.sh` | sauvegarde **vérifiée** : point de contrôle, archive, `ghost-verify` sur le registre **contenu dans l'archive**, chiffrement `age` si `AGE_RECIPIENT` est défini |
+| `world.example.json` | exemple de portée |
+
+### Installation sur un serveur Linux (Debian, Ubuntu)
+
+```sh
+cd ghost && make build
+sudo make install                                     # /usr/local/bin/ghostd, ghost-verify
+sudo useradd --system --home /var/lib/ghost --shell /usr/sbin/nologin ghost
+sudo install -d -m 0700 -o ghost -g ghost /etc/ghost
+sudo install -m 0600 -o ghost -g ghost ../.env.example /etc/ghost/acme.env   # puis le remplir
+sudo install -m 0644 deploy/ghost@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now ghost@acme
+sudo -u ghost ghostd selfcheck -data /var/lib/ghost/acme
+```
+
+Déposer ensuite `world.json` dans `/var/lib/ghost/acme/` (§4) et redémarrer.
+
+### `ghostd selfcheck`
+
+Lecture seule ; aucun fichier créé ni modifié. Code de sortie 1 = ne pas démarrer.
+
+| Vérification | Échec bloquant |
+|---|---|
+| répertoire de données : existe, inscriptible, `0700` | oui |
+| isolation des moteurs réellement disponible (Linux) | oui (avertissement hors Linux) |
+| clé de signature : jamais lisible par d'autres (`0600`) ; absente = créée au premier démarrage | oui si lisible |
+| `world.json` : absent = avertissement (tout sera refusé) ; illisible = bloquant | oui si invalide |
+| horloge système plausible | oui |
+
+### Limites
+
+- L'image conteneur **n'a pas été construite** dans l'environnement de l'audit (pas de démon Docker) : construire et lancer `selfcheck` sur la cible avant tout usage. L'unité systemd a été vérifiée avec `systemd-analyze verify`.
+- Pas encore de versions signées ni de SBOM publiés par la CI, ni de mise à jour automatique : la mise à niveau suit §10.
+- Pas de licence ni de gestion multi-clients dans une même instance : une instance par client (§1).

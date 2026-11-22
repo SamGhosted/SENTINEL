@@ -98,8 +98,11 @@ et dédiée (chaque moteur de cette classe).
 ### R7 — Opérer en réseau segmenté
 Modèle de **relais/pivot encadré** pour évaluer depuis l'intérieur d'un segment,
 sans implant persistant ni effacement de traces. Conception et décision de
-sûreté d'abord. **[LOCAL]** conception ; décision porteur de projet avant toute
-implémentation.
+sûreté d'abord. **Conception écrite** : `docs/ghost/RELAIS-SEGMENT.md`
+(besoin, invariants D25 appliqués au relais, interdits durs, trois options de
+mécanisme, articulation avec l'isolation §9, décision proposée D56). **[LOCAL]**
+conception ✅ ; décision porteur de projet avant toute implémentation (en
+attente).
 
 ### R8 — Validation externe
 Revue de la **méthodologie par un pentester humain** et **labo d'épreuve**

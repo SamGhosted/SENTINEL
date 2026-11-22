@@ -12,6 +12,7 @@ import (
 	"errors"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -72,20 +73,65 @@ type Aggregator struct {
 	mu        sync.RWMutex
 	events    []Event
 	errors    map[string]string
+	// Last good answer of each provider: a provider that fails keeps
+	// serving its previous events (still bounded by MaxAge) instead of
+	// vanishing, and its state says since when it fails.
+	last map[string]providerState
+}
+
+type providerState struct {
+	events []Event
+	lastOK time.Time
+	err    string
+	errAt  time.Time
+}
+
+// Source states reported to the clients.
+const (
+	StateActive   = "active"   // last refresh succeeded
+	StateStale    = "stale"    // last refresh failed; previous events still served
+	StateError    = "error"    // never answered successfully
+	StateDisabled = "disabled" // not configured (e.g. a missing free key)
+)
+
+// SourceStatus is the public state of one source: nothing secret (never a
+// URL or a key), so that the user knows which sources feed the view.
+type SourceStatus struct {
+	Name     string `json:"name"`
+	State    string `json:"state"`
+	Detail   string `json:"detail,omitempty"`
+	LastOK   int64  `json:"last_ok,omitempty"` // Unix seconds
+	Events   int    `json:"events"`
+	Simulate bool   `json:"simulated,omitempty"`
 }
 
 // Refresh fetches every provider once; a failing provider does not remove
-// the others' events.
+// the others' events, and keeps its own previous events.
 func (a *Aggregator) Refresh(ctx context.Context, now time.Time) {
+	a.mu.Lock()
+	if a.last == nil {
+		a.last = map[string]providerState{}
+	}
+	prev := make(map[string]providerState, len(a.last))
+	for k, v := range a.last {
+		prev[k] = v
+	}
+	a.mu.Unlock()
+
 	var all []Event
 	errs := map[string]string{}
+	next := map[string]providerState{}
 	for _, p := range a.Providers {
+		st := prev[p.Name()]
 		evs, err := p.Fetch(ctx, now)
 		if err != nil {
 			errs[p.Name()] = err.Error()
-			continue
+			st.err, st.errAt = err.Error(), now
+		} else {
+			st.events, st.lastOK, st.err = evs, now, ""
 		}
-		for _, e := range evs {
+		next[p.Name()] = st
+		for _, e := range st.events {
 			if e.Valid() && e.ObservedAt <= uint64(now.Add(5*time.Minute).Unix()) &&
 				now.Sub(time.Unix(int64(e.ObservedAt), 0)) <= a.maxAge() {
 				all = append(all, e)
@@ -94,8 +140,49 @@ func (a *Aggregator) Refresh(ctx context.Context, now time.Time) {
 	}
 	merged := Merge(all)
 	a.mu.Lock()
-	a.events, a.errors = merged, errs
+	a.events, a.errors, a.last = merged, errs, next
 	a.mu.Unlock()
+}
+
+// Sources returns the state of every configured source, in order.
+func (a *Aggregator) Sources() []SourceStatus {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	out := make([]SourceStatus, 0, len(a.Providers))
+	for _, p := range a.Providers {
+		st, seen := a.last[p.Name()]
+		s := SourceStatus{Name: p.Name(), Events: len(st.events)}
+		_, s.Simulate = p.(*Simulated)
+		switch {
+		case !seen:
+			s.State = StateError
+			s.Detail = "not refreshed yet"
+		case st.err == "":
+			s.State = StateActive
+		case strings.HasPrefix(st.err, "disabled"):
+			s.State, s.Detail = StateDisabled, st.err
+		case st.lastOK.IsZero():
+			s.State, s.Detail = StateError, st.err
+		default:
+			s.State, s.Detail = StateStale, st.err
+		}
+		if !st.lastOK.IsZero() {
+			s.LastOK = st.lastOK.Unix()
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// HasRealSource reports whether at least one configured source is not the
+// simulation: the view then shows real events, never simulated ones.
+func (a *Aggregator) HasRealSource() bool {
+	for _, p := range a.Providers {
+		if _, sim := p.(*Simulated); !sim {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Aggregator) maxAge() time.Duration {

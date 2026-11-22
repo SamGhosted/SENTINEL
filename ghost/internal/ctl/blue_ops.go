@@ -36,11 +36,15 @@ func (s *Server) buildNotifier(cfg *WorldBlue, warn func(string)) (*notify.Notif
 	if err != nil {
 		return nil, fmt.Errorf("ctl: blue notifications: %w", err)
 	}
+	hb, every, err := notify.HeartbeatFromEnv(getenv)
+	if err != nil {
+		return nil, fmt.Errorf("ctl: blue notifications: %w", err)
+	}
 	var routes []notify.Route
 	if cfg.Notify != nil {
 		routes = cfg.Notify.Routes
 	}
-	if len(routes) == 0 {
+	if len(routes) == 0 && hb == nil {
 		if len(chans) > 0 {
 			warn("blue notification channels are configured in the environment but world.json declares no route (blue.notify.routes): nothing is notified")
 		}
@@ -51,7 +55,11 @@ func (s *Server) buildNotifier(cfg *WorldBlue, warn func(string)) (*notify.Notif
 		defer s.op.RUnlock()
 		return s.blueJournal(ctx, kind, mandateID, who, data)
 	}
-	n, err := notify.New(notify.Config{Routes: routes, Channels: chans, Journal: journal})
+	ncfg := notify.Config{Routes: routes, Channels: chans, Journal: journal, Clock: func() time.Time { return s.clock.Now() }}
+	if hb != nil {
+		ncfg.Heartbeat, ncfg.HeartbeatEvery = hb, every
+	}
+	n, err := notify.New(ncfg)
 	if err != nil {
 		return nil, fmt.Errorf("ctl: blue notifications: %w", err)
 	}

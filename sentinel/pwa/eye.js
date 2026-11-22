@@ -1,7 +1,11 @@
 // SENTINEL EYE advanced view: an offline orthographic globe (Canvas 2D, no
 // third-party code), events only, with confidence and freshness.
 // Mode from the server (/v1/eye/config, SENTINEL_EYE_ADVANCED): "live"
-// (public aggregated events), "simulated" (default, no key) or "off".
+// (public aggregated events, the default as soon as the server has a real
+// source), "simulated" (no server, or no real source) or "off".
+// A live view that loses its server NEVER falls back to simulated events:
+// it keeps the last events received, with their date ("stale"), or says it
+// has none ("unreachable") — audit AUD-07.
 import { STRINGS, RTL } from './i18n.js';
 import { rate, project, simulated, distanceKm } from './eye-core.js';
 
@@ -14,7 +18,7 @@ let lang = store.get('lang', (navigator.language || 'fr').slice(0, 2));
 if (!STRINGS[lang]) lang = 'fr';
 const t = (k) => STRINGS[lang][k] ?? STRINGS.fr[k] ?? k;
 
-const view = { lat: 46.5, lon: 2.5, zoom: 1, mode: 'simulated', events: [], land: [] };
+const view = { lat: 46.5, lon: 2.5, zoom: 1, mode: 'simulated', events: [], land: [], sources: [], cachedAt: 0 };
 const now = () => Math.floor(Date.now() / 1000);
 
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
@@ -90,9 +94,29 @@ function applyLang() {
   $('#lang').value = lang;
   for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
   for (const el of document.querySelectorAll('[data-i18n-label]')) el.setAttribute('aria-label', t(el.dataset.i18nLabel));
-  $('#mode').textContent = t('eye_mode_' + view.mode);
+  let msg = t('eye_mode_' + view.mode);
+  if (view.mode === 'stale') msg = msg.replace('{date}', new Date(view.cachedAt * 1000).toLocaleString(lang));
+  $('#mode').textContent = msg;
   $('#mode').className = 'mode ' + view.mode;
+  renderSources();
   refresh();
+}
+
+// renderSources lists what feeds the view, so that the user knows which
+// sources are active, out of date or not configured (never a URL or a key).
+function renderSources() {
+  const ul = $('#sources');
+  ul.replaceChildren();
+  for (const s of view.sources) {
+    const li = document.createElement('li');
+    li.className = 'src-' + s.state;
+    let text = `${s.name.toUpperCase()} — ${t('src_' + s.state)}`;
+    if (s.last_ok && s.state !== 'active') text += ` (${t('src_last_ok')} ${new Date(s.last_ok * 1000).toLocaleString(lang)})`;
+    if (s.simulated) text += ` — ${t('src_simulated')}`;
+    li.textContent = text;
+    ul.append(li);
+  }
+  $('#h-sources').hidden = ul.hidden = view.sources.length === 0;
 }
 
 function rotate(dlat, dlon) {
@@ -101,18 +125,40 @@ function rotate(dlat, dlon) {
   refresh();
 }
 
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
 async function load() {
   try {
-    const cfg = await (await fetch('/v1/eye/config')).json();
+    const cfg = await getJSON('/v1/eye/config');
     if (['off', 'live', 'simulated'].includes(cfg.mode)) view.mode = cfg.mode;
-  } catch { view.mode = 'simulated'; }
+    view.sources = Array.isArray(cfg.sources) ? cfg.sources : [];
+  } catch {
+    // No SENTINEL server at all: a labelled demonstration, unless this
+    // device already received real events (then they are shown, dated).
+    const c = store.get('eye.cache', null);
+    view.mode = c ? 'stale' : 'simulated';
+  }
   if (view.mode === 'live') {
     try {
       const q = `lat=${view.lat}&lon=${view.lon}&radius_km=2500`;
-      const j = await (await fetch('/v1/eye?' + q)).json();
+      const j = await getJSON('/v1/eye?' + q);
       view.events = rate(j.events, now());
-    } catch { view.mode = 'simulated'; }
+      if (Array.isArray(j.sources)) view.sources = j.sources;
+      store.set('eye.cache', { at: now(), lat: view.lat, lon: view.lon, events: j.events });
+    } catch {
+      view.mode = store.get('eye.cache', null) ? 'stale' : 'unreachable';
+    }
   }
+  if (view.mode === 'stale') {
+    const c = store.get('eye.cache', null);
+    view.cachedAt = c?.at || 0;
+    view.events = rate(Array.isArray(c?.events) ? c.events : [], now());
+  }
+  if (view.mode === 'unreachable') view.events = [];
   if (view.mode === 'simulated') view.events = rate(simulated(view.lat, view.lon, now()), now());
   if (view.mode === 'off') view.events = [];
   applyLang();

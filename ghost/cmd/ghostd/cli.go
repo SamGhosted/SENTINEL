@@ -3,13 +3,18 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/approval"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
@@ -52,7 +57,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
                   autonomous assessment from one objective, by the guarded path only (R9); never approves on its own (halts fail closed if one is needed)
   ghostd cve update -out CVEDATA.json [-packages ECO:NAME,..] [-from HOSTAUDIT.json]   refresh the offline CVE data set from OSV (network; the engine stays offline)
   ghostd web      [-sock FILE] [-addr 127.0.0.1:PORT] [-as NAME] [-report FINDINGS.json] [-netmap MAP.json]   local read-only console (loopback only)
-  ghostd approval present|status|approve|refuse|revoke -in REQUEST.json -as NAME [-reason TEXT]
+  ghostd approval present|status|approve|refuse|revoke -in REQUEST.json -as NAME [-reason TEXT] [-key-id ID -signing-key FILE | -signature B64]
   ghostd kill     -scope mandate|organisation|instance [-id ID] -as NAME
   ghostd checkpoint [-anchors FILE]
   ghostd verify                                        checks the ledger like ghost-verify
@@ -85,6 +90,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd blue halt -as NAME [-reason TEXT]              emergency stop of every response, at once
   ghostd blue resume -as ADMIN                          lift it (instance administrator, journaled first)
   ghostd demo     [-data DIR] [-key FILE | -ephemeral-key] [-anchors FILE]
+  ghostd selfcheck [-data DIR] [-key FILE]              check the installation before serve (exit 1: do not start)
 
 Every command takes -data DIR (default $GHOST_DATA_DIR or .ghost-dev) and,
 except sign, demo and serve's own use, -sock FILE (default DIR/ghostd.sock).
@@ -95,7 +101,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
-	"report-verify": true,
+	"report-verify": true, "selfcheck": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -155,6 +161,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdCheckpoint(ctx, rest, stdout, stderr)
 	case "blue":
 		return cmdBlue(ctx, rest, stdin, stdout, stderr)
+	case "selfcheck":
+		return cmdSelfcheck(ctx, rest, stdout, stderr)
 	default: // verify
 		return cmdVerify(ctx, rest, stdout, stderr)
 	}
@@ -457,6 +465,9 @@ func cmdApproval(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	in := fs.String("in", "", "request `file` exactly as echoed by submit, or - for standard input")
 	as := fs.String("as", "", "approver (required for approve, refuse, revoke)")
 	reason := fs.String("reason", "", "reason of a refusal")
+	keyID := fs.String("key-id", "", "registered Ed25519 approval key ID (world.json approval_keys)")
+	signature := fs.String("signature", "", "base64 Ed25519 signature over the approval message (made elsewhere, e.g. on an offline machine)")
+	signingKey := fs.String("signing-key", "", "`file` holding the approver's base64 Ed25519 private key (64 bytes): signs here")
 	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
@@ -472,7 +483,41 @@ func cmdApproval(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	if err != nil {
 		return fail(stderr, err)
 	}
-	data, code := call(ctx, c, ops[args[0]], *as, ctl.ApprovalRequest{Request: req, Reason: *reason}, stdout, stderr)
+	if (*signingKey != "" || *signature != "") && args[0] != "approve" {
+		return fail(stderr, errors.New("-signing-key and -signature are only valid with approval approve"))
+	}
+	if *signingKey != "" {
+		if *signature != "" {
+			return fail(stderr, errors.New("use either -signing-key or -signature"))
+		}
+		if *keyID == "" {
+			return fail(stderr, errors.New("-key-id is required with -signing-key"))
+		}
+		who, ok := policy.NormalizeSubject(*as)
+		if !ok {
+			return fail(stderr, errors.New("invalid -as identity"))
+		}
+		key, err := os.ReadFile(*signingKey)
+		if err != nil {
+			return fail(stderr, fmt.Errorf("read signing key: %w", err))
+		}
+		private, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(key)))
+		if err != nil || len(private) != ed25519.PrivateKeySize {
+			return fail(stderr, errors.New("the signing key file must hold a base64 Ed25519 private key (64 bytes)"))
+		}
+		action := req.Action(time.Now(), func() string { return req.ID })
+		sig := ed25519.Sign(ed25519.PrivateKey(private), approval.ApprovalSigningMessage(who, *keyID, action.Digest()))
+		*signature = base64.StdEncoding.EncodeToString(sig)
+	}
+	if *signature != "" {
+		if _, err := base64.StdEncoding.DecodeString(*signature); err != nil {
+			return fail(stderr, errors.New("-signature must be standard base64"))
+		}
+		if *keyID == "" {
+			return fail(stderr, errors.New("-key-id is required with -signature"))
+		}
+	}
+	data, code := call(ctx, c, ops[args[0]], *as, ctl.ApprovalRequest{Request: req, Reason: *reason, KeyID: *keyID, Signature: *signature}, stdout, stderr)
 	if code == exitOK {
 		printJSON(stdout, data)
 	}

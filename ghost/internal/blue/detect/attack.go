@@ -54,6 +54,11 @@ var catalogue = map[string]Technique{}
 func init() {
 	for _, t := range []Technique{
 		{"T1595", "Active Scanning", []Tactic{"TA0043"}},
+		{"T1557", "Adversary-in-the-Middle", []Tactic{"TA0006", "TA0009"}},
+		{"T1595.002", "Vulnerability Scanning", nil},
+		{"T1595.003", "Wordlist Scanning", nil},
+		{"T1190", "Exploit Public-Facing Application", []Tactic{"TA0001"}},
+		{"T1499", "Endpoint Denial of Service", []Tactic{"TA0040"}},
 		{"T1078", "Valid Accounts", []Tactic{"TA0001", "TA0003", "TA0004", "TA0005"}},
 		{"T1078.002", "Domain Accounts", nil},
 		{"T1078.003", "Local Accounts", nil},

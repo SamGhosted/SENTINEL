@@ -53,19 +53,35 @@ func assessSummary(res assessResult, operator string, now time.Time, reportPath 
 
 	w("À REGARDER EN PRIORITÉ : %d\n", len(prio))
 	if len(prio) == 0 {
-		w("  Rien de préoccupant détecté sur les points vérifiés.\n")
+		w("  Aucun problème trouvé sur les points vérifiés ci-dessous. Cela ne veut pas\n")
+		w("  dire que le réseau est sûr : seuls ces points ont été regardés.\n")
 	}
 	for _, f := range prio {
 		w("  • [%s] %s — %s\n", frSeverity(f.Severity), f.Target, frExplain(f))
 	}
 	w("\n")
 
+	// What was and was not looked at: never let "nothing found" read as "safe".
+	w("CE QUI A ÉTÉ VÉRIFIÉ :\n")
+	w("  • appareils qui répondent et services ouverts sur les ports %s\n", assessPortList(res.Ports))
+	w("  • services sensibles exposés (accès à distance, partage de fichiers, bases de données)\n")
+	w("  • sites web sans chiffrement (HTTP), logiciels qui annoncent leur version,\n")
+	w("    certificats expirés ou proches de l'expiration, versions TLS dépassées\n")
+	if res.CVEChecked {
+		w("  • versions comparées à la base de vulnérabilités connues fournie (-cve)\n")
+	}
+	w("CE QUI N'A PAS ÉTÉ VÉRIFIÉ :\n")
+	w("  • les autres ports, les appareils éteints ou qui ne répondent pas\n")
+	if !res.CVEChecked {
+		w("  • les vulnérabilités connues des versions trouvées (aucune base CVE fournie, option -cve)\n")
+	}
+	w("  • le contenu des sites web (en-têtes de sécurité, pages, formulaires) : il\n")
+	w("    demande une évaluation sous mandat (ghostd autorun, moteur webcheck)\n")
+	w("  • les mots de passe, les comptes, les mises à jour des postes\n\n")
+
 	// Notes.
 	if res.Partial {
 		w("Note : certains sous-réseaux n'ont pas pu être balayés (voir les messages ci-dessus) ; le bilan est partiel.\n")
-	}
-	if !res.CVEChecked {
-		w("Note : aucune base CVE fournie (option -cve) — les versions trouvées n'ont pas été comparées à des vulnérabilités connues.\n")
 	}
 	w("Rapport complet (détail, gravité, remédiation) : %s\n", reportPath)
 	w("\nRappel : un « type » d'appareil et une version sont des hypothèses (ce que le service annonce), pas une certitude.\n")
@@ -161,6 +177,16 @@ func frExplain(f finding.Finding) string {
 			return "base de données joignable sur le réseau — à ne pas exposer"
 		}
 	}
+	switch f.Rule {
+	case "NETMAP-CLEARTEXT-WEB":
+		return "site ou interface web sans chiffrement (http://) : ce qui y est saisi, mots de passe compris, circule en clair — passer en https://"
+	case "NETMAP-VERSION-DISCLOSED":
+		return "le logiciel annonce son nom et sa version : cela aide un attaquant à cibler ses failles connues — masquer la version et tenir le logiciel à jour"
+	case "NETMAP-CERTIFICATE":
+		return "certificat de sécurité expiré ou bientôt expiré : les visiteurs verront une alerte et la connexion n'est plus fiable — renouveler le certificat (" + f.Title + ")"
+	case "NETMAP-OLD-TLS":
+		return "chiffrement dépassé (version TLS ancienne) — n'autoriser que TLS 1.2 et 1.3"
+	}
 	if t := strings.TrimSpace(f.Title); t != "" {
 		return t
 	}
@@ -223,4 +249,16 @@ func oneLineFR(s string) string {
 		s = s[:64]
 	}
 	return s
+}
+
+// assessPortList renders the checked ports, or the default list.
+func assessPortList(ports []int) string {
+	if len(ports) == 0 {
+		ports = assessPorts
+	}
+	parts := make([]string, len(ports))
+	for i, p := range ports {
+		parts[i] = strconv.Itoa(p)
+	}
+	return strings.Join(parts, ", ")
 }

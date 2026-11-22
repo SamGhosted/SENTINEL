@@ -81,6 +81,37 @@ async function open(route) {
   await page.close();
 }
 
+// 4. AUD-07: live server whose events become unreachable — never simulated.
+{
+  const now = Math.floor(Date.now() / 1000);
+  const quake = { id: 'quake-cached', kind: 'Earthquake', origin: 'Official', source: 'USGS', observed_at: now - 600, lat: 46.5, lon: 2.5, summary: 'quake-cached', corroborations: 1 };
+  const sources = [{ name: 'usgs', state: 'active', events: 1 }, { name: 'gdacs', state: 'stale', last_ok: now - 900, events: 3 }, { name: 'firms', state: 'disabled', events: 0 }];
+  let up = true;
+  const { page, errors } = await open((route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname.endsWith('/config')) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ mode: 'live', sources }) });
+    if (!up) return route.fulfill({ status: 503, body: 'down' });
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ events: [quake], sources }) });
+  });
+  await page.waitForFunction(() => document.querySelector('#events li'));
+  const src = await page.textContent('#sources');
+  check(src.includes('GDACS') && src.includes('injoignable') && src.includes('non configurée'), 'source states not shown: ' + src);
+  up = false;
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#mode').textContent.length > 0);
+  const mode = await page.textContent('#mode');
+  check(!mode.includes('SIMULÉES') && mode.includes('injoignable'), 'live failure fell back to simulation: ' + mode);
+  check((await page.textContent('#events')).includes('quake-cached'), 'cached events not shown');
+  check(!(await page.textContent('#events')).includes('[SIMULATION]'), 'simulated events shown after a live failure');
+  // Nothing cached: an honest message and no event.
+  await page.evaluate(() => localStorage.removeItem('sentinel.eye.cache'));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#mode').textContent.length > 0);
+  check((await page.textContent('#mode')).includes('aucun événement reçu'), 'unreachable without cache not explained');
+  check(errors.length === 0, 'page errors (stale): ' + errors.join('; '));
+  await page.close();
+}
+
 await browser.close();
 server.close();
 if (failures.length) { console.error('FAIL\n' + failures.join('\n')); process.exit(1); }

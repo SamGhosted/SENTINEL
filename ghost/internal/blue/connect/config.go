@@ -53,6 +53,8 @@ func (s Spec) String() string {
 		return fmt.Sprintf("file %s (%s) %s", s.Source, s.Format, s.Path)
 	case KindEDR:
 		return fmt.Sprintf("edr %s polling %s every %v", s.Source, redact(s.URL), s.Interval)
+	case KindProbe:
+		return fmt.Sprintf("probe %s checking %s every %v", s.Source, redact(s.URL), s.Interval)
 	default:
 		return fmt.Sprintf("simulated %s (%s) about %s", s.Source, s.Format, s.Host)
 	}
@@ -86,6 +88,9 @@ const (
 	EnvEDRToken          = "GHOST_BLUE_EDR_TOKEN" // #nosec G101 -- the name of a variable, not a credential
 	EnvEDRPoll           = "GHOST_BLUE_EDR_POLL_SECONDS"
 	EnvSimulate          = "GHOST_BLUE_SIMULATE"
+	// EnvProbes lists website probes: "source=…,url=https://…,host=…[,every=SECONDS]"
+	// separated by ";" (availability and certificate, audit AUD-04).
+	EnvProbes = "GHOST_BLUE_PROBES"
 )
 
 var idRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -172,6 +177,29 @@ func FromEnv(getenv func(string) string) ([]Spec, error) {
 			return nil, err
 		}
 		specs = append(specs, s)
+	}
+	if v := getenv(EnvProbes); v != "" {
+		for _, item := range strings.Split(v, ";") {
+			kv, err := pairs(item, EnvProbes, "source", "url", "host", "every")
+			if err != nil {
+				return nil, err
+			}
+			s := Spec{Kind: KindProbe, Source: kv["source"], URL: kv["url"], Host: kv["host"], Interval: time.Minute}
+			if !idRE.MatchString(s.Source) || s.URL == "" || s.Host == "" {
+				return nil, fmt.Errorf("connect: %s: each probe needs source, url and host", EnvProbes)
+			}
+			if e := kv["every"]; e != "" {
+				n, err := strconv.Atoi(e)
+				if err != nil {
+					return nil, fmt.Errorf("connect: %s: every must be a number of seconds", EnvProbes)
+				}
+				s.Interval = time.Duration(n) * time.Second
+			}
+			if _, err := NewProbe(ProbeConfig{URL: s.URL, Host: s.Host, Interval: s.Interval, Clock: fixedClock{}}); err != nil {
+				return nil, fmt.Errorf("%w (%s)", err, EnvProbes)
+			}
+			specs = append(specs, s)
+		}
 	}
 	if v := getenv(EnvSimulate); v != "" {
 		for _, item := range strings.Split(v, ";") {

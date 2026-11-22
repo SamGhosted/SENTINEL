@@ -85,10 +85,10 @@ func (s *sweeper) run(ctx context.Context, addrs []netip.Addr, ports []int) ([]H
 			if err := s.pace(ctx); err != nil {
 				return nil, Stats{}, fmt.Errorf("%s: %w", s.spec.Name, err)
 			}
-			if s.budget <= 0 {
+			if s.budget < s.spec.ConnsPerProbe {
 				return nil, Stats{}, fmt.Errorf("%s: connection budget exhausted", s.spec.Name)
 			}
-			s.budget--
+			s.budget -= s.spec.ConnsPerProbe
 			if !s.deadline.IsZero() && !s.now().Before(s.deadline) {
 				return nil, Stats{}, fmt.Errorf("%s: token deadline reached", s.spec.Name)
 			}

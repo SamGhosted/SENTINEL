@@ -155,6 +155,101 @@ func (f *FIRMS) Fetch(ctx context.Context, _ time.Time) ([]Event, error) {
 	return out, nil
 }
 
+// GDACS reads the Global Disaster Alert and Coordination System (United
+// Nations and European Commission) event list: earthquakes, tropical
+// cyclones, floods, volcanoes, droughts and wildfires worldwide, public
+// and without any key. GDACS alerts are impact estimates computed from
+// models, hence "Modelled". Attribution: "GDACS" (source of every event).
+type GDACS struct {
+	Client *http.Client
+	Base   string // default https://www.gdacs.org
+	// Types to read (GDACS codes); default every type.
+	Types []string
+}
+
+// Name implements Provider.
+func (g *GDACS) Name() string { return "gdacs" }
+
+var gdacsKinds = map[string]string{"EQ": Earthquake, "TC": Storm, "FL": Flood, "WF": Fire, "VO": Other, "DR": Other}
+
+var gdacsLabel = map[string]string{"EQ": "Séisme", "TC": "Cyclone tropical", "FL": "Inondation", "WF": "Feu de forêt", "VO": "Éruption volcanique", "DR": "Sécheresse"}
+
+var gdacsLevel = map[string]string{"Green": "alerte verte", "Orange": "alerte orange", "Red": "alerte rouge"}
+
+// Fetch implements Provider. One request per event type (the API needs
+// one); a type that fails fails the whole fetch, so that the previous
+// complete answer is kept rather than a partial one.
+func (g *GDACS) Fetch(ctx context.Context, _ time.Time) ([]Event, error) {
+	base := g.Base
+	if base == "" {
+		base = "https://www.gdacs.org"
+	}
+	types := g.Types
+	if len(types) == 0 {
+		types = []string{"EQ", "TC", "FL", "VO", "DR", "WF"}
+	}
+	var out []Event
+	for _, t := range types {
+		kind, ok := gdacsKinds[t]
+		if !ok {
+			return nil, fmt.Errorf("gdacs: unknown type %q", t)
+		}
+		b, err := get(ctx, g.Client, base+"/gdacsapi/api/events/geteventlist/MAP?eventtype="+t)
+		if err != nil {
+			return nil, err
+		}
+		var fc struct {
+			Features []struct {
+				Properties struct {
+					EventType  string `json:"eventtype"`
+					EventID    int64  `json:"eventid"`
+					EpisodeID  int64  `json:"episodeid"`
+					Name       string `json:"name"`
+					AlertLevel string `json:"alertlevel"`
+					ToDate     string `json:"todate"`
+					Class      string `json:"Class"`
+				} `json:"properties"`
+				Geometry struct {
+					Type string `json:"type"`
+					// Polygons nest arrays: decoded only for points.
+					Coordinates json.RawMessage `json:"coordinates"`
+				} `json:"geometry"`
+			} `json:"features"`
+		}
+		if err := json.Unmarshal(b, &fc); err != nil {
+			return nil, errors.New("gdacs: bad json")
+		}
+		for i, f := range fc.Features {
+			if i >= 2000 {
+				break
+			}
+			p := f.Properties
+			var xy []float64
+			if f.Geometry.Type != "Point" || json.Unmarshal(f.Geometry.Coordinates, &xy) != nil || len(xy) < 2 || p.EventType != t {
+				continue
+			}
+			at, err := time.Parse("2006-01-02T15:04:05", p.ToDate)
+			if err != nil {
+				continue
+			}
+			name := p.Name
+			if len(name) > 160 {
+				name = name[:160]
+			}
+			summary := gdacsLabel[t] + " – " + name
+			if l, ok := gdacsLevel[p.AlertLevel]; ok {
+				summary += " (" + l + " GDACS)"
+			}
+			out = append(out, Event{
+				ID: fmt.Sprintf("gdacs:%s:%d:%d", t, p.EventID, p.EpisodeID), Kind: kind, Origin: Modelled, Source: "GDACS",
+				ObservedAt: uint64(at.Unix()), Lat: xy[1], Lon: xy[0],
+				Summary: summary,
+			})
+		}
+	}
+	return out, nil
+}
+
 // Simulated produces clearly labelled fake events around a point, for
 // demonstrations without any API key. Never marked official.
 type Simulated struct {
