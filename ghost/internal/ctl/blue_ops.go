@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -55,7 +56,8 @@ func (s *Server) buildNotifier(cfg *WorldBlue, warn func(string)) (*notify.Notif
 		defer s.op.RUnlock()
 		return s.blueJournal(ctx, kind, mandateID, who, data)
 	}
-	ncfg := notify.Config{Routes: routes, Channels: chans, Journal: journal, Clock: func() time.Time { return s.clock.Now() }}
+	ncfg := notify.Config{Routes: routes, Channels: chans, Journal: journal, Clock: func() time.Time { return s.clock.Now() },
+		QueueDir: filepath.Join(s.cfg.DataDir, "blue-notify")}
 	if hb != nil {
 		ncfg.Heartbeat, ncfg.HeartbeatEvery = hb, every
 	}
