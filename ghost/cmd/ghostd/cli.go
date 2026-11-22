@@ -93,6 +93,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd engage init -domain D -operator NAME -out FILE | verify -in FILE | run -in FILE [-out REPORT.md] [-pack P -trust T]
                   evaluate your own website: declare it, prove you own it (DNS TXT or .well-known), run, get the report
   ghostd intel keygen|build|verify|match ...              threat intelligence: signed knowledge pack, matched to an inventory (docs/ghost/VEILLE-MENACES.md)
+  ghostd confaudit -in EXPORT.json[,..] [-format text|json|findings] | -list [-platform P]   configuration audit (CIS / ANSSI) of collector exports
   ghostd release sign|verify -sums SHA256SUMS ...         sign a release, or verify one before installing (docs/ghost/VERSIONS.md)
   ghostd selfcheck [-data DIR] [-key FILE]              check the installation before serve (exit 1: do not start)
 
@@ -105,7 +106,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
-	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true,
+	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -173,6 +174,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdEngage(ctx, rest, stdout, stderr)
 	case "release":
 		return cmdRelease(rest, stdout, stderr)
+	case "confaudit":
+		return cmdConfaudit(rest, stdout, stderr)
 	default: // verify
 		return cmdVerify(ctx, rest, stdout, stderr)
 	}
