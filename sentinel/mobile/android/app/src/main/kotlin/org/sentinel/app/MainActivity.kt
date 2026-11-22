@@ -41,7 +41,12 @@ class MainActivity : ComponentActivity() {
                     Manifest.permission.BLUETOOTH_SCAN,
                     Manifest.permission.BLUETOOTH_ADVERTISE,
                     Manifest.permission.BLUETOOTH_CONNECT,
-                ) + if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
+                ) + if (Build.VERSION.SDK_INT >= 33) {
+                    // NEARBY_WIFI_DEVICES: Wi-Fi Aware, second mesh transport (never for location).
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.NEARBY_WIFI_DEVICES)
+                } else {
+                    emptyArray()
+                }
             } else {
                 arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
             },

@@ -9,6 +9,8 @@ final class AppModel: ObservableObject {
     let app: SentinelApp?
     let roots: [String]
     private var ble: BLERadio?
+    private var multi: MultiRadio?
+    private var multipeer: MultipeerRadio?
     private var position: PositionWatcher?
     private var timer: Timer?
 
@@ -29,8 +31,17 @@ final class AppModel: ObservableObject {
 
     func startMesh() {
         guard let app, ble == nil else { return }
-        let b = BLERadio(events: app.mesh)
-        radio.target = b
+        // CoreBluetooth and Multipeer Connectivity; the combiner sends each
+        // frame back through the transport of its neighbour.
+        let multi = MultiRadio(mesh: app.mesh)
+        var b: BLERadio?
+        b = BLERadio(events: multi.events { b })
+        var m: MultipeerRadio?
+        m = MultipeerRadio(events: multi.events { m })
+        m?.start()
+        self.multi = multi
+        self.multipeer = m
+        radio.target = multi
         ble = b
         let p = PositionWatcher(app: app)
         p.start()
