@@ -45,6 +45,34 @@ type Message struct {
 	FirstSeen time.Time    `json:"first_seen"`
 	LastSeen  time.Time    `json:"last_seen"`
 	Entity    *monitor.Key `json:"entity,omitempty"` // only for routes with include_entity
+	// Explain is the plain-language explanation of the rule, for a person
+	// who is not a security specialist (AUD-05).
+	Explain Plain `json:"explain"`
+	// HeldBefore counts the alerts of the same rule and organization held
+	// back by the route's quiet window since the previous message.
+	HeldBefore int `json:"held_before,omitempty"`
+}
+
+// Body is the multi-line, plain-language text of an e-mail or chat
+// message: what happened, why it matters, what to do and how soon, then
+// the technical reference for specialists.
+func (m Message) Body() string {
+	p := m.Explain
+	var b strings.Builder
+	fmt.Fprintf(&b, "Niveau de risque : %s — à traiter %s\n\n", severityFR(m.Severity), p.Urgency)
+	fmt.Fprintf(&b, "Ce qui s'est passé : %s\n", p.What)
+	fmt.Fprintf(&b, "Pourquoi c'est important : %s\n", p.Consequence)
+	fmt.Fprintf(&b, "Que faire : %s\n", p.Action)
+	if m.Entity != nil {
+		fmt.Fprintf(&b, "Concerné : %s %s\n", m.Entity.Kind, m.Entity.Value)
+	}
+	fmt.Fprintf(&b, "Organisation : %s — %d évènement(s) entre %s et %s (UTC)\n\n", m.Org, m.Count,
+		m.FirstSeen.UTC().Format("2006-01-02 15:04"), m.LastSeen.UTC().Format("2006-01-02 15:04"))
+	if m.HeldBefore > 0 {
+		fmt.Fprintf(&b, "Alertes semblables regroupées depuis le message précédent : %d\n\n", m.HeldBefore)
+	}
+	fmt.Fprintf(&b, "Pour les spécialistes : %s", m.Text())
+	return b.String()
 }
 
 // Text is a one-line summary for people.
@@ -72,6 +100,13 @@ type Route struct {
 	Orgs          []string `json:"orgs,omitempty"`           // empty: every organization
 	Rules         []string `json:"rules,omitempty"`          // empty: every rule
 	IncludeEntity bool     `json:"include_entity,omitempty"` // add the entity value (personal data: think twice)
+	// Fallback is the channel that receives the alert when this route's
+	// channel fails for good (all attempts spent). Empty: none.
+	Fallback string `json:"fallback,omitempty"`
+	// QuietMinutes sends at most one message per rule and organization in
+	// this window on this route (0: every alert); the others are counted
+	// and reported in the next message (anti-flood, 0 to 1440).
+	QuietMinutes int `json:"quiet_minutes,omitempty"`
 }
 
 var (
@@ -93,9 +128,31 @@ type route struct {
 	min  detect.Severity
 	orgs map[string]bool
 	rule map[string]bool
+	// quiet: last message time and alerts held back, per rule and org.
+	mu        sync.Mutex
+	lastSent  map[string]time.Time
+	heldCount map[string]int
 }
 
-func (r route) matches(a detect.Alert) bool {
+// hold reports whether the alert falls in the route's quiet window; when it
+// does not, it returns how many alerts were held back since the last one.
+func (r *route) hold(a detect.Alert, now time.Time) (bool, int) {
+	if r.QuietMinutes == 0 {
+		return false, 0
+	}
+	k := a.Org + "\x00" + a.Rule
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if t, ok := r.lastSent[k]; ok && now.Sub(t) < time.Duration(r.QuietMinutes)*time.Minute {
+		r.heldCount[k]++
+		return true, 0
+	}
+	n := r.heldCount[k]
+	r.lastSent[k], r.heldCount[k] = now, 0
+	return false, n
+}
+
+func (r *route) matches(a detect.Alert) bool {
 	return a.Severity >= r.min && (len(r.orgs) == 0 || r.orgs[a.Org]) && (len(r.rule) == 0 || r.rule[a.Rule])
 }
 
@@ -115,6 +172,14 @@ type Config struct {
 	Backoff  time.Duration
 	// Timeout of one attempt (default 15 s).
 	Timeout time.Duration
+	// Clock for the quiet windows (default time.Now).
+	Clock func() time.Time
+	// Heartbeat, when set, is called every HeartbeatEvery (default 5 min)
+	// while GHOST runs: an outside "dead man's switch" service raises the
+	// alarm when the pings stop, the only way to learn that GHOST itself is
+	// down (AUD-10). Its failures are counted, never fatal.
+	Heartbeat      Channel
+	HeartbeatEvery time.Duration
 }
 
 // Stats of one channel.
@@ -123,18 +188,22 @@ type Stats struct {
 	Queued    int    `json:"queued"`
 	Sent      uint64 `json:"sent"`
 	Retried   uint64 `json:"retried"`
-	Failed    uint64 `json:"failed"`  // given up after every attempt
-	Dropped   uint64 `json:"dropped"` // queue full
+	Failed    uint64 `json:"failed"`   // given up after every attempt
+	Dropped   uint64 `json:"dropped"`  // queue full
+	Held      uint64 `json:"held"`     // held back by a quiet window
+	Fallback  uint64 `json:"fallback"` // failed here, handed to the fallback channel
 	LastError string `json:"last_error,omitempty"`
 }
 
 type worker struct {
 	ch    Channel
-	q     chan Message
+	q     chan delivery
 	sent  atomic.Uint64
 	retry atomic.Uint64
 	fail  atomic.Uint64
 	drop  atomic.Uint64
+	held  atomic.Uint64
+	fback atomic.Uint64
 	mu    sync.Mutex
 	last  string
 }
@@ -142,11 +211,13 @@ type worker struct {
 // Notifier is a detect.Emitter.
 type Notifier struct {
 	cfg     Config
-	routes  []route
+	routes  []*route
 	workers map[string]*worker
 	wg      sync.WaitGroup
 	cancel  context.CancelFunc
 	sleep   func(ctx context.Context, d time.Duration) error
+	// heartbeat counts the pings to the outside supervisor; nil if none.
+	heartbeat *worker
 }
 
 // ErrConfig refuses a configuration.
@@ -172,13 +243,28 @@ func New(cfg Config) (*Notifier, error) {
 	if cfg.QueueLen < 1 || cfg.QueueLen > 100_000 || cfg.Attempts < 1 || cfg.Attempts > 10 || len(cfg.Routes) > 64 {
 		return nil, fmt.Errorf("%w: bounds", ErrConfig)
 	}
+	if cfg.Clock == nil {
+		cfg.Clock = time.Now
+	}
 	n := &Notifier{cfg: cfg, workers: map[string]*worker{}, sleep: sleepCtx}
 	for i, r := range cfg.Routes {
-		ch, ok := cfg.Channels[r.Channel]
+		_, ok := cfg.Channels[r.Channel]
 		if !ok {
 			return nil, fmt.Errorf("%w: route %d: channel %q is not configured (see .env.example)", ErrConfig, i+1, r.Channel)
 		}
-		rt := route{Route: r, min: detect.SevMedium, orgs: map[string]bool{}, rule: map[string]bool{}}
+		if r.QuietMinutes < 0 || r.QuietMinutes > 1440 {
+			return nil, fmt.Errorf("%w: route %d: quiet_minutes must be 0 to 1440", ErrConfig, i+1)
+		}
+		if r.Fallback != "" {
+			if r.Fallback == r.Channel {
+				return nil, fmt.Errorf("%w: route %d: the fallback must be another channel", ErrConfig, i+1)
+			}
+			if _, ok := cfg.Channels[r.Fallback]; !ok {
+				return nil, fmt.Errorf("%w: route %d: fallback channel %q is not configured (see .env.example)", ErrConfig, i+1, r.Fallback)
+			}
+		}
+		rt := &route{Route: r, min: detect.SevMedium, orgs: map[string]bool{}, rule: map[string]bool{},
+			lastSent: map[string]time.Time{}, heldCount: map[string]int{}}
 		if r.MinSeverity != "" {
 			sev, err := detect.ParseSeverity(r.MinSeverity)
 			if err != nil {
@@ -199,8 +285,13 @@ func New(cfg Config) (*Notifier, error) {
 			rt.rule[x] = true
 		}
 		n.routes = append(n.routes, rt)
-		if _, ok := n.workers[r.Channel]; !ok {
-			n.workers[r.Channel] = &worker{ch: ch, q: make(chan Message, cfg.QueueLen)}
+		for _, name := range []string{r.Channel, r.Fallback} {
+			if name == "" {
+				continue
+			}
+			if _, ok := n.workers[name]; !ok {
+				n.workers[name] = &worker{ch: cfg.Channels[name], q: make(chan delivery, cfg.QueueLen)}
+			}
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -208,6 +299,41 @@ func New(cfg Config) (*Notifier, error) {
 	for _, w := range n.workers {
 		n.wg.Add(1)
 		go n.run(ctx, w)
+	}
+	if cfg.Heartbeat != nil {
+		every := cfg.HeartbeatEvery
+		if every == 0 {
+			every = 5 * time.Minute
+		}
+		if every < time.Minute || every > 24*time.Hour {
+			cancel()
+			return nil, fmt.Errorf("%w: heartbeat interval must be 1 min to 24 h", ErrConfig)
+		}
+		hb := &worker{ch: cfg.Heartbeat}
+		n.heartbeat = hb
+		n.wg.Add(1)
+		go func() {
+			defer n.wg.Done()
+			t := time.NewTicker(every)
+			defer t.Stop()
+			for {
+				actx, c := context.WithTimeout(ctx, cfg.Timeout)
+				if err := hb.ch.Send(actx, Message{Alert: "heartbeat", Rule: "ghost.heartbeat", Severity: "info"}); err != nil {
+					hb.fail.Add(1)
+					hb.mu.Lock()
+					hb.last = truncate(err.Error())
+					hb.mu.Unlock()
+				} else {
+					hb.sent.Add(1)
+				}
+				c()
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		}()
 	}
 	return n, nil
 }
@@ -222,14 +348,21 @@ func (n *Notifier) Emit(_ context.Context, a detect.Alert) error {
 			continue
 		}
 		m := Message{Alert: a.ID, Rule: a.Rule, Title: a.Title, Severity: a.Severity.String(), Org: a.Org,
-			Attack: append([]string(nil), a.Attack...), Count: a.Count, FirstSeen: a.FirstSeen, LastSeen: a.LastSeen}
+			Attack: append([]string(nil), a.Attack...), Count: a.Count, FirstSeen: a.FirstSeen, LastSeen: a.LastSeen,
+			Explain: Explain(a.Rule)}
 		if r.IncludeEntity {
 			e := a.Entity
 			m.Entity = &e
 		}
 		w := n.workers[r.Channel]
+		held, before := r.hold(a, n.cfg.Clock())
+		if held {
+			w.held.Add(1)
+			continue
+		}
+		m.HeldBefore = before
 		select {
-		case w.q <- m:
+		case w.q <- delivery{m: m, fallback: r.Fallback}:
 		default:
 			w.drop.Add(1)
 			dropped = append(dropped, r.Channel)
@@ -247,13 +380,20 @@ func (n *Notifier) run(ctx context.Context, w *worker) {
 		select {
 		case <-ctx.Done():
 			return
-		case m := <-w.q:
-			n.deliver(ctx, w, m)
+		case d := <-w.q:
+			n.deliver(ctx, w, d)
 		}
 	}
 }
 
-func (n *Notifier) deliver(ctx context.Context, w *worker, m Message) {
+// delivery is one queued message and where it goes if it fails for good.
+type delivery struct {
+	m        Message
+	fallback string
+}
+
+func (n *Notifier) deliver(ctx context.Context, w *worker, d delivery) {
+	m := d.m
 	backoff := n.cfg.Backoff
 	var err error
 	for attempt := 1; attempt <= n.cfg.Attempts; attempt++ {
@@ -262,6 +402,10 @@ func (n *Notifier) deliver(ctx context.Context, w *worker, m Message) {
 		cancel()
 		if err == nil {
 			w.sent.Add(1)
+			// The ledger is the history of what was notified, to whom
+			// (channel) and when: no content, no secret.
+			_ = n.cfg.Journal(ctx, "blue.notify.delivered", "", "ghost.blue.notify", map[string]string{
+				"channel": w.ch.Name(), "alert": m.Alert, "attempts": fmt.Sprint(attempt)})
 			return
 		}
 		if ctx.Err() != nil {
@@ -280,8 +424,22 @@ func (n *Notifier) deliver(ctx context.Context, w *worker, m Message) {
 	w.mu.Lock()
 	w.last = msg
 	w.mu.Unlock()
+	fb := ""
+	if d.fallback != "" {
+		fb = d.fallback
+	}
 	_ = n.cfg.Journal(ctx, "blue.notify.failed", "", "ghost.blue.notify", map[string]string{
-		"channel": w.ch.Name(), "alert": m.Alert, "reason": msg})
+		"channel": w.ch.Name(), "alert": m.Alert, "reason": msg, "fallback": fb})
+	if fb == "" {
+		return
+	}
+	fw := n.workers[fb]
+	select {
+	case fw.q <- delivery{m: m}: // no fallback of the fallback
+		w.fback.Add(1)
+	default:
+		fw.drop.Add(1)
+	}
 }
 
 // Stats returns the counters per channel, by name.
@@ -292,7 +450,13 @@ func (n *Notifier) Stats() []Stats {
 		last := w.last
 		w.mu.Unlock()
 		out = append(out, Stats{Channel: name, Queued: len(w.q), Sent: w.sent.Load(), Retried: w.retry.Load(),
-			Failed: w.fail.Load(), Dropped: w.drop.Load(), LastError: last})
+			Failed: w.fail.Load(), Dropped: w.drop.Load(), Held: w.held.Load(), Fallback: w.fback.Load(), LastError: last})
+	}
+	if hb := n.heartbeat; hb != nil {
+		hb.mu.Lock()
+		last := hb.last
+		hb.mu.Unlock()
+		out = append(out, Stats{Channel: "heartbeat", Sent: hb.sent.Load(), Failed: hb.fail.Load(), LastError: last})
 	}
 	sortStats(out)
 	return out

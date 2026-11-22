@@ -1,0 +1,137 @@
+package notify
+
+import "strings"
+
+// Plain is the explanation of an alert for a person who is not a security
+// specialist (audit AUD-05): what happened, why it matters, what to do and
+// how soon. It is written in advance, rule by rule, and never generated:
+// a detection is a hypothesis, so the wording says "possible", never
+// "attack confirmed".
+type Plain struct {
+	What        string `json:"what"`
+	Consequence string `json:"consequence"`
+	Action      string `json:"action"`
+	Urgency     string `json:"urgency"`
+}
+
+// explanations is keyed by rule identifier (detect.Builtin and the
+// engine's own rules). French, the language of GHOST's users; the
+// technical title stays in the message for specialists.
+var explanations = map[string]Plain{
+	"auth.failures.source": {
+		What:        "Une même adresse a raté de nombreuses connexions en peu de temps.",
+		Consequence: "Quelqu'un essaie peut-être de deviner des mots de passe.",
+		Action:      "Vérifier si cette adresse est connue ; sinon la bloquer et s'assurer que les comptes visés ont des mots de passe solides et la double authentification.",
+		Urgency:     "dans la journée",
+	},
+	"auth.failures.account": {
+		What:        "Un même compte a raté de nombreuses connexions en peu de temps.",
+		Consequence: "Quelqu'un essaie peut-être de deviner le mot de passe de ce compte.",
+		Action:      "Prévenir la personne titulaire du compte, vérifier qu'elle n'a pas simplement oublié son mot de passe, et activer la double authentification.",
+		Urgency:     "dans la journée",
+	},
+	"auth.many-accounts.source": {
+		What:        "Une même adresse a essayé de se connecter à de nombreux comptes différents.",
+		Consequence: "Quelqu'un essaie peut-être un mot de passe courant sur tous les comptes.",
+		Action:      "Bloquer l'adresse si elle est inconnue et vérifier qu'aucun des comptes visés n'a réussi à se connecter.",
+		Urgency:     "dans l'heure",
+	},
+	"auth.success-after-failures": {
+		What:        "Un compte a réussi à se connecter juste après de nombreux essais ratés.",
+		Consequence: "Le mot de passe a peut-être été deviné : quelqu'un peut agir avec les droits de ce compte.",
+		Action:      "Contacter la personne titulaire ; si ce n'était pas elle, changer le mot de passe, fermer ses sessions et vérifier ses dernières actions.",
+		Urgency:     "immédiatement",
+	},
+	"network.many-ports.source": {
+		What:        "Une même adresse a contacté de nombreux services différents en peu de temps.",
+		Consequence: "Quelqu'un fait peut-être l'inventaire de vos machines pour chercher un point d'entrée.",
+		Action:      "Vérifier si c'est un outil d'inventaire connu ; sinon bloquer l'adresse et vérifier que seuls les services utiles sont ouverts.",
+		Urgency:     "dans la journée",
+	},
+	"audit.trail-cleared": {
+		What:        "Les journaux d'une machine surveillée ont été effacés ou leur enregistrement a été arrêté.",
+		Consequence: "C'est souvent fait pour effacer des traces : quelqu'un a peut-être déjà pris la main sur cette machine.",
+		Action:      "Demander qui a fait cette opération ; si personne ne la reconnaît, isoler la machine et faire appel à un spécialiste.",
+		Urgency:     "immédiatement",
+	},
+	"account.privileged-group-add": {
+		What:        "Un compte a été ajouté à un groupe qui donne des droits d'administration.",
+		Consequence: "Si cet ajout n'était pas prévu, quelqu'un s'est peut-être donné les pleins pouvoirs.",
+		Action:      "Vérifier avec l'équipe informatique que l'ajout était voulu ; sinon retirer le compte du groupe et changer ses mots de passe.",
+		Urgency:     "dans l'heure",
+	},
+	"file.mass-change.host": {
+		What:        "Un très grand nombre de fichiers ont été modifiés en peu de temps sur une machine.",
+		Consequence: "C'est le signe possible d'un logiciel qui chiffre les fichiers pour demander une rançon.",
+		Action:      "Débrancher la machine du réseau sans l'éteindre, prévenir l'équipe informatique et vérifier vos sauvegardes.",
+		Urgency:     "immédiatement",
+	},
+	"auth.new-source.account": {
+		What:        "Un compte s'est connecté depuis une adresse jamais vue pour lui.",
+		Consequence: "C'est souvent normal (déplacement, nouveau réseau), mais cela peut aussi être une personne qui utilise un mot de passe volé.",
+		Action:      "Demander à la personne titulaire si elle reconnaît cette connexion.",
+		Urgency:     "dans la semaine",
+	},
+	"auth.new-host.account": {
+		What:        "Un compte s'est connecté sur une machine qu'il n'utilise pas d'habitude.",
+		Consequence: "C'est souvent normal, mais cela peut aussi être quelqu'un qui se déplace d'une machine à l'autre avec un compte volé.",
+		Action:      "Demander à la personne titulaire si elle reconnaît cette connexion.",
+		Urgency:     "dans la semaine",
+	},
+	"auth.failures-spike.host": {
+		What:        "Une machine reçoit beaucoup plus de connexions ratées que d'habitude.",
+		Consequence: "Quelqu'un essaie peut-être de deviner des mots de passe sur cette machine.",
+		Action:      "Regarder d'où viennent ces essais et bloquer les adresses inconnues.",
+		Urgency:     "dans la journée",
+	},
+	"ghost.detect.saturation": {
+		What:        "GHOST a reçu plus d'évènements qu'il ne peut en analyser.",
+		Consequence: "Des alertes ont pu être manquées pendant ce pic.",
+		Action:      "Prévenir l'administrateur de GHOST : il faut augmenter les ressources ou réduire le volume envoyé.",
+		Urgency:     "dans la journée",
+	},
+	"ghost.source.silent": {
+		What:        "Une source surveillée n'envoie plus rien depuis un moment.",
+		Consequence: "Ce qui se passe sur cette machine ou cet équipement n'est plus surveillé.",
+		Action:      "Vérifier que l'équipement est allumé, connecté et que son envoi de journaux fonctionne.",
+		Urgency:     "dans l'heure",
+	},
+}
+
+// Explain returns the plain explanation of a rule. An unknown rule (a
+// custom or Sigma rule) gets a generic but honest explanation.
+func Explain(rule string) Plain {
+	if p, ok := explanations[rule]; ok {
+		return p
+	}
+	if strings.HasPrefix(rule, "sigma.") || strings.Contains(rule, "sigma") {
+		return Plain{
+			What:        "Une règle de détection ajoutée par votre équipe s'est déclenchée.",
+			Consequence: "Elle signale un comportement que votre équipe a jugé suspect.",
+			Action:      "Transmettre l'alerte à la personne qui gère la sécurité.",
+			Urgency:     "selon la gravité",
+		}
+	}
+	return Plain{
+		What:        "GHOST a repéré un comportement inhabituel.",
+		Consequence: "Il peut s'agir d'une activité normale ou d'une tentative d'intrusion.",
+		Action:      "Transmettre l'alerte à la personne qui gère la sécurité pour vérification.",
+		Urgency:     "selon la gravité",
+	}
+}
+
+// severityFR names a severity for people.
+func severityFR(s string) string {
+	switch strings.ToLower(s) {
+	case "critical":
+		return "CRITIQUE"
+	case "high":
+		return "ÉLEVÉ"
+	case "medium":
+		return "MOYEN"
+	case "low":
+		return "FAIBLE"
+	default:
+		return strings.ToUpper(s)
+	}
+}

@@ -150,7 +150,7 @@ func (*Chat) Name() string { return ChannelChat }
 var chatEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 func (c *Chat) Send(ctx context.Context, m Message) error {
-	body, _ := json.Marshal(map[string]string{"text": chatEscape.Replace(m.Text())})
+	body, _ := json.Marshal(map[string]string{"text": chatEscape.Replace(m.Body())})
 	return post(ctx, c.client, c.url, body, nil)
 }
 
@@ -203,8 +203,9 @@ func (o *OnCall) Send(ctx context.Context, m Message) error {
 	return post(ctx, o.client, o.endpoint, body, nil)
 }
 
-// Email sends through an SMTP relay, with STARTTLS required (a relay that
-// does not offer it is refused: no message in clear).
+// Email sends through an SMTP relay, always encrypted: TLS from the first
+// byte on port 465 (SMTPS), STARTTLS required on any other port (a relay
+// that does not offer it is refused: no message in clear).
 type Email struct {
 	addr, host string
 	user, pass string
@@ -212,6 +213,7 @@ type Email struct {
 	to         []string
 	roots      *x509.CertPool
 	now        func() time.Time
+	implicit   bool // TLS from the first byte, whatever the port
 }
 
 // NewEmail checks the relay (host:port), the addresses and the
@@ -266,15 +268,29 @@ func oneLine(s string) string {
 	}, s)
 }
 
+// oneLineKeepNL removes control characters except line feeds (a body may
+// span lines; a header may not).
+func oneLineKeepNL(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' {
+			return r
+		}
+		if r == '\r' || r < 0x20 {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
 // compose builds the message (headers on one line each, UTF-8 body).
 func (e *Email) compose(m Message) []byte {
 	var b strings.Builder
-	subject := oneLine(fmt.Sprintf("[GHOST %s] %s (%s)", strings.ToUpper(m.Severity), m.Title, m.Org))
+	subject := oneLine(fmt.Sprintf("[GHOST %s] %s (%s)", severityFR(m.Severity), m.Explain.What, m.Org))
 	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n",
 		e.from, strings.Join(e.to, ", "), mimeWord(subject), e.now().UTC().Format(time.RFC1123Z))
 	body, _ := json.MarshalIndent(m, "", "  ")
-	b.WriteString(oneLine(m.Text()))
-	b.WriteString("\r\n\r\n")
+	b.WriteString(strings.ReplaceAll(oneLineKeepNL(m.Body()), "\n", "\r\n"))
+	b.WriteString("\r\n\r\n--\r\nDétail technique (JSON) :\r\n")
 	b.WriteString(strings.ReplaceAll(string(body), "\n", "\r\n"))
 	b.WriteString("\r\n")
 	return []byte(b.String())
@@ -307,9 +323,28 @@ func mimeQ(s string) string {
 	return b.String()
 }
 
+// implicitTLS reports whether the relay speaks TLS from the first byte
+// (SMTPS, RFC 8314) rather than upgrading with STARTTLS: port 465, or the
+// explicit choice GHOST_BLUE_NOTIFY_SMTP_TLS=implicit.
+func (e *Email) implicitTLS() bool {
+	if e.implicit {
+		return true
+	}
+	_, port, _ := net.SplitHostPort(e.addr)
+	return port == "465"
+}
+
 func (e *Email) Send(ctx context.Context, m Message) error {
-	d := net.Dialer{Timeout: 15 * time.Second}
-	conn, err := d.DialContext(ctx, "tcp", e.addr)
+	tcfg := &tls.Config{ServerName: e.host, RootCAs: e.roots, MinVersion: tls.VersionTLS12}
+	var conn net.Conn
+	var err error
+	if e.implicitTLS() {
+		d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 15 * time.Second}, Config: tcfg}
+		conn, err = d.DialContext(ctx, "tcp", e.addr)
+	} else {
+		d := net.Dialer{Timeout: 15 * time.Second}
+		conn, err = d.DialContext(ctx, "tcp", e.addr)
+	}
 	if err != nil {
 		return fmt.Errorf("%w: relay unreachable", ErrSend)
 	}
@@ -322,11 +357,13 @@ func (e *Email) Send(ctx context.Context, m Message) error {
 		return fmt.Errorf("%w: relay", ErrSend)
 	}
 	defer func() { _ = c.Close() }()
-	if ok, _ := c.Extension("STARTTLS"); !ok {
-		return fmt.Errorf("%w: the relay does not offer STARTTLS: nothing sent in clear", ErrSend)
-	}
-	if err := c.StartTLS(&tls.Config{ServerName: e.host, RootCAs: e.roots, MinVersion: tls.VersionTLS12}); err != nil {
-		return fmt.Errorf("%w: STARTTLS failed", ErrSend)
+	if !e.implicitTLS() {
+		if ok, _ := c.Extension("STARTTLS"); !ok {
+			return fmt.Errorf("%w: the relay does not offer STARTTLS: nothing sent in clear", ErrSend)
+		}
+		if err := c.StartTLS(tcfg); err != nil {
+			return fmt.Errorf("%w: STARTTLS failed", ErrSend)
+		}
 	}
 	if e.user != "" {
 		if err := c.Auth(smtp.PlainAuth("", e.user, e.pass, e.host)); err != nil {
@@ -399,7 +436,76 @@ const (
 	EnvMailFrom      = "GHOST_BLUE_NOTIFY_MAIL_FROM"
 	EnvMailTo        = "GHOST_BLUE_NOTIFY_MAIL_TO"
 	EnvSimulate      = "GHOST_BLUE_NOTIFY_SIMULATE"
+	// EnvSMTPTLS forces the TLS mode of the relay: "implicit" (SMTPS) or
+	// "starttls"; empty: implicit on port 465, STARTTLS elsewhere.
+	EnvSMTPTLS = "GHOST_BLUE_NOTIFY_SMTP_TLS"
 )
+
+// Heartbeat pings an outside supervisor ("dead man's switch": a service
+// that raises the alarm when the pings stop) with an HTTPS GET. The URL is
+// a secret (it identifies the check).
+type Heartbeat struct {
+	url    string
+	client *http.Client
+}
+
+// Environment variables of the heartbeat.
+const (
+	EnvHeartbeatURL     = "GHOST_BLUE_NOTIFY_HEARTBEAT_URL"
+	EnvHeartbeatMinutes = "GHOST_BLUE_NOTIFY_HEARTBEAT_MINUTES"
+)
+
+// NewHeartbeat checks the URL (https, or http to a loopback address).
+func NewHeartbeat(rawURL string) (*Heartbeat, error) {
+	u, err := checkURL(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("%w: heartbeat: %v", ErrConfig, err)
+	}
+	return &Heartbeat{url: u.String(), client: newClient(nil)}, nil
+}
+
+func (*Heartbeat) Name() string { return "heartbeat" }
+
+// Send pings the supervisor; the message is ignored.
+func (h *Heartbeat) Send(ctx context.Context, _ Message) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.url, nil)
+	if err != nil {
+		return fmt.Errorf("%w: heartbeat request", ErrSend)
+	}
+	resp, err := h.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: heartbeat unreachable", ErrSend)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("%w: heartbeat HTTP %d", ErrSend, resp.StatusCode)
+	}
+	return nil
+}
+
+// HeartbeatFromEnv returns the heartbeat and its interval, or nil.
+func HeartbeatFromEnv(getenv func(string) string) (*Heartbeat, time.Duration, error) {
+	u := getenv(EnvHeartbeatURL)
+	if u == "" {
+		if getenv(EnvHeartbeatMinutes) != "" {
+			return nil, 0, fmt.Errorf("%w: %s without %s", ErrConfig, EnvHeartbeatMinutes, EnvHeartbeatURL)
+		}
+		return nil, 0, nil
+	}
+	h, err := NewHeartbeat(u)
+	if err != nil {
+		return nil, 0, err
+	}
+	var every time.Duration
+	if m := getenv(EnvHeartbeatMinutes); m != "" {
+		n, err := strconv.Atoi(m)
+		if err != nil || n < 1 || n > 1440 {
+			return nil, 0, fmt.Errorf("%w: %s must be 1 to 1440", ErrConfig, EnvHeartbeatMinutes)
+		}
+		every = time.Duration(n) * time.Minute
+	}
+	return h, every, nil
+}
 
 // ChannelsFromEnv builds the channels whose variables are set. A channel
 // half configured is an error (the message never holds a secret).
@@ -430,6 +536,17 @@ func ChannelsFromEnv(getenv func(string) string, now func() time.Time) (map[stri
 		e, err := NewEmail(a, getenv(EnvSMTPUser), getenv(EnvSMTPPassword), getenv(EnvMailFrom), getenv(EnvMailTo), now)
 		if err != nil {
 			return nil, err
+		}
+		switch getenv(EnvSMTPTLS) {
+		case "":
+		case "implicit":
+			e.implicit = true
+		case "starttls":
+			if e.implicitTLS() {
+				return nil, fmt.Errorf("%w: email: port 465 speaks implicit TLS, not STARTTLS", ErrConfig)
+			}
+		default:
+			return nil, fmt.Errorf("%w: email: %s must be implicit or starttls", ErrConfig, EnvSMTPTLS)
 		}
 		out[ChannelEmail] = e
 	}
