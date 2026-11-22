@@ -90,6 +90,8 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd blue halt -as NAME [-reason TEXT]              emergency stop of every response, at once
   ghostd blue resume -as ADMIN                          lift it (instance administrator, journaled first)
   ghostd demo     [-data DIR] [-key FILE | -ephemeral-key] [-anchors FILE]
+  ghostd engage init -domain D -operator NAME -out FILE | verify -in FILE | run -in FILE [-out REPORT.md] [-pack P -trust T]
+                  evaluate your own website: declare it, prove you own it (DNS TXT or .well-known), run, get the report
   ghostd intel keygen|build|verify|match ...              threat intelligence: signed knowledge pack, matched to an inventory (docs/ghost/VEILLE-MENACES.md)
   ghostd selfcheck [-data DIR] [-key FILE]              check the installation before serve (exit 1: do not start)
 
@@ -102,7 +104,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
-	"report-verify": true, "selfcheck": true, "intel": true,
+	"report-verify": true, "selfcheck": true, "intel": true, "engage": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -166,6 +168,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdSelfcheck(ctx, rest, stdout, stderr)
 	case "intel":
 		return cmdIntel(ctx, rest, stdout, stderr)
+	case "engage":
+		return cmdEngage(ctx, rest, stdout, stderr)
 	default: // verify
 		return cmdVerify(ctx, rest, stdout, stderr)
 	}
