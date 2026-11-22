@@ -19,10 +19,13 @@
 | Source | Clé | Nature |
 |---|---|---|
 | USGS (séismes, flux GeoJSON public) | aucune | officielle |
+| GDACS (Nations unies et Commission européenne : séismes, cyclones, inondations, feux de forêt, volcans, sécheresses, dans le monde entier) | aucune | estimation (impacts modélisés) |
 | NASA FIRMS (foyers de chaleur satellite) | `NASA_FIRMS_MAP_KEY` (gratuite, jamais dans Git ; sans clé la source est désactivée et signalée) | estimation |
 | Simulation | aucune | estimation ou non vérifié, texte préfixé `[SIMULATION]`, **jamais officielle** |
 
-Les rapports d'un même type à moins de 5 km et 2 h sont regroupés ; chaque source indépendante compte comme une corroboration, sans jamais transformer un signalement non vérifié en information officielle. Liste fermée de types (un type « personne » est refusé, côté Go comme côté Rust). Les erreurs de source ne contiennent jamais l'URL (qui peut porter une clé). Activation : `SENTINEL_EYE_SOURCES=usgs,firms,simulated`. Le test sur le flux USGS réel est optionnel (`SENTINEL_EYE_LIVE=1`) ; il a été passé le 15 novembre (49 événements, tous valides).
+Les rapports d'un même type à moins de 5 km et 2 h sont regroupés ; chaque source indépendante compte comme une corroboration, sans jamais transformer un signalement non vérifié en information officielle. Liste fermée de types (un type « personne » est refusé, côté Go comme côté Rust). Les erreurs de source ne contiennent jamais l'URL (qui peut porter une clé). Activation : par défaut (`SENTINEL_EYE_SOURCES` vide), les sources **sans clé** `usgs,gdacs`, plus `firms` si sa clé est renseignée ; `none` désactive l'agrégateur ; une liste explicite choisit les sources. Les tests sur les flux réels sont optionnels (`SENTINEL_EYE_LIVE=1`) : USGS passé le 15 novembre (49 événements), USGS et GDACS passés le 22 novembre (33 et 38 événements, tous valides, sans aucune clé).
+
+**Panne d'une source.** Une source qui échoue garde ses derniers événements (toujours bornés par l'âge maximal) au lieu de disparaître. L'état de chaque source est publié dans `GET /v1/eye/config` et `GET /v1/eye` (`sources` : `active`, `stale` — injoignable, derniers événements conservés —, `error`, `disabled` — clé absente —, date de la dernière réponse, nombre d'événements), sans jamais d'URL ni de clé (audit AUD-07).
 
 ## Vue avancée d'EYE (globe)
 Page `sentinel/pwa/eye.html` : un globe en projection orthographique dessiné en Canvas 2D, sans bibliothèque tierce. La politique de sécurité du contenu (CSP) reste limitée au site lui-même, et la page fonctionne hors connexion une fois chargée.
@@ -32,8 +35,9 @@ Page `sentinel/pwa/eye.html` : un globe en projection orthographique dessiné en
 - **Accessibilité :** une liste textuelle reprend tous les événements visibles ; arabe de droite à gauche.
 
 **Modes.** Le serveur les annonce via `GET /v1/eye/config`, selon `SENTINEL_EYE_ADVANCED` :
-- `simulated` (par défaut) : données de démonstration générées localement, sans clé, signalées « DONNÉES SIMULÉES » ;
-- `live` : événements publics agrégés (`GET /v1/eye`), annoncé seulement si l'agrégateur tourne ;
+- par défaut (variable vide) : `live` dès qu'une source réelle est configurée, sinon `simulated` ;
+- `simulated` : données de démonstration générées localement, sans clé, signalées « DONNÉES SIMULÉES » ; c'est aussi ce que montre la page quand **aucun** serveur SENTINEL ne répond et qu'aucun événement réel n'a encore été reçu ;
+- `live` : événements publics agrégés (`GET /v1/eye`), annoncé seulement si l'agrégateur tourne. La page affiche la liste des sources et leur état. Si le serveur devient injoignable, elle **ne bascule jamais sur la simulation** : elle montre les derniers événements reçus sur l'appareil, avec leur date, ou dit qu'elle n'en a aucun ;
 - `off` : vue désactivée.
 
 **Événements, jamais des personnes.** La page refiltre toute donnée reçue selon la liste fermée des types. Une couche « personne », « caméra » ou « véhicule » injectée par une source est écartée (testé).

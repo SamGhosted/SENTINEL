@@ -99,3 +99,54 @@ func TestErrorsNeverLeakTheKey(t *testing.T) {
 		t.Fatalf("error leaks key: %v", err)
 	}
 }
+
+const gdacsEQ = `{"type":"FeatureCollection","features":[
+{"type":"Feature","geometry":{"type":"Point","coordinates":[2.36,48.86]},"properties":{"eventtype":"EQ","eventid":1,"episodeid":2,"name":"Earthquake near X","alertlevel":"Orange","todate":"2027-01-15T09:00:00","Class":"Point_Centroid"}},
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[1,2],[3,4]]]},"properties":{"eventtype":"EQ","eventid":1,"episodeid":2,"name":"shape","alertlevel":"Orange","todate":"2027-01-15T09:00:00","Class":"Poly_Intensity"}},
+{"type":"Feature","geometry":{"type":"Point","coordinates":[2.36,48.86]},"properties":{"eventtype":"EQ","eventid":3,"episodeid":4,"name":"bad date","todate":"yesterday"}}]}`
+
+// AUD-07: GDACS needs no key; a failing source keeps serving its last good
+// events and is reported as stale; states never hold a URL or a key.
+func TestGDACSAndSourceStates(t *testing.T) {
+	fail := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		if r.URL.Query().Get("eventtype") != "EQ" {
+			t.Errorf("query: %s", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(gdacsEQ))
+	}))
+	defer srv.Close()
+	at := time.Date(2027, 1, 15, 10, 0, 0, 0, time.UTC)
+	a := &Aggregator{MaxAge: 48 * time.Hour, Providers: []Provider{
+		&GDACS{Client: srv.Client(), Base: srv.URL, Types: []string{"EQ"}},
+		&FIRMS{Client: srv.Client()}, // no key
+	}}
+	if !a.HasRealSource() {
+		t.Fatal("GDACS is a real source")
+	}
+	a.Refresh(context.Background(), at)
+	evs, _ := a.Near(48.85, 2.35, 20)
+	if len(evs) != 1 || evs[0].Source != "GDACS" || evs[0].Origin != Modelled || !strings.Contains(evs[0].Summary, "alerte orange") {
+		t.Fatalf("events: %+v", evs)
+	}
+	st := a.Sources()
+	if st[0].State != StateActive || st[0].Events != 1 || st[1].State != StateDisabled {
+		t.Fatalf("states: %+v", st)
+	}
+	fail = true
+	a.Refresh(context.Background(), at.Add(10*time.Minute))
+	if evs, _ := a.Near(48.85, 2.35, 20); len(evs) != 1 {
+		t.Fatalf("last good events lost on failure: %+v", evs)
+	}
+	st = a.Sources()
+	if st[0].State != StateStale || st[0].LastOK != at.Unix() || strings.Contains(st[0].Detail, srv.URL) {
+		t.Fatalf("stale state: %+v", st[0])
+	}
+	if !(&Aggregator{Providers: []Provider{&Simulated{}}}).Sources()[0].Simulate {
+		t.Fatal("simulation not flagged")
+	}
+}

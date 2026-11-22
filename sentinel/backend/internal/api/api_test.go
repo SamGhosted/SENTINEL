@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -256,6 +257,18 @@ func TestEye(t *testing.T) {
 			t.Fatalf("view %q: mode %q", c.view, cfg.Mode)
 		}
 	}
+	// AUD-07: with a real source and no explicit mode, the view is live and
+	// the sources are listed.
+	s3 := &api.Server{Store: store.NewMemory(), Now: func() time.Time { return now },
+		Eye: &eye.Aggregator{Providers: []eye.Provider{&eye.USGS{Client: http.DefaultClient, URL: "http://127.0.0.1:1/"}}}}
+	var cfg3 struct {
+		Mode    string
+		Sources []eye.SourceStatus
+	}
+	_ = json.Unmarshal(do(s3.Handler(), "GET", "/v1/eye/config", nil, nil).Body.Bytes(), &cfg3)
+	if cfg3.Mode != "live" || len(cfg3.Sources) != 1 || cfg3.Sources[0].Name != "usgs" {
+		t.Fatalf("default with a real source: %+v", cfg3)
+	}
 	// "live" is never announced without the aggregator.
 	s2 := &api.Server{Store: store.NewMemory(), Now: func() time.Time { return now }, EyeView: "live"}
 	var cfg struct{ Mode string }
@@ -265,5 +278,32 @@ func TestEye(t *testing.T) {
 	}
 	if w := do(h, "GET", "/v1/eye?lat=x&lon=2&radius_km=10", nil, nil); w.Code != http.StatusBadRequest {
 		t.Fatal("bad query accepted")
+	}
+}
+
+// AUD-09: one account that floods the synchronization routes is throttled
+// without starving the others.
+func TestPerAccountRateLimit(t *testing.T) {
+	s := &api.Server{Store: store.NewMemory(), Now: func() time.Time { return now },
+		Limits: api.Limits{Register: 100, Relay: 100, Sync: 1000, PerAccount: 2}}
+	h := s.Handler()
+	greedy, _ := register(t, h, "adult", nil)
+	calm, _ := register(t, h, "adult", nil)
+	get := func(u user, i int) int {
+		nonce := fmt.Sprintf("nonce-%010d-%s", i, u.id[:4])
+		hdr := map[string]string{"Authorization": api.AuthHeader(u.id, u.key, "GET", "/v1/sync/plan", now.Unix(), nonce, nil)}
+		return do(h, "GET", "/v1/sync/plan", nil, hdr).Code
+	}
+	throttled := 0
+	for i := 0; i < 20; i++ {
+		if get(greedy, i) == http.StatusTooManyRequests {
+			throttled++
+		}
+	}
+	if throttled == 0 {
+		t.Fatal("a flooding account is not throttled")
+	}
+	if c := get(calm, 1000); c == http.StatusTooManyRequests {
+		t.Fatalf("another account is starved: %d", c)
 	}
 }

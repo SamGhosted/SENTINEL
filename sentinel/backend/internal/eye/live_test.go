@@ -28,3 +28,23 @@ func TestUSGSLive(t *testing.T) {
 		t.Fatal("unexpected live feed")
 	}
 }
+
+// Runs only with SENTINEL_EYE_LIVE=1 (network).
+func TestGDACSLive(t *testing.T) {
+	if os.Getenv("SENTINEL_EYE_LIVE") != "1" {
+		t.Skip("set SENTINEL_EYE_LIVE=1 to query the real GDACS feed")
+	}
+	evs, err := (&GDACS{Client: &http.Client{Timeout: 20 * time.Second}}).Fetch(context.Background(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range evs {
+		if !e.Valid() {
+			t.Fatalf("invalid event: %+v", e)
+		}
+	}
+	t.Logf("%d events; first: %+v", len(evs), evs[:min(1, len(evs))])
+	if len(evs) == 0 {
+		t.Fatal("no GDACS event")
+	}
+}

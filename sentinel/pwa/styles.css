@@ -58,6 +58,10 @@ a.call { display: flex; justify-content: space-between; text-decoration: none; f
 .globe-controls { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
 .mode { font-weight: 700; padding: .5rem; border: 2px solid var(--muted); border-radius: .5rem; }
 .mode.simulated { border-style: dashed; }
+.mode.stale, .mode.unreachable { border-color: #b35c00; }
+.sources { list-style: none; padding: 0; margin: .25rem 0 1rem; font-size: .9rem; }
+.sources .src-stale, .sources .src-error { color: #b35c00; }
+.sources .src-disabled { color: var(--muted); }
 .legend { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
 .legend li { border-inline-start: 6px solid var(--muted); padding-inline-start: .5rem; }
 .legend .official { border-color: var(--accent); }

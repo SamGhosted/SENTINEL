@@ -51,7 +51,16 @@ Tests de contrat PostgreSQL : définir `SENTINEL_TEST_DATABASE_URL` (base jetabl
 
 **Interopérabilité Go ↔ Rust** : `sentinel/scripts/interop.sh` génère des clés jetables (`.sentinel-dev/`, ignoré par Git), signe une alerte CAP et un paquet avec le backend Go, puis les fait vérifier par le cœur Rust (`sentinel-keytool`) ; une alerte altérée doit être rejetée.
 
-## 6. Limites connues
+## 6. Limites de débit et proxy de bordure
+
+Le serveur ne garde aucune adresse de client (§4). Ses limites sont donc :
+
+- **globales** par famille de routes (`Register`, `Relay`, `Sync`) : elles protègent la capacité du serveur ;
+- **par compte** sur les routes authentifiées (`/v1/sync`, 5 requêtes par seconde, rafale de 10, défaut `Limits.PerAccount`) : un compte qui inonde le serveur est freiné sans priver les autres (audit AUD-09, test `TestPerAccountRateLimit`). La clé est l'identifiant de compte, jamais une adresse ; la mémoire est bornée (100 000 comptes actifs, les seaux inactifs depuis une minute sont libérés d'abord).
+
+La limitation **par adresse** (création de comptes, relais) revient au proxy de bordure. Une configuration Nginx est fournie : `sentinel/deploy/nginx-sentinel.conf` (TLS, journaux d'accès désactivés, aucune adresse transmise au serveur, budgets par adresse en mémoire seulement). **Ne pas exposer `sentinel-server` directement sur Internet** : sans ce proxy, un seul client peut épuiser le budget global de création de comptes.
+
+## 7. Limites connues
 
 - La signature XML (XML-DSig) des autorités est vérifiée par `internal/authority` (D46) pour les flux dont le certificat est épinglé (`SENTINEL_CAP_AUTHORITY_CERTS`). Seul le document **vérifié** est ingéré, et `authority_signature_verified` passe alors à `true`. Sans certificat épinglé, le drapeau reste à `false`. Les téléphones ne s'appuient jamais sur ce drapeau : ils vérifient la chaîne SENTINEL.
 - Le backend ne vérifie pas la signature ML-DSA de la racine sur les certificats (pas de ML-DSA auditée dans la bibliothèque standard Go) : ce sont les téléphones qui vérifient la chaîne complète.
