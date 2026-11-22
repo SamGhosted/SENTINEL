@@ -1,0 +1,23 @@
+{
+  "format": "ghost.convention.v1",
+  "reference": "CONV-2026-014",
+  "mandate": "MND-2026-014",
+  "client": "Exemple SARL",
+  "firm": "Cabinet Démo",
+  "document_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "scope": ["app.exemple.fr", "*.api.exemple.fr", "203.0.113.0/28"],
+  "exclusions": ["203.0.113.5"],
+  "max_level": 4,
+  "windows": [{"start": "2026-12-01T08:00:00Z", "end": "2026-12-01T17:00:00Z"}],
+  "prohibited": ["denial-of-service", "data-destruction", "data-modification", "data-exfiltration", "persistence", "trace-erasure", "third-party-target"],
+  "social_engineering": false,
+  "max_requests_per_second": 10,
+  "emergency_contacts": [
+    {"name": "Responsable sécurité", "side": "client", "role": "RSSI", "phone": "+33 1 00 00 00 00"},
+    {"name": "Chef de mission", "side": "firm", "role": "Responsable de l'évaluation", "phone": "+33 1 00 00 00 01"}
+  ],
+  "signatures": [
+    {"name": "Directeur général", "side": "client", "role": "Représentant légal", "signed_at": "2026-11-25T10:00:00Z"},
+    {"name": "Associé", "side": "firm", "role": "Signataire du cabinet", "signed_at": "2026-11-25T11:00:00Z"}
+  ]
+}
