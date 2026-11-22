@@ -94,6 +94,8 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
                   evaluate your own website: declare it, prove you own it (DNS TXT or .well-known), run, get the report
   ghostd intel keygen|build|verify|match ...              threat intelligence: signed knowledge pack, matched to an inventory (docs/ghost/VEILLE-MENACES.md)
   ghostd confaudit -in EXPORT.json[,..] [-format text|json|findings] | -list [-platform P]   configuration audit (CIS / ANSSI) of collector exports
+  ghostd orgaudit -template -org NAME | -in ANSWERS.json [-format text|json|findings]   organisational review (ISO 27001 / ANSSI)
+  ghostd cabinet build -mission M.json -sets A.json,.. -out R.md|R.html [-key K] | verify   firm-grade sealed report
   ghostd release sign|verify -sums SHA256SUMS ...         sign a release, or verify one before installing (docs/ghost/VERSIONS.md)
   ghostd selfcheck [-data DIR] [-key FILE]              check the installation before serve (exit 1: do not start)
 
@@ -106,7 +108,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
-	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true,
+	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -176,6 +178,10 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdRelease(rest, stdout, stderr)
 	case "confaudit":
 		return cmdConfaudit(rest, stdout, stderr)
+	case "orgaudit":
+		return cmdOrgaudit(rest, stdout, stderr)
+	case "cabinet":
+		return cmdCabinet(rest, stdout, stderr)
 	default: // verify
 		return cmdVerify(ctx, rest, stdout, stderr)
 	}

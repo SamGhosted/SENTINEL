@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 )
 
 func byID(r Report) map[string]Result {
@@ -125,5 +127,16 @@ func TestDottedKeys(t *testing.T) {
 	}
 	if s, _ := d.Str("a.b.c"); s != "x" {
 		t.Error("nested", s)
+	}
+}
+
+func TestTitlesAreValidFindingTitles(t *testing.T) {
+	for _, c := range Checks("") {
+		_, err := finding.New(finding.Draft{Engine: Engine, Technique: Technique, Target: "linux:h", Rule: c.ID, Title: c.Title,
+			Severity: finding.Low, Confidence: finding.Confirmed, Key: "k",
+			EvidenceOf: finding.Evidence{Ref: finding.Ref(strings.Repeat("a", 64), "/x"), SHA256: strings.Repeat("a", 64)}, ObservedAt: "2026-11-20T10:00:00Z"})
+		if err != nil {
+			t.Errorf("%s %q: %v", c.ID, c.Title, err)
+		}
 	}
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/confaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/orgaudit"
 )
 
 // cmdConfaudit is the configuration audit (docs/ghost/AUDIT-CONFIGURATION.md):
@@ -53,15 +56,17 @@ func cmdConfaudit(args []string, stdout, stderr io.Writer) int {
 		return writeOut(*out, string(j)+"\n", stdout, stderr)
 	case "findings":
 		var all []finding.Finding
+		var targets, shas []string
 		for _, r := range reports {
 			fs, err := confaudit.Findings(r)
 			if err != nil {
 				return fail(stderr, err)
 			}
 			all = append(all, fs...)
+			targets = append(targets, r.Platform+":"+r.Host)
+			shas = append(shas, r.ExportSHA)
 		}
-		j, _ := json.MarshalIndent(finding.Batch{Findings: all, Complete: true}, "", "  ")
-		return writeOut(*out, string(j)+"\n", stdout, stderr)
+		return writeSet(*out, confaudit.Engine, confaudit.Technique, targets, shas, all, stdout, stderr)
 	case "text":
 		for _, r := range reports {
 			b.WriteString(confauditText(r))
@@ -69,6 +74,24 @@ func cmdConfaudit(args []string, stdout, stderr io.Writer) int {
 		return writeOut(*out, b.String(), stdout, stderr)
 	}
 	return exitUsage
+}
+
+// writeSet writes a findings set (the input of "ghostd report" and
+// "ghostd cabinet build"). Basis is the digest of the inputs analysed.
+func writeSet(out, engine, technique string, targets, inputs []string, fs []finding.Finding, stdout, stderr io.Writer) int {
+	sort.Strings(targets)
+	sort.Strings(inputs)
+	basis := sha256.Sum256([]byte(engine + "\x00" + strings.Join(inputs, "\x00")))
+	set, err := finding.NewSet(finding.Source{Engine: engine, Technique: technique, Targets: targets, Basis: hex.EncodeToString(basis[:])},
+		finding.Batch{Findings: fs, Complete: true})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	b, err := set.Marshal()
+	if err != nil {
+		return fail(stderr, err)
+	}
+	return writeOut(out, string(b)+"\n", stdout, stderr)
 }
 
 func writeOut(path, s string, stdout, stderr io.Writer) int {
@@ -121,3 +144,5 @@ func confauditText(r confaudit.Report) string {
 	w("\n")
 	return b.String()
 }
+
+func confauditLevel(l orgaudit.Level) confaudit.Level { return confaudit.Level(l) }

@@ -237,7 +237,7 @@ func init() {
 				return Fail, strings.Join(bad, ", ")
 			}},
 		Check{ID: "LNX-TMP-NOEXEC", Platform: p, Domain: "hardening", Level: Low,
-			Title: "/tmp mounted noexec", TitleFR: "Le répertoire temporaire n'exécute pas de programme",
+			Title: "Temporary directory /tmp mounted noexec", TitleFR: "Le répertoire temporaire n'exécute pas de programme",
 			Refs:        []string{"CIS Linux Benchmark — Filesystem Configuration"},
 			Risk:        "Un attaquant dépose souvent ses outils dans /tmp pour les lancer.",
 			Remediation: "Monter /tmp avec nodev,nosuid,noexec.",
