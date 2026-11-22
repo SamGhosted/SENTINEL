@@ -92,7 +92,7 @@ func selfcheck(data, key string, isoAvailable func() bool, now func() time.Time)
 	if key == "" {
 		key = filepath.Join(data, "dev-signing.key")
 	}
-	if kst, err := os.Stat(key); err == nil {
+	if kst, err := os.Stat(key); err == nil { // #nosec G703 -- the operator's own signing-key path (-key, or the -data default): read-only stat of their own file on their own machine
 		if runtime.GOOS != "windows" && kst.Mode().Perm()&0o077 != 0 {
 			add("signing key "+key, true, fmt.Errorf("mode %v: readable by others; chmod 0600", kst.Mode().Perm()))
 		} else {

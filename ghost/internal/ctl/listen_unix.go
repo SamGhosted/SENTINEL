@@ -20,5 +20,5 @@ func setSocketGroup(path string, gid uint32) error {
 	if err := os.Chown(path, -1, int(gid)); err != nil {
 		return err
 	}
-	return os.Chmod(path, 0o660)
+	return os.Chmod(path, 0o660) // #nosec G302 -- deliberately 0660 for the operators' group only (world.json socket_group_id); the socket is created 0600 by the umask in listenRestricted
 }
