@@ -80,4 +80,6 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "GHOST ${GITHUB_REF_NAME#ghost-}" --notes "Signed release. Verify before installing: ghostd release verify -sums SHA256SUMS -trust release-trust.json (docs/ghost/VERSIONS.md)."
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --title "GHOST ${GITHUB_REF_NAME#ghost-}" \
+            --notes "Signed release. Verify before installing: ghostd release verify -sums SHA256SUMS -trust release-trust.json (docs/ghost/VERSIONS.md)."
