@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -91,7 +92,9 @@ fun SentinelScreens(app: SentinelApp?, noRoot: Boolean) {
 @Composable
 private fun Tabs(app: SentinelApp, noRoot: Boolean, enterUrgency: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val tabs = listOf(R.string.tab_alerts, R.string.tab_map, R.string.tab_messages, R.string.tab_plan, R.string.tab_assistant)
+    // Five tabs at most (bottom navigation): help, learning and the profile
+    // are grouped under "More" so that every target stays large.
+    val tabs = listOf(R.string.tab_alerts, R.string.tab_map, R.string.tab_messages, R.string.tab_plan, R.string.tab_more)
     Scaffold(bottomBar = {
         NavigationBar {
             tabs.forEachIndexed { i, label ->
@@ -111,7 +114,7 @@ private fun Tabs(app: SentinelApp, noRoot: Boolean, enterUrgency: () -> Unit) {
                 1 -> MapScreen(app)
                 2 -> MessagesScreen(app)
                 3 -> PlanScreen(app)
-                else -> AssistantScreen(app)
+                else -> MoreScreen(app)
             }
         }
     }
@@ -633,21 +636,6 @@ private fun AssistantScreen(app: SentinelApp) {
             app.clock.now().toULong(),
         )
     }
-    var progressTick by remember { mutableIntStateOf(0) }
-    val paths = remember(pack, progressTick) {
-        pack.installed.flatMap { p ->
-            runCatching { app.packs.learningPaths(p.country, app.clock.now().toULong()) }.getOrDefault(emptyList())
-                .map { p.country to it }
-        }
-    }
-    var reading by remember { mutableStateOf<Pair<String, org.sentinel.core.ffi.ContentView>?>(null) }
-    reading?.let { (country, c) ->
-        ContentReader(c, onDone = {
-            runCatching { app.packs.completeContent(c.id, app.clock.now().toULong()) }
-            reading = null; progressTick++
-        }, onBack = { reading = null })
-        return
-    }
     var q by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf<org.sentinel.core.ffi.AssistantAnswer?>(null) }
     LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -690,25 +678,6 @@ private fun AssistantScreen(app: SentinelApp) {
                 }
             }
             item { Text(a.notice, style = MaterialTheme.typography.bodySmall) }
-        }
-        if (paths.isNotEmpty()) item {
-            Text(stringResource(R.string.paths_title), style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() })
-        }
-        items(paths, key = { it.second.id }) { (country, p) ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(p.title, fontWeight = FontWeight.Bold)
-                    p.levels.forEach { l -> Text("• ${l.title} — ${levelText(l.state)} (${l.done}/${l.total})") }
-                    p.next?.let { id ->
-                        // Only a validated content opens; the core refuses the others.
-                        val c = remember(id, pack) { runCatching { app.packs.content(country, id, app.clock.now().toULong()) }.getOrNull() }
-                        if (c != null) TextButton(onClick = { reading = country to c }, modifier = Modifier.heightIn(min = MinTouch)) {
-                            Text(stringResource(R.string.path_open, c.title))
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -831,5 +800,141 @@ private fun PackSection(app: SentinelApp, pack: org.sentinel.core.PackContents) 
             message?.let { Text(it, fontWeight = FontWeight.Bold) }
             Text(stringResource(R.string.pack_note), style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+// ---- More: help, learning (ACADEMY / FITNESS), profile and settings ------
+
+@Composable
+private fun MoreScreen(app: SentinelApp) {
+    var page by rememberSaveable { mutableStateOf("") }
+    if (page != "") {
+        Column(Modifier.fillMaxWidth()) {
+            TextButton(onClick = { page = "" }, modifier = Modifier.heightIn(min = MinTouch)) { Text(stringResource(R.string.back)) }
+            when (page) {
+                "help" -> AssistantScreen(app)
+                "learn" -> LearnScreen(app)
+                else -> ProfileScreen(app)
+            }
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text(stringResource(R.string.tab_more), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }) }
+        for ((id, title, desc) in listOf(
+            Triple("help", R.string.more_help, R.string.more_help_desc),
+            Triple("learn", R.string.more_learn, R.string.more_learn_desc),
+            Triple("profile", R.string.more_profile, R.string.more_profile_desc),
+        )) item(key = id) {
+            Card(onClick = { page = id }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(stringResource(title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(stringResource(desc))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * ACADEMY (training) and FITNESS (physical preparation) learning paths of
+ * the installed country packs: levels unlocked one after the other, the
+ * next content to open, a refresher when a step is due again. Only
+ * validated contents open (the core withholds the others).
+ */
+@Composable
+private fun LearnScreen(app: SentinelApp) {
+    val pack by app.packContents.collectAsState()
+    var progressTick by remember { mutableIntStateOf(0) }
+    val paths = remember(pack, progressTick) {
+        pack.installed.flatMap { p ->
+            runCatching { app.packs.learningPaths(p.country, app.clock.now().toULong()) }.getOrDefault(emptyList())
+                .map { p.country to it }
+        }
+    }
+    var reading by remember { mutableStateOf<Pair<String, org.sentinel.core.ffi.ContentView>?>(null) }
+    reading?.let { (_, c) ->
+        ContentReader(c, onDone = {
+            runCatching { app.packs.completeContent(c.id, app.clock.now().toULong()) }
+            reading = null; progressTick++
+        }, onBack = { reading = null })
+        return
+    }
+    LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (paths.isEmpty()) item { Text(stringResource(R.string.learn_empty)) }
+        for ((kind, heading) in listOf("academy" to R.string.learn_academy, "fitness" to R.string.learn_fitness)) {
+            val mine = paths.filter { it.second.kind == kind }
+            if (mine.isEmpty()) continue
+            item(key = "h-$kind") {
+                Text(stringResource(heading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            }
+            items(mine, key = { it.second.id }) { (country, p) ->
+                val done = p.levels.sumOf { it.done.toInt() }
+                val total = p.levels.sumOf { it.total.toInt() }.coerceAtLeast(1)
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(p.title, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.learn_progress, p.levelReached.toInt(), p.levels.size, done, total))
+                        LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+                        p.levels.forEach { l -> Text("• ${l.title} — ${levelText(l.state)} (${l.done}/${l.total})") }
+                        val next = p.next
+                        if (next == null) {
+                            Text(stringResource(R.string.learn_all_done))
+                        } else {
+                            val c = remember(next, pack) { runCatching { app.packs.content(country, next, app.clock.now().toULong()) }.getOrNull() }
+                            if (c != null) {
+                                Button(onClick = { reading = country to c }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch)) {
+                                    Text(stringResource(R.string.path_open, c.title))
+                                }
+                            } else {
+                                Text(stringResource(R.string.learn_withheld), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Profile and settings: this phone's identity (fingerprint, contact card),
+ * the mesh relay mode, the installed country packs and the versions. Nothing
+ * here leaves the phone.
+ */
+@Composable
+private fun ProfileScreen(app: SentinelApp) {
+    val pack by app.packContents.collectAsState()
+    var showQr by rememberSaveable { mutableStateOf(false) }
+    val fingerprint = remember { runCatching { app.fingerprint }.getOrDefault("") }
+    LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Text(stringResource(R.string.profile_identity), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(stringResource(R.string.profile_fingerprint), fontWeight = FontWeight.Bold)
+                    Text(fingerprint.chunked(4).joinToString(" "), fontSize = 18.sp)
+                    Text(stringResource(R.string.profile_fingerprint_help), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { showQr = !showQr }, modifier = Modifier.heightIn(min = MinTouch)) {
+                        Text(stringResource(if (showQr) R.string.profile_hide_card else R.string.profile_show_card))
+                    }
+                    if (showQr) QrImage(Base64.getEncoder().encodeToString(app.myCard()))
+                }
+            }
+        }
+        item { Text(stringResource(R.string.profile_settings), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
+        item { MeshCard(app) }
+        item { Text(stringResource(R.string.profile_relay_help), style = MaterialTheme.typography.bodySmall) }
+        item { Text(stringResource(R.string.profile_packs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
+        if (pack.installed.isEmpty()) item { Text(stringResource(R.string.profile_no_pack)) }
+        items(pack.installed, key = { "p-" + it.country }) { p ->
+            Text(stringResource(R.string.profile_pack_line, p.country, p.version.toLong(),
+                DateFormat.getDateInstance().format(Date(p.updatedAt.toLong() * 1000))))
+        }
+        item { Text(stringResource(R.string.profile_about), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
+        item {
+            Text(stringResource(R.string.profile_core_version, runCatching { org.sentinel.core.ffi.coreVersion() }.getOrDefault("?")))
+        }
+        item { Text(stringResource(R.string.profile_privacy)) }
     }
 }

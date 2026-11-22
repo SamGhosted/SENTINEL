@@ -21,8 +21,8 @@ struct RootView: View {
                     .tabItem { Label("Messages", systemImage: "bubble.left.and.bubble.right") }
                 PlanView(app: app)
                     .tabItem { Label("Plan familial", systemImage: "house") }
-                AssistantView(app: app)
-                    .tabItem { Label("Aide", systemImage: "questionmark.circle") }
+                MoreView(app: app)
+                    .tabItem { Label("Plus", systemImage: "ellipsis.circle") }
             }
             .safeAreaInset(edge: .top) {
                 Button("Mode urgence") { urgency = true }
@@ -625,23 +625,163 @@ struct AssistantView: View {
                 }
                 Text(a.notice).font(.caption)
             }
-            if !paths.isEmpty {
-                Section("Parcours") {
-                    ForEach(paths, id: \.path.id) { item in
-                        VStack(alignment: .leading) {
-                            Text(item.path.title).bold()
-                            ForEach(Array(item.path.levels.enumerated()), id: \.offset) { _, l in
-                                Text("• \(l.title) — \(levelText(l.state)) (\(l.done)/\(l.total))")
-                            }
-                            if let id = item.path.next,
-                               let c = try? app.packs.content(country: item.country, id: id, now: app.clock.now()) {
-                                Button("Ouvrir : \(c.title)") { reading = (item.country, c) }
+        }
+        .onAppear { contents = app.packContents }
+    }
+}
+
+// MARK: More: help, learning, profile and settings
+
+struct MoreView: View {
+    let app: SentinelApp
+
+    var body: some View {
+        NavigationStack {
+            List {
+                NavigationLink { AssistantView(app: app) } label: {
+                    VStack(alignment: .leading) {
+                        Text("Aide").bold()
+                        Text("Paquet de votre pays, numéros d'urgence, questions à l'assistant.").font(.footnote)
+                    }.frame(minHeight: 44)
+                }
+                NavigationLink { LearnView(app: app) } label: {
+                    VStack(alignment: .leading) {
+                        Text("Apprendre").bold()
+                        Text("Formations (gestes qui sauvent, préparation) et exercices physiques, pas à pas.").font(.footnote)
+                    }.frame(minHeight: 44)
+                }
+                NavigationLink { ProfileView(app: app) } label: {
+                    VStack(alignment: .leading) {
+                        Text("Profil et réglages").bold()
+                        Text("Votre identité sur ce téléphone, le réseau maillé, les paquets installés.").font(.footnote)
+                    }.frame(minHeight: 44)
+                }
+            }
+            .navigationTitle("Plus")
+        }
+    }
+}
+
+/// ACADEMY and FITNESS learning paths of the installed packs; only validated
+/// contents open (the core withholds the others).
+struct LearnView: View {
+    let app: SentinelApp
+    @State private var reading: (country: String, content: ContentView)?
+    @State private var tick = 0
+
+    private var paths: [(country: String, path: PathView)] {
+        _ = tick
+        return app.packContents.installed.flatMap { p in
+            ((try? app.packs.learningPaths(country: p.country, now: app.clock.now())) ?? []).map { (p.country, $0) }
+        }
+    }
+
+    private func levelText(_ s: String) -> String {
+        switch s {
+        case "locked": return "verrouillé"
+        case "in_progress": return "en cours"
+        case "complete": return "acquis"
+        case "refresh_due": return "à revoir"
+        default: return "en attente de validation"
+        }
+    }
+
+    var body: some View {
+        if let r = reading {
+            List {
+                Button("Retour") { reading = nil }
+                Text(r.content.title).font(.title2.bold())
+                Text("Source : \(r.content.owner)").font(.caption)
+                if r.content.reviewOverdue { Text("Révision en retard : vérifiez les consignes officielles.").foregroundStyle(.red) }
+                ForEach(Array(r.content.sections.enumerated()), id: \.offset) { _, sec in
+                    VStack(alignment: .leading) { Text(sec.heading).bold(); Text(sec.text) }
+                }
+                Button("J'ai terminé") {
+                    try? app.packs.completeContent(id: r.content.id, at: app.clock.now())
+                    reading = nil; tick += 1
+                }
+            }
+        } else {
+            List {
+                if paths.isEmpty { Text("Aucun parcours pour l'instant : installez le paquet de votre pays (Plus → Aide).") }
+                ForEach([("academy", "Formations (ACADEMY)"), ("fitness", "Exercices (FITNESS)")], id: \.0) { kind, title in
+                    let mine = paths.filter { $0.path.kind == kind }
+                    if !mine.isEmpty {
+                        Section(title) {
+                            ForEach(mine, id: \.path.id) { item in
+                                let done = item.path.levels.reduce(0) { $0 + Int($1.done) }
+                                let total = max(1, item.path.levels.reduce(0) { $0 + Int($1.total) })
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.path.title).bold()
+                                    Text("Niveau \(item.path.levelReached) sur \(item.path.levels.count) · \(done) étape(s) faite(s) sur \(total)")
+                                    ProgressView(value: Double(done), total: Double(total))
+                                    ForEach(Array(item.path.levels.enumerated()), id: \.offset) { _, l in
+                                        Text("• \(l.title) — \(levelText(l.state)) (\(l.done)/\(l.total))")
+                                    }
+                                    if let id = item.path.next {
+                                        if let c = try? app.packs.content(country: item.country, id: id, now: app.clock.now()) {
+                                            Button("Ouvrir : \(c.title)") { reading = (item.country, c) }.frame(minHeight: 44)
+                                        } else {
+                                            Text("La prochaine étape n'est pas encore validée par ses responsables.").font(.footnote)
+                                        }
+                                    } else {
+                                        Text("Parcours terminé. Une révision vous sera proposée quand elle sera due.")
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+            .navigationTitle("Apprendre")
         }
-        .onAppear { contents = app.packContents }
+    }
+}
+
+/// This phone's identity, the mesh relay mode, the packs and the versions.
+/// Nothing here leaves the phone.
+struct ProfileView: View {
+    let app: SentinelApp
+    @State private var showQr = false
+    @AppStorage("relayMode") private var relayMode = "active"
+
+    var body: some View {
+        List {
+            Section("Mon identité") {
+                VStack(alignment: .leading) {
+                    Text("Empreinte de ce téléphone").bold()
+                    Text(stride(from: 0, to: app.fingerprint.count, by: 4).map { i -> String in
+                        let a = app.fingerprint.index(app.fingerprint.startIndex, offsetBy: i)
+                        let b = app.fingerprint.index(a, offsetBy: min(4, app.fingerprint.count - i))
+                        return String(app.fingerprint[a..<b])
+                    }.joined(separator: " ")).font(.title3.monospaced())
+                    Text("Comparez-la de vive voix avec vos proches pour être sûrs de vous écrire à la bonne personne.").font(.footnote)
+                }
+                Button(showQr ? "Cacher ma carte" : "Montrer ma carte (code QR)") { showQr.toggle() }.frame(minHeight: 44)
+                if showQr, let card = try? app.myCard() { QRView(text: card.base64EncodedString()) }
+            }
+            Section("Réseau maillé") {
+                Picker("Relais", selection: $relayMode) {
+                    Text("Actif").tag("active")
+                    Text("Économie").tag("eco")
+                    Text("Coupé").tag("off")
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: relayMode) { _, m in try? app.mesh.setRelayMode(m) }
+                Text("« Actif » relaie tous les messages du réseau maillé ; « Économie » ne relaie que les alertes, les SOS et les messages familiaux ; « Coupé » ne relaie plus que les alertes et les SOS, qui passent toujours.").font(.footnote)
+            }
+            Section("Paquets pays installés") {
+                if app.packContents.installed.isEmpty { Text("Aucun paquet installé.") }
+                ForEach(app.packContents.installed, id: \.country) { p in
+                    Text("\(p.country) — version \(p.version) du \(Date(timeIntervalSince1970: TimeInterval(p.updatedAt)).formatted(date: .long, time: .omitted))")
+                }
+            }
+            Section("À propos") {
+                Text("Cœur SENTINEL \(coreVersion())")
+                Text("Vos messages, votre plan familial et vos contacts restent chiffrés sur ce téléphone. SENTINEL ne suit pas vos déplacements.")
+            }
+        }
+        .navigationTitle("Profil et réglages")
+        .onAppear { try? app.mesh.setRelayMode(relayMode) }
     }
 }

@@ -103,7 +103,7 @@ class ScreensTest {
         compose.setContent { SentinelTheme { SentinelScreens(a, noRoot = false) } }
         val density = compose.density.density
         a.device.loadPlan().also { it.addMeetingPoint("École", 48.85, 2.35); a.device.savePlan(it) }
-        for (tab in listOf("Alertes", "Carte", "Messages", "Plan familial", "Aide")) {
+        for (tab in listOf("Alertes", "Carte", "Messages", "Plan familial", "Plus")) {
             compose.onNodeWithText(tab).performClick()
             compose.waitForIdle()
             val small = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
@@ -112,6 +112,23 @@ class ScreensTest {
                 .filter { it.size.height / density < 47.5f }
             assertTrue("$tab: ${small.size} target(s) under 48dp: ${small.map { it.config }}", small.isEmpty())
         }
+    }
+
+    @Test
+    fun moreMenuOpensHelpLearningAndProfile() {
+        val a = app()
+        compose.setContent { SentinelTheme { SentinelScreens(a, noRoot = false) } }
+        compose.onNodeWithText("Plus").performClick()
+        compose.onNodeWithText("Apprendre").performClick()
+        compose.onNodeWithText("Aucun parcours pour l'instant", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Retour").performClick()
+        compose.onNodeWithText("Profil et réglages").performClick()
+        compose.onNodeWithText("Empreinte de ce téléphone").assertIsDisplayed()
+        compose.onNodeWithText("Montrer ma carte (code QR)").assertIsDisplayed()
+        compose.onNodeWithText("Aucun paquet installé.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Retour").performClick()
+        compose.onNodeWithText("Aide").performClick()
+        compose.onNodeWithText("Retour").assertIsDisplayed()
     }
 
     @Test
