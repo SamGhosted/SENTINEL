@@ -1,0 +1,60 @@
+# GHOST instance, one per client (docs/ghost/DEPLOIEMENT.md §1, §8).
+#
+#   install -m 0644 ghost@.service /etc/systemd/system/
+#   systemctl enable --now ghost@acme
+#
+# %i is the client instance: its data in /var/lib/ghost/%i, its secrets in
+# /etc/ghost/%i.env (mode 0600, see .env.example; never in Git), its ledger
+# anchors outside the data directory.
+[Unit]
+Description=GHOST security instance %i
+Documentation=https://github.com/SamGhosted/SENTINEL/blob/main/docs/ghost/DEPLOIEMENT.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ghost
+Group=ghost
+EnvironmentFile=/etc/ghost/%i.env
+ExecStartPre=/usr/local/bin/ghostd selfcheck -data /var/lib/ghost/%i
+ExecStart=/usr/local/bin/ghostd serve -data /var/lib/ghost/%i -sock /run/ghost/%i/ghost.sock -anchors /var/lib/ghost-anchors/%i.jsonl
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+
+# Directories (created by systemd, owned by User, mode 0700).
+StateDirectory=ghost/%i ghost-anchors
+StateDirectoryMode=0700
+RuntimeDirectory=ghost/%i
+RuntimeDirectoryMode=0750
+UMask=0077
+
+# Engine isolation needs to create namespaces and a chroot: exactly these
+# capabilities, nothing more. NoNewPrivileges must stay off for the ambient
+# capabilities to reach the re-executed engine child (ISOLATION.md §9).
+AmbientCapabilities=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_CHROOT
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_CHROOT
+NoNewPrivileges=no
+
+# Hardening that does not conflict with the isolation.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

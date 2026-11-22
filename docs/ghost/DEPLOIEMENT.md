@@ -211,3 +211,49 @@ Avant d'ouvrir une instance à un client :
       périodique planifiée.
 - [ ] procédure de coupe-circuit connue de l'équipe ; contact du centre de
       sécurité du client renseigné dans le mandat.
+- [ ] `ghostd selfcheck` passe sans échec (§12).
+
+## 12. Paquets d'installation (audit AUD-13)
+
+Fichiers fournis dans `ghost/deploy/` :
+
+| Fichier | Rôle |
+|---|---|
+| `ghost@.service` | unité systemd **une instance par client** (`ghost@acme`) : compte `ghost`, répertoires créés par systemd en `0700`, secrets dans `/etc/ghost/<client>.env` (`0600`), exactement les trois capacités de l'isolation, durcissement compatible avec elle, `ghostd selfcheck` avant le démarrage |
+| `Dockerfile`, `docker-entrypoint.sh` | image conteneur (Debian minimale) ; même vérification avant le démarrage ; les droits nécessaires et leur raison sont écrits en tête du fichier |
+| `ghost-backup.sh` | sauvegarde **vérifiée** : point de contrôle, archive, `ghost-verify` sur le registre **contenu dans l'archive**, chiffrement `age` si `AGE_RECIPIENT` est défini |
+| `world.example.json` | exemple de portée |
+
+### Installation sur un serveur Linux (Debian, Ubuntu)
+
+```sh
+cd ghost && make build
+sudo make install                                     # /usr/local/bin/ghostd, ghost-verify
+sudo useradd --system --home /var/lib/ghost --shell /usr/sbin/nologin ghost
+sudo install -d -m 0700 -o ghost -g ghost /etc/ghost
+sudo install -m 0600 -o ghost -g ghost ../.env.example /etc/ghost/acme.env   # puis le remplir
+sudo install -m 0644 deploy/ghost@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now ghost@acme
+sudo -u ghost ghostd selfcheck -data /var/lib/ghost/acme
+```
+
+Déposer ensuite `world.json` dans `/var/lib/ghost/acme/` (§4) et redémarrer.
+
+### `ghostd selfcheck`
+
+Lecture seule ; aucun fichier créé ni modifié. Code de sortie 1 = ne pas démarrer.
+
+| Vérification | Échec bloquant |
+|---|---|
+| répertoire de données : existe, inscriptible, `0700` | oui |
+| isolation des moteurs réellement disponible (Linux) | oui (avertissement hors Linux) |
+| clé de signature : jamais lisible par d'autres (`0600`) ; absente = créée au premier démarrage | oui si lisible |
+| `world.json` : absent = avertissement (tout sera refusé) ; illisible = bloquant | oui si invalide |
+| horloge système plausible | oui |
+
+### Limites
+
+- L'image conteneur **n'a pas été construite** dans l'environnement de l'audit (pas de démon Docker) : construire et lancer `selfcheck` sur la cible avant tout usage. L'unité systemd a été vérifiée avec `systemd-analyze verify`.
+- Pas encore de versions signées ni de SBOM publiés par la CI, ni de mise à jour automatique : la mise à niveau suit §10.
+- Pas de licence ni de gestion multi-clients dans une même instance : une instance par client (§1).

@@ -1,0 +1,4 @@
+bin/
+.ghost-dev/
+*.key
+*.env
