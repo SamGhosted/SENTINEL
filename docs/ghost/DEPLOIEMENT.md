@@ -121,6 +121,25 @@ Sans configuration, l'identité donnée par `-as` est **déclarée** : quiconque
 - Linux seulement. Repris de la branche `codex/red-team-center` lors du nettoyage du 22 novembre 2026 ; testé sous un compte non-root (`TestServerAuthenticatesLocalUsersOnSharedSocket`).
 - Ce n'est pas encore une authentification à distance : la console web et l'accès hors de la machine restent à faire.
 
+### Approbations signées (L4 et L5)
+
+Sans clé déclarée, les approbations ne sont pas fortement authentifiées et **L4 et L5 sont refusés**. Pour les ouvrir, chaque approbateur garde sa clé privée Ed25519 et l'instance enregistre sa clé publique :
+
+```json
+"approval_keys": [
+  {"subject": "bob", "key_id": "bob-2026", "public_key": "BASE64_ED25519_PUBLIC_KEY"}
+]
+```
+
+```sh
+# l'approbateur signe localement la demande exactement telle que renvoyée par submit
+ghostd approval approve -in demande.json -as bob -key-id bob-2026 -signing-key ~/.ghost/bob.key
+# ou signe ailleurs (machine hors ligne) et ne transmet que la signature
+ghostd approval approve -in demande.json -as bob -key-id bob-2026 -signature BASE64
+```
+
+La signature porte sur `approval.ApprovalSigningMessage` (approbateur, identifiant de clé, empreinte de la demande) : elle ne vaut que pour cette demande. Une approbation sans signature, ou signée avec la clé d'un autre approbateur, est refusée (`TestSignedApprovalsUnlockL4`). Repris de la branche `codex/red-team-center` lors du nettoyage du 22 novembre 2026.
+
 ## 6. Lancer l'instance
 
 ```

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/approval"
 	"io"
 	"net"
 	"net/netip"
@@ -64,6 +65,9 @@ type World struct {
 	// read from the kernel) to GHOST subjects. When set, -as must match the
 	// caller's account. Linux only; needs SocketGroupID.
 	LocalUsers []WorldLocalUser `json:"local_users,omitempty"`
+	// ApprovalKeys registers the approvers' Ed25519 public keys: with them,
+	// approvals are signed and verified, and L4/L5 become available.
+	ApprovalKeys []WorldApprovalKey `json:"approval_keys,omitempty"`
 	// SocketGroupID opens the control socket to this group (mode 0660) so
 	// that several operators, each with their own Linux account, share it.
 	SocketGroupID  *uint32             `json:"socket_group_id,omitempty"`
@@ -439,6 +443,25 @@ func (w World) check() error {
 	} else if w.SocketGroupID != nil {
 		return errors.New("world: socket_group_id requires local_users authentication")
 	}
+	seenApprovalKeys := map[string]bool{}
+	for _, k := range w.ApprovalKeys {
+		if !validSubject(k.Subject) || !ValidID(k.KeyID) {
+			return errors.New("world: an approval key needs a valid subject and key_id")
+		}
+		id, ok := policy.NormalizeSubject(k.Subject)
+		if !ok {
+			return errors.New("world: invalid approval key subject")
+		}
+		pair := id + "\x00" + k.KeyID
+		if seenApprovalKeys[pair] {
+			return fmt.Errorf("world: duplicate approval key %q for %q", k.KeyID, id)
+		}
+		seenApprovalKeys[pair] = true
+		pub, err := base64.StdEncoding.DecodeString(k.PublicKey)
+		if err != nil || len(pub) != ed25519.PublicKeySize {
+			return fmt.Errorf("world: approval key %q must be a base64 Ed25519 public key", k.KeyID)
+		}
+	}
 	seenUID, seenSubject := map[uint32]bool{}, map[string]bool{}
 	for _, u := range w.LocalUsers {
 		subject, ok := policy.NormalizeSubject(u.Subject)
@@ -766,4 +789,32 @@ func writeFileExclusive(path string, data []byte, perm os.FileMode) error {
 type WorldLocalUser struct {
 	UID     uint32 `json:"uid"`
 	Subject string `json:"subject"`
+}
+
+// WorldApprovalKey registers an approver's Ed25519 public key for approval
+// signatures. Public keys belong in the instance's protected world.json;
+// private keys stay with the approvers.
+type WorldApprovalKey struct {
+	Subject   string `json:"subject"`
+	KeyID     string `json:"key_id"`
+	PublicKey string `json:"public_key"` // standard-base64 Ed25519 public key
+}
+
+// ApprovalKeyRegistry builds the verifier registry declared for this instance.
+func (w World) ApprovalKeyRegistry() (*approval.MemKeyRegistry, error) {
+	r := approval.NewMemKeyRegistry()
+	for _, k := range w.ApprovalKeys {
+		pub, err := base64.StdEncoding.DecodeString(k.PublicKey)
+		if err != nil {
+			return nil, fmt.Errorf("world: approval key %q: invalid base64 public key", k.KeyID)
+		}
+		subject, ok := policy.NormalizeSubject(k.Subject)
+		if !ok {
+			return nil, fmt.Errorf("world: approval key %q: invalid subject", k.KeyID)
+		}
+		if err := r.Add(subject, k.KeyID, ed25519.PublicKey(pub)); err != nil {
+			return nil, fmt.Errorf("world: approval key %q: %w", k.KeyID, err)
+		}
+	}
+	return r, nil
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -288,12 +289,22 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 			return e
 		}
 	}
-	a, err := app.New(app.Config{
+	approvalKeys, err := world.ApprovalKeyRegistry()
+	if err != nil {
+		return nil, err
+	}
+	acfg := app.Config{
 		DataDir: cfg.DataDir, KeyPath: cfg.KeyPath, Stores: stores, MandateKeys: keys,
 		StateDir:       filepath.Join(cfg.DataDir, app.StateSubdir),
 		Engines:        captureAll(factories, capture),
 		InstanceAdmins: world.InstanceAdmins, Durations: world.Durations(), Resolver: newResolver(world.Resolve), Clock: clock,
-	})
+	}
+	if len(world.ApprovalKeys) > 0 {
+		// Signed approvals: L4 and L5 become possible, each approval
+		// verified against the approver's registered Ed25519 key.
+		acfg.ApproverKeys = approvalKeys
+	}
+	a, err := app.New(acfg)
 	if err != nil {
 		return nil, err
 	}
@@ -974,7 +985,15 @@ func (s *Server) approvalOp(ctx context.Context, op, who string, r ApprovalReque
 	}
 	switch op {
 	case OpApprove:
-		if _, err := s.app.Approvals.Approve(ctx, req, who, model.Signature{}); err != nil {
+		sig := model.Signature{}
+		if r.KeyID != "" || r.Signature != "" {
+			b, decodeErr := base64.StdEncoding.DecodeString(r.Signature)
+			if decodeErr != nil {
+				return nil, errors.New("approval signature must be standard base64")
+			}
+			sig = model.Signature{Signer: who, KeyID: r.KeyID, SignedAt: s.clock.Now(), Signature: b}
+		}
+		if _, err := s.app.Approvals.Approve(ctx, req, who, sig); err != nil {
 			return nil, err
 		}
 	case OpRefuse:
