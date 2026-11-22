@@ -1,0 +1,83 @@
+# Signed GHOST releases with a software bill of materials
+# (docs/ghost/VERSIONS.md). Triggered by a tag ghost-vX.Y.Z.
+#
+# Secrets (repository settings, never in Git):
+#   GHOST_RELEASE_KEY      base64 Ed25519 private key (ghostd intel keygen)
+#   GHOST_RELEASE_KEY_ID   its identifier, also published in
+#                          ghost/deploy/release-trust.json
+name: GHOST release
+
+on:
+  push:
+    tags: ["ghost-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write   # to publish the release and its files
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghost-setup-go
+
+      - name: Checks before building
+        working-directory: ghost
+        run: |
+          go mod verify
+          go vet ./...
+          go test ./...
+
+      - name: Build (static, reproducible flags)
+        working-directory: ghost
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#ghost-}"
+          mkdir -p ../dist
+          for target in linux/amd64 linux/arm64; do
+            os="${target%/*}"; arch="${target#*/}"
+            for cmd in ghostd ghost-verify ghost-enforce; do
+              GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=true \
+                -ldflags="-s -w -buildid=" -o "../dist/${cmd}-${version}-${os}-${arch}" "./cmd/${cmd}"
+            done
+          done
+
+      - name: Software bill of materials (CycloneDX)
+        working-directory: ghost
+        run: |
+          set -eu
+          GOFLAGS=-mod=mod go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.9.0
+          "$(go env GOPATH)/bin/cyclonedx-gomod" mod -json -licenses \
+            -output "../dist/ghost-${GITHUB_REF_NAME#ghost-}.cdx.json" .
+
+      - name: Checksums and signature
+        env:
+          GHOST_RELEASE_KEY: ${{ secrets.GHOST_RELEASE_KEY }}
+          GHOST_RELEASE_KEY_ID: ${{ secrets.GHOST_RELEASE_KEY_ID }}
+        run: |
+          set -eu
+          if [ -z "$GHOST_RELEASE_KEY" ] || [ -z "$GHOST_RELEASE_KEY_ID" ]; then
+            echo "::error title=release::GHOST_RELEASE_KEY and GHOST_RELEASE_KEY_ID secrets are required: no unsigned release"
+            exit 1
+          fi
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          umask 077
+          key="$(mktemp)"
+          printf '%s\n' "$GHOST_RELEASE_KEY" > "$key"
+          ./ghostd-"${GITHUB_REF_NAME#ghost-}"-linux-amd64 release sign -sums SHA256SUMS -key "$key" -key-id "$GHOST_RELEASE_KEY_ID"
+          rm -f "$key"
+          ./ghostd-"${GITHUB_REF_NAME#ghost-}"-linux-amd64 release verify -sums SHA256SUMS -trust ../ghost/deploy/release-trust.json
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "GHOST ${GITHUB_REF_NAME#ghost-}" --notes "Signed release. Verify before installing: ghostd release verify -sums SHA256SUMS -trust release-trust.json (docs/ghost/VERSIONS.md)."
