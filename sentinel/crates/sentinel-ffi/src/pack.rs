@@ -139,6 +139,27 @@ pub struct ContentView {
     pub sections: Vec<ContentSection>,
 }
 
+/// Path of the model descriptor inside a pack.
+pub const MODEL_PATH: &str = "ai/model.json";
+
+/// The on-device generative model a pack offers (AI level 2).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct PackModel {
+    /// Display name (e.g. "Gemma 3 1B, int4").
+    pub name: String,
+    /// "mediapipe-task" (Android, MediaPipe LLM Inference) or "gguf".
+    pub format: String,
+    /// Size (MiB).
+    pub size_mb: u32,
+    /// Minimum RAM (MiB).
+    pub min_ram_mb: u32,
+    /// SHA-256 (hex) of the model file: also its download address.
+    pub sha256: String,
+    /// Licence of the model weights (shown to the user).
+    pub licence: String,
+}
+
 /// One level of a learning path, for display.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PathLevel {
@@ -507,6 +528,35 @@ impl PackStore {
 
     /// The offline base map of an installed pack, if it has a valid one
     /// (vector tiles).
+    /// The on-device model the signed pack offers (`ai/model.json`), if any.
+    /// Its SHA-256 comes from the signed pack: the model file itself is
+    /// fetched by content address and checked with `verify_model_file`
+    /// before any use.
+    pub fn model_info(&self, country: String) -> Result<Option<PackModel>, FfiError> {
+        let pm = self.manager()?;
+        let Some(m) = pm.installed_manifest(&country) else {
+            return Ok(None);
+        };
+        if !m.files.iter().any(|f| f.path == MODEL_PATH) {
+            return Ok(None);
+        }
+        let b = pm.read(&country, MODEL_PATH).map_err(pack_err)?;
+        let d: PackModel = serde_json::from_slice(&b).map_err(|_| invalid("ai/model.json"))?;
+        let hex_ok = d.sha256.len() == 64 && d.sha256.bytes().all(|c| c.is_ascii_hexdigit());
+        let formats = ["mediapipe-task", "gguf"];
+        if !hex_ok
+            || d.size_mb == 0
+            || d.size_mb > 8192
+            || d.min_ram_mb == 0
+            || !formats.contains(&d.format.as_str())
+            || d.name.is_empty()
+            || d.name.len() > 80
+        {
+            return Err(invalid("ai/model.json"));
+        }
+        Ok(Some(d))
+    }
+
     pub fn map_info(&self, country: String) -> Result<Option<MapInfo>, FfiError> {
         Ok(self.map_file(&country)?.map(|(_, h)| MapInfo {
             west: h.bounds.0,
@@ -670,6 +720,8 @@ mod tests {
         }
     }
 
+    const MODEL_JSON: &[u8] = br#"{"name":"Gemma 3 1B int4","format":"mediapipe-task","size_mb":700,"min_ram_mb":4096,"sha256":"aa00000000000000000000000000000000000000000000000000000000000000","licence":"Gemma Terms of Use"}"#;
+
     fn doc(id: &str, medical: bool) -> Vec<u8> {
         format!(
             r#"{{"meta":{{"id":"{id}","kind":"Academy","title":"T {id}","lang":"fr","path":"docs/{id}.json","owner":"Équipe","validated_at":100,"review_at":{},"medical":{medical},"medical_validated_by":{}}},"sections":[{{"heading":"H","text":"Appelez le 112 puis restez avec la personne."}}]}}"#,
@@ -714,6 +766,7 @@ mod tests {
             ("docs/pls.json", &d2),
             ("docs/brut.json", &d3),
             ("paths/secours.json", path),
+            ("ai/model.json", MODEL_JSON),
         ];
         let m = Manifest::build("FR", 1, NOW - 50, &files).unwrap();
         let signed = SignedManifest::sign(&cert, &key, &m).unwrap().encode();
@@ -726,7 +779,7 @@ mod tests {
         let o = a.offer(signed.clone(), NOW).unwrap();
         assert_eq!(
             (o.country.as_str(), o.version, o.needed_chunks),
-            ("FR", 1, 5)
+            ("FR", 1, 6)
         );
         assert!(o.needed_bytes > 0);
         assert!(
@@ -738,7 +791,19 @@ mod tests {
         let i = a
             .install("FR".into(), Arc::new(Server(chunks, false)))
             .unwrap();
-        assert_eq!((i.version, i.updated_at, i.files), (1, NOW - 50, 5));
+        assert_eq!((i.version, i.updated_at, i.files), (1, NOW - 50, 6));
+        let model = a
+            .model_info("FR".into())
+            .unwrap()
+            .expect("the pack offers a model");
+        assert_eq!(
+            (model.format.as_str(), model.size_mb, model.min_ram_mb),
+            ("mediapipe-task", 700, 4096)
+        );
+        assert!(
+            a.model_info("DE".into()).unwrap().is_none(),
+            "no pack, no model"
+        );
         assert!(a.offer(signed.clone(), NOW).is_err(), "same version again");
 
         // Contents.

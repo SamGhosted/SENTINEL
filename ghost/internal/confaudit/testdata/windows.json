@@ -1,0 +1,5 @@
+{"format":"ghost.confcollect.v1","platform":"windows","host":"PC-01","collected_at":"2026-11-20T10:00:00Z","collector":"test",
+ "data":{"updates":{"days_since_last":90},"firewall":{"disabled_profiles":["Public"]},"defender":{"realtime":true},
+ "bitlocker":{"system_drive_protected":false},"smb":{"smb1_enabled":false,"signing_required":true},
+ "rdp":{"enabled":true,"nla":true},"accounts":{"local_admins":["Administrateur","alice"]},
+ "lsa":{"run_as_ppl":false},"logging":{"ps_script_block":true},"autorun":{"disabled_all":true}}}

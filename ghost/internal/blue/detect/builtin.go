@@ -150,6 +150,31 @@ func Builtin() []Rule {
 			Attack: []string{"T1499"},
 		},
 		{
+			ID: "web.page-new-script-domain.host", Version: 1, Severity: SevHigh, Type: TypeNewValue,
+			Title:   "A watched page (e.g. the payment page) loads a script from a domain not seen before",
+			Filter:  Filter{Kinds: []monitor.Kind{monitor.KindSystem}, Actions: []string{"http.script"}},
+			GroupBy: FieldHost, Distinct: FieldDomain, Window: 90 * 24 * time.Hour, Learn: 6 * time.Hour,
+			Attack: []string{"T1189", "T1059.007"},
+		},
+		// Online shop back office (WordPress / WooCommerce, PrestaShop),
+		// from the GHOST Monitor extensions (ghost/integrations/).
+		{
+			ID: "web.cms-admin-created.host", Version: 1, Severity: SevHigh, Type: TypeMatch,
+			Title: "A new administrator account was created on the site's back office",
+			Filter: Filter{Kinds: []monitor.Kind{monitor.KindConfig}, Actions: []string{"account.privileged-group-add", "account.create"},
+				Attrs: map[string][]string{"edr_detection": {"wordpress-new-administrator", "prestashop-new-employee"}}},
+			GroupBy: FieldHost,
+			Attack:  []string{"T1136", "T1098"},
+		},
+		{
+			ID: "web.cms-extension-installed.host", Version: 1, Severity: SevLow, Type: TypeMatch,
+			Title: "A plugin, module or theme was installed or activated on the site",
+			Filter: Filter{Kinds: []monitor.Kind{monitor.KindConfig},
+				Actions: []string{"plugin.activate", "plugin.install", "module.install", "theme.switch", "theme.install"}},
+			GroupBy: FieldHost,
+			Attack:  []string{"T1505"},
+		},
+		{
 			ID: "web.certificate.host", Version: 1, Severity: SevMedium, Type: TypeMatch,
 			Title: "Website TLS certificate expired, invalid or expiring within 30 days",
 			Filter: Filter{Kinds: []monitor.Kind{monitor.KindSystem}, Actions: []string{"http.check"},

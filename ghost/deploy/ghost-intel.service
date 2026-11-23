@@ -1,0 +1,19 @@
+# Builds and signs a new threat intelligence pack (editor side), then the
+# instances fetch it and run "ghostd intel match" (docs/ghost/VEILLE-MENACES.md).
+[Unit]
+Description=GHOST threat intelligence pack build
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ghost-intel
+EnvironmentFile=-/etc/ghost/intel.env
+WorkingDirectory=/var/lib/ghost-intel
+ExecStart=/bin/sh -c 'prev=$(ls -1 packs/*.json 2>/dev/null | tail -1); /usr/local/bin/ghostd intel build -key /etc/ghost/intel.key -key-id "${GHOST_INTEL_KEY_ID:-intel-1}" -from "${GHOST_INTEL_INVENTORIES}" -products "${GHOST_INTEL_PRODUCTS}" ${prev:+-prev "$prev"} -out "packs/$(date -u +%%Y%%m%%dT%%H%%M%%SZ).json"'
+StateDirectory=ghost-intel
+UMask=0022
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

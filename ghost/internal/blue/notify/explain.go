@@ -114,6 +114,24 @@ var explanations = map[string]Plain{
 		Action:      "Ouvrir le site pour confirmer, puis prévenir l'hébergeur ou le prestataire du site.",
 		Urgency:     "immédiatement",
 	},
+	"web.page-new-script-domain.host": {
+		What:        "Une page surveillée de votre site (par exemple la page de paiement) charge un script venant d'un site jamais vu jusqu'ici.",
+		Consequence: "C'est la méthode des pirates qui volent les numéros de cartes bancaires en ajoutant un script caché à la page de paiement. Ce peut aussi être un ajout normal (nouvel outil de statistiques, nouveau prestataire).",
+		Action:      "Demander à la personne qui gère le site si ce script a été ajouté volontairement ; sinon le retirer immédiatement, changer les mots de passe d'administration et prévenir votre prestataire de paiement.",
+		Urgency:     "immédiatement",
+	},
+	"web.cms-admin-created.host": {
+		What:        "Un nouveau compte administrateur a été créé (ou un compte a reçu les droits d'administrateur) dans l'administration de votre site.",
+		Consequence: "Si ce n'est pas vous, quelqu'un a pris le contrôle de votre site ou de votre boutique et se garde un accès.",
+		Action:      "Vérifier qui a créé ce compte ; si personne ne le reconnaît, le supprimer, changer tous les mots de passe d'administration et faire vérifier le site.",
+		Urgency:     "immédiatement",
+	},
+	"web.cms-extension-installed.host": {
+		What:        "Une extension, un module ou un thème a été installé ou activé sur votre site.",
+		Consequence: "C'est souvent normal. Mais une extension inconnue peut servir de porte dérobée.",
+		Action:      "Vérifier que c'est voulu et que l'extension vient d'une source officielle.",
+		Urgency:     "dans la journée",
+	},
 	"web.certificate.host": {
 		What:        "Le certificat de sécurité de votre site (le cadenas du navigateur) a expiré, n'est pas valide ou expire dans moins de 30 jours.",
 		Consequence: "Les visiteurs voient ou verront une alerte de sécurité et beaucoup quitteront le site ; les échanges ne sont plus protégés de façon fiable.",

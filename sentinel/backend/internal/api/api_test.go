@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -305,5 +309,28 @@ func TestPerAccountRateLimit(t *testing.T) {
 	}
 	if c := get(calm, 1000); c == http.StatusTooManyRequests {
 		t.Fatalf("another account is starved: %d", c)
+	}
+}
+
+func TestModelDownload(t *testing.T) {
+	dir := t.TempDir()
+	body := []byte("model weights")
+	sum := sha256.Sum256(body)
+	h := hex.EncodeToString(sum[:])
+	if err := os.WriteFile(filepath.Join(dir, h), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &api.Server{Store: store.NewMemory(), Now: func() time.Time { return now }, ModelsDir: dir}
+	hd := s.Handler()
+	if w := do(hd, "GET", "/v1/models/"+h, nil, nil); w.Code != 200 || w.Body.String() != "model weights" {
+		t.Fatalf("%d %q", w.Code, w.Body)
+	}
+	if w := do(hd, "GET", "/v1/models/"+h, nil, map[string]string{"Range": "bytes=6-"}); w.Code != http.StatusPartialContent || w.Body.String() != "weights" {
+		t.Fatalf("range: %d %q", w.Code, w.Body)
+	}
+	for _, bad := range []string{"../etc", strings.Repeat("0", 64)} {
+		if w := do(hd, "GET", "/v1/models/"+bad, nil, nil); w.Code == http.StatusOK {
+			t.Errorf("%s: %d", bad, w.Code)
+		}
 	}
 }

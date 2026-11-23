@@ -33,6 +33,8 @@ targets:
       properties:
         UIBackgroundModes: [bluetooth-central, bluetooth-peripheral]
         NSBluetoothAlwaysUsageDescription: "SENTINEL relaie les alertes et messages chiffrés avec les téléphones proches, même sans réseau."
+        NSLocalNetworkUsageDescription: "SENTINEL échange les alertes et messages chiffrés avec les iPhone proches, en Wi-Fi direct, même sans réseau."
+        NSBonjourServices: ["_sentinel-mesh._tcp", "_sentinel-mesh._udp"]
         # Base URL of the SENTINEL server for pack downloads (https://…);
         # empty: packs are received as files only.
         SENTINEL_PACK_SERVER: ""

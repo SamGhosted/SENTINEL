@@ -250,7 +250,7 @@ func TestHelpers(t *testing.T) {
 	if field("a\nb") != "" || field("\u202eabc") != "" || len(field(strings.Repeat("é", 200))) > 256 {
 		t.Fatal("field")
 	}
-	if _, ok := AdapterFor("nope"); ok || len(Formats()) != 8 {
+	if _, ok := AdapterFor("nope"); ok || len(Formats()) != 9 {
 		t.Fatal("formats")
 	}
 }

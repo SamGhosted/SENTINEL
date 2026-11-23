@@ -14,6 +14,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"time"
@@ -42,6 +44,11 @@ type Server struct {
 	Now    func() time.Time
 	Limits Limits          // zero value: DefaultLimits
 	Eye    *eye.Aggregator // optional EYE aggregation
+	// ModelsDir holds the on-device AI models a pack offers, each stored
+	// under its SHA-256 (hex) as file name (SENTINEL_MODELS_DIR). Empty:
+	// no model is served. The phone checks the digest against the signed
+	// pack before any use.
+	ModelsDir string
 	// EyeView is the advanced (globe) view mode: "off", "simulated" or
 	// "live" (SENTINEL_EYE_ADVANCED). Empty means "live" when a real source
 	// is configured, else "simulated".
@@ -66,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/alerts/{country}", s.alerts)
 	mux.HandleFunc("GET /v1/packs/{country}", s.pack)
 	mux.HandleFunc("GET /v1/chunks/{hash}", s.chunk)
+	mux.HandleFunc("GET /v1/models/{hash}", s.model)
 	mux.HandleFunc("POST /v1/accounts", s.limited(reg, s.register))
 	mux.HandleFunc("PUT /v1/sync/{name}", s.limited(syn, s.syncPut))
 	mux.HandleFunc("GET /v1/sync/{name}", s.limited(syn, s.syncGet))
@@ -216,6 +224,30 @@ func (s *Server) chunk(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	_, _ = w.Write(d)
+}
+
+// model serves an AI model file by content address. It is large: ranges
+// are supported (resumed downloads); nothing identifies the phone.
+func (s *Server) model(w http.ResponseWriter, r *http.Request) {
+	h := r.PathValue("hash")
+	if s.ModelsDir == "" || !reHash.MatchString(h) {
+		http.NotFound(w, r)
+		return
+	}
+	f, err := os.Open(filepath.Join(s.ModelsDir, h)) // h is 64 hex characters: no path
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	http.ServeContent(w, r, "", st.ModTime(), f)
 }
 
 // RegisterRequest creates an account. The key holder proves possession by

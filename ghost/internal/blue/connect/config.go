@@ -35,6 +35,8 @@ type Spec struct {
 	URL      string
 	Token    string
 	Interval time.Duration
+	// Scripts watches the external script domains of a probed page.
+	Scripts bool
 	// Syslog over mutual TLS: server certificate and key, client CA (file
 	// paths) and the declared sensor identities.
 	TLSCert, TLSKey, TLSClientCA string
@@ -180,11 +182,18 @@ func FromEnv(getenv func(string) string) ([]Spec, error) {
 	}
 	if v := getenv(EnvProbes); v != "" {
 		for _, item := range strings.Split(v, ";") {
-			kv, err := pairs(item, EnvProbes, "source", "url", "host", "every")
+			kv, err := pairs(item, EnvProbes, "source", "url", "host", "every", "scripts")
 			if err != nil {
 				return nil, err
 			}
 			s := Spec{Kind: KindProbe, Source: kv["source"], URL: kv["url"], Host: kv["host"], Interval: time.Minute}
+			switch kv["scripts"] {
+			case "", "0", "no":
+			case "1", "yes":
+				s.Scripts = true
+			default:
+				return nil, fmt.Errorf("connect: %s: scripts must be yes or no", EnvProbes)
+			}
 			if !idRE.MatchString(s.Source) || s.URL == "" || s.Host == "" {
 				return nil, fmt.Errorf("connect: %s: each probe needs source, url and host", EnvProbes)
 			}

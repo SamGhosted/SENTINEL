@@ -16,6 +16,7 @@ import android.os.IBinder
 import android.os.Looper
 import org.sentinel.app.R
 import org.sentinel.app.SentinelApplication
+import org.sentinel.core.MultiRadio
 
 /**
  * Foreground service that keeps the mesh running: BLE radio, periodic
@@ -25,6 +26,7 @@ import org.sentinel.app.SentinelApplication
 class MeshService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var radio: BleRadio? = null
+    private var wifi: WifiAwareRadio? = null
     private val tick = object : Runnable {
         override fun run() {
             (application as SentinelApplication).app?.mesh?.tick()
@@ -61,9 +63,20 @@ class MeshService : Service() {
             startForeground(1, n)
         }
         if (radio == null) {
-            radio = BleRadio(this, app.mesh).also {
-                (application as SentinelApplication).radio.target = it
-                it.start()
+            // Bluetooth LE always; Wi-Fi Aware too where the phone supports it
+            // without the location permission (Android 13+). The combiner
+            // sends each frame back through the transport of its neighbour.
+            val multi = MultiRadio(app.mesh)
+            var ble: BleRadio? = null
+            ble = BleRadio(this, multi.eventsLater { ble!! })
+            radio = ble
+            (application as SentinelApplication).radio.target = multi
+            ble.start()
+            if (WifiAwareRadio.supported(this)) {
+                var aware: WifiAwareRadio? = null
+                aware = WifiAwareRadio(this, multi.eventsLater { aware!! })
+                wifi = aware
+                aware.start()
             }
             registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             handler.post(tick)
@@ -75,6 +88,8 @@ class MeshService : Service() {
         handler.removeCallbacks(tick)
         runCatching { unregisterReceiver(battery) }
         radio?.stop()
+        wifi?.stop()
+        wifi = null
         (application as SentinelApplication).radio.target = null
         radio = null
         super.onDestroy()
