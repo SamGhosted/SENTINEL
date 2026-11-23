@@ -192,9 +192,14 @@ func (a *Aggregator) maxAge() time.Duration {
 	return a.MaxAge
 }
 
+// MaxRadiusKm bounds a query. The PWA's globe view asks for the visible
+// hemisphere side (2500 km): the bound must stay above it, or the view
+// shows nothing (pwa/eye.js, checked by TestPWARadiusWithinServerBound).
+const MaxRadiusKm = 3000
+
 // Near returns events within radiusKm of a point, newest first (max 500).
 func (a *Aggregator) Near(lat, lon, radiusKm float64) ([]Event, error) {
-	if math.IsNaN(lat) || math.IsNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180 || !(radiusKm > 0 && radiusKm <= 500) {
+	if math.IsNaN(lat) || math.IsNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180 || !(radiusKm > 0 && radiusKm <= MaxRadiusKm) {
 		return nil, errors.New("eye: bad area")
 	}
 	a.mu.RLock()
