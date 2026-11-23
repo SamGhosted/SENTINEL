@@ -1,14 +1,19 @@
 package connect
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -39,9 +44,16 @@ type ProbeConfig struct {
 	URL      string // https (or http) URL of the site; no credentials
 	Host     string // monitored host the events are about (an asset of the mandate)
 	Interval time.Duration
-	Client   *http.Client
-	Clock    monitor.Clock
-	Sleep    Sleep
+	// Scripts, for a page that must not change silently (the payment page
+	// of a shop): the page is read (at most MaxProbePage) and every
+	// external script domain it loads becomes an "http.script" event, so
+	// that a script injected from a new domain (card skimming) is noticed
+	// by the web.page-new-script-domain rule. Inline scripts are hashed in
+	// the check event (scripts_digest) without raising alerts.
+	Scripts bool
+	Client  *http.Client
+	Clock   monitor.Clock
+	Sleep   Sleep
 }
 
 // Probe checks a website on an interval.
@@ -97,14 +109,52 @@ func (p *Probe) Next(ctx context.Context) ([][]byte, error) {
 		}
 	}
 	p.n++
-	rec := p.check(ctx)
-	p.c.received.Add(1)
-	return [][]byte{rec}, nil
+	recs := p.check(ctx)
+	p.c.received.Add(uint64(len(recs)))
+	return recs, nil
 }
 
-func (p *Probe) check(ctx context.Context) []byte {
+// MaxProbePage bounds what is read of a page whose scripts are watched.
+const MaxProbePage = 2 << 20
+
+var (
+	scriptSrcRE    = regexp.MustCompile(`(?is)<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)`)
+	scriptInlineRE = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`)
+)
+
+// pageScripts returns the external script domains a page loads (sorted,
+// deduplicated, at most 100) and a digest of its inline scripts.
+func pageScripts(base *url.URL, body []byte) ([]string, string) {
+	seen := map[string]bool{}
+	for _, m := range scriptSrcRE.FindAllSubmatch(body, 500) {
+		u, err := base.Parse(string(m[1]))
+		if err != nil || u.Hostname() == "" {
+			continue
+		}
+		h := strings.ToLower(u.Hostname())
+		if h != strings.ToLower(base.Hostname()) && len(seen) < 100 {
+			seen[h] = true
+		}
+	}
+	var domains []string
+	for h := range seen {
+		domains = append(domains, h)
+	}
+	sort.Strings(domains)
+	sum := sha256.New()
+	for _, m := range scriptInlineRE.FindAllSubmatch(body, 500) {
+		if !bytes.Contains(bytes.ToLower(m[1]), []byte("src")) {
+			sum.Write(bytes.TrimSpace(m[2]))
+			sum.Write([]byte{0})
+		}
+	}
+	return domains, hex.EncodeToString(sum.Sum(nil))[:16]
+}
+
+func (p *Probe) check(ctx context.Context) [][]byte {
 	start := p.cfg.Clock.Now()
 	attrs := map[string]string{"check": "availability", "url_host": p.u.Host}
+	var extra [][]byte
 	outcome := "success"
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.u.String(), nil)
 	req.Header.Set("User-Agent", "GHOST-probe/1 (availability check)")
@@ -126,8 +176,25 @@ func (p *Probe) check(ctx context.Context) []byte {
 			}
 		}
 	default:
-		_, _ = io.CopyN(io.Discard, resp.Body, 64<<10)
+		var page []byte
+		if p.cfg.Scripts && resp.StatusCode/100 == 2 {
+			page, _ = io.ReadAll(io.LimitReader(resp.Body, MaxProbePage))
+		} else {
+			_, _ = io.CopyN(io.Discard, resp.Body, 64<<10)
+		}
 		_ = resp.Body.Close()
+		if page != nil {
+			domains, digest := pageScripts(p.u, page)
+			attrs["scripts_external"] = strconv.Itoa(len(domains))
+			attrs["scripts_digest"] = digest
+			for _, d := range domains {
+				ev, ok := v1{Time: stamp(start), Kind: "system", Action: "http.script", Outcome: "success", Host: p.cfg.Host,
+					Attrs: map[string]string{"domain": d, "url_host": p.u.Host, "url_path": truncPath(p.u.Path)}}.marshal()
+				if ok {
+					extra = append(extra, ev)
+				}
+			}
+		}
 		attrs["http_status"] = strconv.Itoa(resp.StatusCode)
 		attrs["http_status_class"] = strconv.Itoa(resp.StatusCode/100) + "xx"
 		if resp.StatusCode >= 500 {
@@ -144,7 +211,17 @@ func (p *Probe) check(ctx context.Context) []byte {
 		}
 	}
 	out, _ := v1{Time: stamp(start), Kind: "system", Action: "http.check", Outcome: outcome, Host: p.cfg.Host, Attrs: attrs}.marshal()
-	return out
+	return append([][]byte{out}, extra...)
+}
+
+func truncPath(p string) string {
+	if len(p) > 200 {
+		return p[:200]
+	}
+	if p == "" {
+		return "/"
+	}
+	return p
 }
 
 // probeError reduces an error to a fixed label (never a URL or a body).

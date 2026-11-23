@@ -4,6 +4,9 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -148,5 +151,28 @@ func TestGDACSAndSourceStates(t *testing.T) {
 	}
 	if !(&Aggregator{Providers: []Provider{&Simulated{}}}).Sources()[0].Simulate {
 		t.Fatal("simulation not flagged")
+	}
+}
+
+// The PWA's globe asks for radius_km=2500: a smaller server bound left the
+// live view empty, with a misleading "server unreachable" message.
+func TestPWARadiusWithinServerBound(t *testing.T) {
+	src, err := os.ReadFile("../../../pwa/eye.js")
+	if err != nil {
+		t.Skip("PWA not next to the backend:", err)
+	}
+	m := regexp.MustCompile(`radius_km=(\d+)`).FindAllSubmatch(src, -1)
+	if len(m) == 0 {
+		t.Fatal("no radius_km in pwa/eye.js")
+	}
+	for _, x := range m {
+		r, _ := strconv.Atoi(string(x[1]))
+		if r <= 0 || r > MaxRadiusKm {
+			t.Errorf("pwa/eye.js asks radius_km=%d, server accepts up to %d", r, MaxRadiusKm)
+		}
+		a := &Aggregator{}
+		if _, err := a.Near(20, 0, float64(r)); err != nil {
+			t.Errorf("Near(%d km): %v", r, err)
+		}
 	}
 }

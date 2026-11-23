@@ -1,0 +1,264 @@
+package console
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/domaincheck"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+)
+
+//go:embed web
+var webFS embed.FS
+
+const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; " +
+	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+// Config of the console.
+type Config struct {
+	Workspace  *Workspace
+	Secure     bool   // served over TLS: cookies marked Secure
+	DaemonSock string // ghostd socket for the Blue Team, mandates and engines (optional)
+	Now        func() time.Time
+}
+
+// Server is the console's HTTP handler.
+type Server struct {
+	cfg      Config
+	w        *Workspace
+	sessions Sessions
+	mux      *http.ServeMux
+	busy     sync.Mutex // one heavy action at a time (report, domain check)
+}
+
+// New builds the console.
+func New(cfg Config) *Server {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	s := &Server{cfg: cfg, w: cfg.Workspace, mux: http.NewServeMux()}
+	sub, _ := fs.Sub(webFS, "web")
+	s.mux.Handle("GET /", http.FileServerFS(sub))
+	s.mux.HandleFunc("POST /api/login", s.login)
+	s.mux.HandleFunc("POST /api/logout", s.logout)
+	s.mux.HandleFunc("GET /api/me", s.need(RoleReader, s.me))
+	s.mux.HandleFunc("GET /api/overview", s.need(RoleReader, s.overview))
+	s.mux.HandleFunc("GET /api/findings", s.need(RoleReader, s.findings))
+	s.mux.HandleFunc("GET /api/config", s.need(RoleReader, s.config))
+	s.mux.HandleFunc("GET /api/vulns", s.need(RoleReader, s.vulns))
+	s.mux.HandleFunc("GET /api/conformity", s.need(RoleReader, s.conformity))
+	s.mux.HandleFunc("GET /api/governance/{doc}", s.need(RoleReader, s.governance))
+	s.mux.HandleFunc("GET /api/nis2", s.need(RoleReader, s.nis2Get))
+	s.mux.HandleFunc("POST /api/nis2", s.need(RoleAnalyst, s.nis2Post))
+	s.mux.HandleFunc("GET /api/apicu", s.need(RoleReader, s.apicuGet))
+	s.mux.HandleFunc("GET /api/apicu/events", s.need(RoleReader, s.apicuEvents))
+	s.mux.HandleFunc("POST /api/apicu/agent", s.need(RoleAdmin, s.apicuAgent))
+	s.mux.HandleFunc("POST /api/apicu/policy", s.need(RoleAdmin, s.apicuPolicy))
+	s.mux.HandleFunc("POST /api/apicu/token", s.need(RoleAnalyst, s.apicuToken))
+	s.mux.HandleFunc("POST /api/upload", s.need(RoleAnalyst, s.upload))
+	s.mux.HandleFunc("POST /api/domain", s.need(RoleAnalyst, s.domain))
+	s.mux.HandleFunc("POST /api/report", s.need(RoleAnalyst, s.report))
+	s.mux.HandleFunc("GET /api/report/latest", s.need(RoleReader, s.reportLatest))
+	s.mux.HandleFunc("GET /api/journal", s.need(RoleAdmin, s.journal))
+	s.mux.HandleFunc("GET /api/daemon/{op...}", s.need(RoleReader, s.daemon))
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", csp)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	if s.cfg.Secure {
+		h.Set("Strict-Transport-Security", "max-age=31536000")
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		h.Set("Cache-Control", "no-store")
+	}
+	s.mux.ServeHTTP(w, r)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+type ctxKey struct{}
+
+func sessionOf(r *http.Request) *Session { s, _ := r.Context().Value(ctxKey{}).(*Session); return s }
+
+// need checks the session, the role and, for any change, the CSRF token
+// sent in a header (a cross-site page can neither read nor set it).
+func (s *Server) need(role string, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie("ghost_session")
+		if err != nil {
+			fail(w, http.StatusUnauthorized, "connexion requise")
+			return
+		}
+		ss, ok := s.sessions.Get(c.Value, s.cfg.Now())
+		if !ok {
+			fail(w, http.StatusUnauthorized, "session expirée")
+			return
+		}
+		if r.Method != http.MethodGet && !sameToken(r.Header.Get("X-Ghost-CSRF"), ss.CSRF) {
+			fail(w, http.StatusForbidden, "jeton anti-falsification absent ou invalide")
+			return
+		}
+		if !can(ss.Role, role) {
+			fail(w, http.StatusForbidden, "rôle insuffisant : "+role+" requis")
+			return
+		}
+		h(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, ss)))
+	}
+}
+
+func readJSON(r *http.Request, max int64, v any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, max))
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var in struct{ User, Password, Code string }
+	if err := readJSON(r, 4096, &in); err != nil {
+		fail(w, http.StatusBadRequest, "requête invalide")
+		return
+	}
+	u, err := s.w.Accounts.Check(strings.ToLower(strings.TrimSpace(in.User)), in.Password, strings.TrimSpace(in.Code), s.cfg.Now())
+	if err != nil {
+		_ = s.w.Journal(in.User, "login.failed", nil)
+		fail(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if err := s.w.Journal(u.Name, "login", map[string]string{"role": u.Role}); err != nil {
+		fail(w, http.StatusServiceUnavailable, "journal indisponible : connexion refusée")
+		return
+	}
+	id, ss := s.sessions.New(u, s.cfg.Now())
+	http.SetCookie(w, &http.Cookie{Name: "ghost_session", Value: id, Path: "/", HttpOnly: true, Secure: s.cfg.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 8 * 3600})
+	writeJSON(w, http.StatusOK, map[string]string{"user": u.Name, "role": u.Role, "csrf": ss.CSRF})
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie("ghost_session"); err == nil {
+		s.sessions.End(c.Value)
+	}
+	http.SetCookie(w, &http.Cookie{Name: "ghost_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.cfg.Secure, SameSite: http.SameSiteStrictMode})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	ss := sessionOf(r)
+	writeJSON(w, http.StatusOK, map[string]any{"user": ss.User, "role": ss.Role, "csrf": ss.CSRF, "org": s.w.Org, "daemon": s.cfg.DaemonSock != ""})
+}
+
+// act journals then runs a change; a journal failure refuses it.
+func (s *Server) act(w http.ResponseWriter, r *http.Request, kind string, data map[string]string, f func() (any, error)) {
+	if err := s.w.Journal(sessionOf(r).User, kind, data); err != nil {
+		fail(w, http.StatusServiceUnavailable, "journal indisponible : action refusée")
+		return
+	}
+	v, err := f()
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) daemon(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.DaemonSock == "" {
+		fail(w, http.StatusServiceUnavailable, "démon GHOST non relié (option -ghostd-sock)")
+		return
+	}
+	ops := map[string]string{"mandates": ctl.OpMandateList, "engines": ctl.OpEngines, "modules": ctl.OpModules,
+		"blue/status": ctl.OpBlueStatus, "blue/health": ctl.OpBlueHealth, "blue/alerts": ctl.OpBlueAlerts, "verify": ctl.OpVerify}
+	op, ok := ops[r.PathValue("op")]
+	if !ok {
+		fail(w, http.StatusNotFound, "opération inconnue")
+		return
+	}
+	var payload any
+	if op == ctl.OpBlueAlerts {
+		payload = ctl.BlueAlertsRequest{Limit: 200}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	raw, err := ctl.Call(ctx, s.cfg.DaemonSock, op, sessionOf(r).User, payload)
+	if err != nil {
+		code := http.StatusBadGateway
+		var re *ctl.RemoteError
+		if errors.As(err, &re) {
+			code = http.StatusForbidden
+		}
+		fail(w, code, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(raw)
+}
+
+func fetchCert(ctx context.Context, host string) (*x509.Certificate, error) {
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 8 * time.Second}, Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12,
+		InsecureSkipVerify: true}} // #nosec G402 -- the leaf is read to report its state; the chain is verified below
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, "443"))
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	certs := c.(*tls.Conn).ConnectionState().PeerCertificates
+	if len(certs) == 0 {
+		return nil, errors.New("aucun certificat")
+	}
+	pool := x509.NewCertPool()
+	for _, x := range certs[1:] {
+		pool.AddCert(x)
+	}
+	if _, err := certs[0].Verify(x509.VerifyOptions{Intermediates: pool, CurrentTime: certs[0].NotBefore.Add(time.Minute)}); err != nil {
+		return nil, fmt.Errorf("chaîne non reconnue : %v", err)
+	}
+	return certs[0], nil
+}
+
+func (s *Server) domain(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Domain string }
+	if err := readJSON(r, 1024, &in); err != nil {
+		fail(w, http.StatusBadRequest, "requête invalide")
+		return
+	}
+	if !s.busy.TryLock() {
+		fail(w, http.StatusTooManyRequests, "une analyse est déjà en cours")
+		return
+	}
+	defer s.busy.Unlock()
+	s.act(w, r, "domain.check", map[string]string{"domain": in.Domain}, func() (any, error) {
+		rep, err := domaincheck.Run(r.Context(), in.Domain, domaincheck.Options{Resolver: net.DefaultResolver, Cert: fetchCert, Now: s.cfg.Now()})
+		if err != nil {
+			return nil, err
+		}
+		return rep, s.w.SaveDomain(rep)
+	})
+}

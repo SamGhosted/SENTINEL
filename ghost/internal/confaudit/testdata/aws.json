@@ -1,0 +1,5 @@
+{"format":"ghost.confcollect.v1","platform":"aws","host":"123456789012","collected_at":"2026-11-20T10:00:00Z","collector":"test",
+ "data":{"iam":{"root_mfa":false,"root_access_keys":0,"console_users_without_mfa":["bob"],"access_keys_older_than_90d":[],"password_min_length":8},
+ "logging":{"cloudtrail_multiregion_logging":true},"s3":{"account_public_access_block":true,"public_buckets":[]},
+ "network":{"security_group_rules":[{"name":"sg-1","source":"0.0.0.0/0","from_port":22,"to_port":22,"protocol":"tcp"}]},
+ "ec2":{"ebs_encryption_by_default":true},"monitoring":{"guardduty_enabled":true}}}

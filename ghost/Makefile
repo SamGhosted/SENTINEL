@@ -15,15 +15,19 @@ GOBIN := $(shell $(GO) env GOPATH)/bin
 
 GHOSTD_PKG := ./cmd/ghostd
 VERIFY_PKG := ./cmd/ghost-verify
+ENFORCE_PKG := ./cmd/ghost-enforce
 
-.PHONY: all build ghostd ghost-verify check vet test race staticcheck gosec vulncheck fuzz tidy install clean
+.PHONY: all build ghostd ghost-verify ghost-enforce check vet test race staticcheck gosec vulncheck fuzz tidy install clean
 
 all: check build
 
-build: ghostd ghost-verify
+build: ghostd ghost-verify ghost-enforce
 
 ghostd:
 	$(GO) build -trimpath -o $(BIN)/ghostd $(GHOSTD_PKG)
+
+ghost-enforce:
+	$(GO) build -trimpath -o $(BIN)/ghost-enforce $(ENFORCE_PKG)
 
 ghost-verify:
 	$(GO) build -trimpath -o $(BIN)/ghost-verify $(VERIFY_PKG)

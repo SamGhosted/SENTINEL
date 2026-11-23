@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Permissions are minimal: Bluetooth for the mesh (never used for location),
+  Permissions are minimal: Bluetooth and, on Android 13+, Wi-Fi Aware for the mesh (never used for location),
   a foreground service while relaying, notifications for alerts, the camera
   for scanning QR contact cards, an optional approximate position (alert
   zones, community reports) that never leaves the phone. INTERNET is used by one piece of code only:
@@ -30,7 +30,16 @@
     <!-- Added by MapLibre: network state is read by its connectivity
          receiver (kept, no data); Wi-Fi state is used by none of its classes
          (checked in 13.7.1), so it is removed. -->
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
+    <!-- Wi-Fi Aware, the mesh's second transport (WifiAwareRadio), Android 13+
+         only: NEARBY_WIFI_DEVICES is declared neverForLocation, so no
+         location permission is needed. Wi-Fi state is read to know whether
+         Wi-Fi Aware is available; it is not read by MapLibre. -->
+    <uses-feature android:name="android.hardware.wifi.aware" android:required="false" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="tiramisu" />
 
     <application
         android:name=".SentinelApplication"

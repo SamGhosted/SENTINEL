@@ -1,0 +1,265 @@
+package pkgvuln
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/report"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/vulnprio"
+)
+
+// affected says whether version v is affected by an advisory, and the
+// fixed version that removes it ("" when no fix is published).
+func affected(k Kind, a Advisory, v string) (bool, string) {
+	for _, x := range a.Versions {
+		if Compare(k, x, v) == 0 {
+			return true, firstFixed(k, a, v)
+		}
+	}
+	in := false
+	var fix string
+	for _, e := range a.Events {
+		switch {
+		case e.Introduced != "":
+			if e.Introduced == "0" || Compare(k, v, e.Introduced) >= 0 {
+				in = true
+			}
+		case e.Fixed != "":
+			if in && Compare(k, v, e.Fixed) < 0 {
+				return true, e.Fixed
+			}
+			in = false
+		case e.LastAffected != "":
+			if in && Compare(k, v, e.LastAffected) <= 0 {
+				return true, ""
+			}
+			in = false
+		}
+	}
+	return in, fix
+}
+
+func firstFixed(k Kind, a Advisory, v string) string {
+	var best string
+	for _, e := range a.Events {
+		if e.Fixed != "" && Compare(k, v, e.Fixed) < 0 && (best == "" || Compare(k, e.Fixed, best) < 0) {
+			best = e.Fixed
+		}
+	}
+	return best
+}
+
+// Vulnerability is one weakness of one installed package, all advisories
+// about the same CVE merged.
+type Vulnerability struct {
+	Package     string   `json:"package"` // OSV (source) name
+	Installed   string   `json:"installed"`
+	Binaries    []string `json:"binaries"` // installed binary packages built from it
+	ID          string   `json:"id"`       // CVE when known, else the advisory id
+	Advisories  []string `json:"advisories"`
+	Fixed       string   `json:"fixed"` // version to install; "" = no fix published yet
+	Summary     string   `json:"summary"`
+	CVSS        float64  `json:"cvss"`
+	Priority    string   `json:"priority"`
+	KEV         bool     `json:"kev"`        // exploited in the wild (CISA KEV)
+	Ransomware  bool     `json:"ransomware"` // used in ransomware campaigns (KEV)
+	EPSS        float64  `json:"epss"`       // probability of exploitation within 30 days
+	Severity    string   `json:"severity"`   // high, medium, low, info
+	Remediation string   `json:"remediation"`
+}
+
+// Report is the assessment of one system.
+type Report struct {
+	Format     string          `json:"format"`
+	Host       string          `json:"host"`
+	Ecosystem  string          `json:"ecosystem"`
+	Packages   int             `json:"packages"`
+	Vulns      []Vulnerability `json:"vulnerabilities"`
+	FixableNow int             `json:"fixable_now"`
+	NoFixYet   int             `json:"no_fix_yet"`
+	KEVCount   int             `json:"kev"`
+	DBRecords  int             `json:"db_records"`
+	DBSkipped  int             `json:"db_skipped"`
+	Limits     []string        `json:"limits"`
+}
+
+// ReportFormat identifies a report.
+const ReportFormat = "ghost.pkgvuln.v1"
+
+func severity(v Vulnerability) string {
+	s := "low"
+	switch {
+	case v.CVSS >= 7:
+		s = "high"
+	case v.CVSS >= 4:
+		s = "medium"
+	case v.CVSS == 0:
+		switch v.Priority {
+		case "critical", "high":
+			s = "high"
+		case "medium":
+			s = "medium"
+		case "negligible", "unimportant":
+			s = "info"
+		}
+	}
+	if v.KEV || v.EPSS >= 0.5 {
+		s = "high" // exploited or very likely to be: whatever its base score
+	} else if v.EPSS >= 0.1 && s == "low" {
+		s = "medium"
+	}
+	if v.Fixed == "" && s == "info" {
+		return "info"
+	}
+	return s
+}
+
+// Assess matches an inventory against the database.
+func Assess(host string, inv Inventory, db Database, kev *vulnprio.KEV, epss *vulnprio.EPSS) (Report, error) {
+	if err := inv.Check(); err != nil {
+		return Report{}, err
+	}
+	if db.Ecosystem != inv.Ecosystem {
+		return Report{}, fmt.Errorf("pkgvuln: database is for %q, inventory for %q", db.Ecosystem, inv.Ecosystem)
+	}
+	k := KindOf(inv.Ecosystem)
+	r := Report{Format: ReportFormat, Host: host, Ecosystem: inv.Ecosystem, Packages: len(inv.Items), DBRecords: db.Records, DBSkipped: db.Skipped}
+	type src struct{ name, ver string }
+	bins := map[src][]string{}
+	for _, p := range inv.Items {
+		n, v := inv.key(p)
+		bins[src{n, v}] = append(bins[src{n, v}], p.Name)
+	}
+	merged := map[string]*Vulnerability{}
+	for s, b := range bins {
+		for _, a := range db.ByPackage[s.name] {
+			hit, fixed := affected(k, a, s.ver)
+			if !hit {
+				continue
+			}
+			ids := a.CVEs
+			if len(ids) == 0 {
+				ids = []string{a.ID}
+			}
+			for _, id := range ids {
+				key := s.name + "\x00" + s.ver + "\x00" + id
+				v := merged[key]
+				if v == nil {
+					sort.Strings(b)
+					v = &Vulnerability{Package: s.name, Installed: s.ver, Binaries: b, ID: id, Summary: a.Summary, Priority: a.Priority}
+					merged[key] = v
+				}
+				v.Advisories = append(v.Advisories, a.ID)
+				if fixed != "" && (v.Fixed == "" || Compare(k, fixed, v.Fixed) < 0) {
+					v.Fixed = fixed
+				}
+				if a.CVSS != "" && v.CVSS == 0 {
+					if sc, _, err := report.ParseCVSS(a.CVSS); err == nil {
+						v.CVSS = sc
+					}
+				}
+				if v.Priority == "" {
+					v.Priority = a.Priority
+				}
+			}
+		}
+	}
+	for _, v := range merged {
+		sort.Strings(v.Advisories)
+		if kev != nil {
+			if e, ok := kev.Entries[v.ID]; ok {
+				v.KEV, v.Ransomware = true, e.Ransomware
+			}
+		}
+		if epss != nil {
+			v.EPSS = epss.Scores[v.ID].Probability
+		}
+		v.Severity = severity(*v)
+		if v.Fixed != "" {
+			v.Remediation = fmt.Sprintf("Mettre à jour le paquet %s vers la version %s ou ultérieure (mise à jour de la distribution : apt, dnf ou apk), puis redémarrer les services concernés.", v.Package, v.Fixed)
+			r.FixableNow++
+		} else {
+			v.Remediation = "Aucun correctif publié par la distribution pour l'instant : réduire l'exposition (désactiver ou isoler le composant), surveiller la publication du correctif."
+			r.NoFixYet++
+		}
+		if v.KEV {
+			r.KEVCount++
+		}
+		r.Vulns = append(r.Vulns, *v)
+	}
+	rank := map[string]int{"high": 0, "medium": 1, "low": 2, "info": 3}
+	sort.Slice(r.Vulns, func(i, j int) bool {
+		a, b := r.Vulns[i], r.Vulns[j]
+		if a.KEV != b.KEV {
+			return a.KEV
+		}
+		if rank[a.Severity] != rank[b.Severity] {
+			return rank[a.Severity] < rank[b.Severity]
+		}
+		if a.EPSS != b.EPSS {
+			return a.EPSS > b.EPSS
+		}
+		if a.Package != b.Package {
+			return a.Package < b.Package
+		}
+		return a.ID < b.ID
+	})
+	r.Limits = []string{
+		"exact comparison with the versions the distribution publishes as fixed (OSV), on the installed package database",
+		"a fixed package still needs the service (or the system, for the kernel) to be restarted: a running process may keep the old code",
+		"software installed outside the package manager (archives, containers, language libraries) is not covered here (see Trivy import)",
+	}
+	if db.Skipped > 0 {
+		r.Limits = append(r.Limits, fmt.Sprintf("%d database record(s) could not be read and were skipped", db.Skipped))
+	}
+	return r, nil
+}
+
+// Findings turns the report into common findings (one per package and CVE).
+func Findings(r Report, reportSHA, observedAt string) ([]finding.Finding, error) {
+	var out []finding.Finding
+	for i, v := range r.Vulns {
+		sev := finding.Severity(v.Severity)
+		ex, _ := json.Marshal(v)
+		title := fmt.Sprintf("%s in %s %s", v.ID, v.Package, v.Installed)
+		if v.Fixed == "" {
+			title += " (no fix yet)"
+		}
+		if v.KEV {
+			title += " (exploited in the wild)"
+		}
+		f, err := finding.New(finding.Draft{
+			Engine: "pkgvuln", Technique: "authenticated-package-review", Target: "host:" + strings.ReplaceAll(r.Host, " ", "_"),
+			Rule: ruleID(v.ID), Title: title, Key: v.Package + "@" + v.Installed,
+			Severity: sev, Confidence: finding.Confirmed,
+			EvidenceOf: finding.Evidence{Ref: finding.Ref(reportSHA, fmt.Sprintf("/vulnerabilities/%d", i)), SHA256: finding.Digest(string(ex))},
+			ObservedAt: observedAt,
+		})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	finding.Sort(out)
+	return out, nil
+}
+
+func ruleID(id string) string {
+	var b strings.Builder
+	for _, c := range id {
+		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_' {
+			b.WriteRune(c)
+		}
+	}
+	s := b.String()
+	if len(s) > 64 {
+		s = s[:64]
+	}
+	if s == "" {
+		s = "PKG-UNKNOWN"
+	}
+	return s
+}

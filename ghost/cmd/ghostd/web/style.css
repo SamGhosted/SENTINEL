@@ -20,3 +20,4 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.25rem .
 th{color:var(--muted);font-weight:600}
 pre{white-space:pre-wrap;word-break:break-word;margin:0}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:.2rem 1rem;margin:0}dt{color:var(--muted)}dd{margin:0}
+.engine{border-top:1px solid var(--line);padding:.4rem 0}.engine h3{font-size:.95rem;margin:.2rem 0}.engine ul{margin:.2rem 0;padding-left:1.2rem}

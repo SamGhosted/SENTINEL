@@ -27,6 +27,11 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // Without any key (no Cesium ion, no Google): nothing may go to ion, and
+  // the globe must draw from the keyless sources (Esri imagery, Re:Earth
+  // terrain, OpenStreetMap as fallback).
+  const hosts = new Set();
+  page.on('request', (r) => { try { hosts.add(new URL(r.url()).hostname); } catch { /* data: */ } });
   await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(12000);
   const hidden = await page.evaluate(() => ['[data-first-run-choice="contacts"]', '[data-first-run-choice="space-missions"]', '[data-rail-item="cctv-panel"]', '[data-rail-item="street-level-panel"]', '#cctv-panel']
@@ -46,6 +51,8 @@ try {
   await page.waitForTimeout(4000);
   const rowText = await row.innerText();
   check(/\b(1[0-9]|[1-9])\b/.test(rowText) && !/never/.test(rowText), 'SENTINEL events did not load: ' + rowText.replace(/\s+/g, ' '));
+  check(![...hosts].some((h) => /(^|\.)cesium\.com$/.test(h)), 'a request went to Cesium ion without a token: ' + [...hosts].join(', '));
+  check([...hosts].some((h) => /arcgisonline\.com$|openstreetmap\.org$/.test(h)), 'no keyless imagery requested: ' + [...hosts].join(', '));
   check(errors.length === 0, 'page errors: ' + errors.join('; '));
   if (process.env.EYE_SHOT) await page.screenshot({ path: process.env.EYE_SHOT });
   await browser.close();

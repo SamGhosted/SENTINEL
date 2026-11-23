@@ -1,0 +1,23 @@
+# GHOST — collecte de parc Linux en lecture seule (docs/ghost/ANALYSE-AUTHENTIFIEE.md).
+# Lance collect-linux.sh sur chaque machine de l'inventaire Ansible et rapatrie
+# un export par machine. Le script ne modifie rien ; il n'est pas laissé sur
+# les machines.
+#
+#   ansible-playbook -i inventaire.ini collectors/fleet/collect-linux.yml -e out=./exports
+- hosts: all
+  gather_facts: false
+  become: true
+  vars:
+    out: ./exports
+  tasks:
+    - name: Exécuter le collecteur (lecture seule)
+      ansible.builtin.script: ../collect-linux.sh
+      register: ghost_export
+      changed_when: false
+    - name: Rapatrier l'export
+      ansible.builtin.copy:
+        content: "{{ ghost_export.stdout }}"
+        dest: "{{ out }}/linux-{{ inventory_hostname }}.json"
+        mode: "0600"
+      delegate_to: localhost
+      become: false

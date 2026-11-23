@@ -174,6 +174,9 @@ type Config struct {
 	Timeout time.Duration
 	// Clock for the quiet windows (default time.Now).
 	Clock func() time.Time
+	// QueueDir, when set, keeps the messages not yet delivered on disk
+	// (SpoolFile): after a restart they are sent again. Empty: memory only.
+	QueueDir string
 	// Heartbeat, when set, is called every HeartbeatEvery (default 5 min)
 	// while GHOST runs: an outside "dead man's switch" service raises the
 	// alarm when the pings stop, the only way to learn that GHOST itself is
@@ -218,6 +221,8 @@ type Notifier struct {
 	sleep   func(ctx context.Context, d time.Duration) error
 	// heartbeat counts the pings to the outside supervisor; nil if none.
 	heartbeat *worker
+	// spool keeps the undelivered messages on disk; nil without QueueDir.
+	spool *spool
 }
 
 // ErrConfig refuses a configuration.
@@ -294,6 +299,30 @@ func New(cfg Config) (*Notifier, error) {
 			}
 		}
 	}
+	if cfg.QueueDir != "" {
+		sp, pending, err := openSpool(cfg.QueueDir)
+		if err != nil {
+			return nil, fmt.Errorf("%w: notification spool: %v", ErrConfig, err)
+		}
+		n.spool = sp
+		replayed := 0
+		for _, r := range pending {
+			w, ok := n.workers[r.Channel]
+			if !ok {
+				sp.done(r.ID) // the channel is no longer configured
+				continue
+			}
+			select {
+			case w.q <- delivery{m: *r.Msg, fallback: r.Fallback, id: r.ID}:
+				replayed++
+			default:
+				// Stays in the spool for the next start.
+			}
+		}
+		if replayed > 0 {
+			_ = cfg.Journal(context.Background(), "blue.notify.replayed", "", "ghost.blue.notify", map[string]string{"messages": fmt.Sprint(replayed)})
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	n.cancel = cancel
 	for _, w := range n.workers {
@@ -361,8 +390,17 @@ func (n *Notifier) Emit(_ context.Context, a detect.Alert) error {
 			continue
 		}
 		m.HeldBefore = before
+		var id uint64
+		if n.spool != nil {
+			var err error
+			if id, err = n.spool.queue(r.Channel, r.Fallback, m); err != nil {
+				// Not on disk: still sent from memory, but say so.
+				_ = n.cfg.Journal(context.Background(), "blue.notify.spool_failed", "", "ghost.blue.notify", map[string]string{"alert": a.ID})
+				id = 0
+			}
+		}
 		select {
-		case w.q <- delivery{m: m, fallback: r.Fallback}:
+		case w.q <- delivery{m: m, fallback: r.Fallback, id: id}:
 		default:
 			w.drop.Add(1)
 			dropped = append(dropped, r.Channel)
@@ -390,6 +428,7 @@ func (n *Notifier) run(ctx context.Context, w *worker) {
 type delivery struct {
 	m        Message
 	fallback string
+	id       uint64 // spool identifier (0: not spooled)
 }
 
 func (n *Notifier) deliver(ctx context.Context, w *worker, d delivery) {
@@ -406,10 +445,13 @@ func (n *Notifier) deliver(ctx context.Context, w *worker, d delivery) {
 			// (channel) and when: no content, no secret.
 			_ = n.cfg.Journal(ctx, "blue.notify.delivered", "", "ghost.blue.notify", map[string]string{
 				"channel": w.ch.Name(), "alert": m.Alert, "attempts": fmt.Sprint(attempt)})
+			if n.spool != nil {
+				n.spool.done(d.id)
+			}
 			return
 		}
 		if ctx.Err() != nil {
-			return
+			return // stopping: the message stays in the spool for the next start
 		}
 		if attempt < n.cfg.Attempts {
 			w.retry.Add(1)
@@ -431,11 +473,19 @@ func (n *Notifier) deliver(ctx context.Context, w *worker, d delivery) {
 	_ = n.cfg.Journal(ctx, "blue.notify.failed", "", "ghost.blue.notify", map[string]string{
 		"channel": w.ch.Name(), "alert": m.Alert, "reason": msg, "fallback": fb})
 	if fb == "" {
+		if n.spool != nil {
+			n.spool.done(d.id)
+		}
 		return
 	}
 	fw := n.workers[fb]
+	var fid uint64
+	if n.spool != nil {
+		fid, _ = n.spool.queue(fb, "", m) // queued under the fallback first,
+		n.spool.done(d.id)                // then closed here
+	}
 	select {
-	case fw.q <- delivery{m: m}: // no fallback of the fallback
+	case fw.q <- delivery{m: m, id: fid}: // no fallback of the fallback
 		w.fback.Add(1)
 	default:
 		fw.drop.Add(1)
@@ -474,6 +524,9 @@ func sortStats(s []Stats) {
 func (n *Notifier) Close() {
 	n.cancel()
 	n.wg.Wait()
+	if n.spool != nil {
+		n.spool.close()
+	}
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {

@@ -102,6 +102,11 @@ class SentinelApp private constructor(
     /** Writes the installed pack of [country] as one file, to share offline. */
     fun exportPackFile(country: String, path: String) = packs.exportBundle(country, path)
 
+    /** The on-device model offered by the installed packs (AI level 2), managed under [dir]. */
+    fun modelManager(dir: java.io.File, baseUrl: String?): ModelManager = ModelManager(dir, {
+        packContents.value.installed.firstNotNullOfOrNull { p -> runCatching { packs.modelInfo(p.country) }.getOrNull() }
+    }, baseUrl?.takeIf { it.startsWith("https://") })
+
     private val positionState = MutableStateFlow<Position?>(null)
     /** Last approximate position from the phone (never leaves it). */
     val position: StateFlow<Position?> = positionState.asStateFlow()

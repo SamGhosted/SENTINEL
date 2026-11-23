@@ -134,7 +134,11 @@ type assessRunOptions struct {
 	Ports     []int
 	Isolation *isolation.Config
 	CVEData   []byte // optional, already read and bounded by the caller
-	Now       time.Time
+	// Proof, when set, is a real ownership proof (ghostd engage: DNS TXT or
+	// .well-known, verified) used for every chunk instead of the operator's
+	// attestation of the local self-assessment.
+	Proof *model.OwnershipProof
+	Now   time.Time
 	// Note logs a per-chunk problem (a chunk not mapped, a failed CVE
 	// correlation); the assessment continues (Result.Partial is set). Nil is
 	// fine (the note is dropped).
@@ -161,7 +165,13 @@ func runAssess(ctx context.Context, opt assessRunOptions) (assessResult, report.
 		// The operator's ownership confirmation stands in as the development
 		// ownership proof (the GHOSTD dev model); a production engagement uses
 		// the ownership module instead.
-		store.PutProof(model.OwnershipProof{AssetID: id, Method: model.ProofAttested, VerifiedAt: opt.Now.Add(-time.Minute), ExpiresAt: opt.Now.Add(24 * time.Hour), Valid: true})
+		if opt.Proof != nil {
+			pr := *opt.Proof
+			pr.AssetID = id
+			store.PutProof(pr)
+		} else {
+			store.PutProof(model.OwnershipProof{AssetID: id, Method: model.ProofAttested, VerifiedAt: opt.Now.Add(-time.Minute), ExpiresAt: opt.Now.Add(24 * time.Hour), Valid: true})
+		}
 	}
 	red.Module{}.Register(store)
 	store.AddOperator(assessMandateID, opt.Operator)

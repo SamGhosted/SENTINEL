@@ -1,0 +1,7 @@
+{"@programName":"ZAP","site":[
+ {"@name":"https://app.example.org","@host":"app.example.org","alerts":[
+  {"pluginid":"10038","alertRef":"10038-1","name":"Content Security Policy Header Not Set","riskcode":"2","confidence":"3","solution":"Set the CSP header.","cweid":"693",
+   "instances":[{"uri":"https://app.example.org/","method":"GET"},{"uri":"https://app.example.org/login","method":"GET"}]},
+  {"pluginid":"10021","alertRef":"10021","name":"X-Content-Type-Options Header Missing","riskcode":"1","confidence":"0","instances":[]}]},
+ {"@name":"https://other.example.net","@host":"other.example.net","alerts":[
+  {"pluginid":"10038","alertRef":"10038-1","name":"CSP","riskcode":"2","confidence":"3","instances":[]}]}]}

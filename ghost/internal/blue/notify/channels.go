@@ -550,6 +550,9 @@ func ChannelsFromEnv(getenv func(string) string, now func() time.Time) (map[stri
 		}
 		out[ChannelEmail] = e
 	}
+	if err := moreChannelsFromEnv(getenv, out); err != nil {
+		return nil, err
+	}
 	if getenv(EnvSimulate) == "1" {
 		out[ChannelSimulated] = &Simulated{}
 	}

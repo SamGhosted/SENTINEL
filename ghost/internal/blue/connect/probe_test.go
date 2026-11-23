@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -72,5 +73,38 @@ func TestProbe(t *testing.T) {
 	})
 	if err != nil || len(specs) != 1 || specs[0].Kind != KindProbe || specs[0].Interval != 2*time.Minute {
 		t.Fatalf("%+v %v", specs, err)
+	}
+}
+
+// AUD-04: the external script domains of a watched page become events.
+func TestProbePageScripts(t *testing.T) {
+	page := `<html><head><script src="/js/app.js"></script>
+<script src="https://cdn.payment.example/v3/checkout.js" async></script>
+<script type="text/javascript" src='//skimmer.example/x.js'></script>
+<script>var cart = 1;</script></head></html>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(page)) }))
+	defer srv.Close()
+	p, err := NewProbe(ProbeConfig{Source: "p", URL: srv.URL + "/checkout", Host: "shop.example", Clock: wallClock{}, Scripts: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := p.Next(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var domains []string
+	var check v1
+	for _, raw := range b {
+		var e v1
+		_ = json.Unmarshal(raw, &e)
+		switch e.Action {
+		case "http.check":
+			check = e
+		case "http.script":
+			domains = append(domains, e.Attrs["domain"])
+		}
+	}
+	if strings.Join(domains, ",") != "cdn.payment.example,skimmer.example" || check.Attrs["scripts_external"] != "2" || len(check.Attrs["scripts_digest"]) != 16 {
+		t.Fatalf("domains %v check %+v", domains, check.Attrs)
 	}
 }

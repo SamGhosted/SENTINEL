@@ -1,0 +1,10 @@
+[Unit]
+Description=GHOST threat intelligence pack, every 6 hours (KEV is updated on working days, EPSS daily)
+
+[Timer]
+OnCalendar=*-*-* 00/6:17:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

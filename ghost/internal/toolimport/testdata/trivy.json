@@ -1,0 +1,9 @@
+{"SchemaVersion":2,"ArtifactName":"registry.example.org/app:1.4","ArtifactType":"container_image","Results":[
+ {"Target":"registry.example.org/app:1.4 (debian 12.5)","Class":"os-pkgs","Type":"debian","Vulnerabilities":[
+  {"VulnerabilityID":"CVE-2024-0001","PkgName":"openssl","InstalledVersion":"3.0.11-1","FixedVersion":"3.0.13-1","Severity":"HIGH","Title":"example <b>title</b>"},
+  {"VulnerabilityID":"CVE-2024-0002","PkgName":"zlib","InstalledVersion":"1.2.13","FixedVersion":"","Severity":"LOW","Title":"zlib issue"}]},
+ {"Target":"Dockerfile","Class":"config","Type":"dockerfile","Misconfigurations":[
+  {"ID":"DS002","Title":"Image user should not be 'root'","Severity":"HIGH","Status":"FAIL","Resolution":"Add a USER instruction"},
+  {"ID":"DS001","Title":"Tag latest","Severity":"MEDIUM","Status":"PASS"}]},
+ {"Target":"app/config.py","Class":"secret","Secrets":[
+  {"RuleID":"aws-access-key-id","Category":"AWS","Severity":"CRITICAL","Title":"AWS Access Key ID","StartLine":12,"Match":"AKIA_SECRET_VALUE_MUST_NOT_LEAK"}]}]}

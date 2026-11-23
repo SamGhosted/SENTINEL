@@ -90,6 +90,9 @@ dependencies {
     // country pack's PMTiles file from local storage (D55). No account, no
     // telemetry; the style built by the core names local files only.
     implementation("org.maplibre.gl:android-sdk:13.7.1")
+    // On-device generative model (AI level 2), optional: MediaPipe LLM
+    // Inference runs the model file offered by the signed pack, offline.
+    implementation("com.google.mediapipe:tasks-genai:0.10.35")
 
     // QR codes: generation (ZXing core) and scanning (embedded scanner).
     implementation("com.google.zxing:core:3.5.4")
