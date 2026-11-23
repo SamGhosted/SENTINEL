@@ -123,7 +123,11 @@ func parseRecord(raw []byte, ecosystem string, wanted map[string]bool) ([]Adviso
 				adv.Events = append(adv.Events, rg.Events...)
 			}
 		}
-		adv.Versions = a.Versions
+		// OSV ranges are authoritative when present; the enumerated list
+		// is kept only without them (it can hold hundreds of kernel builds).
+		if len(adv.Events) == 0 {
+			adv.Versions = a.Versions
+		}
 		if len(adv.Events) == 0 && len(adv.Versions) == 0 {
 			continue
 		}
@@ -141,19 +145,31 @@ type Database struct {
 }
 
 // ReadZip reads an OSV ecosystem archive (all.zip) and keeps the advisories
-// for the wanted package names of one ecosystem.
+// for the wanted package names of one ecosystem (nil: every package).
 func ReadZip(r io.ReaderAt, size int64, ecosystem string, wanted map[string]bool) (Database, error) {
+	db := Database{Ecosystem: ecosystem, ByPackage: map[string][]Advisory{}}
+	rec, skip, err := ScanZip(r, size, ecosystem, wanted, func(a Advisory) error {
+		db.ByPackage[a.Package] = append(db.ByPackage[a.Package], a)
+		return nil
+	})
+	db.Records, db.Skipped = rec, skip
+	return db, err
+}
+
+// ScanZip streams the matching advisories of an archive to fn, without
+// keeping them: building an index stays in bounded memory.
+func ScanZip(r io.ReaderAt, size int64, ecosystem string, wanted map[string]bool, fn func(Advisory) error) (records, skipped int, err error) {
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
-		return Database{}, fmt.Errorf("pkgvuln: not an OSV archive: %w", err)
+		return 0, 0, fmt.Errorf("pkgvuln: not an OSV archive: %w", err)
 	}
-	db := Database{Ecosystem: ecosystem, ByPackage: map[string][]Advisory{}}
+	db := struct{ Records, Skipped int }{}
 	for _, f := range zr.File {
 		if !strings.HasSuffix(f.Name, ".json") {
 			continue
 		}
 		if db.Records >= MaxRecords {
-			return db, errors.New("pkgvuln: too many records")
+			return db.Records, db.Skipped, errors.New("pkgvuln: too many records")
 		}
 		db.Records++
 		if f.UncompressedSize64 > MaxRecordBytes {
@@ -181,8 +197,10 @@ func ReadZip(r io.ReaderAt, size int64, ecosystem string, wanted map[string]bool
 			continue
 		}
 		for _, a := range advs {
-			db.ByPackage[a.Package] = append(db.ByPackage[a.Package], a)
+			if err := fn(a); err != nil {
+				return db.Records, db.Skipped, err
+			}
 		}
 	}
-	return db, nil
+	return db.Records, db.Skipped, nil
 }

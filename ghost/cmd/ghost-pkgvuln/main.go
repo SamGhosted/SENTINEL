@@ -137,19 +137,27 @@ func buildIndex(eco, zipPath, dir string, stderr io.Writer) error {
 	if _, err := io.Copy(h, zf); err != nil {
 		return err
 	}
-	db, err := pkgvuln.ReadZip(zf, st.Size(), eco, nil)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	body, err := os.CreateTemp(dir, ".body-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(body.Name())
+	defer body.Close()
+	iw := pkgvuln.NewIndexWriter(body)
+	pkgs := map[string]bool{}
+	records, skipped, err := pkgvuln.ScanZip(zf, st.Size(), eco, nil, func(a pkgvuln.Advisory) error {
+		pkgs[a.Package] = true
+		return iw.Add(a)
+	})
 	if err != nil {
 		return fmt.Errorf("archive refused, previous index kept: %w", err)
 	}
-	n := 0
-	for _, a := range db.ByPackage {
-		n += len(a)
-	}
+	n := iw.Entries
 	if n == 0 {
 		return fmt.Errorf("no advisory for %q in this archive (check the ecosystem name), previous index kept", eco)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
 	}
 	final := filepath.Join(dir, indexName(eco))
 	out, err := os.CreateTemp(dir, ".index-*")
@@ -158,7 +166,16 @@ func buildIndex(eco, zipPath, dir string, stderr io.Writer) error {
 	}
 	defer os.Remove(out.Name())
 	sum := hex.EncodeToString(h.Sum(nil))
-	if err := pkgvuln.WriteIndex(out, db, sum, time.Now().UTC().Format(time.RFC3339)); err != nil {
+	// The body is finished by Finish (gzip trailer) before being copied.
+	if err := iw.Finish(out, nil, eco, records, skipped, sum, time.Now().UTC().Format(time.RFC3339)); err != nil {
+		out.Close()
+		return err
+	}
+	if _, err := body.Seek(0, io.SeekStart); err != nil {
+		out.Close()
+		return err
+	}
+	if _, err := io.Copy(out, body); err != nil {
 		out.Close()
 		return err
 	}
@@ -172,7 +189,7 @@ func buildIndex(eco, zipPath, dir string, stderr io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(stderr, "%s : %d avis sur %d paquets (%d fiches lues, %d illisibles), archive sha256 %s -> %s\n",
-		eco, n, len(db.ByPackage), db.Records, db.Skipped, sum, final)
+		eco, n, len(pkgs), records, skipped, sum, final)
 	return nil
 }
 

@@ -46,6 +46,44 @@ func WriteIndex(w io.Writer, db Database, sourceSHA, built string) error {
 	return zw.Close()
 }
 
+// IndexWriter streams advisories into an index; Close writes the header
+// (counts known only at the end) as a first gzip member before the body
+// (gzip readers read the members as one stream).
+type IndexWriter struct {
+	body    io.Writer
+	zw      *gzip.Writer
+	enc     *json.Encoder
+	Entries int
+}
+
+// NewIndexWriter writes the advisories to body (a temporary file).
+func NewIndexWriter(body io.Writer) *IndexWriter {
+	zw := gzip.NewWriter(body)
+	return &IndexWriter{body: body, zw: zw, enc: json.NewEncoder(zw)}
+}
+
+// Add appends one advisory.
+func (w *IndexWriter) Add(a Advisory) error { w.Entries++; return w.enc.Encode(a) }
+
+// Finish closes the body and writes header then body to out.
+func (w *IndexWriter) Finish(out io.Writer, body io.Reader, ecosystem string, records, skipped int, sourceSHA, built string) error {
+	if err := w.zw.Close(); err != nil {
+		return err
+	}
+	hz := gzip.NewWriter(out)
+	if err := json.NewEncoder(hz).Encode(indexHeader{Format: IndexFormat, Ecosystem: ecosystem, Records: records, Skipped: skipped, Source: sourceSHA, Built: built}); err != nil {
+		return err
+	}
+	if err := hz.Close(); err != nil {
+		return err
+	}
+	if body == nil { // the caller copies the body itself
+		return nil
+	}
+	_, err := io.Copy(out, body)
+	return err
+}
+
 // ReadIndex loads the advisories of the wanted packages from an index.
 func ReadIndex(r io.Reader, ecosystem string, wanted map[string]bool) (Database, string, error) {
 	zr, err := gzip.NewReader(r)
