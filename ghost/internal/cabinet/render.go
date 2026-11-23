@@ -16,6 +16,7 @@ var (
 		"confaudit": "Revue de configuration (référentiels CIS, ANSSI)",
 		"orgaudit":  "Revue organisationnelle (ISO/IEC 27001:2022, guide d'hygiène ANSSI)",
 		"hostaudit": "Inventaire en lecture seule des hôtes",
+		"pkgvuln":   "Analyse authentifiée des vulnérabilités (paquets installés, versions corrigées publiées par la distribution)",
 	}
 	sevOrder  = []finding.Severity{finding.High, finding.Medium, finding.Low, finding.Info}
 	confOrder = []finding.Confidence{finding.Confirmed, finding.Probable, finding.Theoretical}

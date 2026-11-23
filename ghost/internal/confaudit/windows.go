@@ -140,6 +140,12 @@ func init() {
 
 	const w = "windows"
 	register(
+		Check{ID: "WIN-OS-SUPPORTED", Platform: w, Domain: "patching", Level: Critical,
+			Title: "Windows version still receives security updates", TitleFR: "Version de Windows encore maintenue par Microsoft",
+			Refs:        []string{"Microsoft — politique de cycle de vie (Lifecycle)", refCISWin},
+			Risk:        "Une version hors support ne reçoit plus aucun correctif : chaque nouvelle faille reste ouverte pour toujours.",
+			Remediation: "Migrer vers une version maintenue, ou souscrire aux mises à jour de sécurité étendues (ESU) le temps de la migration et isoler la machine.",
+			Eval:        osSupported},
 		Check{ID: "WIN-UPDATES", Platform: w, Domain: "patching", Level: High,
 			Title: "Last update installed within 35 days", TitleFR: "Mises à jour Windows installées depuis moins de 35 jours",
 			Refs:        []string{refCISWin, refHygiene},

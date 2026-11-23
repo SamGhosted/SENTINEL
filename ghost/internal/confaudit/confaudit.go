@@ -249,6 +249,8 @@ func ParseExport(raw []byte) (Export, error) {
 		return Export{}, errors.New("confaudit: the export names no host or holds no data")
 	}
 	e.Data = normalize(e.Data).(map[string]any)
+	// The collection date, for checks that depend on it (end of support).
+	e.Data["_meta"] = map[string]any{"collected_at": e.CollectedAt}
 	return e, nil
 }
 

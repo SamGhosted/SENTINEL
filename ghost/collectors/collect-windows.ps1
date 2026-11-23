@@ -22,6 +22,17 @@ if ($adm) { $d.accounts = @{ local_admins = @($adm | ForEach-Object Name) } }
 $d.lsa = @{ run_as_ppl = ((Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'RunAsPPL') -ge 1) }
 $d.logging = @{ ps_script_block = ((Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging' 'EnableScriptBlockLogging') -eq 1) }
 $d.autorun = @{ disabled_all = ((Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'NoDriveTypeAutoRun') -eq 255) }
+# Operating system: build and edition, for the end-of-support check.
+$os = Get-CimInstance Win32_OperatingSystem
+if ($os) { $d.os = @{ build = [int]$os.BuildNumber; edition = [string]$os.Caption; product_type = [int]$os.ProductType
+  ubr = (Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'UBR') } }
+# Installed software (both registry views) and security updates: inventory
+# for the authenticated assessment; names and versions only.
+$keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+$d.software = @(Get-ItemProperty $keys | Where-Object { $_.DisplayName -and -not $_.SystemComponent } |
+  Sort-Object DisplayName -Unique | Select-Object -First 5000 |
+  ForEach-Object { @{ name = [string]$_.DisplayName; version = [string]$_.DisplayVersion; publisher = [string]$_.Publisher } })
+$d.hotfixes = @(Get-HotFix | ForEach-Object HotFixID | Sort-Object -Unique)
 [ordered]@{ format = 'ghost.confcollect.v1'; platform = 'windows'; host = $env:COMPUTERNAME
   collected_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); collector = 'collect-windows.ps1/1'; data = $d } |
   ConvertTo-Json -Depth 6

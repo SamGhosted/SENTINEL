@@ -2,6 +2,7 @@ package confaudit
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -138,5 +139,31 @@ func TestTitlesAreValidFindingTitles(t *testing.T) {
 		if err != nil {
 			t.Errorf("%s %q: %v", c.ID, c.Title, err)
 		}
+	}
+}
+
+func TestWindowsLifecycle(t *testing.T) {
+	ex := func(build, pt int, edition, at string) Status {
+		raw := []byte(fmt.Sprintf(`{"format":"ghost.confcollect.v1","platform":"windows","host":"h","collected_at":%q,"data":{"os":{"build":%d,"product_type":%d,"edition":%q}}}`, at, build, pt, edition))
+		r, err := Audit(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return byID(r)["WIN-OS-SUPPORTED"].Status
+	}
+	if ex(19045, 1, "Windows 10 Pro", "2026-11-20T00:00:00Z") != Fail {
+		t.Error("Windows 10 after October 2025")
+	}
+	if ex(19045, 1, "Windows 10 Pro", "2025-01-20T00:00:00Z") != Pass {
+		t.Error("Windows 10 before its end")
+	}
+	if ex(26100, 1, "Windows 11 Enterprise", "2026-11-20T00:00:00Z") != Pass {
+		t.Error("Enterprise has 12 more months")
+	}
+	if ex(9600, 3, "Windows Server 2012 R2", "2026-11-20T00:00:00Z") != Fail || ex(20348, 3, "Windows Server 2022", "2026-11-20T00:00:00Z") != Pass {
+		t.Error("server")
+	}
+	if ex(30000, 1, "future", "2026-11-20T00:00:00Z") != Unknown {
+		t.Error("unknown build must stay unknown")
 	}
 }

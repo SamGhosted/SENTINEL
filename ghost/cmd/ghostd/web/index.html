@@ -1,58 +1,58 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="fr" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GHOST console</title>
+<title>Console GHOST</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
   <h1>GHOST <span class="muted">console</span></h1>
-  <span class="badge" id="mode">read-only</span>
-  <span class="badge" id="ledger" title="ledger verification (on demand)">ledger: not checked</span>
-  <button id="verify" type="button">Verify ledger</button>
-  <button id="theme" type="button" aria-label="Toggle theme">Light / dark</button>
+  <span class="badge" id="mode">lecture seule</span>
+  <span class="badge" id="ledger" title="vérification du registre d'audit (à la demande)">registre : non vérifié</span>
+  <button id="verify" type="button">Vérifier le registre</button>
+  <button id="theme" type="button" aria-label="Changer de thème">Clair / sombre</button>
 </header>
 <main>
-  <section><h2>Mandates</h2><div id="mandates" aria-live="polite">…</div></section>
-  <section><h2>Engines</h2><div id="engines">…</div></section>
+  <section><h2>Mandats</h2><div id="mandates" aria-live="polite">…</div></section>
+  <section><h2>Moteurs d'évaluation</h2><div id="engines">…</div></section>
   <section><h2>Modules</h2><div id="modules">…</div></section>
-  <section><h2>Methodology coverage</h2><div id="coverage">…</div></section>
-  <section><h2>Blue: monitoring</h2><div id="bluestatus">…</div></section>
+  <section><h2>Couverture de la méthode</h2><div id="coverage">…</div></section>
+  <section><h2>Surveillance (Blue)</h2><div id="bluestatus">…</div></section>
   <section>
-    <h2>Blue: recent alerts</h2>
-    <label>Minimum severity
+    <h2>Alertes récentes (Blue)</h2>
+    <label>Gravité minimale
       <select id="minsev">
-        <option value="">all</option><option>low</option><option>medium</option><option>high</option><option>critical</option>
+        <option value="">toutes</option><option value="low">faible</option><option value="medium">moyenne</option><option value="high">élevée</option><option value="critical">critique</option>
       </select>
     </label>
     <div id="alerts">…</div>
   </section>
-  <section><h2>Report</h2><div id="report">…</div></section>
-  <section id="netmap-section" hidden><h2>Network map</h2><div id="netmap">…</div></section>
+  <section><h2>Rapport</h2><div id="report">…</div></section>
+  <section id="netmap-section" hidden><h2>Cartographie du réseau</h2><div id="netmap">…</div></section>
   <section id="assess-section" hidden>
-    <h2>Network assessment</h2>
-    <p class="muted">The one action this console can take, and only because it was started with
-      <code>-allow-assess</code>. It runs a read-only sweep (the same as <code>ghostd assess</code>),
-      journaled separately from this instance's own ledger. Nothing here can be destructive.</p>
+    <h2>Évaluation du réseau</h2>
+    <p class="muted">La seule action possible depuis cette console, et uniquement parce qu'elle a été lancée avec
+      <code>-allow-assess</code> : un balayage en lecture seule (identique à <code>ghostd assess</code>),
+      journalisé à part. Rien ici ne peut être destructif.</p>
     <form id="assess-form">
-      <label>Your name (operator, required)
+      <label>Votre nom (opérateur, obligatoire)
         <input type="text" id="assess-operator" maxlength="100" required>
       </label>
-      <label>Network range (CIDR; leave blank to auto-detect your own private networks)
+      <label>Plage réseau (CIDR ; vide : vos réseaux privés détectés automatiquement)
         <input type="text" id="assess-range" placeholder="192.168.1.0/24">
       </label>
       <label><input type="checkbox" id="assess-confirm" required>
-        I own or administer this network and authorize a read-only assessment of it</label>
-      <button type="submit" id="assess-run">Run assessment</button>
+        Je possède ou administre ce réseau et j'autorise son évaluation en lecture seule</label>
+      <button type="submit" id="assess-run">Lancer l'évaluation</button>
     </form>
     <div id="assess-result" aria-live="polite"></div>
   </section>
 </main>
-<footer class="muted">Read-only by default: this console shows state and changes nothing, unless started
-  with <code>-allow-assess</code>, which adds the one confirmed action above. Every other action stays
-  on the guarded CLI path.</footer>
+<footer class="muted">Lecture seule par défaut : cette console affiche l'état et ne modifie rien, sauf si elle
+  est lancée avec <code>-allow-assess</code>, qui ajoute la seule action confirmée ci-dessus. Toutes les autres
+  actions passent par la ligne de commande, sous le point de décision.</footer>
 <script src="/app.js"></script>
 </body>
 </html>
