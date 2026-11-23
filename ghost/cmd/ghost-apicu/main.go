@@ -1,0 +1,198 @@
+// Command ghost-apicu is the GHOST Apicu agent (docs/ghost/APICU.md): a
+// firewall and WAF of eight stacked layers in front of a protected service,
+// obeying a policy signed by the GHOST SaaS and reporting to it.
+//
+//	ghost-apicu -config /etc/ghost-apicu/agent.json
+//
+// It protects from the first second with a built-in default policy, then
+// applies the signed policy the SaaS sends; a policy that does not verify
+// or does not compile is refused and the previous one kept.
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/apicu"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+)
+
+type config struct {
+	Agent          string   `json:"agent"`
+	SaaS           string   `json:"saas"`
+	TokenFile      string   `json:"token_file"`
+	TrustedKeys    string   `json:"trusted_keys"` // PEM file of the GHOST SaaS policy keys
+	SaaSCA         string   `json:"saas_ca"`      // pin the SaaS TLS authority (PEM); empty: system roots
+	StateDir       string   `json:"state_dir"`
+	Upstream       string   `json:"upstream"`
+	ListenHTTPS    string   `json:"listen_https"`
+	ListenHTTP     string   `json:"listen_http"` // redirects to HTTPS when a certificate is set
+	Cert           string   `json:"cert"`
+	Key            string   `json:"key"`
+	TrustedProxies []string `json:"trusted_proxies"`
+	MaxBody        int64    `json:"max_body"`
+	HostFirewall   bool     `json:"host_firewall"` // apply the policy's kernel rules (needs CAP_NET_ADMIN)
+	SyncSeconds    int      `json:"sync_seconds"`
+}
+
+func main() {
+	path := flag.String("config", "/etc/ghost-apicu/agent.json", "agent configuration")
+	flag.Parse()
+	lg := log.New(os.Stderr, "ghost-apicu: ", log.LstdFlags)
+	if err := run(*path, lg); err != nil {
+		lg.Fatal(err)
+	}
+}
+
+func load(path string) (config, error) {
+	var c config
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return c, err
+	}
+	switch {
+	case c.Agent == "" || c.Upstream == "" || c.StateDir == "" || c.TrustedKeys == "":
+		return c, errors.New("agent, upstream, state_dir and trusted_keys are required")
+	case c.SaaS != "" && !strings.HasPrefix(c.SaaS, "https://"):
+		return c, errors.New("the SaaS address must be https")
+	}
+	if c.SyncSeconds <= 0 {
+		c.SyncSeconds = 30
+	}
+	return c, nil
+}
+
+func run(path string, lg *log.Logger) error {
+	c, err := load(path)
+	if err != nil {
+		return err
+	}
+	pem, err := os.ReadFile(c.TrustedKeys)
+	if err != nil {
+		return err
+	}
+	keys, err := audit.ParsePublicKeysPEM(pem)
+	if err != nil || len(keys) == 0 {
+		return fmt.Errorf("trusted_keys: no Ed25519 public key: %v", err)
+	}
+	var trusted []ed25519.PublicKey
+	trusted = append(trusted, keys...)
+	token := ""
+	if c.TokenFile != "" {
+		b, err := os.ReadFile(c.TokenFile)
+		if err != nil {
+			return err
+		}
+		token = strings.TrimSpace(string(b))
+	}
+	if err := os.MkdirAll(c.StateDir, 0o700); err != nil {
+		return err
+	}
+	up, err := url.Parse(c.Upstream)
+	if err != nil {
+		return err
+	}
+	var tp []netip.Prefix
+	for _, s := range c.TrustedProxies {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return fmt.Errorf("trusted_proxies: %q", s)
+		}
+		tp = append(tp, p)
+	}
+	client := &http.Client{Timeout: 20 * time.Second}
+	if c.SaaSCA != "" {
+		ca, err := os.ReadFile(c.SaaSCA)
+		if err != nil {
+			return err
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(ca) {
+			return errors.New("saas_ca: no certificate")
+		}
+		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}
+	}
+	q := apicu.NewQueue(20000)
+	bans := apicu.NewBans(100000)
+	chain := apicu.NewChain(nil, nil, q)
+	chain.Escalate = &apicu.Escalation{Threshold: 20, Window: 10 * time.Minute, BanFor: time.Hour, Bans: bans}
+	ag := &apicu.Agent{ID: c.Agent, SaaS: c.SaaS, Token: token, Trusted: trusted, StateDir: c.StateDir, Chain: chain, Bans: bans,
+		Queue: q, Client: client, Log: lg}
+	if c.HostFirewall {
+		ag.ApplyFirewall = func(h apicu.HostFirewall) (*apicu.Pending, error) {
+			// Kept only if the agent can still reach the SaaS within 2 minutes.
+			return apicu.ApplyWithRollback(h, 2*time.Minute, apicu.HostFirewall.Apply, apicu.RemoveHostFirewall)
+		}
+	}
+	if !ag.LoadCached() {
+		b, err := apicu.Build(apicu.DefaultPolicy(c.Agent, c.Cert != ""), bans)
+		if err != nil {
+			return err
+		}
+		chain.Swap(b.Layers, b.Conf)
+		lg.Print("no policy received yet: built-in protective policy in force")
+	}
+	px, err := apicu.NewProxy(apicu.ProxyConfig{Upstream: up, MaxBody: c.MaxBody, TrustedProxies: tp, ErrorLog: lg}, chain)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	var servers []*http.Server
+	errc := make(chan error, 2)
+	if c.Cert != "" {
+		cert, err := tls.LoadX509KeyPair(c.Cert, c.Key)
+		if err != nil {
+			return err
+		}
+		s := apicu.HardenedServer(c.ListenHTTPS, px, lg)
+		s.TLSConfig = apicu.ServerTLS([]tls.Certificate{cert})
+		servers = append(servers, s)
+		go func() { errc <- s.ListenAndServeTLS("", "") }()
+		if c.ListenHTTP != "" {
+			r := apicu.HardenedServer(c.ListenHTTP, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
+			}), lg)
+			servers = append(servers, r)
+			go func() { errc <- r.ListenAndServe() }()
+		}
+	} else {
+		s := apicu.HardenedServer(c.ListenHTTP, px, lg)
+		servers = append(servers, s)
+		go func() { errc <- s.ListenAndServe() }()
+	}
+	if c.SaaS != "" {
+		go ag.Run(ctx, time.Duration(c.SyncSeconds)*time.Second, 5*time.Second)
+	}
+	select {
+	case <-ctx.Done():
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, s := range servers {
+		_ = s.Shutdown(sctx)
+	}
+	return ag.Ship(sctx)
+}
