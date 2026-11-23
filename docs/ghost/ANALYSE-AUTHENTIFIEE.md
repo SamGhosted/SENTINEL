@@ -28,7 +28,7 @@ Les scanners du marché (Nessus, Qualys, Rapid7…) tirent l'essentiel de leur p
 
 ## Essai réel
 
-Sur le conteneur de développement (Ubuntu 24.04 LTS, 837 paquets, base OSV Ubuntu complète : 75 000 fiches) : **6 paquets source à mettre à jour** (noyau, apt, OpenJDK, GStreamer…), révisions Ubuntu correctement distinguées. Lecture de l'archive complète : environ 2 min 20 s ; avec l'index de la version, quelques secondes par machine.
+Sur le conteneur de développement (Ubuntu 24.04 LTS, 837 paquets, base OSV Ubuntu complète : 75 000 fiches) : **6 paquets source à mettre à jour** (noyau, apt, OpenJDK, GStreamer…), révisions Ubuntu correctement distinguées. Construction de l'index de la version (une fois par mise à jour de la base) : 1 min 56 s, 8,5 Mo (contre 821 Mo d'archive), 534 769 avis sur 2 499 paquets ; **analyse d'une machine : 3 secondes**, résultats identiques à la lecture directe de l'archive.
 
 ## Windows
 
