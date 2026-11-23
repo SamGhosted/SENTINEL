@@ -119,6 +119,44 @@ printf '"files":{"world_writable":%s},' "$(find /etc /usr /bin /sbin -xdev -type
 t=$(awk '$2=="/tmp"{print $4; exit}' /proc/mounts 2>/dev/null)
 printf '"mounts":{"tmp_options":%s},' "$(str "${t:-not a separate mount}")"
 
+# --- Installed packages (authenticated vulnerability assessment) -----------
+# The OSV ecosystem names the exact distribution release; the source package
+# is what Debian and Ubuntu advisories name (docs/ghost/ANALYSE-AUTHENTIFIEE.md).
+eco=$( (. /etc/os-release 2>/dev/null
+	case "${ID:-}" in
+	debian) echo "Debian:${VERSION_ID%%.*}" ;;
+	ubuntu) case "${VERSION:-}" in *LTS*) echo "Ubuntu:${VERSION_ID}:LTS" ;; *) echo "Ubuntu:${VERSION_ID}" ;; esac ;;
+	almalinux) echo "AlmaLinux:${VERSION_ID%%.*}" ;;
+	rocky) echo "Rocky Linux:${VERSION_ID%%.*}" ;;
+	alpine) echo "Alpine:v$(echo "${VERSION_ID:-}" | cut -d. -f1,2)" ;;
+	esac) 2>/dev/null)
+pj() { # tab-separated name version source source_version arch -> JSON objects
+	awk -F '\t' 'function e(s){gsub(/\\/,"\\\\",s); gsub(/"/,"\\\"",s); return s}
+	NF>=2 && $1!="" { if (c++) printf ","; printf "{\"name\":\"%s\",\"version\":\"%s\"", e($1), e($2)
+		if ($3!="" && $3!=$1) printf ",\"source\":\"%s\"", e($3)
+		if ($4!="" && $4!=$2) printf ",\"source_version\":\"%s\"", e($4)
+		if ($5!="") printf ",\"arch\":\"%s\"", e($5)
+		printf "}"; if (c>=50000) exit }'
+}
+printf '"packages":{"ecosystem":%s,' "$(str "$eco")"
+if have dpkg-query; then
+	printf '"manager":"dpkg","items":['
+	dpkg-query -W -f '${db:Status-Abbrev}\t${Package}\t${Version}\t${source:Package}\t${source:Version}\t${Architecture}\n' 2>/dev/null |
+		awk -F '\t' '$1 ~ /^ii/ {print $2"\t"$3"\t"$4"\t"$5"\t"$6}' | pj
+	printf ']},'
+elif have rpm; then
+	printf '"manager":"rpm","items":['
+	rpm -qa --qf '%{NAME}\t%{EPOCH}:%{VERSION}-%{RELEASE}\t\t\t%{ARCH}\n' 2>/dev/null | sed 's/\t(none):/\t/' | pj
+	printf ']},'
+elif [ -r /lib/apk/db/installed ]; then
+	printf '"manager":"apk","items":['
+	awk -F: '/^P:/{n=substr($0,3)} /^V:/{v=substr($0,3)} /^o:/{o=substr($0,3)} /^A:/{a=substr($0,3)}
+		/^$/{ if (n!="") print n"\t"v"\t"o"\t\t"a; n=v=o=a="" } END{ if (n!="") print n"\t"v"\t"o"\t\t"a }' /lib/apk/db/installed | pj
+	printf ']},'
+else
+	printf '"manager":"","items":[]},'
+fi
+
 # --- Listening sockets --------------------------------------------------
 printf '"network":{"listening":['
 if have ss; then

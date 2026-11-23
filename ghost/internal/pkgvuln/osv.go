@@ -1,0 +1,188 @@
+package pkgvuln
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// Bounds of the database reader.
+const (
+	MaxRecordBytes = 4 << 20
+	MaxRecords     = 400000
+)
+
+// Event is one OSV range event.
+type Event struct {
+	Introduced   string `json:"introduced,omitempty"`
+	Fixed        string `json:"fixed,omitempty"`
+	LastAffected string `json:"last_affected,omitempty"`
+}
+
+// Advisory is what is kept of one OSV record for one package.
+type Advisory struct {
+	ID       string   `json:"id"`
+	CVEs     []string `json:"cves"`
+	Package  string   `json:"package"`
+	Summary  string   `json:"summary,omitempty"`
+	CVSS     string   `json:"cvss,omitempty"`     // CVSS v3 vector, if given
+	Priority string   `json:"priority,omitempty"` // distribution priority (Ubuntu, Debian urgency)
+	Events   []Event  `json:"events"`             // ECOSYSTEM ranges, flattened in order
+	Versions []string `json:"versions"`           // explicitly affected versions
+}
+
+type osvRecord struct {
+	ID        string   `json:"id"`
+	Aliases   []string `json:"aliases"`
+	Upstream  []string `json:"upstream"`
+	Summary   string   `json:"summary"`
+	Details   string   `json:"details"`
+	Withdrawn string   `json:"withdrawn"`
+	Severity  []struct {
+		Type  string `json:"type"`
+		Score string `json:"score"`
+	} `json:"severity"`
+	Affected []struct {
+		Package struct {
+			Name      string `json:"name"`
+			Ecosystem string `json:"ecosystem"`
+		} `json:"package"`
+		Ranges []struct {
+			Type   string  `json:"type"`
+			Events []Event `json:"events"`
+		} `json:"ranges"`
+		Versions          []string       `json:"versions"`
+		EcosystemSpecific map[string]any `json:"ecosystem_specific"`
+	} `json:"affected"`
+}
+
+var cveRe = regexp.MustCompile(`^CVE-\d{4}-\d{4,7}$`)
+
+func clip(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > n {
+		r := []rune(s)
+		for len(string(r)) > n {
+			r = r[:len(r)-1]
+		}
+		s = string(r) + "…"
+	}
+	return s
+}
+
+// parseRecord keeps the affected entries of ecosystem for the wanted names.
+func parseRecord(raw []byte, ecosystem string, wanted map[string]bool) ([]Advisory, error) {
+	var r osvRecord
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return nil, err
+	}
+	if r.Withdrawn != "" || r.ID == "" {
+		return nil, nil
+	}
+	cves := map[string]bool{}
+	for _, a := range append(append([]string{r.ID}, r.Aliases...), r.Upstream...) {
+		if cveRe.MatchString(a) {
+			cves[a] = true
+		}
+	}
+	var cl []string
+	for c := range cves {
+		cl = append(cl, c)
+	}
+	sort.Strings(cl)
+	var cvss, prio string
+	for _, s := range r.Severity {
+		switch {
+		case strings.HasPrefix(s.Type, "CVSS_V3") && cvss == "":
+			cvss = s.Score
+		case s.Type == "Ubuntu":
+			prio = strings.ToLower(s.Score)
+		}
+	}
+	summary := r.Summary
+	if summary == "" {
+		summary = r.Details
+	}
+	var out []Advisory
+	for _, a := range r.Affected {
+		if a.Package.Ecosystem != ecosystem || (wanted != nil && !wanted[a.Package.Name]) {
+			continue
+		}
+		adv := Advisory{ID: r.ID, CVEs: cl, Package: a.Package.Name, Summary: clip(summary, 300), CVSS: cvss, Priority: prio}
+		if u, ok := a.EcosystemSpecific["urgency"].(string); ok && prio == "" {
+			adv.Priority = strings.ToLower(u)
+		}
+		for _, rg := range a.Ranges {
+			if rg.Type == "ECOSYSTEM" {
+				adv.Events = append(adv.Events, rg.Events...)
+			}
+		}
+		adv.Versions = a.Versions
+		if len(adv.Events) == 0 && len(adv.Versions) == 0 {
+			continue
+		}
+		out = append(out, adv)
+	}
+	return out, nil
+}
+
+// Database is the subset of OSV advisories relevant to an inventory.
+type Database struct {
+	Ecosystem string
+	Records   int // records read
+	Skipped   int // records unreadable or too large (counted, never silent)
+	ByPackage map[string][]Advisory
+}
+
+// ReadZip reads an OSV ecosystem archive (all.zip) and keeps the advisories
+// for the wanted package names of one ecosystem.
+func ReadZip(r io.ReaderAt, size int64, ecosystem string, wanted map[string]bool) (Database, error) {
+	zr, err := zip.NewReader(r, size)
+	if err != nil {
+		return Database{}, fmt.Errorf("pkgvuln: not an OSV archive: %w", err)
+	}
+	db := Database{Ecosystem: ecosystem, ByPackage: map[string][]Advisory{}}
+	for _, f := range zr.File {
+		if !strings.HasSuffix(f.Name, ".json") {
+			continue
+		}
+		if db.Records >= MaxRecords {
+			return db, errors.New("pkgvuln: too many records")
+		}
+		db.Records++
+		if f.UncompressedSize64 > MaxRecordBytes {
+			db.Skipped++
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			db.Skipped++
+			continue
+		}
+		raw, err := io.ReadAll(io.LimitReader(rc, MaxRecordBytes+1))
+		rc.Close()
+		if err != nil || len(raw) > MaxRecordBytes {
+			db.Skipped++
+			continue
+		}
+		// Cheap pre-filter: most records do not concern this inventory.
+		if !bytes.Contains(raw, []byte(ecosystem)) {
+			continue
+		}
+		advs, err := parseRecord(raw, ecosystem, wanted)
+		if err != nil {
+			db.Skipped++
+			continue
+		}
+		for _, a := range advs {
+			db.ByPackage[a.Package] = append(db.ByPackage[a.Package], a)
+		}
+	}
+	return db, nil
+}
