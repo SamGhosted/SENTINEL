@@ -1,0 +1,3 @@
+{"template-id":"tls-version","info":{"name":"TLS Version - Detect","severity":"info"},"host":"app.example.org:443","matched-at":"app.example.org:443","type":"ssl"}
+{"template-id":"CVE-2023-9999","info":{"name":"Example product exposure","severity":"critical","remediation":"Upgrade the product.","classification":{"cve-id":["CVE-2023-9999"]}},"host":"https://api.example.org","matched-at":"https://api.example.org/v1","type":"http"}
+{"template-id":"git-config","info":{"name":"Git config exposed","severity":"medium"},"host":"https://outside.example.com","matched-at":"https://outside.example.com/.git/config","type":"http"}
