@@ -22,7 +22,7 @@ var questions = []Question{
 		"Personne n'est chargé de suivre les risques ni de décider en cas d'incident.",
 		"Nommer un référent, écrire ses missions et lui réserver un temps défini."),
 	q("ORG-GOV-RISK", "gouvernance", Medium, "Une analyse de risques (EBIOS RM, ISO 27005 ou équivalent) a-t-elle été menée et mise à jour depuis moins de deux ans ?",
-		iso+"5.7 Renseignement sur les menaces ; ISO/IEC 27001:2022 §6.1 Actions face aux risques",
+		"ISO/IEC 27001:2022 §6.1.2 et §8.2 Appréciation des risques ; ISO/IEC 27005 ; ANSSI — méthode EBIOS Risk Manager",
 		"Les efforts de sécurité ne portent pas sur ce qui compte le plus pour l'organisation.",
 		"Conduire une analyse de risques simple sur les activités essentielles et la tenir à jour."),
 	q("ORG-GOV-SUPPLIERS", "gouvernance", Medium, "Les contrats avec les prestataires informatiques et hébergeurs comportent-ils des clauses de sécurité (notification d'incident, réversibilité, audit) ?",
