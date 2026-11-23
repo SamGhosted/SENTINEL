@@ -1,0 +1,459 @@
+"use strict";
+// GHOST — console de commandement. Tout le contenu est inséré en texte
+// (textContent / createElement), jamais en HTML.
+const $ = (id) => document.getElementById(id);
+let me = null, timer = null, current = "home";
+
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  if (typeof props === "string") e.className = props;
+  else if (props) for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k !== null && k !== undefined && k !== false) e.append(typeof k === "object" ? k : document.createTextNode(String(k)));
+  return e;
+}
+const FR = { blocked: "bloqué", learned: "appris", error: "erreur", due: "à faire", late: "en retard", done: "fait", waiting: "en attente",
+  exempt: "exempté", enforce: "blocage", learn: "apprentissage", off: "arrêt" };
+const pill = (t, cls) => el("span", { class: "pill " + (cls || t) }, FR[t] || t);
+const sevFR = { high: "élevée", medium: "moyenne", low: "faible", info: "info" };
+const sevColor = { high: C.red, medium: C.amber, low: "#ffe066", info: C.fg2 };
+const fmtDate = (s) => { if (!s) return "—"; const d = new Date(s); return isNaN(d) || d.getFullYear() < 2000 ? "—" : d.toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }); };
+
+function toast(msg, bad) {
+  const t = el("div", { class: "toast" + (bad ? " bad" : "") }, msg);
+  document.body.append(t);
+  setTimeout(() => t.remove(), 5000);
+}
+
+async function api(path, opts) {
+  const o = Object.assign({ method: "GET", headers: {} }, opts || {});
+  if (o.method !== "GET" && me) o.headers["X-Ghost-CSRF"] = me.csrf;
+  if (o.json !== undefined) { o.body = JSON.stringify(o.json); o.headers["Content-Type"] = "application/json"; delete o.json; }
+  const r = await fetch(path, o);
+  if (r.status === 401) { showLogin(); throw new Error("session expirée"); }
+  const ct = r.headers.get("Content-Type") || "";
+  const data = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error((data && data.error) || r.statusText);
+  return data;
+}
+
+function panel(title, cls, ...kids) {
+  return el("section", { class: "panel " + (cls || "c12") }, title ? el("header", null, el("h2", null, title), el("span", "sp")) : null, ...kids);
+}
+function table(cols, rows, render) {
+  if (!rows.length) return el("div", "empty", "Aucune donnée");
+  const t = el("table", "tbl"), head = el("tr");
+  cols.forEach((c) => head.append(el("th", null, c)));
+  t.append(el("thead", null, head));
+  const tb = el("tbody");
+  rows.forEach((r) => { const tr = el("tr"); render(r).forEach((c) => tr.append(el("td", null, c))); tb.append(tr); });
+  t.append(tb);
+  return el("div", "scroll", t);
+}
+function kpi(v, l, cls) { return el("div", "kpi", el("div", { class: "v " + (cls || "") }, v), el("div", "l", l)); }
+
+// ---------- Connexion ----------
+function showLogin() {
+  clearInterval(timer);
+  $("app").hidden = true; $("login").hidden = false;
+  $("l-user").focus();
+}
+$("login-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("l-err").textContent = ""; $("l-go").disabled = true;
+  try {
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ User: $("l-user").value, Password: $("l-pass").value, Code: $("l-code").value }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "refusé");
+    $("l-pass").value = ""; $("l-code").value = "";
+    await boot();
+  } catch (e) { $("l-err").textContent = e.message; }
+  finally { $("l-go").disabled = false; }
+});
+$("logout").addEventListener("click", async () => { await fetch("/api/logout", { method: "POST" }); me = null; showLogin(); });
+
+async function boot() {
+  me = await api("/api/me");
+  $("login").hidden = true; $("app").hidden = false;
+  $("org").textContent = me.org || "—";
+  $("who").textContent = me.user + " · " + me.role;
+  go(location.hash.slice(1) || "home");
+}
+setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("fr-FR"); }, 1000);
+
+const titles = { home: "Centre de commandement", soc: "SOC · Centre des opérations de sécurité", noc: "NOC · Supervision", siem: "SIEM · Recherche d'événements",
+  apicu: "Apicu · Pare-feu et WAF à 8 couches", audit: "Audit", vulns: "Vulnérabilités", conformity: "Conformité", nis2: "Incidents NIS2",
+  gov: "Gouvernance", reports: "Rapports", journal: "Journal signé" };
+const views = {};
+function go(v) {
+  if (!views[v]) v = "home";
+  current = v; location.hash = v;
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
+  $("title").textContent = titles[v];
+  clearInterval(timer);
+  render();
+  if (["home", "soc", "noc"].includes(v)) timer = setInterval(render, 15000);
+}
+async function render() {
+  const view = $("view"), v = current;
+  try {
+    const node = await views[v]();
+    if (v === current) { view.replaceChildren(node); $("live").className = "dot"; }
+  } catch (e) {
+    $("live").className = "dot bad";
+    if (e.message !== "session expirée") view.replaceChildren(panel("Erreur", "c12", el("p", "err", e.message)));
+  }
+}
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
+
+// ---------- Commandement ----------
+views.home = async () => {
+  const o = await api("/api/overview");
+  const g = el("div", "grid");
+  const s = o.findings.by_severity || {};
+  const nisC = o.conformity.nis2 || {}, nisTot = (nisC["couvert"] || 0) + (nisC["partiel"] || 0) + (nisC["écart"] || 0);
+  const nisPct = nisTot ? Math.round((100 * (nisC["couvert"] || 0) + 50 * (nisC["partiel"] || 0)) / nisTot) : null;
+  const conf = o.config && o.config.length ? Math.round(o.config.reduce((a, c) => a + c.score, 0) / o.config.length) : null;
+  g.append(panel("Posture globale", "c5",
+    el("div", "gauges", ring(o.risk === "Non évalué" ? null : o.score, { label: "Indice de sécurité", big: true })),
+    el("div", { class: "gauges" }, el("span", { class: "risk " + o.risk }, "Risque " + o.risk))));
+  g.append(panel("Indicateurs", "c7",
+    el("div", "gauges", ring(o.maturity ? o.maturity.score : null, { label: "Maturité" }), ring(conf, { label: "Configuration" }), ring(nisPct, { label: "NIS2 art. 21" })),
+    el("div", "kpis", kpi(o.findings.total, "Constats"), kpi(o.vulns.Fixable, "Mises à jour", o.vulns.Fixable ? "c-amber" : ""),
+      kpi(o.vulns.KEV, "Exploitées (KEV)", o.vulns.KEV ? "c-red" : ""), kpi(o.apicu.blocked_24h, "Attaques bloquées 24 h", "c-cyan"),
+      kpi(o.nis2.late, "Échéances NIS2 en retard", o.nis2.late ? "c-red" : ""))));
+  const hours = o.apicu.timeline.map((_, i) => (i % 4 === 3 ? "-" + (23 - i) + "h" : ""));
+  g.append(panel("Activité défensive · 24 h", "c8", area(o.apicu.timeline, { labels: hours })));
+  const modes = await apicuModes();
+  g.append(panel("Bouclier Apicu", "c4", shield(o.apicu.by_layer, modes, null),
+    el("p", "note", `${o.apicu.online}/${o.apicu.agents} agent(s) en ligne · ${o.apicu.events_24h} événement(s)`)));
+  g.append(panel("Constats par gravité", "c4", donut(["high", "medium", "low", "info"].map((k) => ({ label: sevFR[k], value: s[k] || 0, color: sevColor[k] })), { sub: "constats" })));
+  g.append(panel("Constats par volet", "c4", bars((o.findings.by_engine || []).map((k) => ({ label: k.key, value: k.count })))));
+  g.append(panel("Échéances NIS2", "c4", o.nis2.due && o.nis2.due.length ? el("div", "timeline", ...o.nis2.due.map((d) =>
+    el("div", "it", el("div", null, pill(d.state === "late" ? "en retard" : "à faire", d.state), " ", d.report), el("div", "dim mono", d.incident + " · " + fmtDate(d.due))))) : el("div", "empty", "Aucune échéance en cours")));
+  g.append(panel("Constats prioritaires", "c8", table(["Gravité", "Constat", "Cible", "Volet"], o.findings.top || [],
+    (f) => [pill(sevFR[f.severity] || f.severity, f.severity), f.title, el("span", "mono dim", f.target), f.engine])));
+  g.append(panel("Mises à jour à appliquer", "c4", bars((o.vulns.updates || []).map((k) => ({ label: k.key, value: k.count, tone: "amber" })), { suffix: " CVE" })));
+  return g;
+};
+async function apicuModes() {
+  try {
+    const a = await api("/api/apicu");
+    const first = Object.values(a.policies || {})[0];
+    return [1, 2, 3, 4, 5, 6, 7, 8].map((n) => (first && first.layers && first.layers[n] && first.layers[n].mode) || "enforce");
+  } catch (_) { return null; }
+}
+
+// ---------- SOC ----------
+views.soc = async () => {
+  const [o, evs] = await Promise.all([api("/api/overview"), api("/api/apicu/events")]);
+  const g = el("div", "grid");
+  g.append(panel("Situation", "c12", el("div", "kpis", kpi(o.apicu.events_24h, "Événements 24 h"), kpi(o.apicu.blocked_24h, "Bloqués", "c-red"),
+    kpi(o.apicu.top_sources.length, "Sources hostiles"), kpi(o.apicu.online + "/" + o.apicu.agents, "Agents en ligne", "c-green"),
+    kpi(o.findings.by_severity.high || 0, "Constats élevés", "c-amber"))));
+  g.append(panel("Flux d'événements en direct", "c8", table(["Heure", "Couche", "Action", "Source", "Requête", "Règle"], evs.slice(0, 80),
+    (e) => [el("span", "mono", fmtDate(e.time)), el("span", "mono c-cyan", e.level + " " + e.layer), pill(e.action), el("span", "mono", e.client), e.method + " " + e.path, el("span", "mono dim", e.rule)])));
+  g.append(panel("Bouclier", "c4", shield(o.apicu.by_layer, await apicuModes(), ["réseau", "protocole", "chiffrement", "waf", "api", "robots", "sorties", "identité"])));
+  g.append(panel("Sources les plus actives", "c4", bars(o.apicu.top_sources.map((k) => ({ label: k.key, value: k.count, tone: "red" })))));
+  g.append(panel("Règles les plus déclenchées", "c4", bars(o.apicu.top_rules.map((k) => ({ label: k.key, value: k.count })))));
+  const blue = el("div", "empty", "Démon GHOST non relié : lancer la console avec -ghostd-sock pour voir les alertes de la Blue Team.");
+  if (me.daemon) {
+    try {
+      const a = await api("/api/daemon/blue/alerts");
+      const list = Array.isArray(a) ? a : (a.alerts || []);
+      blue.replaceWith(table(["Gravité", "Règle", "Entité", "Vu"], list.slice(0, 30), (x) => [pill(x.severity || "info"), x.rule || x.title || "", x.entity || x.host || "", fmtDate(x.last_seen || x.time)]));
+    } catch (e) { blue.textContent = "Blue Team : " + e.message; }
+  }
+  g.append(panel("Alertes Blue Team", "c4", blue));
+  return g;
+};
+
+// ---------- NOC ----------
+views.noc = async () => {
+  const [a, o] = await Promise.all([api("/api/apicu"), api("/api/overview")]);
+  const g = el("div", "grid");
+  const cards = el("div", "cards");
+  for (const ag of a.agents) {
+    const chips = el("div", null, ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
+      const m = (ag.layers && ag.layers[n] && ag.layers[n].mode) || "enforce";
+      return el("span", { class: "pill " + m, title: a.layers[n - 1] + " : " + m }, String(n));
+    }));
+    cards.append(el("div", "card", el("div", "t", el("span", { class: "dot" + (ag.online ? "" : " off") }), ag.id),
+      el("div", "note mono", "politique v" + ag.policy_version), el("div", "note", "vu : " + fmtDate(ag.last_seen)),
+      el("div", "note", `24 h : ${ag.events_24h} événement(s), ${ag.blocked_24h} bloqué(s)`), chips));
+  }
+  g.append(panel("Agents Apicu", "c8", a.agents.length ? cards : el("div", "empty", "Aucun agent : en ajouter un depuis la vue Apicu.")));
+  const dom = el("div", "cards");
+  for (const d of o.domains || []) dom.append(el("div", "card", el("div", "t", d.domain), el("div", null, pill(d.email_ok ? "messagerie protégée" : "messagerie exposée", d.email_ok ? "ok" : "high")),
+    el("div", "note", `${d.issues} point(s) à corriger · ${d.lookalikes} domaine(s) ressemblant(s)`)));
+  const form = el("form", "toolbar", el("label", null, "Domaine", el("input", { id: "dom", placeholder: "exemple.fr", required: "" })), el("button", { class: "btn small", type: "submit" }, "Contrôler"));
+  form.addEventListener("submit", async (ev) => { ev.preventDefault(); try { await api("/api/domain", { method: "POST", json: { Domain: $("dom").value } }); toast("Contrôle terminé"); render(); } catch (e) { toast(e.message, true); } });
+  g.append(panel("Domaines et messagerie", "c4", form, (o.domains || []).length ? dom : el("div", "empty", "Aucun domaine contrôlé")));
+  const hosts = el("div", "bars");
+  g.append(panel("Hôtes surveillés (configuration)", "c6", bars((o.config || []).map((c) => ({ label: c.host + " · " + c.platform, value: c.score, tone: c.score < 50 ? "red" : c.score < 75 ? "amber" : "" })), { max: 100, suffix: "/100" })));
+  let health = el("div", "empty", "Démon GHOST non relié");
+  if (me.daemon) { try { const h = await api("/api/daemon/blue/health"); health = el("pre", "mono note", JSON.stringify(h, null, 2)); } catch (e) { health = el("div", "err", e.message); } }
+  g.append(panel("Santé du démon GHOST", "c6", health));
+  void hosts;
+  return g;
+};
+
+// ---------- SIEM ----------
+views.siem = async () => {
+  const g = el("div", "grid");
+  const res = el("div");
+  const form = el("form", "toolbar",
+    el("label", null, "Recherche", el("input", { id: "q", placeholder: "adresse, chemin, règle…" })),
+    el("label", null, "Couche", el("select", { id: "ly" }, el("option", { value: "" }, "toutes"), ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => el("option", { value: n }, String(n))))),
+    el("label", null, "Action", el("select", { id: "ac" }, el("option", { value: "" }, "toutes"), el("option", { value: "blocked" }, "bloquées"), el("option", { value: "learned" }, "apprentissage"), el("option", { value: "error" }, "erreurs"))),
+    el("button", { class: "btn small", type: "submit" }, "Chercher"));
+  const run = async () => {
+    const p = new URLSearchParams({ q: $("q").value, layer: $("ly").value, action: $("ac").value });
+    const evs = await api("/api/apicu/events?" + p);
+    const byHour = new Array(24).fill(0), now = Date.now();
+    evs.forEach((e) => { const h = Math.floor((now - new Date(e.time)) / 3.6e6); if (h >= 0 && h < 24) byHour[23 - h]++; });
+    res.replaceChildren(columns(byHour, { labels: byHour.map((_, i) => (i % 4 === 3 ? "-" + (23 - i) + "h" : "")) }),
+      el("p", "note", evs.length + " événement(s)"),
+      table(["Heure", "Agent", "Couche", "Action", "Source", "Requête", "Règle", "Motif"], evs, (e) => [el("span", "mono", fmtDate(e.time)), e.agent,
+        el("span", "mono c-cyan", String(e.level)), pill(e.action), el("span", "mono", e.client), e.method + " " + e.host + e.path, el("span", "mono", e.rule), el("span", "dim", e.reason)]));
+  };
+  form.addEventListener("submit", (ev) => { ev.preventDefault(); run().catch((e) => toast(e.message, true)); });
+  g.append(panel("Événements Apicu", "c12", form, res));
+  setTimeout(() => run().catch(() => {}), 0);
+  return g;
+};
+
+// ---------- Apicu ----------
+views.apicu = async () => {
+  const a = await api("/api/apicu");
+  const g = el("div", "grid");
+  for (const ag of a.agents) {
+    const pol = a.policies[ag.id] || { layers: {}, waf: {} };
+    const layers = {};
+    for (let n = 1; n <= 8; n++) layers[n] = { mode: (pol.layers && pol.layers[n] && pol.layers[n].mode) || "enforce" };
+    const list = el("div", "layers");
+    a.layers.forEach((name, i) => {
+      const n = i + 1, seg = el("div", "seg");
+      for (const m of ["enforce", "learn", "off"]) {
+        const b = el("button", { type: "button", class: m + (layers[n].mode === m ? " on" : "") }, { enforce: "BLOQUER", learn: "APPRENDRE", off: "ARRÊT" }[m]);
+        b.addEventListener("click", () => { layers[n].mode = m; seg.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); });
+        seg.append(b);
+      }
+      list.append(el("div", "layer", el("div", "n", String(n)), el("div", null, el("b", null, name)), seg));
+    });
+    const par = el("select", { id: "par-" + ag.id }, ...[1, 2, 3, 4].map((p) => { const o = el("option", { value: p }, "Paranoïa " + p); if ((pol.waf.paranoia || 1) === p) o.selected = true; return o; }));
+    const pub = el("button", { class: "btn", type: "button" }, "Signer et publier");
+    pub.addEventListener("click", async () => {
+      if (me.role !== "admin") return toast("Rôle administrateur requis", true);
+      try { const r = await api("/api/apicu/policy", { method: "POST", json: { Agent: ag.id, Layers: layers, Paranoia: Number(par.value) } }); toast("Politique v" + r.policy_version + " signée et publiée"); render(); } catch (e) { toast(e.message, true); }
+    });
+    g.append(panel(ag.id + " · politique v" + ag.policy_version, "c6", list, el("div", "toolbar", el("label", null, "WAF", par), pub)));
+  }
+  const https = el("select", { id: "agtls" }, el("option", { value: "1" }, "site en HTTPS (recommandé)"), el("option", { value: "0" }, "HTTP seulement (laboratoire)"));
+  const add = el("form", "toolbar", el("label", null, "Nouvel agent", el("input", { id: "agid", placeholder: "boutique-1", required: "" })),
+    el("label", null, "Chiffrement", https), el("button", { class: "btn small", type: "submit" }, "Créer"));
+  const out = el("div");
+  add.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try { const r = await api("/api/apicu/agent", { method: "POST", json: { ID: $("agid").value, HTTPS: https.value === "1" } }); out.replaceChildren(el("p", "note", "Jeton de l'agent, affiché une seule fois :"), el("div", "secret", r.token)); setTimeout(render, 60000); } catch (e) { toast(e.message, true); }
+  });
+  const tok = el("form", "toolbar", el("label", null, "Site", el("input", { id: "tkh", placeholder: "boutique.fr", required: "" })), el("label", null, "Chemins", el("input", { id: "tkp", value: "/admin" })),
+    el("button", { class: "btn small ghost", type: "submit" }, "Obtenir mon jeton d'accès"));
+  const tout = el("div");
+  tok.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try { const r = await api("/api/apicu/token", { method: "POST", json: { Host: $("tkh").value, Paths: $("tkp").value.split(",").map((x) => x.trim()), Hours: 8 } }); tout.replaceChildren(el("div", "secret", r.token)); } catch (e) { toast(e.message, true); }
+  });
+  g.append(panel("Gestion", "c6", add, out, el("p", "note", "Clé de signature des politiques : " + a.key_id + " (fichier keys/apicu.pub.pem à installer sur les agents)."),
+    el("h3", null, "Accès zéro confiance (couche 8)"), el("p", "note", "Votre connexion a exigé la double authentification : le jeton certifie cette MFA, valable 8 h."), tok, tout));
+  if (!a.agents.length) g.prepend(panel("Aucun agent", "c12", el("p", "note", "Créez un agent, installez ghost-apicu devant le site à protéger avec ce jeton et la clé publique, puis réglez ses 8 couches ici.")));
+  return g;
+};
+
+// ---------- Audit ----------
+views.audit = async () => {
+  const [fs, conf] = await Promise.all([api("/api/findings"), api("/api/config")]);
+  const g = el("div", "grid");
+  const drop = (kind, label, hint) => {
+    const inp = el("input", { type: "file", accept: ".json", hidden: "" });
+    const d = el("div", "drop", el("b", null, label), el("div", "note", hint), inp);
+    d.addEventListener("click", () => inp.click());
+    const send = async (f) => {
+      try { const r = await api("/api/upload?kind=" + kind, { method: "POST", body: await f.text(), headers: { "Content-Type": "application/json" } }); toast(r.message || "importé"); render(); } catch (e) { toast(e.message, true); }
+    };
+    inp.addEventListener("change", () => inp.files[0] && send(inp.files[0]));
+    d.addEventListener("dragover", (e) => { e.preventDefault(); d.classList.add("over"); });
+    d.addEventListener("dragleave", () => d.classList.remove("over"));
+    d.addEventListener("drop", (e) => { e.preventDefault(); d.classList.remove("over"); if (e.dataTransfer.files[0]) send(e.dataTransfer.files[0]); });
+    return d;
+  };
+  g.append(panel("Importer", "c12", el("div", "cards",
+    drop("export", "Relevé d'un collecteur", "Linux, AD, Windows, AWS, Azure : configuration + vulnérabilités des paquets"),
+    drop("answers", "Revue organisationnelle", "Réponses au questionnaire ISO 27001 / ANSSI"),
+    drop("set", "Constats d'un outil", "ZAP, Nuclei, Trivy (après ghost-toolimport), moteurs GHOST"))));
+  g.append(panel("Conformité de configuration", "c4", bars(conf.map((r) => ({ label: r.host + " · " + r.platform, value: r.score, tone: r.score < 50 ? "red" : r.score < 75 ? "amber" : "" })), { max: 100, suffix: "/100" })));
+  const sel = el("select", { id: "fsev" }, el("option", { value: "" }, "toutes gravités"), ...["high", "medium", "low", "info"].map((s) => el("option", { value: s }, sevFR[s])));
+  const box = el("div");
+  const draw = () => box.replaceChildren(table(["Gravité", "Confiance", "Constat", "Cible", "Volet", "Règle"], fs.filter((f) => !sel.value || f.severity === sel.value),
+    (f) => [pill(sevFR[f.severity], f.severity), f.confidence, f.title, el("span", "mono dim", f.target), f.engine, el("span", "mono", f.rule)]));
+  sel.addEventListener("change", draw); draw();
+  g.append(panel(fs.length + " constat(s)", "c8", el("div", "toolbar", el("label", null, "Filtre", sel)), box));
+  return g;
+};
+
+// ---------- Vulnérabilités ----------
+views.vulns = async () => {
+  const reps = await api("/api/vulns");
+  const g = el("div", "grid");
+  let total = 0, fix = 0, kev = 0, high = 0;
+  reps.forEach((r) => { total += r.vulnerabilities.length; fix += r.fixable_now; kev += r.kev; r.vulnerabilities.forEach((v) => { if (v.severity === "high") high++; }); });
+  g.append(panel("Analyse authentifiée", "c12", el("div", "kpis", kpi(reps.length, "Hôtes"), kpi(total, "Vulnérabilités"), kpi(high, "Élevées", "c-amber"), kpi(fix, "Corrigeables", "c-cyan"), kpi(kev, "Exploitées (KEV)", kev ? "c-red" : ""))));
+  for (const r of reps) {
+    const pk = {};
+    r.vulnerabilities.filter((v) => v.fixed).forEach((v) => { const k = v.package; pk[k] = pk[k] || { from: v.installed, to: v.fixed, n: 0, sev: v.severity }; pk[k].n++; });
+    g.append(panel(r.host + " · " + r.ecosystem, "c12",
+      el("p", "note", `${r.packages} paquets · ${r.vulnerabilities.length} vulnérabilités · ${r.fixable_now} corrigeables · ${r.no_fix_yet} sans correctif publié`),
+      table(["Gravité", "Paquet", "Installé", "Corrigé dans", "CVE"], Object.entries(pk).sort((a, b) => b[1].n - a[1].n),
+        ([k, v]) => [pill(sevFR[v.sev], v.sev), el("b", null, k), el("span", "mono", v.from), el("span", "mono c-green", v.to), String(v.n)])));
+  }
+  if (!reps.length) g.append(panel("Aucune analyse", "c12", el("p", "note", "Importez le relevé d'un serveur Linux (collect-linux.sh) depuis la vue Audit ; la base de vulnérabilités de la distribution doit être présente (ghost-pkgvuln update).")));
+  return g;
+};
+
+// ---------- Conformité ----------
+let confTab = "nis2";
+views.conformity = async () => {
+  const g = el("div", "grid");
+  const tabs = el("div", "tabs", ...[["nis2", "NIS2 · article 21"], ["assurance", "Assurance cyber"], ["iso", "ISO 27001 · DdA"]].map(([k, l]) => {
+    const b = el("button", { type: "button", class: k === confTab ? "on" : "" }, l);
+    b.addEventListener("click", () => { confTab = k; render(); });
+    return b;
+  }));
+  const r = await api("/api/conformity?fw=" + confTab);
+  g.append(el("div", "c12", tabs));
+  if (confTab === "iso") {
+    const c = r.Counts || {};
+    g.append(panel("Déclaration d'applicabilité · 93 contrôles", "c4", donut([
+      { label: "mis en œuvre", value: c["mis en œuvre"] || 0, color: C.green }, { label: "partiel", value: c["partiel"] || 0, color: C.amber },
+      { label: "non mis en œuvre", value: c["non mis en œuvre"] || 0, color: C.red }, { label: "à déterminer", value: c["à déterminer"] || 0, color: "#35546a" }], { sub: "contrôles" })));
+    g.append(panel("Contrôles", "c8", table(["N°", "Intitulé", "État", "Preuves / écarts"], r.Lines || [], (l) => [el("b", "mono", l.ID), l.Label,
+      pill(l.State, l.State === "mis en œuvre" ? "ok" : l.State === "partiel" ? "partiel" : l.State === "non mis en œuvre" ? "high" : "info"),
+      el("span", "note", [...(l.Evidence || []), ...(l.Gaps || []).map((x) => "✖ " + x)].join(" · "))])));
+  } else {
+    const c = r.counts || {};
+    g.append(panel(confTab === "nis2" ? "Mesures NIS2" : "Exigences des assureurs", "c4", donut([
+      { label: "couvert", value: c["couvert"] || 0, color: C.green }, { label: "partiel", value: c["partiel"] || 0, color: C.amber },
+      { label: "écart", value: c["écart"] || 0, color: C.red }, { label: "non évalué", value: c["non évalué"] || 0, color: "#35546a" }], { sub: "exigences" })));
+    g.append(panel("Détail", "c8", table(["Exigence", "État", "Preuves", "Écarts"], r.lines || [], (l) => [el("div", null, el("b", "mono", l.id), el("div", null, l.title)),
+      pill(l.status, l.status === "non évalué" ? "info" : l.status), el("span", "note c-green", (l.evidence || []).join(" · ")), el("span", "note c-red", (l.gaps || []).join(" · "))])));
+  }
+  return g;
+};
+
+// ---------- NIS2 ----------
+views.nis2 = async () => {
+  const reg = await api("/api/nis2");
+  const g = el("div", "grid");
+  const form = el("form", "toolbar", el("label", null, "Référence", el("input", { id: "ni", placeholder: "INC-2026-01", required: "" })),
+    el("label", null, "Titre", el("input", { id: "nt", placeholder: "Rançongiciel sur le serveur de fichiers", required: "" })),
+    el("button", { class: "btn warn small", type: "submit" }, "Déclarer un incident"));
+  form.addEventListener("submit", async (ev) => { ev.preventDefault(); try { await api("/api/nis2", { method: "POST", json: { Op: "open", ID: $("ni").value, Title: $("nt").value } }); toast("Incident ouvert : les délais légaux courent"); render(); } catch (e) { toast(e.message, true); } });
+  g.append(panel("Registre · " + reg.entity + " · " + reg.authority + " / " + reg.dpa, "c12", form,
+    el("p", "note", "Tant que l'importance de l'incident n'est pas établie, les délais NIS2 courent. GHOST prépare les brouillons ; l'entité dépose elle-même ses rapports.")));
+  for (const inc of reg.incidents) {
+    const dl = el("div");
+    for (const d of inc.deadlines) {
+      const total = d.due ? new Date(d.due) - new Date(inc.aware_at) : 1, done = d.due ? Math.min(1, (Date.now() - new Date(inc.aware_at)) / total) : 0;
+      const act = el("span", null);
+      if (d.state === "due" || d.state === "late") {
+        const bd = el("button", { class: "btn small ghost", type: "button" }, "Brouillon");
+        bd.addEventListener("click", async () => { try { const r = await api("/api/nis2", { method: "POST", json: { Op: "draft", ID: inc.id, Kind: d.kind } }); g.append(panel("Brouillon · " + d.label, "c12", el("pre", "mono note", r.text))); } catch (e) { toast(e.message, true); } });
+        const bs = el("button", { class: "btn small", type: "button" }, "Marquer envoyé");
+        bs.addEventListener("click", async () => { try { await api("/api/nis2", { method: "POST", json: { Op: "sent", ID: inc.id, Kind: d.kind } }); toast("Envoi enregistré"); render(); } catch (e) { toast(e.message, true); } });
+        act.append(bd, " ", bs);
+      }
+      dl.append(el("div", "card", el("div", "t", pill(d.state), d.label, el("span", "sp"), act), el("div", "note mono", (d.due ? "échéance " + fmtDate(d.due) + " · " : "") + d.detail),
+        el("div", "progress", el("div", { class: d.state }))));
+      dl.lastChild.querySelector(".progress > div").style.width = Math.round(100 * (d.state === "done" ? 1 : done)) + "%";
+    }
+    const asx = inc.assessment;
+    g.append(panel(inc.id + " · " + inc.title, "c12", el("p", "note", "Connu depuis " + fmtDate(inc.aware_at) + " · " + (asx.likely_significant ? "probablement important : " + asx.criteria_met.join(", ") : "importance à établir")), dl));
+  }
+  return g;
+};
+
+// ---------- Gouvernance ----------
+let govTab = "pssi";
+function markdown(text) {
+  const box = el("div", "md");
+  let list = null, tbl = null;
+  const inline = (s) => {
+    const span = el("span");
+    s.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/).forEach((p) => {
+      if (/^\*\*.+\*\*$/.test(p)) span.append(el("b", null, p.slice(2, -2)));
+      else if (/^\*.+\*$/.test(p)) span.append(el("em", null, p.slice(1, -1)));
+      else if (/^`.+`$/.test(p)) span.append(el("code", "mono", p.slice(1, -1)));
+      else span.append(p);
+    });
+    return span;
+  };
+  for (const line of text.split("\n")) {
+    if (/^\|/.test(line)) {
+      if (/^\|[-| ]+\|$/.test(line)) continue;
+      if (!tbl) { tbl = el("table"); box.append(tbl); }
+      const tr = el("tr");
+      line.slice(1, -1).split(/(?<!\\)\|/).forEach((c) => tr.append(el("td", null, inline(c.trim().replace(/\\\|/g, "|")))));
+      tbl.append(tr); continue;
+    }
+    tbl = null;
+    if (/^- /.test(line)) { if (!list) { list = el("ul"); box.append(list); } list.append(el("li", null, inline(line.slice(2)))); continue; }
+    list = null;
+    const h = line.match(/^(#{1,3}) (.*)/);
+    if (h) box.append(el("h" + h[1].length, null, h[2]));
+    else if (line.trim()) box.append(el("p", null, inline(line)));
+  }
+  return box;
+}
+views.gov = async () => {
+  const g = el("div", "grid");
+  const tabs = el("div", "tabs", ...[["pssi", "PSSI"], ["ebios", "EBIOS Risk Manager"]].map(([k, l]) => {
+    const b = el("button", { type: "button", class: k === govTab ? "on" : "" }, l);
+    b.addEventListener("click", () => { govTab = k; render(); });
+    return b;
+  }));
+  const d = await api("/api/governance/" + govTab);
+  g.append(el("div", "c12", tabs), panel(govTab === "pssi" ? "Brouillon de PSSI (à valider par la direction)" : "Dossier de préparation des ateliers EBIOS RM", "c12", markdown(d.markdown)));
+  return g;
+};
+
+// ---------- Rapports ----------
+views.reports = async () => {
+  const g = el("div", "grid");
+  const out = el("div");
+  const form = el("form", "toolbar", el("label", null, "Titre", el("input", { id: "rt", value: "Rapport d'évaluation de sécurité" })),
+    el("label", null, "Cabinet", el("input", { id: "rf", value: "GHOST" })), el("label", null, "Mandat", el("input", { id: "rm", placeholder: "MND-2026-001" })),
+    el("button", { class: "btn", type: "submit" }, "Générer le rapport scellé"));
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try { const r = await api("/api/report", { method: "POST", json: { Title: $("rt").value, Firm: $("rf").value, Mandate: $("rm").value } });
+      out.replaceChildren(el("p", "note", `${r.name} · ${r.findings} constat(s) · risque ${r.risk} · scellé Ed25519`), el("a", { class: "btn ghost", href: "/api/report/latest" }, "Télécharger"));
+    } catch (e) { toast(e.message, true); }
+  });
+  g.append(panel("Rapport de niveau cabinet", "c12", el("p", "note", "Synthèse pour la direction, matrice des risques, constats détaillés avec preuves, plan d'action P1/P2/P3, limites — à partir de tous les volets de l'espace de travail."), form, out));
+  return g;
+};
+
+// ---------- Journal ----------
+views.journal = async () => {
+  const j = await api("/api/journal");
+  return el("div", "grid", panel("Registre d'audit", "c12",
+    el("div", "kpis", kpi(j.verified ? "INTÈGRE" : "ALTÉRÉ", "Vérification", j.verified ? "c-green" : "c-red"), kpi(j.entries, "Entrées"), kpi(j.checkpoints, "Points de contrôle signés")),
+    el("div", "timeline", ...j.events.slice(0, 150).map((e) => el("div", "it", el("div", null, el("b", "mono c-cyan", e.kind.replace("console.", "")), " · ", e.actor),
+      el("div", "dim mono", "#" + e.seq + " · " + fmtDate(e.time) + (e.data ? " · " + Object.entries(e.data).map(([k, v]) => k + "=" + v).join(" ") : "")))))));
+};
+
+// ---------- Démarrage ----------
+boot().catch(() => showLogin());

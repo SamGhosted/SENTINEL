@@ -80,17 +80,49 @@ Pare-feu du profil Public désactivé, BitLocker absent, journalisation PowerShe
 ## 3. Installer GHOST sur `ghost`
 
 ```
-cd ghost && CGO_ENABLED=0 go build -o /usr/local/bin/ghostd ./cmd/ghostd
-CGO_ENABLED=0 go build -o /usr/local/bin/ghost-verify ./cmd/ghost-verify
-install -d -m 700 /var/lib/ghost && cp docs/ghost/labo/world.labo.json /var/lib/ghost/world.json && chmod 600 /var/lib/ghost/world.json
+git clone … SENTINEL && cd SENTINEL
+sudo sh scripts/install-ghost-labo.sh          # construit et installe tous les programmes GHOST
 ghostd selfcheck -data /var/lib/ghost
 ```
 
-Points d'attention, vérifiés au démarrage de GHOST avec `world.labo.json` (les trois sources Blue sont bien reconnues) :
-- **le mandat `m-labo` doit être signé et publié** (`ghostd mandate …`, voir `GHOSTD.md`) : sans lui, chaque lot de journaux est refusé ;
-- sans `local_users` dans `world.json`, GHOST prévient que les identités sont seulement déclarées et **refuse les niveaux L4 et L5**. Or un blocage est une réponse de niveau L5 : configurer les **approbations signées** (`DEPLOIEMENT.md` §5) avant le scénario B5, sinon le blocage ne pourra pas être appliqué. Le noter dans la grille si c'est trop difficile : c'est un résultat.
+### 3.1 Bases à préparer **pendant** que `ghost` a encore Internet
 
-Base CVE hors ligne, préparée **pendant** que `ghost` a encore Internet : `ghostd cve update -out /var/lib/ghost/cvedata.json` (voir `CORRELATION-CVE.md`).
+```
+ghost-pkgvuln update -ecosystem "Ubuntu:24.04:LTS" -out /var/lib/ghost/console/pkgdb   # lnx, web, kali
+ghost-pkgvuln update -ecosystem "Debian:12" -out /var/lib/ghost/console/pkgdb          # si une VM Debian
+ghostd cve update -out /var/lib/ghost/cvedata.json                                      # pour ghostd assess
+```
+
+### 3.2 La console unifiée (point d'entrée unique)
+
+```
+ghost-console init  -workspace /var/lib/ghost/console -org "Labo" -admin sam
+#   → mot de passe affiché une fois + lien otpauth:// à ajouter dans une application TOTP (Aegis, FreeOTP…)
+ghostd serve -data /var/lib/ghost &                                   # démon : mandats, moteurs, Blue Team
+ghost-console serve -workspace /var/lib/ghost/console -org "Labo" \
+    -addr 10.66.0.10:8770 -agents-addr 10.66.0.10:8771 -ghostd-sock /var/lib/ghost/ghostd.sock
+```
+
+Depuis `kali` (ou l'hôte) : `https://10.66.0.10:8770` (certificat auto-signé créé dans `keys/console.crt` ; l'accepter pour le laboratoire). Toutes les vues — Commandement, SOC, NOC, SIEM, Apicu, Audit, Vulnérabilités, Conformité, NIS2, Gouvernance, Rapports, Journal — lisent le même espace de travail.
+
+Points d'attention :
+- **le mandat `m-labo` doit être signé et publié** (`ghostd mandate …`, voir `GHOSTD.md`) : sans lui, chaque lot de journaux est refusé ;
+- sans `local_users` dans `world.json`, GHOST **refuse les niveaux L4 et L5** : configurer les **approbations signées** (`DEPLOIEMENT.md` §5) avant le scénario B5 ;
+- la console n'accepte que des connexions avec mot de passe **et** code TOTP ; 5 échecs verrouillent le compte 15 minutes.
+
+### 3.3 Apicu devant le site `web`
+
+1. Console → **Apicu** → *Nouvel agent* `web-lab`, chiffrement **HTTP seulement (laboratoire)** (ou HTTPS si l'agent reçoit un certificat). Le jeton de l'agent est affiché **une seule fois**.
+2. Sur `web` : Nginx écoute en `127.0.0.1:8080` ; Apicu prend le port 80 devant lui :
+   ```
+   /etc/ghost-apicu/agent.json
+   {"agent":"web-lab","saas":"https://10.66.0.10:8771","saas_ca":"/etc/ghost-apicu/console.crt",
+    "token_file":"/etc/ghost-apicu/agent.token","trusted_keys":"/etc/ghost-apicu/apicu.pub.pem",
+    "state_dir":"/var/lib/ghost-apicu","upstream":"http://127.0.0.1:8080","listen_http":"0.0.0.0:80","sync_seconds":10}
+   ```
+   copier depuis `ghost` : `keys/console.crt` et `keys/apicu.pub.pem` de l'espace de travail ; puis `ghost-apicu -config /etc/ghost-apicu/agent.json`.
+3. Pour tester d'abord sans rien bloquer : passer les couches en **APPRENDRE** dans la console, observer le SOC, puis passer en **BLOQUER** couche par couche.
+4. Pour les couches réseau du noyau (ports, sorties) : `"host_firewall": true` dans `agent.json` (droit `CAP_NET_ADMIN`) ; une règle qui coupe l'agent de la console est **annulée seule au bout de 2 minutes**.
 
 ## 4. Faire arriver les journaux (Blue)
 
@@ -113,11 +145,11 @@ Blocage : installer `ghost-enforce` sur `web` avec `GHOST_ENFORCE_BACKEND=nginx`
 | Étape | Commande (sur `ghost` sauf indication) | Doit trouver |
 |---|---|---|
 | R1 Réseau | `ghostd assess -i-own-this-network -operator "Sam" -range 10.66.0.0/24 -cve /var/lib/ghost/cvedata.json -format markdown -out r1.md` | toutes les machines ; services de `msf2` ; versions anciennes avec CVE (KEV/EPSS) ; TLS anciens et certificat proche de l'expiration sur `web` ; SMB, bases de données et SNMP faibles |
-| R2 Configuration Linux | sur `lnx` : `sh collect-linux.sh > lnx.json` ; puis `ghostd confaudit -in lnx.json` | les 15 contrôles du tableau `lnx` |
-| R3 Configuration AD et Windows | sur `dc` : `collect-ad.ps1`, sur `pc` : `collect-windows.ps1` ; puis `ghostd confaudit` | les contrôles des tableaux `dc` et `pc` (**premier essai réel des collecteurs PowerShell**) |
+| R2 Configuration et vulnérabilités Linux | sur `lnx` : `sudo sh collect-linux.sh > lnx.json` (ou Ansible : `collectors/fleet/collect-linux.yml` pour toutes les VM Linux) ; puis console → **Audit** → déposer le fichier | les 15 contrôles du tableau `lnx` **et** l'analyse authentifiée des paquets (vue Vulnérabilités) |
+| R3 Configuration AD et Windows | sur `dc` : `collect-ad.ps1`, sur `pc` : `collect-windows.ps1` ; puis déposer dans la console (Audit) | les contrôles des tableaux `dc` et `pc` (**premier essai réel des collecteurs PowerShell**) |
 | R4 Web en profondeur | sur `kali` : ZAP en mode *baseline* et Nuclei sur `web` ; Trivy sur les images Docker de `web` ; puis `ghost-toolimport` (branche volet 3) | en-têtes absents, `.git` exposé, composants vulnérables de Juice Shop et DVWA |
-| R5 Organisation | `ghostd orgaudit -template -org "Labo"`, réponses fictives | écarts déclarés |
-| R6 Rapport | `ghostd cabinet build` avec tous les ensembles de constats | rapport complet, scellé, vérifiable |
+| R5 Organisation | `ghostd orgaudit -template -org "Labo"`, réponses fictives, déposées dans la console | écarts déclarés ; Conformité NIS2, assurance, ISO 27001 ; PSSI et EBIOS (Gouvernance) |
+| R6 Rapport | console → **Rapports** → *Générer le rapport scellé* | rapport complet, scellé Ed25519, téléchargeable |
 
 Pour chaque faiblesse placée, remplir la grille `grille-resultats.csv` : trouvée ou non, gravité donnée, explication claire ou non, correction juste ou non.
 
@@ -139,6 +171,8 @@ Joués depuis `kali` vers les machines du laboratoire uniquement. Pour chacun, n
 | B10 | arrêt du serveur web | `web.site-down.host` (sonde de disponibilité) | alerte |
 | B11 | arrêt de l'envoi des journaux de `lnx` | alerte « source muette » | alerte d'exploitation |
 | B12 | rejeu inoffensif par GHOST lui-même (`detectcheck`) | traces repérées par la détection | mesure de couverture |
+| B13 | injections SQL, XSS, traversée, Log4Shell, scanner, `/.env` contre `web` (derrière Apicu) | couches 4 (WAF), 6 (robots), 1 (bannissement) | **bloqué immédiatement**, visible en direct dans SOC et SIEM ; le visiteur légitime reste servi |
+| B14 | une même adresse multiplie les tentatives | escalade entre couches | bannissement au niveau réseau |
 
 À mesurer pour chaque scénario : **détecté ?**, **délai**, **gravité**, **explication compréhensible ?**, **blocage proposé, approuvé, appliqué, levé à échéance ?**, **faux positifs** générés pendant l'essai.
 

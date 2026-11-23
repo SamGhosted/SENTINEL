@@ -243,7 +243,12 @@ func (c *Chain) run(x *Exchange, response bool) (Decision, bool) {
 		}
 		c.emit(x, d, action)
 		if action == "blocked" {
-			c.Escalate.blocked(x, time.Now())
+			// Only what the visitor sent counts towards a ban: a response
+			// held back (layer 7) is the server's fault, and plain HTTP
+			// (layer 3) is a browser's default, not an attack.
+			if !response && d.Level != 3 {
+				c.Escalate.blocked(x, time.Now())
+			}
 			return d, false
 		}
 	}

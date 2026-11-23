@@ -95,8 +95,27 @@ func checkPatchIDs(rule string) error {
 func (*WAF) Level() int   { return 4 }
 func (*WAF) Name() string { return "waf" }
 
-func interruption(it *types.Interruption) Decision {
-	d := Deny(fmt.Sprintf("CRS-%d", it.RuleID), "rule "+strconv.Itoa(it.RuleID)+" ("+it.Action+")")
+func interruption(it *types.Interruption, tx types.Transaction) Decision {
+	// The blocking rule is often the anomaly threshold (949110): the
+	// analyst needs the rules that raised the score.
+	var why []string
+	for _, mr := range tx.MatchedRules() {
+		id := mr.Rule().ID()
+		// Keep detections (910000-948999) and GHOST virtual patches; skip the
+		// CRS set-up (9000xx-90xxxx) and scoring rules (949xxx, 959xxx, 98xxxx).
+		detection := (id >= 910000 && id < 949000) || (id >= 950000 && id < 959000) || (id >= 9000000 && id < 9100000)
+		if id == it.RuleID || mr.Message() == "" || !detection {
+			continue
+		}
+		if len(why) < 4 {
+			why = append(why, fmt.Sprintf("%d %s", id, mr.Message()))
+		}
+	}
+	reason := "rule " + strconv.Itoa(it.RuleID) + " (" + it.Action + ")"
+	if len(why) > 0 {
+		reason = strings.Join(why, " ; ")
+	}
+	d := Deny(fmt.Sprintf("CRS-%d", it.RuleID), reason)
 	if it.Status >= 400 {
 		d.Status = it.Status
 	}
@@ -128,13 +147,13 @@ func (w *WAF) Inspect(x *Exchange) Decision {
 		tx.SetServerName(r.Host)
 	}
 	if it := tx.ProcessRequestHeaders(); it != nil {
-		return interruption(it)
+		return interruption(it, tx)
 	}
 	if len(x.Body) > 0 {
 		if it, _, err := tx.WriteRequestBody(x.Body); err != nil {
 			return Deny("WAF-BODY", err.Error())
 		} else if it != nil {
-			return interruption(it)
+			return interruption(it, tx)
 		}
 	}
 	it, err := tx.ProcessRequestBody()
@@ -142,7 +161,7 @@ func (w *WAF) Inspect(x *Exchange) Decision {
 		return Deny("WAF-BODY", err.Error())
 	}
 	if it != nil {
-		return interruption(it)
+		return interruption(it, tx)
 	}
 	return Ok()
 }

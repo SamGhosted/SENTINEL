@@ -1,3 +1,8 @@
+# github.com/boombuler/barcode v1.0.1-0.20190219062509-6c824513bacc
+## explicit
+github.com/boombuler/barcode
+github.com/boombuler/barcode/qr
+github.com/boombuler/barcode/utils
 # github.com/cedar-policy/cedar-go v1.9.0
 ## explicit; go 1.26.0
 github.com/cedar-policy/cedar-go
@@ -119,6 +124,12 @@ github.com/mdlayher/socket
 # github.com/petar-dambovaliev/aho-corasick v0.0.0-20250424160509-463d218d4745
 ## explicit; go 1.15
 github.com/petar-dambovaliev/aho-corasick
+# github.com/pquerna/otp v1.5.0
+## explicit; go 1.12
+github.com/pquerna/otp
+github.com/pquerna/otp/hotp
+github.com/pquerna/otp/internal
+github.com/pquerna/otp/totp
 # github.com/tidwall/gjson v1.18.0
 ## explicit; go 1.12
 github.com/tidwall/gjson
@@ -136,6 +147,7 @@ github.com/valllabh/ocsf-schema-golang/ocsf/v1_2_0/objects
 github.com/valllabh/ocsf-schema-golang/ocsf/v1_2_0/objects/enums
 # golang.org/x/crypto v0.59.0
 ## explicit; go 1.26.0
+golang.org/x/crypto/bcrypt
 golang.org/x/crypto/blowfish
 golang.org/x/crypto/chacha20
 golang.org/x/crypto/cryptobyte

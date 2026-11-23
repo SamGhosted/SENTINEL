@@ -1,0 +1,231 @@
+// Package console is GHOST's unified console (docs/ghost/CONSOLE.md): one
+// professional interface over every module — audit, vulnerabilities,
+// conformity, governance, NIS2, Apicu (firewall and WAF), Blue Team,
+// reports — sharing one workspace and one journal.
+//
+// Security: accounts with bcrypt passwords and mandatory TOTP
+// (multi-factor), roles, short sessions in HttpOnly SameSite=Strict
+// cookies, a CSRF token on every change, lockout after failures, every
+// change journaled in a signed ledger BEFORE it is applied (fail closed),
+// a strict Content-Security-Policy and no third-party script.
+package console
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sync"
+	"time"
+
+	"github.com/pquerna/otp/totp"
+	"golang.org/x/crypto/bcrypt"
+)
+
+// Roles.
+const (
+	RoleAdmin   = "admin"    // everything, including Apicu policies and accounts
+	RoleAnalyst = "analyste" // runs analyses, manages incidents and reports
+	RoleReader  = "lecteur"  // reads only
+)
+
+// User is an account.
+type User struct {
+	Name     string `json:"name"`
+	Role     string `json:"role"`
+	Hash     string `json:"hash"`
+	TOTP     string `json:"totp"` // secret (base32)
+	Disabled bool   `json:"disabled"`
+}
+
+var userRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,40}$`)
+
+// Accounts stores users in users.json (mode 0600).
+type Accounts struct {
+	path string
+	mu   sync.Mutex
+	fail map[string][]time.Time
+}
+
+func (a *Accounts) load() (map[string]User, error) {
+	m := map[string]User{}
+	raw, err := os.ReadFile(a.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return m, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return m, json.Unmarshal(raw, &m)
+}
+
+func (a *Accounts) save(m map[string]User) error {
+	raw, _ := json.MarshalIndent(m, "", "  ")
+	tmp := a.path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, a.path)
+}
+
+func randomPassword() string {
+	var b [18]byte
+	_, _ = rand.Read(b[:])
+	return base64.RawURLEncoding.EncodeToString(b[:])
+}
+
+// Create adds a user and returns the one-time password and the TOTP
+// enrolment URI (for an authenticator application).
+func (a *Accounts) Create(name, role string) (password, otpURI string, err error) {
+	if !userRe.MatchString(name) {
+		return "", "", errors.New("console: user name: lowercase letters, digits, . _ -")
+	}
+	if role != RoleAdmin && role != RoleAnalyst && role != RoleReader {
+		return "", "", errors.New("console: role must be admin, analyste or lecteur")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	m, err := a.load()
+	if err != nil {
+		return "", "", err
+	}
+	if _, ok := m[name]; ok {
+		return "", "", errors.New("console: user exists")
+	}
+	password = randomPassword()
+	h, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		return "", "", err
+	}
+	key, err := totp.Generate(totp.GenerateOpts{Issuer: "GHOST", AccountName: name})
+	if err != nil {
+		return "", "", err
+	}
+	m[name] = User{Name: name, Role: role, Hash: string(h), TOTP: key.Secret()}
+	return password, key.URL(), a.save(m)
+}
+
+// ErrLocked: too many failures for this account.
+var ErrLocked = errors.New("too many failed attempts: wait 15 minutes")
+
+// Check verifies password and TOTP code. Failures are counted per account
+// (5 in 15 minutes lock it) and the answer never says which factor failed.
+func (a *Accounts) Check(name, password, code string, now time.Time) (User, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.fail == nil {
+		a.fail = map[string][]time.Time{}
+	}
+	var recent []time.Time
+	for _, t := range a.fail[name] {
+		if now.Sub(t) < 15*time.Minute {
+			recent = append(recent, t)
+		}
+	}
+	a.fail[name] = recent
+	if len(recent) >= 5 {
+		return User{}, ErrLocked
+	}
+	m, err := a.load()
+	if err != nil {
+		return User{}, err
+	}
+	u, ok := m[name]
+	hash := u.Hash
+	if !ok {
+		hash = dummyHash() // same cost for unknown users: no account enumeration by timing
+	}
+	pwOK := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
+	otpOK := ok && totp.Validate(code, u.TOTP)
+	if !ok || u.Disabled || !pwOK || !otpOK {
+		a.fail[name] = append(a.fail[name], now)
+		return User{}, errors.New("identifiants ou code incorrects")
+	}
+	delete(a.fail, name)
+	return u, nil
+}
+
+// Session is a logged-in user.
+type Session struct {
+	User    string
+	Role    string
+	CSRF    string
+	Created time.Time
+	Seen    time.Time
+}
+
+// Sessions are kept in memory: a restart logs everyone out.
+type Sessions struct {
+	mu sync.Mutex
+	m  map[string]*Session
+}
+
+func token() string {
+	var b [32]byte
+	_, _ = rand.Read(b[:])
+	return base64.RawURLEncoding.EncodeToString(b[:])
+}
+
+// New opens a session; it returns its cookie value.
+func (s *Sessions) New(u User, now time.Time) (string, *Session) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m == nil {
+		s.m = map[string]*Session{}
+	}
+	id := token()
+	ss := &Session{User: u.Name, Role: u.Role, CSRF: token(), Created: now, Seen: now}
+	s.m[id] = ss
+	return id, ss
+}
+
+// Get returns a live session: 8 hours at most, 30 minutes idle.
+func (s *Sessions) Get(id string, now time.Time) (*Session, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ss, ok := s.m[id]
+	if !ok {
+		return nil, false
+	}
+	if now.Sub(ss.Created) > 8*time.Hour || now.Sub(ss.Seen) > 30*time.Minute {
+		delete(s.m, id)
+		return nil, false
+	}
+	ss.Seen = now
+	return ss, true
+}
+
+// End closes a session.
+func (s *Sessions) End(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.m, id)
+}
+
+func sameToken(a, b string) bool {
+	return len(a) == len(b) && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+func can(role, need string) bool {
+	rank := map[string]int{RoleReader: 1, RoleAnalyst: 2, RoleAdmin: 3}
+	return rank[role] >= rank[need]
+}
+
+func accountsAt(dir string) *Accounts { return &Accounts{path: filepath.Join(dir, "users.json")} }
+
+var (
+	dummyOnce sync.Once
+	dummy     string
+)
+
+func dummyHash() string {
+	dummyOnce.Do(func() {
+		h, _ := bcrypt.GenerateFromPassword([]byte(randomPassword()), 12)
+		dummy = string(h)
+	})
+	return dummy
+}

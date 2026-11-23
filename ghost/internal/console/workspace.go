@@ -1,0 +1,377 @@
+package console
+
+import (
+	"bufio"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/conformite"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/domaincheck"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/nis2"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/confaudit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/orgaudit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pkgvuln"
+)
+
+// Workspace is the one directory every module reads and writes:
+//
+//	users.json           accounts            exports/   collector exports
+//	answers.json         organisational review          sets/      findings sets (all modules)
+//	nis2.json            NIS2 register       pkgvuln/   authenticated assessment reports
+//	pkgdb/               OSV indexes         domain/    domain reports
+//	reports/             firm-grade reports  apicu/     hub: policies, events, agents
+//	keys/                signing keys        ledger/    the console's signed journal
+type Workspace struct {
+	Dir      string
+	Org      string
+	Accounts *Accounts
+	mu       sync.Mutex
+	led      *audit.FileLedger
+	key      ed25519.PrivateKey
+}
+
+// OpenWorkspace opens (and creates) a workspace.
+func OpenWorkspace(dir, org string) (*Workspace, error) {
+	for _, d := range []string{"", "exports", "sets", "pkgvuln", "pkgdb", "domain", "reports", "apicu", "keys"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+			return nil, err
+		}
+	}
+	priv, _, err := app.LoadOrCreateKey(filepath.Join(dir, "keys", "console.key"))
+	if err != nil {
+		return nil, err
+	}
+	signer, err := audit.NewEd25519Signer(priv)
+	if err != nil {
+		return nil, err
+	}
+	led, err := audit.OpenFileLedger(filepath.Join(dir, "ledger"), audit.Options{Signer: signer})
+	if err != nil {
+		return nil, err
+	}
+	if pem, err := audit.MarshalPublicKeyPEM(priv.Public().(ed25519.PublicKey)); err == nil {
+		_ = os.WriteFile(filepath.Join(dir, "keys", "console.pub.pem"), pem, 0o644) // #nosec G306 -- public key
+	}
+	return &Workspace{Dir: dir, Org: org, Accounts: accountsAt(dir), led: led, key: priv}, nil
+}
+
+// Close seals the journal.
+func (w *Workspace) Close() error {
+	_, _ = w.led.Checkpoint(context.Background())
+	return w.led.Close()
+}
+
+// Journal records an action BEFORE it is applied: if the journal refuses,
+// the caller must not act (fail closed).
+func (w *Workspace) Journal(actor, kind string, data map[string]string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, err := w.led.Append(context.Background(), audit.Event{Time: time.Now().UTC(), Actor: actor, Kind: "console." + kind,
+		RequestID: "console-" + time.Now().UTC().Format("20060102T150405.000000000Z"), Data: data}); err != nil {
+		return err
+	}
+	// Sign at once: an action is never left uncovered by a signature.
+	_, err := w.led.Checkpoint(context.Background())
+	return err
+}
+
+func (w *Workspace) path(parts ...string) string {
+	return filepath.Join(append([]string{w.Dir}, parts...)...)
+}
+
+var safeName = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+
+func fileName(s string) string {
+	s = safeName.ReplaceAllString(s, "_")
+	if len(s) > 80 {
+		s = s[:80]
+	}
+	if s == "" || s[0] == '.' {
+		s = "f" + s
+	}
+	return s
+}
+
+func writeAtomic(path string, b []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func setBytes(engine, technique string, targets, inputs []string, fs []finding.Finding) ([]byte, error) {
+	sort.Strings(targets)
+	sort.Strings(inputs)
+	basis := sha256.Sum256([]byte(engine + "\x00" + strings.Join(inputs, "\x00")))
+	set, err := finding.NewSet(finding.Source{Engine: engine, Technique: technique, Targets: targets, Basis: hex.EncodeToString(basis[:])},
+		finding.Batch{Findings: fs, Complete: true})
+	if err != nil {
+		return nil, err
+	}
+	return set.Marshal()
+}
+
+// AddExport stores a collector export and derives everything from it: the
+// configuration review, and, when it carries a package inventory and the
+// release index is present, the authenticated vulnerability assessment.
+func (w *Workspace) AddExport(raw []byte) (string, error) {
+	rep, err := confaudit.Audit(raw)
+	if err != nil {
+		return "", err
+	}
+	name := fileName(rep.Platform + "-" + rep.Host)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err := writeAtomic(w.path("exports", name+".json"), raw); err != nil {
+		return "", err
+	}
+	fs, err := confaudit.Findings(rep)
+	if err != nil {
+		return "", err
+	}
+	b, err := setBytes(confaudit.Engine, confaudit.Technique, []string{rep.Platform + ":" + rep.Host}, []string{rep.ExportSHA}, fs)
+	if err != nil {
+		return "", err
+	}
+	if err := writeAtomic(w.path("sets", "conf-"+name+".json"), b); err != nil {
+		return "", err
+	}
+	msg := fmt.Sprintf("configuration %s : %d/100", rep.Host, rep.Score)
+	if m, err := w.assessPackages(raw); err == nil && m != "" {
+		msg += " ; " + m
+	}
+	return msg, nil
+}
+
+func (w *Workspace) assessPackages(raw []byte) (string, error) {
+	var e struct {
+		Host        string `json:"host"`
+		CollectedAt string `json:"collected_at"`
+		Data        struct {
+			Packages *pkgvuln.Inventory `json:"packages"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(raw, &e) != nil || e.Data.Packages == nil || e.Data.Packages.Check() != nil {
+		return "", nil
+	}
+	inv := *e.Data.Packages
+	f, err := os.Open(w.path("pkgdb", "osv-"+strings.NewReplacer(":", "_", " ", "_").Replace(inv.Ecosystem)+".idx.gz"))
+	if err != nil {
+		return "base de vulnérabilités " + inv.Ecosystem + " absente (ghost-pkgvuln update)", nil
+	}
+	defer f.Close()
+	db, _, err := pkgvuln.ReadIndex(f, inv.Ecosystem, inv.Names())
+	if err != nil {
+		return "", err
+	}
+	rep, err := pkgvuln.Assess(e.Host, inv, db, nil, nil)
+	if err != nil {
+		return "", err
+	}
+	rb, _ := json.MarshalIndent(rep, "", " ")
+	name := fileName(e.Host)
+	if err := writeAtomic(w.path("pkgvuln", name+".json"), rb); err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	at := e.CollectedAt
+	if _, err := time.Parse(time.RFC3339, at); err != nil {
+		at = time.Now().UTC().Format(time.RFC3339)
+	}
+	fs, err := pkgvuln.Findings(rep, hex.EncodeToString(sum[:]), at)
+	if err != nil {
+		return "", err
+	}
+	b, err := setBytes("pkgvuln", "authenticated-package-review", []string{"host:" + strings.ReplaceAll(e.Host, " ", "_")}, []string{hex.EncodeToString(sum[:])}, fs)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d vulnérabilité(s), %d corrigeable(s)", len(rep.Vulns), rep.FixableNow), writeAtomic(w.path("sets", "pkg-"+name+".json"), b)
+}
+
+// SetAnswers stores the organisational review and its findings.
+func (w *Workspace) SetAnswers(raw []byte) (string, error) {
+	r, err := orgaudit.Evaluate(raw)
+	if err != nil {
+		return "", err
+	}
+	fs, err := orgaudit.Findings(r)
+	if err != nil {
+		return "", err
+	}
+	b, err := setBytes(orgaudit.Engine, orgaudit.Technique, []string{"org:" + orgaudit.Slug(r.Organisation)}, []string{r.AnswersSHA}, fs)
+	if err != nil {
+		return "", err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err := writeAtomic(w.path("answers.json"), raw); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("maturité %d/100", r.Score), writeAtomic(w.path("sets", "org.json"), b)
+}
+
+// AddSet stores a findings set produced elsewhere (tool import, engines).
+func (w *Workspace) AddSet(raw []byte) (string, error) {
+	s, err := finding.ParseSet(raw)
+	if err != nil {
+		return "", err
+	}
+	name := fileName(s.Source.Engine + "-" + s.Source.Basis[:12])
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return fmt.Sprintf("%d constat(s) %s", len(s.Findings), s.Source.Engine), writeAtomic(w.path("sets", "ext-"+name+".json"), raw)
+}
+
+// Sets returns every findings set of the workspace.
+func (w *Workspace) Sets() []finding.Set {
+	files, _ := filepath.Glob(w.path("sets", "*.json"))
+	sort.Strings(files)
+	var out []finding.Set
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		if s, err := finding.ParseSet(raw); err == nil {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ConfigReports re-audits the stored exports.
+func (w *Workspace) ConfigReports() []confaudit.Report {
+	files, _ := filepath.Glob(w.path("exports", "*.json"))
+	sort.Strings(files)
+	var out []confaudit.Report
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		if r, err := confaudit.Audit(raw); err == nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// OrgReport returns the organisational review, if answered.
+func (w *Workspace) OrgReport() *orgaudit.Report {
+	raw, err := os.ReadFile(w.path("answers.json"))
+	if err != nil {
+		return nil
+	}
+	r, err := orgaudit.Evaluate(raw)
+	if err != nil {
+		return nil
+	}
+	return &r
+}
+
+// VulnReports returns the authenticated assessments.
+func (w *Workspace) VulnReports() []pkgvuln.Report {
+	files, _ := filepath.Glob(w.path("pkgvuln", "*.json"))
+	var out []pkgvuln.Report
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		var r pkgvuln.Report
+		if json.Unmarshal(raw, &r) == nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// DomainReports returns the stored domain checks.
+func (w *Workspace) DomainReports() []domaincheck.Report {
+	files, _ := filepath.Glob(w.path("domain", "*.json"))
+	var out []domaincheck.Report
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		var r domaincheck.Report
+		if json.Unmarshal(raw, &r) == nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// SaveDomain stores a domain check.
+func (w *Workspace) SaveDomain(r domaincheck.Report) error {
+	b, _ := json.MarshalIndent(r, "", " ")
+	return writeAtomic(w.path("domain", fileName(r.Domain)+".json"), b)
+}
+
+// Register returns the NIS2 register (created on first use).
+func (w *Workspace) Register() (nis2.Register, error) {
+	raw, err := os.ReadFile(w.path("nis2.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nis2.New(w.Org, "ANSSI (CERT-FR)", "CNIL"), nil
+	}
+	if err != nil {
+		return nis2.Register{}, err
+	}
+	return nis2.Parse(raw)
+}
+
+// SaveRegister writes the NIS2 register.
+func (w *Workspace) SaveRegister(r nis2.Register) error {
+	b, _ := json.MarshalIndent(r, "", "  ")
+	return writeAtomic(w.path("nis2.json"), b)
+}
+
+// Conformity evaluates a framework from everything known.
+func (w *Workspace) Conformity(fw string) conformite.Result {
+	extra := map[string]bool{}
+	for _, d := range w.DomainReports() {
+		extra["email"] = d.EmailOK
+	}
+	return conformite.Evaluate(fw, w.OrgReport(), w.ConfigReports(), extra)
+}
+
+// tailLines reads the last max lines of a file (bounded read).
+func tailLines(path string, max int) []string {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err == nil && st.Size() > 8<<20 {
+		_, _ = f.Seek(st.Size()-8<<20, io.SeekStart)
+	}
+	var lines []string
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64<<10), 64<<10)
+	for sc.Scan() {
+		lines = append(lines, sc.Text())
+		if len(lines) > max {
+			lines = lines[1:]
+		}
+	}
+	return lines
+}

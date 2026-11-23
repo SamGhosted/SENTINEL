@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -180,5 +181,22 @@ func TestEscalationAcrossLayers(t *testing.T) {
 	}
 	if _, ok := c.Request(xreq("GET", "/", "")); ok {
 		t.Fatal("an address blocked three times must be banned, even for a clean request")
+	}
+}
+
+// A visitor is never banned for the server's own leaks (found by the full
+// console scenario: directory listings got legitimate visitors banned).
+func TestNoEscalationOnResponseOrPlainHTTP(t *testing.T) {
+	bans := NewBans(100)
+	c := NewChain([]Layer{&TLSLayer{C: TLSConfig{Require: true}}, &Egress{C: EgressConfig{DirectoryListing: true}}}, nil, nil)
+	c.Escalate = &Escalation{Threshold: 2, Window: time.Minute, BanFor: time.Hour, Bans: bans}
+	for i := 0; i < 5; i++ {
+		x := xreq("GET", "/", "")
+		c.Request(x)
+		x.RespStatus, x.RespBody = 200, []byte("<title>Index of /</title>")
+		c.Response(x)
+	}
+	if b, _ := bans.Banned(netip.MustParseAddr("198.51.100.7"), time.Now()); b {
+		t.Fatal("visitor banned for the server's listing or for plain HTTP")
 	}
 }
