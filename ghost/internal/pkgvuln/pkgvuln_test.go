@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/vulnprio"
 )
@@ -136,5 +137,14 @@ func TestIndexRoundTrip(t *testing.T) {
 	}
 	if _, _, err := ReadIndex(bytes.NewReader([]byte("garbage")), eco, inv.Names()); err == nil {
 		t.Fatal("garbage accepted")
+	}
+}
+
+func TestClipLinearAndValid(t *testing.T) {
+	long := strings.Repeat("é", 200000)
+	start := time.Now()
+	c := clip(long, 300)
+	if time.Since(start) > 100*time.Millisecond || len(c) > 300+len("…") || !utf8.ValidString(c) {
+		t.Fatalf("%d bytes in %s", len(c), time.Since(start))
 	}
 }

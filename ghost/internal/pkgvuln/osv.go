@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // Bounds of the database reader.
@@ -64,16 +65,21 @@ type osvRecord struct {
 
 var cveRe = regexp.MustCompile(`^CVE-\d{4}-\d{4,7}$`)
 
+// clip shortens s to at most n bytes, cut on a character boundary, in
+// linear time (OSV descriptions can be tens of kilobytes).
 func clip(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > n {
-		r := []rune(s)
-		for len(string(r)) > n {
-			r = r[:len(r)-1]
-		}
-		s = string(r) + "…"
+	if len(s) > 8*n { // no need to normalise the whole text
+		s = s[:8*n]
 	}
-	return s
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) <= n {
+		return s
+	}
+	cut := n
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return strings.ToValidUTF8(s[:cut], "") + "…"
 }
 
 // parseRecord keeps the affected entries of ecosystem for the wanted names.
