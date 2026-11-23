@@ -1,0 +1,33 @@
+# Code tiers intégré à GHOST
+
+Généré à partir de `go list -m` et des fichiers de licence de `vendor/`. Chaque licence complète est conservée dans `vendor/<module>/`.
+
+| Module | Version | Licence |
+|---|---|---|
+| github.com/cedar-policy/cedar-go | v1.9.0 | Apache-2.0 |
+| github.com/corazawaf/coraza-coreruleset/v4 | v4.25.0 | Apache-2.0 |
+| github.com/corazawaf/coraza/v3 | v3.8.1 | Apache-2.0 |
+| github.com/corazawaf/libinjection-go | v0.3.3 | BSD |
+| github.com/go-json-experiment/json | v0.0.0-20260820222146-c27c302e5fc3 | BSD |
+| github.com/goccy/go-json | v0.10.5 | MIT |
+| github.com/goccy/go-yaml | v1.19.2 | MIT |
+| github.com/google/nftables | v0.3.0 | Apache-2.0 |
+| github.com/gotnospirit/makeplural | v0.0.0-20180622080156-a5f48d94d976 | BSD |
+| github.com/gotnospirit/messageformat | v0.0.0-20221001023931-dfe49f1eb092 | BSD |
+| github.com/kaptinlin/go-i18n | v0.1.4 | MIT |
+| github.com/kaptinlin/jsonschema | v0.4.6 | MIT |
+| github.com/mdlayher/netlink | v1.7.3-0.20250113171957-fbb4dce95f42 | MIT |
+| github.com/mdlayher/socket | v0.5.0 | MIT |
+| github.com/petar-dambovaliev/aho-corasick | v0.0.0-20250424160509-463d218d4745 | MIT |
+| github.com/tidwall/gjson | v1.18.0 | MIT |
+| github.com/tidwall/match | v1.1.1 | MIT |
+| github.com/tidwall/pretty | v1.2.1 | MIT |
+| github.com/valllabh/ocsf-schema-golang | v1.0.3 | Apache-2.0 |
+| golang.org/x/crypto | v0.59.0 | BSD |
+| golang.org/x/exp | v0.0.0-20220921023135-46d9e7742f1e | BSD |
+| golang.org/x/net | v0.62.0 | BSD |
+| golang.org/x/sync | v0.25.0 | BSD |
+| golang.org/x/sys | v0.50.0 | BSD |
+| golang.org/x/text | v0.44.0 | BSD |
+| google.golang.org/protobuf | v1.36.11 | BSD |
+| rsc.io/binaryregexp | v0.2.0 | BSD |
