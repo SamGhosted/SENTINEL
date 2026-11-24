@@ -4,21 +4,25 @@ Généré à partir de `go list -m` et des fichiers de licence de `vendor/`. Cha
 
 | Module | Version | Licence |
 |---|---|---|
+| github.com/boombuler/barcode | v1.0.1-0.20190219062509-6c824513bacc | MIT |
 | github.com/cedar-policy/cedar-go | v1.9.0 | Apache-2.0 |
 | github.com/corazawaf/coraza-coreruleset/v4 | v4.25.0 | Apache-2.0 |
 | github.com/corazawaf/coraza/v3 | v3.8.1 | Apache-2.0 |
 | github.com/corazawaf/libinjection-go | v0.3.3 | BSD |
+| github.com/digitorus/pkcs7 | v0.0.0-20261104125046-a476de3098e4 | MIT |
+| github.com/digitorus/timestamp | v0.0.0-20260914073129-b4b58b92aa51 | BSD-2-Clause |
 | github.com/go-json-experiment/json | v0.0.0-20260820222146-c27c302e5fc3 | BSD |
 | github.com/goccy/go-json | v0.10.5 | MIT |
 | github.com/goccy/go-yaml | v1.19.2 | MIT |
 | github.com/google/nftables | v0.3.0 | Apache-2.0 |
-| github.com/gotnospirit/makeplural | v0.0.0-20180622080156-a5f48d94d976 | BSD |
-| github.com/gotnospirit/messageformat | v0.0.0-20221001023931-dfe49f1eb092 | BSD |
+| github.com/gotnospirit/makeplural | v0.0.0-20180622080156-a5f48d94d976 | BSD-2-Clause |
+| github.com/gotnospirit/messageformat | v0.0.0-20221001023931-dfe49f1eb092 | BSD-2-Clause |
 | github.com/kaptinlin/go-i18n | v0.1.4 | MIT |
 | github.com/kaptinlin/jsonschema | v0.4.6 | MIT |
 | github.com/mdlayher/netlink | v1.7.3-0.20250113171957-fbb4dce95f42 | MIT |
 | github.com/mdlayher/socket | v0.5.0 | MIT |
 | github.com/petar-dambovaliev/aho-corasick | v0.0.0-20250424160509-463d218d4745 | MIT |
+| github.com/pquerna/otp | v1.5.0 | Apache-2.0 |
 | github.com/tidwall/gjson | v1.18.0 | MIT |
 | github.com/tidwall/match | v1.1.1 | MIT |
 | github.com/tidwall/pretty | v1.2.1 | MIT |

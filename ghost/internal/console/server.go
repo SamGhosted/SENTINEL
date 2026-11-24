@@ -31,6 +31,8 @@ type Config struct {
 	Workspace  *Workspace
 	Secure     bool   // served over TLS: cookies marked Secure
 	DaemonSock string // ghostd socket for the Blue Team, mandates and engines (optional)
+	TSA        string // RFC 3161 time-stamping authority: sealed reports are also time-stamped (optional)
+	CTBase     string // Certificate Transparency search service (default crt.sh)
 	Now        func() time.Time
 }
 
@@ -72,6 +74,9 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/report", s.need(RoleAnalyst, s.report))
 	s.mux.HandleFunc("GET /api/report/latest", s.need(RoleReader, s.reportLatest))
 	s.mux.HandleFunc("GET /api/journal", s.need(RoleAdmin, s.journal))
+	s.mux.HandleFunc("GET /api/trust", s.need(RoleReader, s.trustGet))
+	s.mux.HandleFunc("POST /api/trust/scan", s.need(RoleAnalyst, s.trustScan))
+	s.mux.HandleFunc("POST /api/trust/ct", s.need(RoleAnalyst, s.trustCT))
 	s.mux.HandleFunc("GET /api/daemon/{op...}", s.need(RoleReader, s.daemon))
 	return s
 }

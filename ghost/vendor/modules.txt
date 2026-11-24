@@ -51,6 +51,12 @@ github.com/corazawaf/coraza/v3/types/variables
 # github.com/corazawaf/libinjection-go v0.3.3
 ## explicit; go 1.24.6
 github.com/corazawaf/libinjection-go
+# github.com/digitorus/pkcs7 v0.0.0-20261104125046-a476de3098e4
+## explicit; go 1.27
+github.com/digitorus/pkcs7
+# github.com/digitorus/timestamp v0.0.0-20260914073129-b4b58b92aa51
+## explicit; go 1.27
+github.com/digitorus/timestamp
 # github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3
 ## explicit; go 1.26
 github.com/go-json-experiment/json
@@ -147,6 +153,8 @@ github.com/valllabh/ocsf-schema-golang/ocsf/v1_2_0/objects
 github.com/valllabh/ocsf-schema-golang/ocsf/v1_2_0/objects/enums
 # golang.org/x/crypto v0.59.0
 ## explicit; go 1.26.0
+golang.org/x/crypto/acme
+golang.org/x/crypto/acme/autocert
 golang.org/x/crypto/bcrypt
 golang.org/x/crypto/blowfish
 golang.org/x/crypto/chacha20
@@ -165,6 +173,7 @@ golang.org/x/exp/constraints
 golang.org/x/net/bpf
 golang.org/x/net/html
 golang.org/x/net/html/atom
+golang.org/x/net/idna
 # golang.org/x/sync v0.25.0
 ## explicit; go 1.26.0
 golang.org/x/sync/errgroup
@@ -179,6 +188,10 @@ golang.org/x/text/internal/language
 golang.org/x/text/internal/language/compact
 golang.org/x/text/internal/tag
 golang.org/x/text/language
+golang.org/x/text/secure/bidirule
+golang.org/x/text/transform
+golang.org/x/text/unicode/bidi
+golang.org/x/text/unicode/norm
 # google.golang.org/protobuf v1.36.11
 ## explicit; go 1.23
 google.golang.org/protobuf/encoding/prototext

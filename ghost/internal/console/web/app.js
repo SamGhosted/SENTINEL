@@ -86,7 +86,7 @@ setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("fr-F
 
 const titles = { home: "Centre de commandement", soc: "SOC · Centre des opérations de sécurité", noc: "NOC · Supervision", siem: "SIEM · Recherche d'événements",
   apicu: "Apicu · Pare-feu et WAF à 8 couches", audit: "Audit", vulns: "Vulnérabilités", conformity: "Conformité", nis2: "Incidents NIS2",
-  gov: "Gouvernance", reports: "Rapports", journal: "Journal signé" };
+  gov: "Gouvernance", reports: "Rapports", journal: "Journal signé", trust: "Confiance numérique · certificats, signatures, horodatage" };
 const views = {};
 function go(v) {
   if (!views[v]) v = "home";
@@ -439,7 +439,10 @@ views.reports = async () => {
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     try { const r = await api("/api/report", { method: "POST", json: { Title: $("rt").value, Firm: $("rf").value, Mandate: $("rm").value } });
-      out.replaceChildren(el("p", "note", `${r.name} · ${r.findings} constat(s) · risque ${r.risk} · scellé Ed25519`), el("a", { class: "btn ghost", href: "/api/report/latest" }, "Télécharger"));
+      const ts = r.timestamp ? el("p", "note c-green", "Horodaté (RFC 3161) le " + r.timestamp)
+        : r.timestamp_error ? el("p", "note c-amber", "Horodatage impossible : " + r.timestamp_error + " (le rapport reste scellé)")
+        : el("p", "note dim", "Horodatage non configuré (option -tsa de la console)");
+      out.replaceChildren(el("p", "note", `${r.name} · ${r.findings} constat(s) · risque ${r.risk} · scellé Ed25519`), ts, el("a", { class: "btn ghost", href: "/api/report/latest" }, "Télécharger"));
     } catch (e) { toast(e.message, true); }
   });
   g.append(panel("Rapport de niveau cabinet", "c12", el("p", "note", "Synthèse pour la direction, matrice des risques, constats détaillés avec preuves, plan d'action P1/P2/P3, limites — à partir de tous les volets de l'espace de travail."), form, out));
@@ -453,6 +456,53 @@ views.journal = async () => {
     el("div", "kpis", kpi(j.verified ? "INTÈGRE" : "ALTÉRÉ", "Vérification", j.verified ? "c-green" : "c-red"), kpi(j.entries, "Entrées"), kpi(j.checkpoints, "Points de contrôle signés")),
     el("div", "timeline", ...j.events.slice(0, 150).map((e) => el("div", "it", el("div", null, el("b", "mono c-cyan", e.kind.replace("console.", "")), " · ", e.actor),
       el("div", "dim mono", "#" + e.seq + " · " + fmtDate(e.time) + (e.data ? " · " + Object.entries(e.data).map(([k, v]) => k + "=" + v).join(" ") : "")))))));
+};
+
+// ---------- Confiance numérique ----------
+views.trust = async () => {
+  const t = await api("/api/trust");
+  const g = el("div", "grid");
+  const certs = (t.scan && t.scan.certs) || [];
+  const now = Date.now();
+  const daysLeft = (c) => Math.floor((new Date(c.not_after) - now) / 864e5);
+  const soon = certs.filter((c) => !c.error && daysLeft(c) < 30).length;
+  const highs = certs.reduce((a, c) => a + (c.issues || []).filter((i) => i.level === "high").length, 0);
+  const tested = certs.filter((c) => c.pq_hybrid !== null && c.pq_hybrid !== undefined);
+  const pqOK = tested.filter((c) => c.pq_hybrid).length;
+  const ctAlerts = (t.ct || []).reduce((a, r) => a + (r.alerts || []).filter((x) => x.level !== "info").length, 0);
+  g.append(panel("Confiance", "c12", el("div", "kpis", kpi(certs.length, "Certificats suivis"), kpi(soon, "Expirent sous 30 j", soon ? "c-amber" : ""),
+    kpi(highs, "Problèmes élevés", highs ? "c-red" : ""), kpi(tested.length ? Math.round((100 * pqOK) / tested.length) + "%" : "—", "Prêts post-quantique", "c-cyan"),
+    kpi(ctAlerts, "Alertes transparence", ctAlerts ? "c-red" : ""), kpi(t.timestamps, "Rapports horodatés")),
+    el("p", "note", "Les certificats publics passent à 200 jours (mars 2026), 100 jours (2027) puis 47 jours (2029) : le renouvellement doit être automatique (ACME, intégré à l'agent Apicu).")));
+  const scan = el("form", "toolbar", el("label", null, "Points d'accès (hôte:port, séparés par des virgules)", el("input", { id: "tep", placeholder: "boutique.fr:443, mail.boutique.fr:443", size: "48" })),
+    el("button", { class: "btn small", type: "submit" }, "Analyser"));
+  scan.addEventListener("submit", async (ev) => { ev.preventDefault(); try { await api("/api/trust/scan", { method: "POST", json: { Endpoints: $("tep").value.split(",").map((x) => x.trim()).filter(Boolean) } }); toast("Inventaire mis à jour"); render(); } catch (e) { toast(e.message, true); } });
+  const ct = el("form", "toolbar", el("label", null, "Domaine surveillé", el("input", { id: "ctd", placeholder: "boutique.fr" })),
+    el("label", null, "Autorités prévues", el("input", { id: "cti", placeholder: "Let's Encrypt, Sectigo" })), el("button", { class: "btn small ghost", type: "submit" }, "Surveiller"));
+  ct.addEventListener("submit", async (ev) => { ev.preventDefault(); try { await api("/api/trust/ct", { method: "POST", json: { Domain: $("ctd").value, Issuers: $("cti").value.split(",").map((x) => x.trim()).filter(Boolean) } }); toast("Journaux de transparence consultés"); render(); } catch (e) { toast(e.message, true); } });
+  g.append(panel("Actions", "c12", scan, ct));
+  const life = (c) => {
+    const total = new Date(c.not_after) - new Date(c.not_before), left = new Date(c.not_after) - now;
+    const pct = Math.max(0, Math.min(100, (100 * left) / total)), d = daysLeft(c);
+    const bar = el("div", "progress", el("div", { class: d < 7 ? "late" : pct < 33 ? "due" : "" }));
+    bar.firstChild.style.width = pct + "%";
+    return el("div", null, el("span", { class: "mono " + (d < 7 ? "c-red" : pct < 33 ? "c-amber" : "") }, d + " j"), bar);
+  };
+  g.append(panel("Inventaire des certificats", "c8", table(["Point d'accès", "Certificat", "Émetteur", "Vie restante", "Clé · TLS", "Post-quantique", "Problèmes"], certs,
+    (c) => c.error ? [el("span", "mono", c.endpoint), el("span", "err", c.error), "", "", "", "", ""] : [el("span", "mono", c.endpoint), c.subject, el("span", "note", c.issuer), life(c),
+      el("span", "mono", c.key + " · " + c.tls_version), pill(c.pq_hybrid ? "oui" : "non", c.pq_hybrid ? "ok" : "info"),
+      el("div", null, ...(c.issues || []).filter((i) => i.level !== "info").map((i) => el("div", null, pill(sevFR[i.level] || i.level, i.level), " ", i.title)))])));
+  g.append(panel("Préparation post-quantique", "c4", donut([{ label: "hybride X25519MLKEM768", value: pqOK, color: C.green }, { label: "classique", value: tested.length - pqOK, color: C.amber }], { sub: "points d'accès" }),
+    el("p", "note", "Un échange de clés hybride protège dès aujourd'hui contre « capturer maintenant, déchiffrer plus tard ».")));
+  const alerts = [];
+  (t.ct || []).forEach((r) => (r.alerts || []).forEach((a) => alerts.push(Object.assign({ domain: r.domain }, a))));
+  g.append(panel("Transparence des certificats", "c6", (t.ct || []).length ? table(["Domaine", "Niveau", "Noms", "Pourquoi", "Émis le"], alerts,
+    (a) => [a.domain, pill(sevFR[a.level] || a.level, a.level), el("span", "mono", (a.entry.name_value || "").replace(/\n/g, ", ")), a.why, fmtDate(a.entry.not_before)]) : el("div", "empty", "Aucun domaine surveillé")));
+  const ca = t.ca;
+  g.append(panel("Autorité de certification interne", "c6", ca ? el("div", null, el("p", null, el("b", null, ca.subject)), el("p", "note", "Valable jusqu'au " + fmtDate(ca.not_after) + " · limitée à : " + (ca.domains || []).join(", ")),
+    table(["Série", "Noms", "Usage", "Expire"], ca.issued || [], (i) => [el("span", "mono", i.serial.slice(0, 12)), i.names.join(", "), i.purpose, fmtDate(i.not_after)]))
+    : el("div", "empty", "Aucune autorité interne. La créer : ghost-trust ca init -dir <espace>/ca -org … -domains exemple.local")));
+  return g;
 };
 
 // ---------- Démarrage ----------

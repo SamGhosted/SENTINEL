@@ -30,24 +30,27 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/apicu"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/trust"
 )
 
 type config struct {
-	Agent          string   `json:"agent"`
-	SaaS           string   `json:"saas"`
-	TokenFile      string   `json:"token_file"`
-	TrustedKeys    string   `json:"trusted_keys"` // PEM file of the GHOST SaaS policy keys
-	SaaSCA         string   `json:"saas_ca"`      // pin the SaaS TLS authority (PEM); empty: system roots
-	StateDir       string   `json:"state_dir"`
-	Upstream       string   `json:"upstream"`
-	ListenHTTPS    string   `json:"listen_https"`
-	ListenHTTP     string   `json:"listen_http"` // redirects to HTTPS when a certificate is set
-	Cert           string   `json:"cert"`
-	Key            string   `json:"key"`
-	TrustedProxies []string `json:"trusted_proxies"`
-	MaxBody        int64    `json:"max_body"`
-	HostFirewall   bool     `json:"host_firewall"` // apply the policy's kernel rules (needs CAP_NET_ADMIN)
-	SyncSeconds    int      `json:"sync_seconds"`
+	Agent       string `json:"agent"`
+	SaaS        string `json:"saas"`
+	TokenFile   string `json:"token_file"`
+	TrustedKeys string `json:"trusted_keys"` // PEM file of the GHOST SaaS policy keys
+	SaaSCA      string `json:"saas_ca"`      // pin the SaaS TLS authority (PEM); empty: system roots
+	StateDir    string `json:"state_dir"`
+	Upstream    string `json:"upstream"`
+	ListenHTTPS string `json:"listen_https"`
+	ListenHTTP  string `json:"listen_http"` // redirects to HTTPS when a certificate is set
+	Cert        string `json:"cert"`
+	Key         string `json:"key"`
+	// ACME: obtain and renew the certificate automatically instead of cert/key.
+	ACME           *trust.ACMEConfig `json:"acme"`
+	TrustedProxies []string          `json:"trusted_proxies"`
+	MaxBody        int64             `json:"max_body"`
+	HostFirewall   bool              `json:"host_firewall"` // apply the policy's kernel rules (needs CAP_NET_ADMIN)
+	SyncSeconds    int               `json:"sync_seconds"`
 }
 
 func main() {
@@ -143,7 +146,7 @@ func run(path string, lg *log.Logger) error {
 		}
 	}
 	if !ag.LoadCached() {
-		b, err := apicu.Build(apicu.DefaultPolicy(c.Agent, c.Cert != ""), bans)
+		b, err := apicu.Build(apicu.DefaultPolicy(c.Agent, c.Cert != "" || c.ACME != nil), bans)
 		if err != nil {
 			return err
 		}
@@ -158,19 +161,30 @@ func run(path string, lg *log.Logger) error {
 	defer stop()
 	var servers []*http.Server
 	errc := make(chan error, 2)
-	if c.Cert != "" {
-		cert, err := tls.LoadX509KeyPair(c.Cert, c.Key)
-		if err != nil {
-			return err
-		}
+	if c.Cert != "" || c.ACME != nil {
 		s := apicu.HardenedServer(c.ListenHTTPS, px, lg)
-		s.TLSConfig = apicu.ServerTLS([]tls.Certificate{cert})
+		var redirect http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
+		})
+		if c.ACME != nil {
+			m, err := trust.ACMEManager(*c.ACME)
+			if err != nil {
+				return err
+			}
+			s.TLSConfig = trust.ACMETLS(apicu.ServerTLS(nil), m)
+			redirect = trust.ACMEHTTP(m) // http-01 challenge, then redirect to HTTPS
+			lg.Printf("certificats ACME automatiques pour %s (renouvellement %d jours avant échéance)", strings.Join(c.ACME.Hosts, ", "), c.ACME.RenewDays)
+		} else {
+			cert, err := tls.LoadX509KeyPair(c.Cert, c.Key)
+			if err != nil {
+				return err
+			}
+			s.TLSConfig = apicu.ServerTLS([]tls.Certificate{cert})
+		}
 		servers = append(servers, s)
 		go func() { errc <- s.ListenAndServeTLS("", "") }()
 		if c.ListenHTTP != "" {
-			r := apicu.HardenedServer(c.ListenHTTP, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
-			}), lg)
+			r := apicu.HardenedServer(c.ListenHTTP, redirect, lg)
 			servers = append(servers, r)
 			go func() { errc <- r.ListenAndServe() }()
 		}

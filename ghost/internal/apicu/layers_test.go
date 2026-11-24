@@ -289,3 +289,12 @@ func TestRollbackUnlessConfirmed(t *testing.T) {
 		t.Fatal("apply error swallowed")
 	}
 }
+
+// GHOST's own TLS endpoints (console, hub, Apicu) prefer the hybrid
+// post-quantum key exchange: found missing by the trust scan of the console.
+func TestServerTLSIsPostQuantumReady(t *testing.T) {
+	c := ServerTLS(nil)
+	if len(c.CurvePreferences) == 0 || c.CurvePreferences[0] != tls.X25519MLKEM768 {
+		t.Fatalf("%v", c.CurvePreferences)
+	}
+}

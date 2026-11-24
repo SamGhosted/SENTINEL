@@ -54,6 +54,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	cert := fs.String("cert", "", "TLS certificate")
 	key := fs.String("key", "", "TLS key")
 	sock := fs.String("ghostd-sock", "", "ghostd socket (Blue Team, mandates, engines)")
+	tsa := fs.String("tsa", "", "RFC 3161 time-stamping authority URL: reports are time-stamped (e.g. a qualified eIDAS authority)")
 	if fs.Parse(args[1:]) != nil {
 		return 2
 	}
@@ -99,7 +100,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		lg := log.New(stderr, "ghost-console: ", log.LstdFlags)
-		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock}), lg)
+		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa}), lg)
 		srv.TLSConfig = tc
 		if *agents != "" {
 			hub := apicu.HardenedServer(*agents, w.Hub(), lg)
