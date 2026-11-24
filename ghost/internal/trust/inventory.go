@@ -1,0 +1,233 @@
+// Package trust is GHOST's digital-trust toolkit (docs/ghost/CONFIANCE.md):
+//   - certificate inventory and lifecycle (expiry, short lifetimes, renewal);
+//   - Certificate Transparency monitoring of the client's domains;
+//   - post-quantum readiness of TLS endpoints and certificates;
+//   - RFC 3161 time-stamping of GHOST's evidence by a trusted authority;
+//   - an internal certification authority (X.509 and SSH certificates).
+//
+// No cryptography of its own: the standard library (crypto/tls, crypto/x509,
+// crypto/ecdsa…), golang.org/x/crypto (acme, ssh) and the digitorus
+// timestamp/pkcs7 libraries for the RFC 3161 and CMS formats.
+package trust
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// CertInfo is what GHOST knows about one endpoint's certificate.
+type CertInfo struct {
+	Endpoint    string    `json:"endpoint"` // host:port
+	Subject     string    `json:"subject"`
+	Names       []string  `json:"names"`
+	Issuer      string    `json:"issuer"`
+	Serial      string    `json:"serial"`
+	Fingerprint string    `json:"sha256"`
+	NotBefore   time.Time `json:"not_before"`
+	NotAfter    time.Time `json:"not_after"`
+	Key         string    `json:"key"`       // RSA-2048, ECDSA-P256, Ed25519…
+	Signature   string    `json:"signature"` // SHA256-RSA, ECDSA-SHA384…
+	SelfSigned  bool      `json:"self_signed"`
+	ChainOK     bool      `json:"chain_ok"`
+	ChainError  string    `json:"chain_error,omitempty"`
+	NameOK      bool      `json:"name_ok"`
+	TLSVersion  string    `json:"tls_version"`
+	Cipher      string    `json:"cipher"`
+	PQHybrid    *bool     `json:"pq_hybrid"` // nil: not tested
+	Error       string    `json:"error,omitempty"`
+}
+
+func keyName(pub any) string {
+	switch k := pub.(type) {
+	case *rsa.PublicKey:
+		return "RSA-" + strconv.Itoa(k.N.BitLen())
+	case *ecdsa.PublicKey:
+		return "ECDSA-" + strings.TrimPrefix(k.Curve.Params().Name, "P-")
+	case ed25519.PublicKey:
+		return "Ed25519"
+	}
+	return "inconnue"
+}
+
+// Describe fills the certificate part of a CertInfo.
+func Describe(c *x509.Certificate) CertInfo {
+	sum := sha256.Sum256(c.Raw)
+	ci := CertInfo{Subject: c.Subject.CommonName, Names: c.DNSNames, Issuer: c.Issuer.CommonName, Serial: c.SerialNumber.Text(16),
+		Fingerprint: hex.EncodeToString(sum[:]), NotBefore: c.NotBefore.UTC(), NotAfter: c.NotAfter.UTC(),
+		Key: keyName(c.PublicKey), Signature: c.SignatureAlgorithm.String()}
+	if ci.Key == "ECDSA-256" || ci.Key == "ECDSA-384" || ci.Key == "ECDSA-521" {
+		ci.Key = "ECDSA-P" + strings.TrimPrefix(ci.Key, "ECDSA-")
+	}
+	// Signed by its own key (CheckSignatureFrom would demand a CA parent).
+	ci.SelfSigned = c.Issuer.String() == c.Subject.String() && c.CheckSignature(c.SignatureAlgorithm, c.RawTBSCertificate, c.Signature) == nil
+	for _, ip := range c.IPAddresses {
+		ci.Names = append(ci.Names, ip.String())
+	}
+	return ci
+}
+
+// Prober reads certificates of endpoints.
+type Prober struct {
+	Roots   *x509.CertPool // nil: the system roots
+	Timeout time.Duration
+	Now     func() time.Time
+	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
+}
+
+func (p *Prober) dial(ctx context.Context, addr string, cfg *tls.Config) (*tls.Conn, error) {
+	t := p.Timeout
+	if t <= 0 {
+		t = 8 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, t)
+	defer cancel()
+	dial := p.Dial
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	raw, err := dial(ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	c := tls.Client(raw, cfg)
+	if err := c.HandshakeContext(ctx); err != nil {
+		raw.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// Probe reads the certificate an endpoint presents, verifies its chain and
+// name, and tests whether it accepts a hybrid post-quantum key exchange.
+func (p *Prober) Probe(ctx context.Context, endpoint string) CertInfo {
+	host, _, err := net.SplitHostPort(endpoint)
+	if err != nil {
+		host, endpoint = endpoint, net.JoinHostPort(endpoint, "443")
+	}
+	now := time.Now()
+	if p.Now != nil {
+		now = p.Now()
+	}
+	c, err := p.dial(ctx, endpoint, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS10, //nolint:gosec // inventory: old versions must be seen to be reported
+		InsecureSkipVerify: true}) // #nosec G402 -- the certificate is read to be judged; the chain is verified below
+	if err != nil {
+		return CertInfo{Endpoint: endpoint, Error: err.Error()}
+	}
+	st := c.ConnectionState()
+	c.Close()
+	if len(st.PeerCertificates) == 0 {
+		return CertInfo{Endpoint: endpoint, Error: "aucun certificat présenté"}
+	}
+	leaf := st.PeerCertificates[0]
+	ci := Describe(leaf)
+	ci.Endpoint = endpoint
+	ci.TLSVersion = tls.VersionName(st.Version)
+	ci.Cipher = tls.CipherSuiteName(st.CipherSuite)
+	inter := x509.NewCertPool()
+	for _, x := range st.PeerCertificates[1:] {
+		inter.AddCert(x)
+	}
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: p.Roots, Intermediates: inter, CurrentTime: now}); err != nil {
+		ci.ChainError = err.Error()
+	} else {
+		ci.ChainOK = true
+	}
+	ci.NameOK = leaf.VerifyHostname(host) == nil
+	// Post-quantum: offer ONLY the hybrid group; success means support.
+	pq := false
+	if c2, err := p.dial(ctx, endpoint, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768}, InsecureSkipVerify: true}); err == nil { // #nosec G402 -- capability test only
+		pq = c2.ConnectionState().CurveID == tls.X25519MLKEM768
+		c2.Close()
+	}
+	ci.PQHybrid = &pq
+	return ci
+}
+
+// Level of a certificate issue.
+type Level string
+
+const (
+	High   Level = "high"
+	Medium Level = "medium"
+	Low    Level = "low"
+	Info   Level = "info"
+)
+
+// Issue is one problem found on a certificate.
+type Issue struct {
+	Rule   string `json:"rule"`
+	Level  Level  `json:"level"`
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
+	Fix    string `json:"fix"`
+}
+
+// Assess judges a certificate at time now.
+func Assess(ci CertInfo, now time.Time) []Issue {
+	var out []Issue
+	add := func(r string, l Level, t, d, f string) { out = append(out, Issue{r, l, t, d, f}) }
+	if ci.Error != "" {
+		add("CERT-UNREACHABLE", Info, "Point d'accès injoignable en TLS", ci.Error, "Vérifier l'adresse et le port, ou retirer ce point de l'inventaire.")
+		return out
+	}
+	life := ci.NotAfter.Sub(ci.NotBefore)
+	left := ci.NotAfter.Sub(now)
+	days := int(left.Hours() / 24)
+	switch {
+	case left <= 0:
+		add("CERT-EXPIRED", High, "Certificat expiré", fmt.Sprintf("expiré depuis le %s", ci.NotAfter.Format("2006-01-02")),
+			"Renouveler immédiatement et automatiser le renouvellement (ACME).")
+	case left < 7*24*time.Hour:
+		add("CERT-EXPIRES-SOON", High, "Certificat expirant dans moins de 7 jours", fmt.Sprintf("%d jour(s) restant(s)", days),
+			"Renouveler maintenant ; vérifier pourquoi le renouvellement automatique n'a pas eu lieu.")
+	case left < life/3:
+		add("CERT-RENEWAL-DUE", Medium, "Renouvellement dû (moins d'un tiers de sa durée de vie)", fmt.Sprintf("%d jour(s) restant(s) sur %d", days, int(life.Hours()/24)),
+			"Un renouvellement automatique aurait déjà dû avoir lieu : contrôler l'outil ACME.")
+	}
+	if life > 398*24*time.Hour && !ci.SelfSigned {
+		add("CERT-LIFETIME-LONG", Low, "Durée de vie supérieure à ce qu'acceptent les navigateurs", fmt.Sprintf("%d jours", int(life.Hours()/24)),
+			"Les certificats publics passent à 200 jours (2026), 100 jours (2027) puis 47 jours (2029) : automatiser l'émission.")
+	}
+	if !ci.ChainOK {
+		add("CERT-CHAIN", High, "Chaîne de confiance invalide", ci.ChainError, "Installer la chaîne complète (certificats intermédiaires) émise par une autorité reconnue.")
+	}
+	if !ci.NameOK {
+		add("CERT-NAME", High, "Le certificat ne couvre pas ce nom", strings.Join(ci.Names, ", "), "Émettre un certificat couvrant le nom utilisé.")
+	}
+	if ci.SelfSigned {
+		add("CERT-SELF-SIGNED", Medium, "Certificat auto-signé", ci.Subject, "Utiliser un certificat d'une autorité publique (sites) ou de l'autorité interne (usage interne).")
+	}
+	if strings.HasPrefix(ci.Key, "RSA-") {
+		if n, _ := strconv.Atoi(strings.TrimPrefix(ci.Key, "RSA-")); n < 2048 {
+			add("CERT-KEY-WEAK", High, "Clé RSA trop courte", ci.Key, "Réémettre avec une clé ECDSA P-256 ou RSA 3072.")
+		}
+	}
+	if strings.Contains(ci.Signature, "SHA1") || strings.Contains(ci.Signature, "MD5") {
+		add("CERT-SIG-WEAK", High, "Signature du certificat obsolète", ci.Signature, "Réémettre avec SHA-256 ou plus.")
+	}
+	switch ci.TLSVersion {
+	case "TLS 1.0", "TLS 1.1", "SSL 3.0":
+		add("TLS-OLD", High, "Protocole TLS obsolète accepté", ci.TLSVersion, "N'accepter que TLS 1.2 et 1.3.")
+	}
+	if ci.PQHybrid != nil && !*ci.PQHybrid {
+		add("PQ-NO-HYBRID", Info, "Pas d'échange de clés hybride post-quantique", "X25519MLKEM768 refusé",
+			"Préparer la migration : TLS 1.3 avec X25519MLKEM768 (pris en charge par OpenSSL 3.5, Go 1.24+, les navigateurs récents) protège dès aujourd'hui contre « capturer maintenant, déchiffrer plus tard ».")
+	}
+	return out
+}
+
+// ErrNoEndpoint is returned for an empty inventory.
+var ErrNoEndpoint = errors.New("trust: no endpoint")

@@ -1,13 +1,15 @@
 module github.com/SamGhosted/SENTINEL/ghost
 
-go 1.26.0
+go 1.27.0
 
-toolchain go1.26.11
+toolchain go1.27.4
 
 require (
 	github.com/cedar-policy/cedar-go v1.9.0
 	github.com/corazawaf/coraza-coreruleset/v4 v4.25.0
 	github.com/corazawaf/coraza/v3 v3.8.1
+	github.com/digitorus/pkcs7 v0.0.0-20261104125046-a476de3098e4
+	github.com/digitorus/timestamp v0.0.0-20260914073129-b4b58b92aa51
 	github.com/google/nftables v0.3.0
 	github.com/pquerna/otp v1.5.0
 	golang.org/x/crypto v0.59.0

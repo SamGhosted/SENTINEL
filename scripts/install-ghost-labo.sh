@@ -9,7 +9,7 @@ set -eu
 BIN=${1:-/usr/local/bin}
 cd "$(dirname "$0")/../ghost"
 export CGO_ENABLED=0 GOFLAGS=-mod=vendor
-for c in ghostd ghost-verify ghost-console ghost-apicu ghost-apicu-hub ghost-pkgvuln ghost-toolimport ghost-pme ghost-nis2 ghost-roe ghost-gouvernance ghost-enforce; do
+for c in ghostd ghost-verify ghost-console ghost-apicu ghost-apicu-hub ghost-pkgvuln ghost-toolimport ghost-pme ghost-nis2 ghost-roe ghost-gouvernance ghost-enforce ghost-trust; do
 	echo "construction de $c"
 	go build -trimpath -o "$BIN/$c" "./cmd/$c"
 done

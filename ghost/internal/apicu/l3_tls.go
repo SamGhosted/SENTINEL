@@ -45,13 +45,16 @@ func (t *TLSLayer) Inspect(x *Exchange) Decision {
 }
 
 // ServerTLS returns the agent's TLS settings: TLS 1.2 minimum, forward
-// secrecy and authenticated encryption only (standard library, no custom
-// cryptography).
+// secrecy and authenticated encryption only, hybrid post-quantum key
+// exchange preferred (standard library, no custom cryptography).
 func ServerTLS(certs []tls.Certificate) *tls.Config {
 	return &tls.Config{
-		MinVersion:       tls.VersionTLS12,
-		Certificates:     certs,
-		CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256},
+		MinVersion:   tls.VersionTLS12,
+		Certificates: certs,
+		// Hybrid post-quantum key exchange first (protects today's traffic
+		// against "harvest now, decrypt later"), then the classic groups for
+		// clients that do not offer it yet.
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256},
 		CipherSuites: []uint16{ // TLS 1.2 only; TLS 1.3 suites are always modern
 			tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
 			tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,

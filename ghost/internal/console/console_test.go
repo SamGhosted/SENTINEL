@@ -176,3 +176,37 @@ func TestApicuFromConsole(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 }
+
+func TestTrustFromConsole(t *testing.T) {
+	ws, err := OpenWorkspace(t.TempDir(), "Exemple SARL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	pw, uri, _ := ws.Accounts.Create("sam", RoleAdmin)
+	u, _ := url.Parse(uri)
+	ct := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"id":9,"issuer_name":"O=Autorite Inconnue","name_value":"login.exemple.fr","common_name":"login.exemple.fr","not_before":"2026-11-20T00:00:00","not_after":"2027-11-20T00:00:00","serial_number":"ff","entry_timestamp":"2026-11-20T00:00:00"}]`))
+	}))
+	defer ct.Close()
+	site := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer site.Close()
+	h := New(Config{Workspace: ws, CTBase: ct.URL + "/"})
+	admin := login(t, h, "sam", [2]string{pw, u.Query().Get("secret")})
+	ep := strings.TrimPrefix(site.URL, "https://")
+	if w := admin.do("POST", "/api/trust/scan", map[string]any{"Endpoints": []string{ep}}); w.Code != 200 || !strings.Contains(w.Body.String(), `"pq_hybrid":true`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := admin.do("POST", "/api/trust/ct", map[string]any{"Domain": "exemple.fr", "Issuers": []string{"Let's Encrypt"}}); w.Code != 200 || !strings.Contains(w.Body.String(), "non prévue") {
+		t.Fatal(w.Body)
+	}
+	w := admin.do("GET", "/api/trust", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"scan"`) || !strings.Contains(w.Body.String(), `"ct"`) {
+		t.Fatal(w.Body)
+	}
+	// the httptest certificate is self-signed for "example.com": findings reach the common set
+	o := ws.Snapshot(time.Now())
+	if o.Findings.Total == 0 {
+		t.Fatal("certificate issues not in the findings")
+	}
+}

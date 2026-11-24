@@ -250,7 +250,13 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		seal := cabinet.SealBytes([]byte(html), key, now)
 		sb, _ := json.MarshalIndent(seal, "", "  ")
 		_ = writeAtomic(s.w.path("reports", name+".seal.json"), sb)
-		return map[string]any{"name": name, "findings": len(d.Items), "risk": d.Overall}, nil
+		res := map[string]any{"name": name, "findings": len(d.Items), "risk": d.Overall}
+		if st, err := s.stampReport(r.Context(), name, []byte(html)); err != nil {
+			res["timestamp_error"] = err.Error()
+		} else if st != "" {
+			res["timestamp"] = st
+		}
+		return res, nil
 	})
 }
 

@@ -18,7 +18,7 @@
 # so that this root is not the host's root. "ghostd selfcheck" refuses to
 # start the daemon if the isolation does not work in the container.
 
-FROM golang:1.26.11-bookworm AS build
+FROM golang:1.27.4-bookworm AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath
 COPY go.mod go.sum ./
