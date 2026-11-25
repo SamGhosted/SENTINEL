@@ -37,6 +37,30 @@ func conventionName(port int) string {
 		return "mssql"
 	case 3306:
 		return "mysql"
+	case 69:
+		return "tftp"
+	case 111:
+		return "rpcbind"
+	case 512:
+		return "rexec"
+	case 513:
+		return "rlogin"
+	case 514:
+		return "rsh"
+	case 1099:
+		return "java-rmi"
+	case 1521:
+		return "oracle"
+	case 2049:
+		return "nfs"
+	case 3632:
+		return "distccd"
+	case 6000, 6001:
+		return "x11"
+	case 6667, 6697:
+		return "irc"
+	case 8009:
+		return "ajp"
 	case 3389:
 		return "rdp"
 	case 5432:
