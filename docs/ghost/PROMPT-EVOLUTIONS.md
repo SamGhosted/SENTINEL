@@ -213,3 +213,146 @@ Dans la console, chaque fiche d'équipement indique son palier, **ce qui manque 
 - un résumé est rédigé : ce qui est fait, ce qui reste, ce qui a été vérifié et comment.
 
 Ne jamais présenter une fonction comme terminée si elle n'a pas été testée. Dire clairement ce qui n'a pas pu être vérifié, faute de réseau ou d'équipement réel.
+
+## 6. Second bloc : E9 à E21, à faire après E1 à E8
+
+Mêmes règles (§2) et même principe de paliers (§3). Une branche par chantier.
+
+### E9 – Alertes vers l'extérieur et astreinte
+
+- **Canaux** :
+  - e-mail (SMTP avec TLS ; identifiants rangés dans le coffre) ;
+  - SMS, par une passerelle déclarée par l'administrateur ;
+  - Microsoft Teams et Slack, par webhook ;
+  - webhook générique signé (HMAC-SHA256) ;
+  - notification push vers l'application mobile, quand elle existera.
+- **Règles d'envoi** : par gravité, par client, par type d'alerte et par plage horaire ; regroupement anti-avalanche ; accusé de réception ; **escalade** au suivant de la liste d'astreinte si personne ne répond dans le délai fixé.
+- **Planning d'astreinte** configurable dans la console.
+- Les messages ne contiennent aucune donnée sensible (pas de secrets, juste un résumé), avec un lien vers la console. Chaque envoi est journalisé.
+- **Échéances NIS2** : le registre existant (24 h, 72 h, 1 mois) déclenche des rappels automatiques avant chaque échéance.
+
+### E10 – Suivi des corrections
+
+- Chaque constat devient une **action de correction** : responsable, échéance proposée selon la gravité (élevée : 7 jours, moyenne : 30 jours, faible : 90 jours, réglable), statut (à faire, en cours, corrigé, risque accepté avec justification et date de réexamen).
+- **Preuve de correction** : une action passe à « corrigé » seulement quand une nouvelle évaluation ne retrouve plus le constat. Sinon, elle est « déclarée corrigée, non vérifiée ».
+- **Connecteurs de tickets** : GLPI (très répandu en France), Jira, ServiceNow, plus un webhook générique. La synchronisation se fait dans les deux sens pour le statut. Les jetons sont rangés dans le coffre.
+- **Relances** automatiques (via E9) avant et après l'échéance.
+- Indicateurs : délai moyen de correction, actions en retard, risques acceptés.
+
+### E11 – Rapports PDF, tableaux de direction, tendances
+
+- **Export PDF** des rapports (cabinet, audit, conformité NIS2, gouvernance). Le PDF est produit en Go pur, sans dépendance GPL ni navigateur externe : soit une bibliothèque MIT ou BSD intégrée dans `vendor`, soit un générateur maison limité à la mise en page (ce n'est pas de la cryptographie). Il est scellé (Ed25519) et horodaté (RFC 3161) comme les rapports actuels.
+- Une **vue Direction** dans la console : score global, évolution sur 12 mois, cinq risques principaux en langage simple, avancement des corrections, conformité NIS2 en pourcentage.
+- **Tendances** : chaque évaluation est conservée. Courbes de score par machine, par domaine et global. Comparaison entre deux dates (constats nouveaux, corrigés, persistants).
+- Un rapport mensuel automatique envoyé au dirigeant (via E9), désactivable.
+
+### E13 – Surveillance de la surface exposée sur Internet
+
+Uniquement pour les domaines et adresses du client, avec une preuve de possession, comme aujourd'hui.
+
+- Inventaire des **sous-domaines** : journaux de transparence des certificats (déjà dans `internal/trust`), DNS, sources publiques passives.
+- Services exposés sur Internet, avec une évaluation de niveau L2 sous mandat et une surveillance des changements (« un nouveau port est apparu sur votre adresse publique »).
+- Domaines ressemblants (déjà dans `domaincheck`) surveillés en continu.
+- **Identifiants divulgués** : vérifier si des adresses e-mail du domaine du client apparaissent dans des fuites publiques, en passant par des services légitimes qui le permettent (API de type Have I Been Pwned pour les domaines vérifiés ; la clé d'API est fournie par l'administrateur). Ne jamais télécharger ni stocker de mots de passe divulgués : seulement le fait qu'une adresse figure dans une fuite, et la date. Recommandation associée : changer le mot de passe, activer la double authentification.
+- Alertes via E9.
+
+### E14 – Préparation aux rançongiciels
+
+- **Vérification des sauvegardes** (palier 1 ou 3) :
+  - les sauvegardes existent et sont récentes ;
+  - au moins une copie est isolée ou immuable (hors ligne, verrouillage d'objet S3, rétention verrouillée) ;
+  - le chiffrement est actif.
+- Lecture par API des solutions courantes, avec les identifiants du coffre : Veeam, Proxmox Backup Server, Synology, restic ou borg, objets S3. Prévoir un pilote par solution.
+- **Test de restauration guidé** : GHOST planifie et suit un essai de restauration fait par l'administrateur (date, résultat, durée) et le garde comme preuve (exigence NIS2 art. 21 c).
+- **Score de préparation** : sauvegardes, comptes à privilèges, double authentification, segmentation, correctifs critiques, plan de reprise. Liste d'actions prioritaires.
+- Modèle de **plan de reprise d'activité**, à rattacher au module de gouvernance existant (PSSI).
+
+### E16 – Réponse à incident
+
+- **Guides d'action** (rançongiciel, compte compromis, fuite de données, site défiguré, hameçonnage réussi) : des étapes cochables et horodatées, reliées automatiquement au registre NIS2 et aux échéances.
+- **Collecte de preuves** sur une machine (palier 1 ou 3) : processus, connexions, comptes connectés, tâches planifiées, journaux récents. Seulement en lecture, avec l'empreinte SHA-256 de chaque élément et la chaîne de conservation inscrite dans le registre d'audit.
+- **Chronologie de l'incident** construite à partir des alertes, des journaux et des actions.
+- **Mesures de confinement** proposées (isoler une machine, désactiver un compte, bloquer une adresse) : toujours par le cadre Blue existant (niveau L5, approbation, retour arrière automatique).
+- Rapport d'incident exportable (E11) et préparation de la notification à l'autorité (ANSSI, CNIL si des données personnelles sont touchées).
+
+### E17 – Équipe d'experts et vue multi-clients
+
+- **Vue prestataire** : tous les clients d'un prestataire sur un tableau, avec leurs alertes et actions en retard. Chaque client reste **strictement séparé** : espaces de travail, clés et registres distincts.
+- **File d'alertes** pour les analystes humains : prise en charge, qualification (vrai ou faux positif), commentaire, escalade au client. Les faux positifs alimentent l'ajustement des règles.
+- **Accès d'un expert limité dans le temps**, accordé par le client, journalisé, révocable, avec double authentification.
+- Suivi du temps passé et des engagements de service (délais de prise en charge par gravité), pour la facturation et les contrats.
+- Ces vues sont conformes au rôle « lecteur » ou « analyste » : un expert ne voit que les clients qui lui sont attribués.
+
+### E18 – Connexion par l'annuaire et clés physiques
+
+- **SSO** : OpenID Connect (Microsoft Entra ID, Google, Keycloak) et SAML 2.0, avec des bibliothèques auditées intégrées dans `vendor` (par exemple `github.com/coreos/go-oidc`, Apache-2.0), jamais une implémentation maison.
+- Correspondance entre groupes de l'annuaire et rôles GHOST (admin, analyste, lecteur).
+- **WebAuthn / clés d'accès** (YubiKey, empreinte, Windows Hello), avec une bibliothèque auditée (par exemple `github.com/go-webauthn/webauthn`, BSD-3). Ce sont des facteurs proposés en plus du TOTP ou à sa place, et ils sont **obligatoires** pour les administrateurs d'instance (E7).
+- Compte de secours local qui reste possible, protégé et journalisé, pour le cas où l'annuaire est indisponible.
+
+### E19 – Interface en plusieurs langues
+
+- Extraire tous les textes de la console, des rapports et des constats dans des catalogues de traduction : français par défaut, puis anglais, allemand, espagnol et italien.
+- Le choix de la langue se fait par utilisateur et par rapport.
+- Les références réglementaires sont adaptées au pays : en France, l'ANSSI et la CNIL ; en Allemagne, le BSI ; et ainsi de suite, à partir des transpositions nationales de NIS2.
+- Un test vérifie qu'aucun texte affiché ne reste codé en dur.
+
+### E20 – Sécurité de GHOST lui-même (complète E7)
+
+GHOST est une cible de choix : celui qui le compromet atteint tous ses clients. En plus d'E7 :
+
+- **Moindre privilège partout** : chaque service sous son propre compte. Le coffre (E2) n'est déchiffré que par le composant qui collecte, jamais par la console web.
+- **Chiffrement au repos** des espaces de travail, des rapports et du coffre. Clés séparées par client, rotation des clés documentée et testée.
+- **Chaîne d'approvisionnement** :
+  - versions **signées** (le manifeste existe ; les clés de version restent à créer par le propriétaire) ;
+  - inventaire des composants (SBOM, format CycloneDX) à chaque version ;
+  - `govulncheck` dans l'intégration continue, qui bloque une version vulnérable ;
+  - construction reproductible ;
+  - les agents vérifient la signature avant toute mise à jour.
+- **Tests de sécurité continus** :
+  - fuzzing des analyseurs (exports, politiques, flux réseau, SNMP, NetFlow, CSAF) ;
+  - analyse statique (`gosec`, `staticcheck`) dans l'intégration continue ;
+  - revue par le skill `security-audit` à chaque bloc ;
+  - corpus d'attaques contre la console et le hub des agents.
+- **Détection de compromission de l'instance** : alerte si un programme change d'empreinte, si le registre ne se vérifie plus, sur une connexion administrateur depuis une adresse inconnue, sur une exportation massive de données.
+- **Séparation des réseaux** : la console, le hub des agents et la collecte écoutent sur des interfaces distinctes, avec un pare-feu de l'hôte (nftables d'Apicu) appliqué par défaut à l'installation.
+- **Sauvegarde chiffrée** de l'instance, avec un test de restauration automatisé (le script `deploy/ghost-backup.sh` existe et est à compléter).
+- **Programme de divulgation coordonnée** des faiblesses de GHOST (`SECURITY.md`) et procédure de correction d'urgence.
+- Documenter dans `docs/DECISIONS.md` ce qui reste à faire par un **auditeur indépendant** : la revue externe du code et de l'infrastructure n'est pas automatisable.
+
+### E21 – Mise à jour automatique des bases de vulnérabilités et de détection
+
+Aujourd'hui, les mises à jour sont **manuelles** : `ghost-pkgvuln update` télécharge OSV, KEV et EPSS ; `ghostd intel` produit les packs de veille. Il faut les rendre automatiques, sûres et visibles.
+
+- **Un service de mise à jour unique** (`ghost-updater`, timer systemd), **séparé** des moteurs : lui seul a accès au réseau pour ces téléchargements (décision D40 : les moteurs restent hors ligne). Il couvre :
+  - OSV par distribution présente dans l'inventaire ;
+  - catalogue CISA KEV et scores EPSS (quotidiens) ;
+  - NVD (E5) et avis CSAF des constructeurs, avis et alertes du CERT-FR ;
+  - fins de support des produits ;
+  - règles OWASP CRS d'Apicu ;
+  - signatures YARA et empreintes de fichiers (E8) ;
+  - listes de réputation (E4, E6) ;
+  - table OUI des adresses MAC.
+- **Sûreté** : chaque base est vérifiée avant d'être utilisée (format, taille, analyse complète), écrite de façon atomique, et l'ancienne version est gardée pour un retour arrière. En cas d'échec, la base précédente reste en service et une alerte est émise ; jamais de remplacement partiel.
+- **Mode SaaS** : l'éditeur construit les bases, les **signe** (Ed25519, sur le modèle des packs de veille), et les instances et agents les téléchargent puis vérifient la signature. Pour les réseaux isolés : export et import sur un support amovible, signature vérifiée.
+- **Fréquences** : quotidienne par défaut, réglable ; KEV toutes les 6 heures. Une nouvelle entrée KEV qui concerne un équipement de l'inventaire déclenche **immédiatement** une alerte (E9) et une action de correction (E10), sans attendre la prochaine évaluation.
+- **Réévaluation automatique** : après chaque mise à jour, les inventaires déjà collectés sont réévalués hors ligne (sans nouvelle connexion aux machines), et les nouveaux constats apparaissent.
+- **Visibilité** : une vue « Bases et mises à jour » dans la console, avec pour chaque base sa date, sa version, sa source, son état et sa prochaine mise à jour, et un bouton « Mettre à jour maintenant ». Si une base date de plus de 7 jours, un avertissement s'affiche dans toutes les vues concernées.
+
+### Ordre et critères de fin du second bloc
+
+Ordre conseillé : **E21**, **E20**, **E9**, **E10**, **E11**, **E16**, **E14**, **E13**, **E18**, **E17**, **E19**.
+
+Critères de fin :
+
+1. **E21** : une base volontairement corrompue est refusée et l'ancienne reste en service. Une entrée KEV de test qui concerne un paquet de `lnx` produit une alerte sans nouvelle évaluation. La vue « Bases et mises à jour » montre les dates réelles.
+2. **E20** : `govulncheck`, `gosec` et le fuzzing tournent dans l'intégration continue. Un programme GHOST modifié est détecté. La restauration d'une sauvegarde chiffrée est testée automatiquement.
+3. **E9** : une alerte de gravité élevée arrive par e-mail et par webhook, puis passe à la personne suivante de l'astreinte si personne n'en accuse réception.
+4. **E10** : un constat corrigé sur `lnx` passe à « corrigé » seulement après une nouvelle collecte, et un ticket GLPI de test est synchronisé.
+5. **E11** : un rapport PDF scellé et horodaté est produit, et la courbe de score de `lnx` montre l'évolution de 16 à 77/100.
+6. **E16** : un incident simulé (compte compromis) produit une chronologie, une collecte de preuves avec leurs empreintes au registre, et la notification NIS2 à 24 h préparée.
+7. **E14** : les sauvegardes d'un Proxmox Backup Server de laboratoire sont vérifiées, et un test de restauration est consigné.
+8. **E13** : un nouveau sous-domaine de test, publié dans les journaux de transparence, déclenche une alerte.
+9. **E18** : connexion par OpenID Connect avec un Keycloak de laboratoire, et connexion par clé physique WebAuthn (ou par un authentificateur virtuel, dans les tests).
+10. **E17** : deux clients de test restent strictement séparés, et un expert ne voit que le client qui lui est attribué.
+11. **E19** : la console entière est disponible en anglais, et aucun texte n'est codé en dur.
