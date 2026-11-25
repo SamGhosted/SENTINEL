@@ -1,0 +1,40 @@
+# GHOST unified console for the test lab (docs/ghost/CONSOLE.md).
+# Settings in /etc/ghost/console.env (created by the install script).
+[Unit]
+Description=GHOST console (lab)
+After=network-online.target ghostd-labo.service
+Wants=network-online.target ghostd-labo.service
+
+[Service]
+Type=simple
+User=ghost
+Group=ghost
+EnvironmentFile=/etc/ghost/console.env
+ExecStart=/usr/local/bin/ghost-console serve -workspace /var/lib/ghost/console -org ${GHOST_ORG} -addr ${GHOST_CONSOLE_ADDR} -agents-addr ${GHOST_AGENTS_ADDR} -cert ${GHOST_CONSOLE_CERT} -key ${GHOST_CONSOLE_KEY} -tsa ${GHOST_TSA} -ghostd-sock /var/lib/ghost/ghostd.sock
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ghost
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

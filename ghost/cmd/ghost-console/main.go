@@ -21,6 +21,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image/png"
 	"io"
 	"log"
 	"math/big"
@@ -28,7 +29,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+
+	"github.com/pquerna/otp"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/apicu"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
@@ -54,6 +58,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	cert := fs.String("cert", "", "TLS certificate")
 	key := fs.String("key", "", "TLS key")
 	sock := fs.String("ghostd-sock", "", "ghostd socket (Blue Team, mandates, engines)")
+	qr := fs.String("qr", "", "also write the two-factor QR code as a PNG `file` (init, user-add); delete it once scanned")
 	tsa := fs.String("tsa", "", "RFC 3161 time-stamping authority URL: reports are time-stamped (e.g. a qualified eIDAS authority)")
 	if fs.Parse(args[1:]) != nil {
 		return 2
@@ -68,6 +73,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	defer w.Close()
 	newUser := func(n, r string) int {
+		if *qr != "" {
+			// Checked before the account exists: a refused QR file must not
+			// leave an account whose secret was never shown in full.
+			if _, err := os.Lstat(*qr); err == nil {
+				return fail(fmt.Errorf("%s existe déjà : choisir un autre fichier pour le QR code", *qr))
+			}
+		}
 		if err := w.Journal("console", "user.add", map[string]string{"user": n, "role": r}); err != nil {
 			return fail(err)
 		}
@@ -76,7 +88,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		fmt.Fprintf(stdout, "Utilisateur : %s (%s)\nMot de passe (affiché une seule fois) : %s\n", n, r, pw)
-		fmt.Fprintf(stdout, "Double authentification : ajouter ce compte dans une application TOTP (Aegis, FreeOTP, Google Authenticator…)\n  %s\n", uri)
+		key, err := otp.NewKeyFromURL(uri)
+		if err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(stdout, "Double authentification : ajouter ce compte dans une application TOTP (Aegis, FreeOTP, Google Authenticator…)\n")
+		fmt.Fprintf(stdout, "  saisie manuelle : compte « GHOST %s », clé %s, type « basée sur l'heure » (30 s, 6 chiffres)\n", n, groupSecret(key.Secret()))
+		fmt.Fprintf(stdout, "  lien : %s\n", uri)
+		if *qr != "" {
+			if err := writeQR(key, *qr); err != nil {
+				return fail(err)
+			}
+			fmt.Fprintf(stdout, "  QR code : %s (à scanner puis supprimer)\n", *qr)
+		}
 		return 0
 	}
 	switch args[0] {
@@ -95,7 +119,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "user-add":
 		return newUser(*name, *role)
 	case "serve":
-		tc, err := tlsConfig(*ws, *cert, *key)
+		tc, err := tlsConfig(*ws, *cert, *key, *addr, *agents)
 		if err != nil {
 			return fail(err)
 		}
@@ -116,12 +140,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // tlsConfig loads the given certificate, or creates a self-signed one in
-// the workspace (ECDSA P-256, standard library) for a first start.
-func tlsConfig(ws, certPath, keyPath string) (*tls.Config, error) {
+// the workspace. The self-signed certificate names the addresses the
+// console and the hub listen on, so a browser or an agent reaching them by
+// IP finds a matching name (lab correction C3); it is renewed when an
+// address is added or when it is close to expiry.
+func tlsConfig(ws, certPath, keyPath string, listen ...string) (*tls.Config, error) {
 	if certPath == "" {
 		certPath, keyPath = filepath.Join(ws, "keys", "console.crt"), filepath.Join(ws, "keys", "console-tls.key")
-		if _, err := os.Stat(certPath); errors.Is(err, os.ErrNotExist) {
-			if err := selfSigned(certPath, keyPath); err != nil {
+		names := listenNames(listen)
+		if !selfSignedCovers(certPath, names, time.Now()) {
+			if err := selfSigned(certPath, keyPath, names); err != nil {
 				return nil, err
 			}
 		}
@@ -133,16 +161,64 @@ func tlsConfig(ws, certPath, keyPath string) (*tls.Config, error) {
 	return apicu.ServerTLS([]tls.Certificate{c}), nil
 }
 
-func selfSigned(certPath, keyPath string) error {
+// listenNames returns the hosts of listen addresses ("ip:port", "name:port"),
+// without wildcard addresses, which name no host.
+func listenNames(listen []string) []string {
+	var out []string
+	for _, a := range listen {
+		h, _, err := net.SplitHostPort(a)
+		if err != nil || h == "" {
+			continue
+		}
+		if ip := net.ParseIP(h); ip != nil && ip.IsUnspecified() {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+// selfSignedCovers reports whether the existing self-signed certificate is
+// valid for at least 30 more days and names every host in names.
+func selfSignedCovers(certPath string, names []string, now time.Time) bool {
+	raw, err := os.ReadFile(certPath)
+	if err != nil {
+		return false
+	}
+	b, _ := pem.Decode(raw)
+	if b == nil {
+		return false
+	}
+	c, err := x509.ParseCertificate(b.Bytes)
+	if err != nil || now.Add(30*24*time.Hour).After(c.NotAfter) {
+		return false
+	}
+	for _, n := range names {
+		if c.VerifyHostname(n) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func selfSigned(certPath, keyPath string, names []string) error {
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return err
 	}
 	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
 	host, _ := os.Hostname()
+	dns, ips := []string{"localhost", host}, []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}
+	for _, n := range names {
+		if ip := net.ParseIP(n); ip != nil {
+			ips = append(ips, ip)
+		} else {
+			dns = append(dns, n)
+		}
+	}
 	tpl := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "GHOST console"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(1, 0, 0),
-		DNSNames: []string{"localhost", host}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		DNSNames: dns, IPAddresses: ips,
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &k.PublicKey, k)
 	if err != nil {
@@ -156,6 +232,39 @@ func selfSigned(certPath, keyPath string) error {
 		return err
 	}
 	return os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644) // #nosec G306 -- certificate
+}
+
+// groupSecret splits the base32 secret in groups of four for manual entry;
+// authenticator apps ignore the spaces.
+func groupSecret(s string) string {
+	var b strings.Builder
+	for i, r := range s {
+		if i > 0 && i%4 == 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// writeQR writes the enrolment QR code as a PNG image readable by the
+// owner only: it carries the two-factor secret. A terminal rendering is
+// not offered, it is often distorted by the font and unreadable (lab C2).
+func writeQR(k *otp.Key, path string) error {
+	img, err := k.Image(320, 320)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := png.Encode(f, img); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return err
+	}
+	return f.Close()
 }
 
 var _ = http.StatusOK
