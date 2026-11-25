@@ -188,6 +188,56 @@ scp roott@10.66.0.40:lnx.json ~/lnx.json
 
 Restent volontairement en place : les mises à jour en attente (la VM n'a pas d'accès Internet), l'absence d'`auditd` et l'expiration des mots de passe.
 
+## Étape 10 : `web`, Nginx avec Juice Shop et DVWA (10.66.0.20)
+
+VM Ubuntu, nommée `web` (`hostnamectl`). À installer tant que la VM a Internet : `docker.io nginx openssl curl openssh-server` (l'oubli d'`openssh-server` a obligé à transférer les fichiers par HTTP). Juice Shop (`127.0.0.1:3000`) et DVWA (`127.0.0.1:8081`) tournent en conteneurs. Nginx les publie avec les faiblesses prévues : HTTP sans redirection, TLS 1.0 et 1.1, certificat auto-signé de 10 jours, aucun en-tête de sécurité, `server_tokens on`, `/.git/` et `/admin/` accessibles. Pour accepter TLS 1.0 avec l'OpenSSL récent, il faut `ssl_ciphers "DEFAULT:@SECLEVEL=0"`.
+
+### Évaluation (Red)
+
+| Faiblesse placée | `ghost-trust scan` | `ghostd assess` |
+|---|---|---|
+| Certificat auto-signé, chaîne non reconnue | trouvé | — |
+| Expiration dans 9 jours | **non** (C18) | trouvé |
+| TLS 1.0 accepté (confirmé avec `openssl s_client -tls1`) | **non** (C17) | **non** |
+| HTTP en clair (80, 8080), versions annoncées | — | trouvé |
+| En-têtes absents, `/.git/`, `/admin/` | — | **non** : moteur `webcheck` hors de portée de `assess` (C19) |
+
+`ghostd assess` a d'abord refusé deux fois de démarrer à cause de la sonde d'isolation, puis il est passé sans rien changer (C16).
+
+### Défense (Blue) : Apicu devant Juice Shop
+
+Préparation de la VM `ghost` :
+
+- une autorité interne couvrant les deux réseaux (`ghost-trust ca init -dir /var/lib/ghost/ca-labo … -ranges 192.168.48.0/24,10.66.0.0/24`) ;
+- un certificat de console pour `ghost.labo,192.168.48.129,10.66.0.10` ;
+- la console relancée avec `-agents-addr 10.66.0.10:8771`.
+
+L'agent `web-lab2` est créé dans la console. Sur `web` : `ghost-apicu` avec `agent.json`, `upstream http://127.0.0.1:80`, `listen_http 0.0.0.0:8000`. Le jeton doit être enregistré sans aucun caractère invisible :
+
+```bash
+sudo sh -c 'umask 077; tr -d "\r\n\t " > /etc/ghost-apicu/agent.token'
+```
+
+Pièges rencontrés (C20, C21) :
+
+- agent déclaré en HTTPS mais servi en HTTP, d'où des 426 pour tout le monde ; on passe la couche 3 en APPRENDRE ;
+- le piège `/.git/config` et un outil d'analyse connu (`sqlmap`) **bannissent** la source pendant une heure, ce qui masque la suite d'un test. On les place donc en dernier et on redémarre l'agent entre deux essais ;
+- `curl` simplifie `/../` : il faut `--path-as-is` pour tester la remontée de répertoire.
+
+Résultats (25/11/2026), en accès direct puis à travers Apicu :
+
+| Requête | Direct | Apicu |
+|---|---|---|
+| visite normale | 200 | **200** |
+| injection SQL (`' OR 1=1--`) | 500 (site vulnérable) | **403** (WAF) |
+| XSS (`<script>`) | 200 | **403** (WAF) |
+| injection de commande (`;cat /etc/passwd`) | 200 | **403** (WAF) |
+| remontée de répertoire (3 variantes, `--path-as-is`) | 400 / 400 / 200 | **403 / 403 / 403** |
+| piège `/.git/config` | 200 | **403**, puis source bannie |
+| outil d'analyse `sqlmap` | 200 | **403**, puis source bannie |
+
+Aucun faux positif sur la visite normale. Chaque blocage apparaît dans la vue SOC avec sa couche et sa règle.
+
 ## Suite
 
 Les étapes suivantes (base de vulnérabilités, premier audit, machines vulnérables) sont ajoutées à ce journal au fur et à mesure, en suivant [LABO-TESTS.md](LABO-TESTS.md) §3 et suivants.
