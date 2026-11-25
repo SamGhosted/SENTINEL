@@ -104,7 +104,12 @@ func run(path string, lg *log.Logger) error {
 		if err != nil {
 			return err
 		}
-		token = strings.TrimSpace(string(b))
+		// Every white space is dropped, inside too: a token pasted from a
+		// browser often carries a line break where it wrapped (lab C20).
+		token = strings.Join(strings.Fields(string(b)), "")
+		if err := checkToken(token); err != nil {
+			return fmt.Errorf("token_file %s : %w", c.TokenFile, err)
+		}
 	}
 	if err := os.MkdirAll(c.StateDir, 0o700); err != nil {
 		return err
@@ -138,7 +143,7 @@ func run(path string, lg *log.Logger) error {
 	chain := apicu.NewChain(nil, nil, q)
 	chain.Escalate = &apicu.Escalation{Threshold: 20, Window: 10 * time.Minute, BanFor: time.Hour, Bans: bans}
 	ag := &apicu.Agent{ID: c.Agent, SaaS: c.SaaS, Token: token, Trusted: trusted, StateDir: c.StateDir, Chain: chain, Bans: bans,
-		Queue: q, Client: client, Log: lg}
+		Queue: q, Client: client, Log: lg, ServesTLS: c.Cert != "" || c.ACME != nil}
 	if c.HostFirewall {
 		ag.ApplyFirewall = func(h apicu.HostFirewall) (*apicu.Pending, error) {
 			// Kept only if the agent can still reach the SaaS within 2 minutes.
@@ -209,4 +214,18 @@ func run(path string, lg *log.Logger) error {
 		_ = s.Shutdown(sctx)
 	}
 	return ag.Ship(sctx)
+}
+
+// checkToken refuses, at start, a token that cannot be sent in an HTTP
+// header, instead of failing every 10 seconds at each synchronisation.
+func checkToken(t string) error {
+	if t == "" {
+		return errors.New("jeton vide : coller le jeton affiché par la console à la création de l'agent")
+	}
+	for _, r := range t {
+		if r < 0x21 || r > 0x7e {
+			return fmt.Errorf("le jeton contient un caractère invalide (%U) : le recopier depuis la console, sur une seule ligne", r)
+		}
+	}
+	return nil
 }

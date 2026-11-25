@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -308,7 +309,62 @@ func (s *Server) apicuGet(w http.ResponseWriter, r *http.Request) {
 			pols[a.ID] = p
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "policies": pols, "layers": LayerNames, "key_id": apicu.KeyID(pub)})
+	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "policies": pols, "layers": LayerNames, "key_id": apicu.KeyID(pub),
+		"banned": s.recentBans(s.cfg.Now())})
+}
+
+// bannedAddr is an address an agent refused as banned within the last hour
+// (a ban lasts one hour): the console lists them with a "lift" button.
+type bannedAddr struct {
+	Agent  string    `json:"agent"`
+	Client string    `json:"client"`
+	Last   time.Time `json:"last"`
+	Count  int       `json:"count"`
+}
+
+func (s *Server) recentBans(now time.Time) []bannedAddr {
+	idx := map[string]int{}
+	var out []bannedAddr
+	for _, e := range s.w.ApicuEvents(20000) {
+		if e.Rule != "NET-BANNED" || now.Sub(e.Time) > time.Hour {
+			continue
+		}
+		k := e.Agent + "\x00" + e.Client
+		if i, ok := idx[k]; ok {
+			out[i].Count++
+			if e.Time.After(out[i].Last) {
+				out[i].Last = e.Time
+			}
+			continue
+		}
+		idx[k] = len(out)
+		out = append(out, bannedAddr{Agent: e.Agent, Client: e.Client, Last: e.Time, Count: 1})
+	}
+	return out
+}
+
+// apicuUnban publishes a signed policy that lifts the ban of one address on
+// one agent (lab correction C21: restarting the agent was the only way).
+func (s *Server) apicuUnban(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Agent, Address string }
+	if err := readJSON(r, 1024, &in); err != nil {
+		fail(w, http.StatusBadRequest, "requête invalide")
+		return
+	}
+	a, err := netip.ParseAddr(in.Address)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "adresse invalide")
+		return
+	}
+	s.act(w, r, "apicu.unban", map[string]string{"agent": in.Agent, "address": a.String()}, func() (any, error) {
+		p, err := s.w.PolicySource(in.Agent)
+		if err != nil {
+			return nil, err
+		}
+		p.Network.Unban = []string{a.String()}
+		v, err := s.w.PublishPolicy(p)
+		return map[string]any{"policy_version": v, "message": "bannissement de " + a.String() + " levé à la prochaine synchronisation de l'agent (10 s)"}, err
+	})
 }
 
 func (s *Server) apicuEvents(w http.ResponseWriter, r *http.Request) {
@@ -387,6 +443,7 @@ func (s *Server) apicuPolicy(w http.ResponseWriter, r *http.Request) {
 		if in.Deny != nil {
 			p.Network.Deny = in.Deny
 		}
+		p.Network.Unban = nil // a lift applies once, never carried to the next policy
 		v, err := s.w.PublishPolicy(p)
 		return map[string]any{"policy_version": v}, err
 	})

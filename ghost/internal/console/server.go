@@ -67,6 +67,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/apicu", s.need(RoleReader, s.apicuGet))
 	s.mux.HandleFunc("GET /api/apicu/events", s.need(RoleReader, s.apicuEvents))
 	s.mux.HandleFunc("POST /api/apicu/agent", s.need(RoleAdmin, s.apicuAgent))
+	s.mux.HandleFunc("POST /api/apicu/unban", s.need(RoleAnalyst, s.apicuUnban))
 	s.mux.HandleFunc("POST /api/apicu/policy", s.need(RoleAdmin, s.apicuPolicy))
 	s.mux.HandleFunc("POST /api/apicu/token", s.need(RoleAnalyst, s.apicuToken))
 	s.mux.HandleFunc("POST /api/upload", s.need(RoleAnalyst, s.upload))

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -21,8 +23,30 @@ func lockDir(dir string) (func(), error) {
 		return nil, err
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		holder := lockHolder(f)
 		_ = f.Close()
-		return nil, fmt.Errorf("audit: ledger %s is in use by another process: %w", dir, err)
+		return nil, fmt.Errorf("audit: ledger %s is in use by another process%s: %w", dir, holder, err)
+	}
+	// The holder's process number, to say who holds the ledger when a second
+	// program is started (lab correction C20). Not part of the ledger.
+	if err := f.Truncate(0); err == nil {
+		_, _ = f.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0)
 	}
 	return func() { _ = f.Close() }, nil
+}
+
+// lockHolder describes the process named in the lock file, if any.
+func lockHolder(f *os.File) string {
+	b := make([]byte, 32)
+	n, _ := f.ReadAt(b, 0)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b[:n])))
+	if err != nil || pid <= 0 {
+		return ""
+	}
+	cmd, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	name := strings.Fields(strings.ReplaceAll(string(cmd), "\x00", " "))
+	if len(name) > 0 {
+		return fmt.Sprintf(" (process %d: %s; stop it first, e.g. kill -INT %d or systemctl stop)", pid, filepath.Base(name[0]), pid)
+	}
+	return fmt.Sprintf(" (process %d)", pid)
 }

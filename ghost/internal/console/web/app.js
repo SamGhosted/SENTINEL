@@ -260,7 +260,20 @@ views.apicu = async () => {
   const out = el("div");
   add.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    try { const r = await api("/api/apicu/agent", { method: "POST", json: { ID: $("agid").value, HTTPS: https.value === "1" } }); out.replaceChildren(el("p", "note", "Jeton de l'agent, affiché une seule fois :"), el("div", "secret", r.token)); setTimeout(render, 60000); } catch (e) { toast(e.message, true); }
+    try {
+      const id = $("agid").value, isTLS = https.value === "1";
+      const r = await api("/api/apicu/agent", { method: "POST", json: { ID: id, HTTPS: isTLS } });
+      // The token stays on screen until it is confirmed copied (lab C20:
+      // it vanished after one minute and was lost).
+      const copy = el("button", { class: "btn small", type: "button" }, "Copier le jeton");
+      copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(r.token); toast("Jeton copié"); } catch (e) { toast("Copie impossible : sélectionner le jeton à la main", true); } });
+      const done = el("button", { class: "btn small ghost", type: "button" }, "J'ai enregistré le jeton");
+      done.addEventListener("click", () => { out.replaceChildren(); render(); });
+      out.replaceChildren(el("p", "note", "Jeton de l'agent " + id + ", affiché une seule fois : à enregistrer sur le serveur protégé, sur une seule ligne, dans /etc/ghost-apicu/agent.token."),
+        el("div", "secret", r.token), el("div", "toolbar", copy, done),
+        el("p", "note", isTLS ? "Site en HTTPS : l'agent doit avoir un certificat (cert/key ou acme dans agent.json), sinon il refusera tout le trafic en clair (426)."
+          : "HTTP seulement : la couche 3 ne bloque pas le trafic en clair. À réserver au laboratoire."));
+    } catch (e) { toast(e.message, true); }
   });
   const tok = el("form", "toolbar", el("label", null, "Site", el("input", { id: "tkh", placeholder: "boutique.fr", required: "" })), el("label", null, "Chemins", el("input", { id: "tkp", value: "/admin" })),
     el("button", { class: "btn small ghost", type: "submit" }, "Obtenir mon jeton d'accès"));
@@ -271,6 +284,16 @@ views.apicu = async () => {
   });
   g.append(panel("Gestion", "c6", add, out, el("p", "note", "Clé de signature des politiques : " + a.key_id + " (fichier keys/apicu.pub.pem à installer sur les agents)."),
     el("h3", null, "Accès zéro confiance (couche 8)"), el("p", "note", "Votre connexion a exigé la double authentification : le jeton certifie cette MFA, valable 8 h."), tok, tout));
+  if ((a.banned || []).length) {
+    g.append(panel("Adresses bannies (dernière heure)", "c12", table(["Agent", "Adresse", "Refus", "Dernier", ""], a.banned,
+      (b) => {
+        const lift = el("button", { class: "btn small ghost", type: "button" }, "Lever le bannissement");
+        lift.addEventListener("click", async () => {
+          try { const r = await api("/api/apicu/unban", { method: "POST", json: { Agent: b.agent, Address: b.client } }); toast(r.message || "Bannissement levé"); } catch (e) { toast(e.message, true); }
+        });
+        return [b.agent, el("span", "mono", b.client), String(b.count), new Date(b.last).toLocaleTimeString("fr-FR"), lift];
+      })));
+  }
   if (!a.agents.length) g.prepend(panel("Aucun agent", "c12", el("p", "note", "Créez un agent, installez ghost-apicu devant le site à protéger avec ce jeton et la clé publique, puis réglez ses 8 couches ici.")));
   return g;
 };
