@@ -47,9 +47,30 @@ type Export struct {
 	Format      string         `json:"format"`
 	Platform    string         `json:"platform"` // linux, ad, windows, aws, azure
 	Host        string         `json:"host"`     // host, domain, account or subscription audited
+	Identity    *Identity      `json:"identity,omitempty"`
 	CollectedAt string         `json:"collected_at"`
 	Collector   string         `json:"collector"`
 	Data        map[string]any `json:"data"`
+}
+
+// Identity tells two machines of the same name apart (lab correction C15):
+// a hash of the machine's own identifier, and its addresses.
+type Identity struct {
+	MachineID string   `json:"machine_id,omitempty"`
+	Addresses []string `json:"addresses,omitempty"`
+}
+
+// Key is a short stable identifier of the machine, empty if unknown.
+func (i *Identity) Key() string {
+	if i == nil || len(i.MachineID) < 8 {
+		return ""
+	}
+	for _, r := range i.MachineID {
+		if !strings.ContainsRune("0123456789abcdef", r) {
+			return ""
+		}
+	}
+	return i.MachineID[:8]
 }
 
 // Status of one check.
@@ -217,6 +238,7 @@ type Report struct {
 	Format      string         `json:"format"`
 	Platform    string         `json:"platform"`
 	Host        string         `json:"host"`
+	Identity    *Identity      `json:"identity,omitempty"`
 	CollectedAt string         `json:"collected_at"`
 	Collector   string         `json:"collector"`
 	ExportSHA   string         `json:"export_sha256"`
@@ -226,6 +248,17 @@ type Report struct {
 	// level (critical 10, high 5, medium 2, low 1), 0 to 100.
 	Score  int      `json:"score"`
 	Limits []string `json:"limits"`
+}
+
+// Target names the audited asset in findings: platform, host and, when the
+// collector gave them, its first address, so two machines of the same name
+// stay apart (lab correction C15).
+func (r Report) Target() string {
+	t := r.Platform + ":" + r.Host
+	if r.Identity != nil && len(r.Identity.Addresses) > 0 {
+		t += "@" + r.Identity.Addresses[0]
+	}
+	return t
 }
 
 // ParseExport decodes and checks an export.
@@ -313,7 +346,7 @@ func Audit(raw []byte) (Report, error) {
 		return Report{}, err
 	}
 	sum := sha256.Sum256(raw)
-	r := Report{Format: ReportFormat, Platform: e.Platform, Host: e.Host, CollectedAt: e.CollectedAt,
+	r := Report{Format: ReportFormat, Platform: e.Platform, Host: e.Host, Identity: e.Identity, CollectedAt: e.CollectedAt,
 		Collector: e.Collector, ExportSHA: hex.EncodeToString(sum[:]), Counts: map[Status]int{}}
 	got, total := 0, 0
 	for _, c := range Checks(e.Platform) {
@@ -358,7 +391,7 @@ func Findings(r Report) ([]finding.Finding, error) {
 		}
 		ex, _ := json.Marshal(x)
 		f, err := finding.New(finding.Draft{
-			Engine: Engine, Technique: Technique, Target: r.Platform + ":" + r.Host, Rule: x.ID,
+			Engine: Engine, Technique: Technique, Target: r.Target(), Rule: x.ID,
 			Title: x.Title, Severity: x.Level.finding(), Confidence: finding.Confirmed,
 			EvidenceOf: finding.Evidence{Ref: finding.Ref(r.ExportSHA, fmt.Sprintf("/results/%d", i)), SHA256: finding.Digest(string(ex))},
 			ObservedAt: at,

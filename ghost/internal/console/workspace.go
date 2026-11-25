@@ -136,9 +136,13 @@ func (w *Workspace) AddExport(raw []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := fileName(rep.Platform + "-" + rep.Host)
+	name := hostFile(rep.Platform, rep.Host, rep.Identity)
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	replaced, err := w.keepHistory(name)
+	if err != nil {
+		return "", err
+	}
 	if err := writeAtomic(w.path("exports", name+".json"), raw); err != nil {
 		return "", err
 	}
@@ -146,24 +150,64 @@ func (w *Workspace) AddExport(raw []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := setBytes(confaudit.Engine, confaudit.Technique, []string{rep.Platform + ":" + rep.Host}, []string{rep.ExportSHA}, fs)
+	b, err := setBytes(confaudit.Engine, confaudit.Technique, []string{rep.Target()}, []string{rep.ExportSHA}, fs)
 	if err != nil {
 		return "", err
 	}
 	if err := writeAtomic(w.path("sets", "conf-"+name+".json"), b); err != nil {
 		return "", err
 	}
-	msg := fmt.Sprintf("configuration %s : %d/100", rep.Host, rep.Score)
-	if m, err := w.assessPackages(raw); err == nil && m != "" {
+	msg := fmt.Sprintf("configuration %s : %d/100", rep.Target(), rep.Score)
+	if replaced != "" {
+		msg += fmt.Sprintf(" (remplace le relevé du %s, conservé dans l'historique)", replaced)
+	}
+	if m, err := w.assessPackages(raw, name); err == nil && m != "" {
 		msg += " ; " + m
 	}
 	return msg, nil
 }
 
-func (w *Workspace) assessPackages(raw []byte) (string, error) {
+// hostFile names a host's files: platform, name and, when the collector
+// gave one, a short stable machine key, so two machines of the same name
+// never overwrite each other (lab correction C15).
+func hostFile(platform, host string, id *confaudit.Identity) string {
+	n := platform + "-" + host
+	if k := id.Key(); k != "" {
+		n += "-" + k
+	}
+	return fileName(n)
+}
+
+// keepHistory moves the previous export of the same machine to the history
+// before it is replaced, and returns its collection date ("" if none).
+func (w *Workspace) keepHistory(name string) (string, error) {
+	cur := w.path("exports", name+".json")
+	raw, err := os.ReadFile(cur)
+	if err != nil {
+		return "", nil
+	}
 	var e struct {
-		Host        string `json:"host"`
 		CollectedAt string `json:"collected_at"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	if err := os.MkdirAll(w.path("exports", "history"), 0o700); err != nil {
+		return "", err
+	}
+	stamp := fileName(strings.NewReplacer(":", "", "-", "").Replace(e.CollectedAt))
+	if err := os.Rename(cur, w.path("exports", "history", name+"-"+stamp+".json")); err != nil {
+		return "", err
+	}
+	if e.CollectedAt == "" {
+		return "?", nil
+	}
+	return e.CollectedAt, nil
+}
+
+func (w *Workspace) assessPackages(raw []byte, name string) (string, error) {
+	var e struct {
+		Host        string              `json:"host"`
+		Identity    *confaudit.Identity `json:"identity"`
+		CollectedAt string              `json:"collected_at"`
 		Data        struct {
 			Packages *pkgvuln.Inventory `json:"packages"`
 		} `json:"data"`
@@ -181,12 +225,15 @@ func (w *Workspace) assessPackages(raw []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	rep, err := pkgvuln.Assess(e.Host, inv, db, nil, nil)
+	label := e.Host
+	if e.Identity != nil && len(e.Identity.Addresses) > 0 {
+		label += "@" + e.Identity.Addresses[0]
+	}
+	rep, err := pkgvuln.Assess(label, inv, db, nil, nil)
 	if err != nil {
 		return "", err
 	}
 	rb, _ := json.MarshalIndent(rep, "", " ")
-	name := fileName(e.Host)
 	if err := writeAtomic(w.path("pkgvuln", name+".json"), rb); err != nil {
 		return "", err
 	}
@@ -199,7 +246,7 @@ func (w *Workspace) assessPackages(raw []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := setBytes("pkgvuln", "authenticated-package-review", []string{"host:" + strings.ReplaceAll(e.Host, " ", "_")}, []string{hex.EncodeToString(sum[:])}, fs)
+	b, err := setBytes("pkgvuln", "authenticated-package-review", []string{"host:" + strings.ReplaceAll(label, " ", "_")}, []string{hex.EncodeToString(sum[:])}, fs)
 	if err != nil {
 		return "", err
 	}
