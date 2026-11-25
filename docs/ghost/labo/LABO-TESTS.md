@@ -90,7 +90,7 @@ ghostd selfcheck -data /var/lib/ghost
 ```
 ghost-pkgvuln update -ecosystem "Ubuntu:24.04:LTS" -out /var/lib/ghost/console/pkgdb   # lnx, web, kali
 ghost-pkgvuln update -ecosystem "Debian:12" -out /var/lib/ghost/console/pkgdb          # si une VM Debian
-ghostd cve update -out /var/lib/ghost/cvedata.json                                      # pour ghostd assess
+# (ghostd cve update ne télécharge pas de base complète : il interroge OSV pour une liste de paquets, voir MISE-A-JOUR-CVE.md)
 ```
 
 ### 3.2 La console unifiée (point d'entrée unique)
@@ -144,7 +144,7 @@ Blocage : installer `ghost-enforce` sur `web` avec `GHOST_ENFORCE_BACKEND=nginx`
 
 | Étape | Commande (sur `ghost` sauf indication) | Doit trouver |
 |---|---|---|
-| R1 Réseau | `ghostd assess -i-own-this-network -operator "Sam" -range 10.66.0.0/24 -cve /var/lib/ghost/cvedata.json -format markdown -out r1.md` | toutes les machines ; services de `msf2` ; versions anciennes avec CVE (KEV/EPSS) ; TLS anciens et certificat proche de l'expiration sur `web` ; SMB, bases de données et SNMP faibles |
+| R1 Réseau | `ghostd assess -i-own-this-network -operator "Sam" -range 10.66.0.0/24 -data /var/lib/ghost/assess -format markdown -out r1.md` | toutes les machines ; services de `msf2` ; versions anciennes avec CVE (KEV/EPSS) ; TLS anciens et certificat proche de l'expiration sur `web` ; SMB, bases de données et SNMP faibles |
 | R2 Configuration et vulnérabilités Linux | sur `lnx` : `sudo sh collect-linux.sh > lnx.json` (ou Ansible : `collectors/fleet/collect-linux.yml` pour toutes les VM Linux) ; puis console → **Audit** → déposer le fichier | les 15 contrôles du tableau `lnx` **et** l'analyse authentifiée des paquets (vue Vulnérabilités) |
 | R3 Configuration AD et Windows | sur `dc` : `collect-ad.ps1`, sur `pc` : `collect-windows.ps1` ; puis déposer dans la console (Audit) | les contrôles des tableaux `dc` et `pc` (**premier essai réel des collecteurs PowerShell**) |
 | R4 Web en profondeur | sur `kali` : ZAP en mode *baseline* et Nuclei sur `web` ; Trivy sur les images Docker de `web` ; puis `ghost-toolimport` (branche volet 3) | en-têtes absents, `.git` exposé, composants vulnérables de Juice Shop et DVWA |

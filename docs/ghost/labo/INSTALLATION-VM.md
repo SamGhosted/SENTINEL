@@ -52,7 +52,7 @@ Le script construit 13 programmes, sans téléchargement puisque le code tiers e
 
 Il prépare aussi les dossiers `/var/lib/ghost`, `/var/lib/ghost/console`, `/var/lib/ghost/pkgdb` et `/usr/local/share/ghost/collectors`.
 
-**Contournement C1** : le script crée `/var/lib/ghost` avec le propriétaire `root`, qu'il faut remplacer par le compte qui lance GHOST.
+**Contournement C1** (avant les corrections) : le script créait `/var/lib/ghost` avec le propriétaire `root`. Depuis les corrections, il crée le compte `ghost` et lui donne le dossier ; voir « Mise à jour après les corrections ».
 
 ```bash
 sudo chown -R ubuntu:ubuntu /var/lib/ghost
@@ -237,6 +237,80 @@ Résultats (25/11/2026), en accès direct puis à travers Apicu :
 | outil d'analyse `sqlmap` | 200 | **403**, puis source bannie |
 
 Aucun faux positif sur la visite normale. Chaque blocage apparaît dans la vue SOC avec sa couche et sa règle.
+
+## Mise à jour après les corrections du 25/11/2026
+
+Les corrections C1 à C24 changent la façon dont GHOST tourne. Il fonctionne désormais sous un **compte système `ghost`**, sous forme de **services systemd** : plus de `chown`, plus de terminaux à laisser ouverts. La procédure ci-dessous s'applique à la VM `ghost` déjà installée.
+
+```bash
+# 1. Arrêter les programmes lancés à la main (console, ghostd)
+pkill -INT ghost-console; pkill -INT -f "ghostd serve"; sleep 3; pgrep -a ghost
+
+# 2. Récupérer la branche corrigée et réinstaller
+cd ~/SENTINEL && git fetch origin claude/sweet-dijkstra-cv3pau
+git checkout -B claude/sweet-dijkstra-cv3pau FETCH_HEAD && git log --oneline -1
+sudo env PATH="$PATH" sh scripts/install-ghost-labo.sh
+#    → crée le compte « ghost », lui rend /var/lib/ghost, démarre ghostd-labo,
+#      lance selfcheck, et redémarre la console si elle est déjà initialisée
+
+# 3. Régler la console (adresses, certificat de l'autorité du laboratoire)
+sudo nano /etc/ghost/console.env
+#    GHOST_ORG=Labo GHOST
+#    GHOST_CONSOLE_ADDR=192.168.48.129:8770
+#    GHOST_AGENTS_ADDR=10.66.0.10:8771
+#    GHOST_CONSOLE_CERT=/var/lib/ghost/console-tls.crt
+#    GHOST_CONSOLE_KEY=/var/lib/ghost/console-tls.key
+sudo systemctl restart ghost-console
+systemctl status ghostd-labo ghost-console --no-pager
+journalctl -u ghost-console -n 20 --no-pager      # journal de la console
+
+# 4. Bases de vulnérabilités, avec désormais KEV et EPSS (VM ghost avec Internet)
+sudo -u ghost ghost-pkgvuln update -ecosystem "Ubuntu:20.04:LTS" -out /var/lib/ghost/console/pkgdb
+```
+
+Comme `/var/lib/ghost` appartient maintenant au compte `ghost`, les commandes qui y écrivent se lancent avec `sudo -u ghost`. Par exemple, `sudo -u ghost ghost-console user-add …` ou `sudo -u ghost ghostd … -data /var/lib/ghost`.
+
+**Collecteurs.** Ils ont été mis à jour (identité de la machine, C15) : il faut recopier `/usr/local/share/ghost/collectors/collect-linux.sh` sur `lnx` avant de relancer une collecte.
+
+**Agent Apicu sur `web`.** Il faut lui recopier le nouveau `ghost-apicu` (même méthode qu'à l'étape 10). Les bannissements se lèvent désormais depuis la console : vue Apicu, « Adresses bannies », puis « Lever le bannissement ».
+
+## Contrôles web sous mandat (niveau 3)
+
+`ghostd assess` s'arrête au niveau 2 : découverte, services, versions. Les contrôles du contenu web (en-têtes de sécurité, fichiers exposés comme `/.git/config`, pages d'administration) relèvent du niveau 3. Ils demandent un **mandat signé**, une **campagne annoncée** et **deux approbations** (prestataire et client). `world.labo.json` déclare déjà tout cela pour le laboratoire (mandat `m-labo`, campagne `c-labo`, approbateurs `testeur@labo.local` et `client@labo.local`).
+
+```bash
+D=/var/lib/ghost
+# 1. Le mandat (une fois) : périmètre et dates, signé puis publié
+NB=$(date -u +%Y-%m-%dT%H:%M:%SZ); NA=$(date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ)
+cat > /tmp/m-labo.json <<EOF2
+{"ID": "m-labo", "OrgID": "labo", "AssetIDs": ["lab-web"], "MaxLevel": 3, "Version": 1,
+ "NotBefore": "$NB", "NotAfter": "$NA",
+ "Rules": {"MaxRequestsPerSecond": 50, "SOCContact": "soc@labo.local"}}
+EOF2
+sudo -u ghost ghostd mandate sign -data $D -in /tmp/m-labo.json -signer officer -key-id k1 -out /tmp/m-labo.signed.json
+sudo systemctl restart ghostd-labo          # le serveur lit la clé du signataire au démarrage
+sudo -u ghost ghostd mandate publish -data $D -in /tmp/m-labo.signed.json -as officer
+
+# 2. Préparer : les demandes de niveau 3 sont enregistrées, rien n'est exécuté
+ARGS="-data $D -mandate m-labo -as sam@labo.local -targets 10.66.0.20 -max-level L3 -campaign c-labo \
+  -campaign-techniques exposed-resource-check,web-exposure-check -ports 80 -scheme http -rate 4 -run-id web1 \
+  -active-paths /.git/config,/admin/,/.env -web-paths /,/admin/"
+sudo -u ghost ghostd autorun $ARGS -prepare
+
+# 3. Approuver : chaque approbateur, pour chaque fichier affiché
+for f in /var/lib/ghost/autorun-attente-*.json; do
+  sudo -u ghost ghostd approval present -data $D -in "$f"                  # ce qui sera fait
+  sudo -u ghost ghostd approval approve -data $D -in "$f" -as testeur@labo.local
+  sudo -u ghost ghostd approval approve -data $D -in "$f" -as client@labo.local
+done
+
+# 4. Exécuter, avec les demandes approuvées
+sudo -u ghost ghostd autorun $ARGS -resume "$(ls /var/lib/ghost/autorun-attente-*.json | paste -sd,)" -out /tmp/r-web.md
+```
+
+Essai de vérification (25/11/2026, sur un site de test) : la découverte, l'identification, la confirmation des chemins exposés et la conformité web ont toutes été exécutées. Le rapport compte 12 constats : `/.git/config` et `/admin/` accessibles, puis les en-têtes X-Content-Type-Options, Content-Security-Policy, X-Frame-Options et Referrer-Policy absents sur chaque page.
+
+Un essai qui échoue garde une part du débit du mandat jusqu'à l'expiration de son jeton (C23). D'où la cadence modeste (`-rate 4`) et un budget de mandat de 50.
 
 ## Suite
 
