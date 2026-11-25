@@ -480,4 +480,3 @@ func probeOrder(ports []int) []int {
 	}
 	return out
 }
-

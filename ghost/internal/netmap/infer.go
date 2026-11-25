@@ -9,7 +9,7 @@ import (
 // conventionName is the usual service of a port: a hypothesis, never proof.
 func conventionName(port int) string {
 	switch port {
-	case 21:
+	case 21, 2121:
 		return "ftp"
 	case 22:
 		return "ssh"

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 )
 
 // TestMetasploitableNothingSilent replays the services seen on Metasploitable 2
@@ -95,4 +97,38 @@ func TestMetasploitableNothingSilent(t *testing.T) {
 func itoa(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// TestProductNamesC32: Tomcat's Coyote banner is Tomcat, not Apache httpd;
+// a VNC greeting names VNC (lab correction C32).
+func TestProductNamesC32(t *testing.T) {
+	for banner, want := range map[string]string{
+		"Apache-Coyote/1.1":            "Apache Tomcat 1.1",
+		"Apache/2.2.8 (Ubuntu) DAV/2":  "Apache 2.2.8",
+		"RFB 003.003":                  "VNC (RFB) 003.003",
+		"220 ProFTPD 1.3.1 Server (x)": "ProFTPD 1.3.1",
+	} {
+		if got := productOf(Service{Banner: banner}); got != want {
+			t.Errorf("%q: got %q, want %q", banner, got, want)
+		}
+	}
+	if conventionName(2121) != "ftp" {
+		t.Error("2121 not named ftp")
+	}
+}
+
+// TestDistributionBuildIsNotPlainEndOfLife: nginx 1.18.0 of Ubuntu 20.04 is
+// graded low with a note, an upstream build medium (C33).
+func TestDistributionBuildIsNotPlainEndOfLife(t *testing.T) {
+	for banner, sev := range map[string]finding.Severity{"nginx/1.18.0 (Ubuntu)": finding.Low, "nginx/1.18.0": finding.Medium} {
+		got := finding.Severity("")
+		for _, x := range derived(Service{Port: 80, Service: "http", Banner: banner}, "2026-11-25T00:00:00Z") {
+			if x.rule == RuleEndOfLife {
+				got = x.severity
+			}
+		}
+		if got != sev {
+			t.Errorf("%q: %s, want %s", banner, got, sev)
+		}
+	}
 }

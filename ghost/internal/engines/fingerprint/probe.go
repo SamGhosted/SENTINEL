@@ -281,6 +281,9 @@ func identify(banner string) (service, confidence, version string) {
 			version = firstToken(sw)
 		}
 		return "ssh", ConfConfirmed, version
+	case strings.HasPrefix(banner, "RFB "):
+		// VNC: "RFB 003.008" announces the protocol version.
+		return "vnc", ConfConfirmed, strings.TrimPrefix(banner, "RFB ")
 	case strings.HasPrefix(banner, "HTTP/"):
 		return "http", ConfConfirmed, ""
 	case strings.HasPrefix(banner, "+OK"):
@@ -310,7 +313,7 @@ func firstToken(s string) string {
 // hypothesis, never a proof.
 func nameForPort(port int) string {
 	switch port {
-	case 21:
+	case 21, 2121:
 		return "ftp"
 	case 22:
 		return "ssh"

@@ -86,15 +86,17 @@ var products = []product{
 	{"FileZilla Server", regexp.MustCompile(`(?i)filezilla server[ /_]*v?([0-9][0-9a-z.]{0,15})?`)},
 	{"OpenSSH", regexp.MustCompile(`(?i)openssh[_ /]([0-9][0-9a-z.]{0,15})`)},
 	{"Dropbear", regexp.MustCompile(`(?i)dropbear[_ /]*([0-9][0-9a-z.]{0,15})?`)},
+	// Tomcat before Apache: its banner reads "Apache-Coyote/1.1" (lab C32).
+	{"Apache Tomcat", regexp.MustCompile(`(?i)(?:tomcat|apache-coyote)(?:/([0-9][0-9a-z.]{0,15}))?`)},
 	{"Apache", regexp.MustCompile(`(?i)apache(?:/([0-9][0-9a-z.]{0,15}))?`)},
 	{"nginx", regexp.MustCompile(`(?i)nginx(?:/([0-9][0-9a-z.]{0,15}))?`)},
 	{"Microsoft IIS", regexp.MustCompile(`(?i)microsoft-iis(?:/([0-9][0-9a-z.]{0,15}))?`)},
 	{"lighttpd", regexp.MustCompile(`(?i)lighttpd(?:/([0-9][0-9a-z.]{0,15}))?`)},
-	{"Apache Tomcat", regexp.MustCompile(`(?i)(?:tomcat|coyote)(?:/([0-9][0-9a-z.]{0,15}))?`)},
 	{"Postfix", regexp.MustCompile(`(?i)postfix()`)},
 	{"Exim", regexp.MustCompile(`(?i)exim[ /]*([0-9][0-9a-z.]{0,15})?`)},
 	{"Sendmail", regexp.MustCompile(`(?i)sendmail[ /]*([0-9][0-9a-z./]{0,15})?`)},
 	{"UnrealIRCd", regexp.MustCompile(`(?i)unreal(?:ircd)?[ -]?([0-9][0-9a-z.]{0,15})?`)},
+	{"VNC (RFB)", regexp.MustCompile(`^RFB ([0-9]{3}\.[0-9]{3})`)},
 	{"MySQL", regexp.MustCompile(`(?i)(?:mysql|mariadb)[ -/]*([0-9][0-9a-z.]{0,15})?`)},
 }
 
@@ -140,6 +142,11 @@ var endOfLife = []badVersion{
 	{regexp.MustCompile(`(?i)vsftpd[ /_(]*(?:1\.|2\.[0-2]\.)`), "vsftpd 2.2 ou antérieur : version très ancienne"},
 }
 
+// distroBuild recognizes a banner of a distribution package: "(Ubuntu)",
+// "Debian-8ubuntu1", "(Red Hat)", "el8"… The distribution may have
+// backported fixes into it.
+var distroBuild = regexp.MustCompile(`(?i)\((?:ubuntu|debian|red hat|centos|rocky|almalinux|fedora|suse)\)|debian-[0-9]|[0-9]ubuntu[0-9]|\.el[6-9]\b|deb[0-9]+u[0-9]+`)
+
 // shellPrompt recognizes a greeting that is a command prompt ("root@host:/#",
 // "bash-4.2$", "sh-3.2#"): the port hands out a shell.
 var shellPrompt = regexp.MustCompile(`(?:^|\s)(?:[a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+:[^ ]*[#$]|(?:ba|z|k)?sh-[0-9.]+[#$])\s*$`)
@@ -161,6 +168,14 @@ func derived(s Service, generatedAt string) []exposure2 {
 	}
 	for _, b := range endOfLife {
 		if b.re.MatchString(text) {
+			if distroBuild.MatchString(text) {
+				// Lab correction C33: a distribution package keeps its upstream
+				// number while the distribution backports the fixes; the
+				// number alone proves nothing.
+				out = append(out, exposure2{RuleEndOfLife, finding.Low, b.title +
+					fmt.Sprintf(" (port %d) ; paquet de distribution, à vérifier par l'analyse des paquets", s.Port)})
+				continue
+			}
 			out = append(out, exposure2{RuleEndOfLife, finding.Medium, b.title + fmt.Sprintf(" (port %d)", s.Port)})
 		}
 	}
