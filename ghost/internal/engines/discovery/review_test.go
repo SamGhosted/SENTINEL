@@ -155,15 +155,16 @@ func TestReviewSilentRangeFitsTheTokenLifetime(t *testing.T) {
 	p := reviewProber(d)
 	p.connectTimeout = 100 * time.Millisecond
 	start := time.Now()
-	hosts, st, err := p.sweep(context.Background(), many(64, "192.0.2.1"), []int{22, 80, 443, 8080})
+	ports := []int{21, 22, 23, 25, 80, 443, 8080, 8443}
+	hosts, st, err := p.sweep(context.Background(), many(64, "192.0.2.1"), ports)
 	if err != nil || len(hosts) != 0 {
 		t.Fatalf("%v %v", hosts, err)
 	}
-	// Sequential: 64 x 3 x 100 ms = 19 s. Parallel (16): about 1.2 s.
+	// Sequential: 64 x 5 x 100 ms = 32 s. Parallel (16): about 2 s.
 	if el := time.Since(start); el > 6*time.Second {
 		t.Fatalf("64 silent addresses took %v", el)
 	}
-	if st.Attempts != 64*silentLimit || st.SkippedSilent != 64 || int(d.dials.Load()) != 64*silentLimit {
+	if st.Attempts != 64*silentLimit || st.SkippedSilent != 64*(len(ports)-silentLimit) || int(d.dials.Load()) != 64*silentLimit {
 		t.Fatalf("%+v, %d dials", st, d.dials.Load())
 	}
 	if d.maxHost != 1 || d.maxAll > defaultParallelHosts {

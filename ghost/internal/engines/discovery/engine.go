@@ -65,7 +65,7 @@ const (
 	deadlineMargin = 2 * time.Second
 	// silentLimit is the number of consecutive unanswered connections after
 	// which the remaining ports of an address are left alone.
-	silentLimit = 3
+	silentLimit = 5
 )
 
 // defaultPorts is a short list of common service ports. The operator

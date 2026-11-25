@@ -158,6 +158,7 @@ feed:
 func (p *prober) host(ctx context.Context, ip netip.Addr, ports []int) hostResult {
 	r := hostResult{host: Host{Address: ip.String()}}
 	silent, answered := 0, false
+	ports = probeOrder(ports)
 	for i, port := range ports {
 		// Only an address that has answered nothing yet is left alone: on a
 		// host that answers, a few filtered ports in a row are no reason to
@@ -450,3 +451,33 @@ func nameForPort(port int) string {
 	}
 	return ""
 }
+
+// likelyOpen are the ports most often open, tried first on each address:
+// a host behind a firewall that drops closed ports stays silent on 21, 22
+// and 23 and would be left alone before its web ports were tried (lab
+// correction C31). The report sorts services by port, whatever the order.
+var likelyOpen = []int{80, 443, 22, 445, 3389, 8080, 8443, 25, 53, 139, 21, 3306, 5432, 5900}
+
+// probeOrder returns ports with the likely open ones first, the others in
+// their given order; no port is added or dropped.
+func probeOrder(ports []int) []int {
+	in := make(map[int]bool, len(ports))
+	for _, p := range ports {
+		in[p] = true
+	}
+	out := make([]int, 0, len(ports))
+	first := map[int]bool{}
+	for _, p := range likelyOpen {
+		if in[p] {
+			out = append(out, p)
+			first[p] = true
+		}
+	}
+	for _, p := range ports {
+		if !first[p] {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
