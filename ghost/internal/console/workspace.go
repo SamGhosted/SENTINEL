@@ -236,7 +236,16 @@ func (w *Workspace) assessPackages(raw []byte, name string) (string, error) {
 		label += "@" + e.Identity.Addresses[0]
 	}
 	kev, epss := w.exploitCatalogues()
-	rep, err := pkgvuln.Assess(label, inv, db, kev, epss)
+	var pro *pkgvuln.Database
+	if pe := pkgvuln.ProEcosystem(inv.Ecosystem); pe != "" {
+		if pf, err := os.Open(w.path("pkgdb", "osv-"+strings.NewReplacer(":", "_", " ", "_").Replace(pe)+".idx.gz")); err == nil {
+			if pdb, _, err := pkgvuln.ReadIndex(pf, pe, inv.Names()); err == nil {
+				pro = &pdb
+			}
+			_ = pf.Close()
+		}
+	}
+	rep, err := pkgvuln.AssessWithPro(label, inv, db, pro, kev, epss)
 	if err != nil {
 		return "", err
 	}

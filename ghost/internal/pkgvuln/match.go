@@ -3,6 +3,7 @@ package pkgvuln
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -55,20 +56,23 @@ func firstFixed(k Kind, a Advisory, v string) string {
 // Vulnerability is one weakness of one installed package, all advisories
 // about the same CVE merged.
 type Vulnerability struct {
-	Package     string   `json:"package"` // OSV (source) name
-	Installed   string   `json:"installed"`
-	Binaries    []string `json:"binaries"` // installed binary packages built from it
-	ID          string   `json:"id"`       // CVE when known, else the advisory id
-	Advisories  []string `json:"advisories"`
-	Fixed       string   `json:"fixed"` // version to install; "" = no fix published yet
-	Summary     string   `json:"summary"`
-	CVSS        float64  `json:"cvss"`
-	Priority    string   `json:"priority"`
-	KEV         bool     `json:"kev"`        // exploited in the wild (CISA KEV)
-	Ransomware  bool     `json:"ransomware"` // used in ransomware campaigns (KEV)
-	EPSS        float64  `json:"epss"`       // probability of exploitation within 30 days
-	Severity    string   `json:"severity"`   // high, medium, low, info
-	Remediation string   `json:"remediation"`
+	Package    string   `json:"package"` // OSV (source) name
+	Installed  string   `json:"installed"`
+	Binaries   []string `json:"binaries"` // installed binary packages built from it
+	ID         string   `json:"id"`       // CVE when known, else the advisory id
+	Advisories []string `json:"advisories"`
+	Fixed      string   `json:"fixed"` // version to install; "" = no fix published yet
+	// FixedPro is the fixed version published only through Ubuntu Pro (ESM),
+	// when the public archive has none (lab correction C28).
+	FixedPro    string  `json:"fixed_pro,omitempty"`
+	Summary     string  `json:"summary"`
+	CVSS        float64 `json:"cvss"`
+	Priority    string  `json:"priority"`
+	KEV         bool    `json:"kev"`        // exploited in the wild (CISA KEV)
+	Ransomware  bool    `json:"ransomware"` // used in ransomware campaigns (KEV)
+	EPSS        float64 `json:"epss"`       // probability of exploitation within 30 days
+	Severity    string  `json:"severity"`   // high, medium, low, info
+	Remediation string  `json:"remediation"`
 }
 
 // Report is the assessment of one system.
@@ -86,8 +90,11 @@ type Report struct {
 	// counts those without a fix that the distribution itself rates
 	// negligible or low: listed, never mixed with what must be done now
 	// (lab correction C5, where 22 033 of 22 098 lines were of this kind).
-	Pending       int `json:"pending"`
-	Informational int `json:"informational"`
+	Pending int `json:"pending"`
+	// FixableWithPro counts the weaknesses without a public fix whose fix is
+	// published for Ubuntu Pro (ESM) subscribers.
+	FixableWithPro int `json:"fixable_with_pro"`
+	Informational  int `json:"informational"`
 	// UniqueCVEs counts each CVE once, however many source packages carry
 	// it (a kernel CVE is tracked against every kernel source package).
 	UniqueCVEs int `json:"unique_cves"`
@@ -136,8 +143,23 @@ func severity(v Vulnerability) string {
 	return s
 }
 
+// ProEcosystem names the Ubuntu Pro (ESM) ecosystem of an Ubuntu release
+// ("Ubuntu:20.04:LTS" → "Ubuntu:Pro:20.04:LTS"), "" for anything else.
+func ProEcosystem(eco string) string {
+	if rest, ok := strings.CutPrefix(eco, "Ubuntu:"); ok && !strings.HasPrefix(rest, "Pro:") {
+		return "Ubuntu:Pro:" + rest
+	}
+	return ""
+}
+
 // Assess matches an inventory against the database.
 func Assess(host string, inv Inventory, db Database, kev *vulnprio.KEV, epss *vulnprio.EPSS) (Report, error) {
+	return AssessWithPro(host, inv, db, nil, kev, epss)
+}
+
+// AssessWithPro also looks up, for each weakness without a public fix, the
+// fix published through Ubuntu Pro (pro: the index of ProEcosystem, or nil).
+func AssessWithPro(host string, inv Inventory, db Database, pro *Database, kev *vulnprio.KEV, epss *vulnprio.EPSS) (Report, error) {
 	if err := inv.Check(); err != nil {
 		return Report{}, err
 	}
@@ -203,6 +225,11 @@ func Assess(host string, inv Inventory, db Database, kev *vulnprio.KEV, epss *vu
 		if v.Fixed != "" {
 			v.Remediation = fmt.Sprintf("Mettre à jour le paquet %s vers la version %s ou ultérieure (mise à jour de la distribution : apt, dnf ou apk), puis redémarrer les services concernés.", v.Package, v.Fixed)
 			r.FixableNow++
+		} else if fp := proFix(k, pro, v); fp != "" {
+			v.FixedPro = fp
+			v.Remediation = fmt.Sprintf("Correctif publié uniquement pour Ubuntu Pro (ESM) : version %s du paquet %s. Activer Ubuntu Pro (pro attach), "+
+				"ou migrer vers une version d'Ubuntu encore maintenue (24.04 LTS).", fp, v.Package)
+			r.FixableWithPro++
 		} else {
 			v.Remediation = "Aucun correctif publié par la distribution pour l'instant : réduire l'exposition (désactiver ou isoler le composant), surveiller la publication du correctif."
 			r.NoFixYet++
@@ -296,4 +323,22 @@ func ruleID(id string) string {
 		s = "PKG-UNKNOWN"
 	}
 	return s
+}
+
+// proFix returns the Ubuntu Pro fixed version of v's CVE for its source
+// package and installed version, "" when none.
+func proFix(k Kind, pro *Database, v *Vulnerability) string {
+	if pro == nil {
+		return ""
+	}
+	best := ""
+	for _, a := range pro.ByPackage[v.Package] {
+		if !slices.Contains(a.CVEs, v.ID) && a.ID != v.ID {
+			continue
+		}
+		if hit, fixed := affected(k, a, v.Installed); hit && fixed != "" && (best == "" || Compare(k, fixed, best) < 0) {
+			best = fixed
+		}
+	}
+	return best
 }

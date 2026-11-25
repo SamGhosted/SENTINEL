@@ -171,3 +171,23 @@ func TestNoFixMinorIsInformational(t *testing.T) {
 		t.Fatalf("KEV absence not said: %v", r.Limits)
 	}
 }
+
+// TestProFixIsNotPending: a weakness whose fix exists only in Ubuntu Pro is
+// counted apart, with the Pro version, not as awaiting a fix (C28).
+func TestProFixIsNotPending(t *testing.T) {
+	inv := Inventory{Ecosystem: "Ubuntu:20.04:LTS", Manager: "dpkg", Items: []Package{{Name: "vim", Version: "2:8.1.2269-1ubuntu5.7", Source: "vim"}}}
+	db := Database{Ecosystem: "Ubuntu:20.04:LTS", ByPackage: map[string][]Advisory{
+		"vim": {{ID: "UBUNTU-CVE-2026-9", CVEs: []string{"CVE-2026-9"}, Package: "vim", Priority: "medium", Events: []Event{{Introduced: "0"}}}}}}
+	pro := Database{Ecosystem: "Ubuntu:Pro:20.04:LTS", ByPackage: map[string][]Advisory{
+		"vim": {{ID: "UBUNTU-CVE-2026-9", CVEs: []string{"CVE-2026-9"}, Package: "vim", Events: []Event{{Introduced: "0"}, {Fixed: "2:8.1.2269-1ubuntu5.7+esm1"}}}}}}
+	r, err := AssessWithPro("h", inv, db, &pro, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.FixableWithPro != 1 || r.Pending != 0 || r.Vulns[0].FixedPro != "2:8.1.2269-1ubuntu5.7+esm1" {
+		t.Fatalf("pro %d pending %d fixedPro %q", r.FixableWithPro, r.Pending, r.Vulns[0].FixedPro)
+	}
+	if ProEcosystem("Ubuntu:20.04:LTS") != "Ubuntu:Pro:20.04:LTS" || ProEcosystem("Debian:12") != "" || ProEcosystem("Ubuntu:Pro:20.04:LTS") != "" {
+		t.Fatal("ProEcosystem")
+	}
+}

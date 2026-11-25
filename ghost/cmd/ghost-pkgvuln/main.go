@@ -171,7 +171,18 @@ func update(ctx context.Context, eco, dir string, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("download failed, previous index kept: %w", err)
 	}
-	return buildIndex(eco, tmp, dir, stderr)
+	if err := buildIndex(eco, tmp, dir, stderr); err != nil {
+		return err
+	}
+	// Ubuntu publishes the fixes of a release out of standard support in a
+	// separate ecosystem, "Ubuntu:Pro:<release>" (ESM): without it every such
+	// fix reads as "no fix" (lab correction C28). Built from the same archive.
+	if pro := pkgvuln.ProEcosystem(eco); pro != "" {
+		if err := buildIndex(pro, tmp, dir, stderr); err != nil {
+			fmt.Fprintf(stderr, "index %s non construit : %v\n", pro, err)
+		}
+	}
+	return nil
 }
 
 // buildIndex extracts one release from an OSV archive into a compact index,

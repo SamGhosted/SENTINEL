@@ -352,17 +352,18 @@ views.vulns = async () => {
   // Three groups, never mixed (lab correction C5): to fix now, awaiting the
   // vendor's fix, for information. A KEV count without the catalogue is
   // "not loaded", not 0 (C6).
-  let fix = 0, pending = 0, info = 0, kev = 0, cves = 0, kevLoaded = reps.length > 0;
-  reps.forEach((r) => { fix += r.fixable_now; pending += r.pending || 0; info += r.informational || 0; kev += r.kev; cves += r.unique_cves || 0; kevLoaded = kevLoaded && r.kev_loaded; });
+  let fix = 0, pro = 0, pending = 0, info = 0, kev = 0, cves = 0, kevLoaded = reps.length > 0;
+  reps.forEach((r) => { fix += r.fixable_now; pro += r.fixable_with_pro || 0; pending += r.pending || 0; info += r.informational || 0; kev += r.kev; cves += r.unique_cves || 0; kevLoaded = kevLoaded && r.kev_loaded; });
   g.append(panel("Analyse authentifiée", "c12", el("div", "kpis", kpi(reps.length, "Hôtes"),
-    kpi(fix, "À corriger maintenant", fix ? "c-amber" : "c-green"), kpi(pending, "En attente d'un correctif éditeur"),
+    kpi(fix, "À corriger maintenant", fix ? "c-amber" : "c-green"), kpi(pro, "Corrigeables avec Ubuntu Pro", pro ? "c-amber" : ""), kpi(pending, "En attente d'un correctif éditeur"),
     kpi(info, "Pour information", "dim"), kpi(kevLoaded ? kev : "—", kevLoaded ? "Exploitées (KEV)" : "KEV non chargé", kev ? "c-red" : "")),
     el("p", "note", `${cves} CVE distinctes. Les mises à jour disponibles sont la priorité ; les vulnérabilités sans correctif publié sont suivies, celles que la distribution juge négligeables restent informatives.`)));
   for (const r of reps) {
     const pk = {};
     r.vulnerabilities.filter((v) => v.fixed).forEach((v) => { const k = v.package; pk[k] = pk[k] || { from: v.installed, to: v.fixed, n: 0, sev: v.severity }; pk[k].n++; });
     g.append(panel(r.host + " · " + r.ecosystem, "c12",
-      el("p", "note", `${r.packages} paquets · ${r.fixable_now} à corriger maintenant · ${r.pending || 0} en attente d'un correctif · ${r.informational || 0} pour information · ${r.unique_cves || 0} CVE distinctes`),
+      el("p", "note", `${r.packages} paquets · ${r.fixable_now} à corriger maintenant · ${r.fixable_with_pro || 0} corrigeables avec Ubuntu Pro · ${r.pending || 0} en attente d'un correctif · ${r.informational || 0} pour information · ${r.unique_cves || 0} CVE distinctes`),
+      (r.fixable_with_pro || 0) > 0 ? el("p", "note c-amber", "Ce système n'a plus de support standard : ses correctifs de sécurité ne sont publiés que pour Ubuntu Pro (ESM). Activer Ubuntu Pro ou migrer vers Ubuntu 24.04 LTS.") : "",
       table(["Gravité", "Paquet", "Installé", "Corrigé dans", "CVE"], Object.entries(pk).sort((a, b) => b[1].n - a[1].n),
         ([k, v]) => [pill(sevFR[v.sev], v.sev), el("b", null, k), el("span", "mono", v.from), el("span", "mono c-green", v.to), String(v.n)])));
   }
