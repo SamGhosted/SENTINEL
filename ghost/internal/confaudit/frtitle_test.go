@@ -31,6 +31,13 @@ func TestFailTitleSaysWhatWasFound(t *testing.T) {
 	if !strings.Contains(empty.Title, "relevé : sshd.permitemptypasswords = yes (attendu : no)") || empty.Severity != finding.High {
 		t.Fatalf("empty: %q %s", empty.Title, empty.Severity)
 	}
+	r2, _ := Audit([]byte(`{"format":"ghost.confcollect.v1","platform":"linux","host":"g","collected_at":"2026-11-25T10:00:00Z","collector":"t","data":{"sshd":{"permitrootlogin":"without-password"}}}`))
+	fs2, _ := Findings(r2)
+	for _, f := range fs2 {
+		if f.Rule == "LNX-SSH-ROOT" && f.Severity != finding.Medium {
+			t.Fatalf("without-password graded %s", f.Severity)
+		}
+	}
 	if strings.Contains(root.Title, "disabled") {
 		t.Fatalf("English expected state still in the title: %q", root.Title)
 	}

@@ -423,7 +423,9 @@ func plainValue(v string) string {
 // down: root may log in by SSH with a key only ("prohibit-password", the
 // Debian and Ubuntu default), which is less than password login (lab C7).
 func severityOf(x Result) finding.Severity {
-	if x.ID == "LNX-SSH-ROOT" && strings.Contains(x.Observed, "prohibit-password") {
+	// "without-password" is the older spelling of the same setting, still
+	// printed by the OpenSSH of Ubuntu 20.04 (lab correction C26).
+	if x.ID == "LNX-SSH-ROOT" && (strings.Contains(x.Observed, "prohibit-password") || strings.Contains(x.Observed, "without-password")) {
 		return finding.Medium
 	}
 	return x.Level.finding()

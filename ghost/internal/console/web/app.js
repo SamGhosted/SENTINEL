@@ -319,7 +319,7 @@ views.audit = async () => {
     drop("export", "Relevé d'un collecteur", "Linux, AD, Windows, AWS, Azure : configuration + vulnérabilités des paquets"),
     drop("answers", "Revue organisationnelle", "Réponses au questionnaire ISO 27001 / ANSSI"),
     drop("set", "Constats d'un outil", "ZAP, Nuclei, Trivy (après ghost-toolimport), moteurs GHOST"))));
-  g.append(panel("Conformité de configuration", "c4", bars(conf.map((r) => ({ label: r.host + (r.identity && r.identity.addresses && r.identity.addresses.length ? " (" + r.identity.addresses[0] + ")" : "") + " · " + r.platform, value: r.score, tone: r.score < 50 ? "red" : r.score < 75 ? "amber" : "" })), { max: 100, suffix: "/100" })));
+  g.append(panel("Conformité de configuration", "c12", bars(conf.map((r) => ({ label: r.host + (r.identity && r.identity.addresses && r.identity.addresses.length ? " (" + r.identity.addresses[0] + ")" : "") + " · " + r.platform, value: r.score, tone: r.score < 50 ? "red" : r.score < 75 ? "amber" : "" })), { max: 100, suffix: "/100" })));
   const sel = el("select", { id: "fsev" }, el("option", { value: "" }, "toutes gravités"), ...["high", "medium", "low", "info"].map((s) => el("option", { value: s }, sevFR[s])));
   const box = el("div");
   const draw = () => box.replaceChildren(table(["Gravité", "Confiance", "Constat", "Cible", "Volet", "Règle"], fs.filter((f) => !sel.value || f.severity === sel.value),
@@ -329,7 +329,8 @@ views.audit = async () => {
         el("p", "note", el("b", null, "Correction : "), f.remediation || "")),
       el("span", "mono dim", f.target), engineFR[f.engine] || f.engine, el("span", "mono", f.rule)]));
   sel.addEventListener("change", draw); draw();
-  g.append(panel(fs.length + " constat(s)", "c8", el("div", "toolbar", el("label", null, "Filtre", sel)), box));
+  // Full width: the titles now carry the observed value (lab C27).
+  g.append(panel(fs.length + " constat(s)", "c12", el("div", "toolbar", el("label", null, "Filtre", sel)), box));
   return g;
 };
 
