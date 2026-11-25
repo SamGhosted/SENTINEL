@@ -43,7 +43,7 @@ func TestReportCmd(t *testing.T) {
 		t.Fatalf("markdown: code %d, %s", code, errb.String())
 	}
 	md := out.String()
-	for _, want := range []string{"# T", "## Findings", "Path answers publicly", "## Methodology coverage", "Restrict the resource"} {
+	for _, want := range []string{"# T", "## Constats", "Path answers publicly", "## Couverture méthodologique", "Restreindre la ressource"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("markdown missing %q in:\n%s", want, md)
 		}

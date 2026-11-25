@@ -18,6 +18,8 @@ const FR = { blocked: "bloqué", learned: "appris", error: "erreur", due: "à fa
   exempt: "exempté", enforce: "blocage", learn: "apprentissage", off: "arrêt" };
 const pill = (t, cls) => el("span", { class: "pill " + (cls || t) }, FR[t] || t);
 const sevFR = { high: "élevée", medium: "moyenne", low: "faible", info: "info" };
+const confFR = { confirmed: "certaine", probable: "probable", theoretical: "hypothèse" };
+const engineFR = { confaudit: "configuration", orgaudit: "organisation", pkgvuln: "paquets", netmap: "réseau", trust: "certificats", webcheck: "web" };
 const sevColor = { high: C.red, medium: C.amber, low: "#ffe066", info: C.fg2 };
 const fmtDate = (s) => { if (!s) return "—"; const d = new Date(s); return isNaN(d) || d.getFullYear() < 2000 ? "—" : d.toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }); };
 
@@ -298,7 +300,11 @@ views.audit = async () => {
   const sel = el("select", { id: "fsev" }, el("option", { value: "" }, "toutes gravités"), ...["high", "medium", "low", "info"].map((s) => el("option", { value: s }, sevFR[s])));
   const box = el("div");
   const draw = () => box.replaceChildren(table(["Gravité", "Confiance", "Constat", "Cible", "Volet", "Règle"], fs.filter((f) => !sel.value || f.severity === sel.value),
-    (f) => [pill(sevFR[f.severity], f.severity), f.confidence, f.title, el("span", "mono dim", f.target), f.engine, el("span", "mono", f.rule)]));
+    (f) => [pill(sevFR[f.severity], f.severity), confFR[f.confidence] || f.confidence,
+      el("details", "fx", el("summary", null, f.title),
+        f.risk ? el("p", "note", el("b", null, "Risque : "), f.risk) : "",
+        el("p", "note", el("b", null, "Correction : "), f.remediation || "")),
+      el("span", "mono dim", f.target), engineFR[f.engine] || f.engine, el("span", "mono", f.rule)]));
   sel.addEventListener("change", draw); draw();
   g.append(panel(fs.length + " constat(s)", "c8", el("div", "toolbar", el("label", null, "Filtre", sel)), box));
   return g;

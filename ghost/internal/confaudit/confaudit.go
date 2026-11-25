@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 )
@@ -378,6 +379,56 @@ func Audit(raw []byte) (Report, error) {
 	return r, nil
 }
 
+// failTitle states what was found, in French, with the observed value (lab
+// correction C7: the English expected state, "SSH root login disabled",
+// read as if everything were fine). The value comes from the export: it is
+// reduced to plain text and clipped before it reaches a title.
+func failTitle(x Result) string {
+	t := x.TitleFR
+	if t == "" {
+		t = x.Title
+	}
+	t = "Écart : " + strings.TrimRight(t, ". ")
+	if v := plainValue(x.Observed); v != "" {
+		t += " — relevé : " + v
+	}
+	return t
+}
+
+// plainValue keeps a short, plain-text form of an observed value.
+func plainValue(v string) string {
+	var b strings.Builder
+	space := false
+	for _, r := range v {
+		switch {
+		case unicode.IsSpace(r):
+			space = b.Len() > 0
+			continue
+		case !unicode.IsPrint(r), strings.ContainsRune("<>[]{}|`\\$", r):
+			continue
+		}
+		if space {
+			b.WriteByte(' ')
+			space = false
+		}
+		b.WriteRune(r)
+		if b.Len() >= 80 {
+			return strings.TrimSpace(b.String()) + "…"
+		}
+	}
+	return b.String()
+}
+
+// severityOf is the finding severity of a failed check. One case is graded
+// down: root may log in by SSH with a key only ("prohibit-password", the
+// Debian and Ubuntu default), which is less than password login (lab C7).
+func severityOf(x Result) finding.Severity {
+	if x.ID == "LNX-SSH-ROOT" && strings.Contains(x.Observed, "prohibit-password") {
+		return finding.Medium
+	}
+	return x.Level.finding()
+}
+
 // Findings turns the failed checks into common findings (one per check).
 func Findings(r Report) ([]finding.Finding, error) {
 	at := r.CollectedAt
@@ -392,7 +443,7 @@ func Findings(r Report) ([]finding.Finding, error) {
 		ex, _ := json.Marshal(x)
 		f, err := finding.New(finding.Draft{
 			Engine: Engine, Technique: Technique, Target: r.Target(), Rule: x.ID,
-			Title: x.Title, Severity: x.Level.finding(), Confidence: finding.Confirmed,
+			Title: failTitle(x), Severity: severityOf(x), Confidence: finding.Confirmed,
 			EvidenceOf: finding.Evidence{Ref: finding.Ref(r.ExportSHA, fmt.Sprintf("/results/%d", i)), SHA256: finding.Digest(string(ex))},
 			ObservedAt: at,
 		})

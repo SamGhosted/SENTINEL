@@ -35,7 +35,7 @@ func init() {
 				if v >= 1 && v <= 10 {
 					return Pass, fmt.Sprintf("lockout after %g failures", v)
 				}
-				return Fail, fmt.Sprintf("lockout threshold %g (0 = never)", v)
+				return Fail, fmt.Sprintf("seuil de verrouillage %g (0 = jamais)", v)
 			}},
 		Check{ID: "AD-KRBTGT-AGE", Platform: ad, Domain: "identity", Level: High,
 			Title: "krbtgt password changed within 180 days", TitleFR: "Clé maîtresse Kerberos (krbtgt) renouvelée depuis moins de 6 mois",
@@ -56,7 +56,7 @@ func init() {
 				if len(l) <= 5 {
 					return Pass, fmt.Sprintf("%d member(s): %s", len(l), strings.Join(Names(l, 10), ", "))
 				}
-				return Fail, fmt.Sprintf("%d members: %s", len(l), strings.Join(Names(l, 10), ", "))
+				return Fail, fmt.Sprintf("%d membres : %s", len(l), strings.Join(Names(l, 10), ", "))
 			}},
 		Check{ID: "AD-PRIV-NEVER-EXPIRES", Platform: ad, Domain: "identity", Level: Medium,
 			Title: "No privileged account with a password that never expires", TitleFR: "Aucun compte à privilèges avec un mot de passe qui n'expire jamais",

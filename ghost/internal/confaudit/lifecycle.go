@@ -54,7 +54,7 @@ func osSupported(d Data) (Status, string) {
 	end, known := table[b]
 	if !known {
 		if (pt == 1 && b < 19044) || (pt != 1 && b < 9200) {
-			return Fail, fmt.Sprintf("build %d: version long out of support", b)
+			return Fail, fmt.Sprintf("build %d : version hors support depuis longtemps", b)
 		}
 		return Unknown, fmt.Sprintf("build %d not in GHOST's lifecycle table: check Microsoft's lifecycle page", b)
 	}
@@ -67,7 +67,7 @@ func osSupported(d Data) (Status, string) {
 		return Pass, fmt.Sprintf("build %d out of standard support since %s, extended security updates declared", b, t.Format("2006-01-02"))
 	}
 	if at.After(t) {
-		return Fail, fmt.Sprintf("build %d (%s): security updates ended on %s", b, edition, t.Format("2006-01-02"))
+		return Fail, fmt.Sprintf("build %d (%s) : correctifs de sécurité arrêtés le %s", b, edition, t.Format("2006-01-02"))
 	}
 	return Pass, fmt.Sprintf("build %d supported until %s", b, t.Format("2006-01-02"))
 }

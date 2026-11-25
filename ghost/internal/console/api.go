@@ -18,12 +18,22 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/conformite"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/nis2"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/cabinet"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/confaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/gouvernance"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/report"
 )
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.w.Snapshot(s.cfg.Now()))
+}
+
+// shownFinding is a finding with the guidance the console displays next to
+// it: the risk and the concrete correction (lab correction C12).
+type shownFinding struct {
+	finding.Finding
+	Risk        string `json:"risk,omitempty"`
+	Remediation string `json:"remediation"`
 }
 
 func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +42,19 @@ func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
 		all = append(all, set.Findings...)
 	}
 	finding.Sort(all)
-	writeJSON(w, http.StatusOK, all)
+	checks := map[string]confaudit.Check{}
+	for _, c := range confaudit.Checks("") {
+		checks[c.ID] = c
+	}
+	out := make([]shownFinding, 0, len(all))
+	for _, f := range all {
+		x := shownFinding{Finding: f, Remediation: report.Remediation(f.Rule)}
+		if c, ok := checks[f.Rule]; ok && f.Engine == confaudit.Engine {
+			x.Risk, x.Remediation = c.Risk, c.Remediation
+		}
+		out = append(out, x)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) config(w http.ResponseWriter, r *http.Request) {
