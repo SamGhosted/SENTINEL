@@ -356,3 +356,81 @@ Critères de fin :
 9. **E18** : connexion par OpenID Connect avec un Keycloak de laboratoire, et connexion par clé physique WebAuthn (ou par un authentificateur virtuel, dans les tests).
 10. **E17** : deux clients de test restent strictement séparés, et un expert ne voit que le client qui lui est attribué.
 11. **E19** : la console entière est disponible en anglais, et aucun texte n'est codé en dur.
+
+## 7. Troisième bloc : types d'audit (E22 à E26), à faire après E1 à E21
+
+Ce bloc couvre les types d'audit qui manquent ou sont incomplets. Mêmes règles qu'au §2 : lecture seule, point de décision, journal, identifiants du coffre, licences compatibles avec un code fermé. **Le test d'intrusion n'est pas ajouté** : aucune capacité d'exploitation n'entre dans GHOST. Il reste fait par des auditeurs humains avec des outils approuvés par le client ; GHOST l'encadre (convention, règles d'engagement, journal), importe les résultats et produit le rapport.
+
+### E22 – Audit d'architecture
+
+- **Modèle d'architecture** construit à partir de l'inventaire et de la carte (E2, E3), puis corrigé par l'auditeur dans la console :
+  - zones (Internet, DMZ, serveurs, postes, administration, invités, industriel) ;
+  - flux entre zones, lus dans les configurations des pare-feu et des routeurs (E23) et observés dans les flux réseau (E4) ;
+  - emplacement des fonctions de sécurité : pare-feu, sauvegarde, chiffrement, authentification, journalisation, détection.
+- **Import** de schémas existants (draw.io, Visio exporté en SVG ou XML) quand c'est possible, sinon une saisie guidée.
+- **Contrôles automatiques** :
+  - segmentation (un poste peut-il joindre directement une base de données ? l'administration est-elle isolée ?) ;
+  - flux non justifiés ;
+  - points uniques de défaillance (un seul pare-feu, un seul lien, un seul contrôleur de domaine) ;
+  - redondance et sauvegardes (E14) ;
+  - présence de la journalisation et de la détection sur chaque zone ;
+  - chiffrement des flux sensibles ;
+  - exposition de l'administration ;
+  - **défense en profondeur**, comptée par le nombre de barrières entre Internet et chaque actif critique.
+- **Grilles d'entretien et de visite sur site** : des questionnaires dans la console, avec les réponses, les photos et les documents rattachés (preuves, voir F+).
+- Évaluation par **confidentialité, intégrité et disponibilité**, et comparaison aux recommandations de l'ANSSI (guides d'architecture, cloisonnement, administration sécurisée) et à l'ISO 27001 (annexe A, mesures 8.20 à 8.22, réseaux).
+- Livrable : un rapport d'architecture avec le schéma généré (SVG), les écarts, les risques et un plan de cible, scellé et horodaté (E11).
+- Critère de fin : sur le laboratoire, le modèle montre que `msf2`, `lnx` et `web` sont dans une seule zone sans filtrage, et le rapport recommande une segmentation précise.
+
+### E23 – Configuration des équipements réseau, de sécurité, de virtualisation et applicatifs
+
+- Étendre `confaudit` à de nouvelles plateformes. La collecte se fait par SSH, SNMP ou API, avec les identifiants en lecture du coffre (E2). Les configurations sont lues, **jamais modifiées**.
+  - **Réseau** : Cisco IOS, IOS-XE et NX-OS, Juniper Junos, MikroTik RouterOS, HPE Aruba, Ubiquiti.
+  - **Sécurité** : Fortinet FortiGate, pfSense et OPNsense, Palo Alto (API), Stormshield. Règles trop larges (any/any), règles jamais utilisées, administration exposée, journalisation absente, versions de firmware.
+  - **Virtualisation** : Proxmox VE, VMware ESXi et vCenter, Hyper-V. Accès d'administration, mises à jour, isolement des réseaux de gestion, sauvegardes.
+  - **Couche applicative** : Nginx, Apache, IIS (TLS, en-têtes, listing, version) ; MySQL, MariaDB, PostgreSQL, SQL Server (comptes, droits, écoute réseau, chiffrement, journalisation) ; téléphonie IP (Asterisk, FreePBX) si présente.
+- **Références** : CIS Benchmarks, guides de l'ANSSI, recommandations des constructeurs et RFC concernées. Chaque contrôle cite sa référence, avec un risque et une correction précise (commande à appliquer), comme les contrôles Linux actuels.
+- Aussi possible **hors ligne** : import d'une sauvegarde de configuration (fichier texte) quand l'équipement n'est pas joignable.
+- Critère de fin : un MikroTik CHR ou un pfSense de laboratoire est audité par SSH ou API, et au moins 15 contrôles par plateforme sont vérifiés sur une configuration volontairement faible.
+
+### E24 – Audit de code source
+
+- **Entrée** : un dépôt Git (lecture seule, jeton du coffre) ou une archive déposée dans la console. Le code n'est **jamais exécuté**.
+- **Analyses** :
+  - analyse statique pour les langages courants (Go, Python, JavaScript et TypeScript, PHP, Java, C#) : injections SQL et de commandes, XSS, désérialisation, chemins de fichiers, contrôles d'accès absents ou contournables, redirections ouvertes, SSRF ;
+  - **usage de la cryptographie** : algorithmes faibles, clés codées en dur, aléa non cryptographique, mauvais modes ou IV réutilisés, vérification de certificat désactivée ;
+  - **secrets** dans le code et l'historique Git ;
+  - **dépendances** : inventaire au format CycloneDX, puis rapprochement avec OSV, comme `pkgvuln` ;
+  - configuration du socle : Dockerfile, Kubernetes, fichiers de configuration.
+- **Outils** : uniquement des moteurs sous licence compatible avec un code fermé (MIT, BSD, Apache-2.0), intégrés dans `vendor` ou appelés comme programmes externes déclarés. **Vérifier chaque licence**, car certains outils connus sont sous LGPL ou GPL. À défaut, écrire des règles en Go sur les arbres syntaxiques (`go/ast` pour Go ; analyseurs MIT ou Apache pour les autres langages). Les résultats d'outils lancés par le client peuvent aussi être importés au format SARIF.
+- **Revue assistée** : la console présente chaque constat avec l'extrait de code, le chemin d'exécution quand il est connu (de la source au point d'usage), la correction proposée et le statut de l'auditeur (confirmé, faux positif, risque accepté).
+- Critère de fin : sur Juice Shop et DVWA (code public), les faiblesses connues d'injection, de XSS et de secrets codés en dur sont trouvées, avec un taux de faux positifs mesuré et documenté.
+
+### E25 – Investigation numérique (réponse à incident et préservation des preuves)
+
+- **Collecte par l'agent** (palier 3) ou par SSH et WinRM (palier 1), **uniquement en lecture**, sur décision explicite et journalisée de l'administrateur :
+  - processus, connexions, modules chargés, tâches planifiées, services, comptes et sessions ;
+  - journaux : journaux d'événements Windows, journal système, auth, historiques des interpréteurs de commandes ;
+  - artefacts Windows : ruches du registre, Prefetch, Amcache, ShimCache, LNK, Volume Shadow Copy (liste et extraction ciblée) ;
+  - artefacts Linux : connexions passées, clés SSH autorisées, crontab, binaires modifiés récemment ;
+  - **mémoire vive** : capture par un outil d'acquisition déclaré, sous licence compatible ou fourni par le client. GHOST garde l'empreinte et la traçabilité ; l'analyse se fait hors ligne.
+- **Chaîne de conservation conforme à l'ISO/IEC 27037** : pour chaque élément, l'empreinte SHA-256, l'heure, l'origine, l'auteur et l'outil sont inscrits au registre d'audit signé avant le transfert ; l'élément est stocké chiffré ; chaque accès ultérieur est journalisé. Rien n'est modifié sur la machine examinée, sauf ce que l'outil de collecte impose, et cet effet est documenté.
+- **Analyse** : une chronologie unifiée (super-timeline) à partir des journaux et des artefacts ; la recherche d'indicateurs de compromission (veille existante, YARA d'E8) ; la détection d'**exfiltration** (volumes sortants, destinations inhabituelles, outils de transfert et d'archivage, flux d'E4).
+- **Image disque complète** : elle reste faite avec des outils spécialisés et du matériel de blocage d'écriture. GHOST enregistre l'acquisition (empreintes, opérateur, scellé) et rattache l'image au dossier.
+- **Dossier d'investigation** : faits, chronologie, preuves avec leurs empreintes et le rapport, exportables et scellés (E11). Il est relié au dossier d'incident (E16) et au registre NIS2.
+- Critère de fin : sur `lnx`, après un scénario simulé (compte ajouté, tâche planifiée, fichier archivé et envoyé), la collecte retrouve chaque trace, la chronologie les ordonne et chaque preuve se vérifie par son empreinte au registre.
+
+### E26 (complément de F) – Audit à blanc et préparation à la certification
+
+- **Gestion des preuves** : déposer des documents (politiques, procédures, comptes rendus, captures, exports) et les rattacher à une ou plusieurs mesures de l'ISO 27001 (annexe A, 93 mesures), de l'ISO 27002, de NIS2 et des référentiels nationaux. Pour chaque preuve : version, propriétaire, date de validité et rappel de revue (E9). Stockage chiffré, chaque accès journalisé.
+- **Preuves automatiques** : rattacher directement les résultats techniques de GHOST (configuration, vulnérabilités, sauvegardes, journal, corrections) aux mesures qu'ils démontrent, par exemple 8.8 (gestion des vulnérabilités techniques) ou 8.13 (sauvegarde).
+- **Grilles d'entretien** par processus et par rôle (direction, informatique, ressources humaines, achats), avec les réponses et les constats rattachés, ainsi que des **comptes rendus de visite**.
+- **Évaluation des écarts** pour chaque mesure : conforme, partiellement conforme, non conforme ou non applicable avec justification, puis non-conformités majeures et mineures et observations, comme dans un audit de certification.
+- **Plan d'action vers la certification** : actions, responsables, échéances, suivi (E10), et estimation de l'état de préparation.
+- **Suivi dans le temps** : comparaison de deux audits à blanc (progrès par mesure et par chapitre de la norme).
+- **Livrables** : rapport d'audit à blanc (synthèse, écarts par chapitre et par mesure, preuves citées, plan d'action), déclaration d'applicabilité à jour (module de gouvernance existant), scellés et horodatés (E11).
+- Critère de fin : pour une organisation fictive de laboratoire, les 93 mesures sont évaluées avec au moins une preuve documentaire ou technique chacune quand elle s'applique, et le rapport d'écarts et le plan d'action sont produits.
+
+### Ordre du troisième bloc
+
+E23, E26, E22, E25, E24. E23 alimente E22 avec les configurations des pare-feu ; E26 réutilise tous les résultats techniques ; E25 s'appuie sur E8, E16 et l'agent.
