@@ -51,3 +51,20 @@ func TestSameNameMachinesStayApart(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestImportAfterDirectoriesMoved: results moved aside while the console
+// runs (lab, 25/11/2026) must not break the next import (C25).
+func TestImportAfterDirectoriesMoved(t *testing.T) {
+	w, _, _ := setup(t)
+	for _, d := range []string{"exports", "sets", "pkgvuln"} {
+		if err := os.RemoveAll(filepath.Join(w.Dir, d)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.AddExport(export("lnx", "cccccccc55556666", "10.66.0.40", "2026-11-25T12:00:00Z")); err != nil {
+		t.Fatalf("import after the directories were moved: %v", err)
+	}
+	if len(w.ConfigReports()) != 1 {
+		t.Fatal("export not stored")
+	}
+}

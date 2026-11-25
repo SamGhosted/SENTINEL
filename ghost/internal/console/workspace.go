@@ -110,6 +110,11 @@ func fileName(s string) string {
 }
 
 func writeAtomic(path string, b []byte) error {
+	// A directory removed or moved while the console runs is recreated, so
+	// an import never fails on it (lab correction C25).
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
