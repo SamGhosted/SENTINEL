@@ -68,3 +68,36 @@ func TestImportAfterDirectoriesMoved(t *testing.T) {
 		t.Fatal("export not stored")
 	}
 }
+
+// TestRetireHost: an obsolete host leaves the views, its files are archived
+// and nothing else is touched (lab correction C29).
+func TestRetireHost(t *testing.T) {
+	w, h, users := setup(t)
+	if _, err := w.AddExport(export("lnx", "", "", "2026-11-25T07:55:05Z")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.AddExport(export("lnx", "dddddddd77778888", "10.66.0.40", "2026-11-25T22:37:41Z")); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.ConfigReports()) != 2 {
+		t.Fatal("setup")
+	}
+	reader := login(t, h, "lea", users["lea"])
+	if r := reader.do("POST", "/api/hosts/retire", map[string]string{"Target": "linux:lnx"}); r.Code != 403 {
+		t.Fatalf("reader retired a host: %d", r.Code)
+	}
+	admin := login(t, h, "sam", users["sam"])
+	if r := admin.do("POST", "/api/hosts/retire", map[string]string{"Target": "linux:lnx"}); r.Code != 200 {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+	reps := w.ConfigReports()
+	if len(reps) != 1 || reps[0].Target() != "linux:lnx@10.66.0.40" {
+		t.Fatalf("%v", reps)
+	}
+	if got, _ := filepath.Glob(filepath.Join(w.Dir, "retired", "*", "exports", "*.json")); len(got) != 1 {
+		t.Fatalf("archive: %v", got)
+	}
+	if r := admin.do("POST", "/api/hosts/retire", map[string]string{"Target": "linux:absent"}); r.Code == 200 {
+		t.Fatal("unknown host accepted")
+	}
+}

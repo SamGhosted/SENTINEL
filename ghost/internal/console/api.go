@@ -498,3 +498,17 @@ func (s *Server) journal(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"verified": true, "entries": rep.Entries, "checkpoints": rep.Checkpoints,
 		"unsigned_tail": rep.UnanchoredEntries, "events": out})
 }
+
+// hostRetire takes an obsolete host out of the views (lab correction C29):
+// its results are archived, never erased, and the action is journaled.
+func (s *Server) hostRetire(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Target string }
+	if err := readJSON(r, 1024, &in); err != nil || in.Target == "" {
+		fail(w, http.StatusBadRequest, "requête invalide")
+		return
+	}
+	s.act(w, r, "host.retire", map[string]string{"target": in.Target}, func() (any, error) {
+		n, err := s.w.RetireHost(in.Target, s.cfg.Now())
+		return map[string]any{"moved": n, "message": fmt.Sprintf("%s retiré (%d fichier(s) archivé(s))", in.Target, n)}, err
+	})
+}

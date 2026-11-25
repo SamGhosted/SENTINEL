@@ -319,7 +319,18 @@ views.audit = async () => {
     drop("export", "Relevé d'un collecteur", "Linux, AD, Windows, AWS, Azure : configuration + vulnérabilités des paquets"),
     drop("answers", "Revue organisationnelle", "Réponses au questionnaire ISO 27001 / ANSSI"),
     drop("set", "Constats d'un outil", "ZAP, Nuclei, Trivy (après ghost-toolimport), moteurs GHOST"))));
-  g.append(panel("Conformité de configuration", "c12", bars(conf.map((r) => ({ label: r.host + (r.identity && r.identity.addresses && r.identity.addresses.length ? " (" + r.identity.addresses[0] + ")" : "") + " · " + r.platform, value: r.score, tone: r.score < 50 ? "red" : r.score < 75 ? "amber" : "" })), { max: 100, suffix: "/100" })));
+  // Retire an obsolete host: archived, never erased (lab correction C29).
+  const targetOf = (r) => r.platform + ":" + r.host + (r.identity && r.identity.addresses && r.identity.addresses[0] ? "@" + r.identity.addresses[0] : "");
+  const retireList = me.role !== "admin" || !conf.length ? "" : el("details", "fx", el("summary", null, "Retirer un hôte obsolète"),
+    ...conf.map((r) => {
+      const b = el("button", { class: "btn small ghost", type: "button" }, "Retirer " + targetOf(r));
+      b.addEventListener("click", async () => {
+        if (!confirm("Retirer " + targetOf(r) + " des vues ? Ses résultats sont archivés, pas effacés.")) return;
+        try { const x = await api("/api/hosts/retire", { method: "POST", json: { Target: targetOf(r) } }); toast(x.message || "hôte retiré"); render(); } catch (e) { toast(e.message, true); }
+      });
+      return el("div", "toolbar", b);
+    }));
+  g.append(panel("Conformité de configuration", "c12", retireList, bars(conf.map((r) => ({ label: r.host + (r.identity && r.identity.addresses && r.identity.addresses[0] ? " (" + r.identity.addresses[0] + ")" : "") + " · " + r.platform, value: r.score, tone: r.score < 50 ? "red" : r.score < 75 ? "amber" : "" })), { max: 100, suffix: "/100" })));
   const sel = el("select", { id: "fsev" }, el("option", { value: "" }, "toutes gravités"), ...["high", "medium", "low", "info"].map((s) => el("option", { value: s }, sevFR[s])));
   const box = el("div");
   const draw = () => box.replaceChildren(table(["Gravité", "Confiance", "Constat", "Cible", "Volet", "Règle"], fs.filter((f) => !sel.value || f.severity === sel.value),

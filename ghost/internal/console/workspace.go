@@ -232,7 +232,7 @@ func (w *Workspace) assessPackages(raw []byte, name string) (string, error) {
 		return "", err
 	}
 	label := e.Host
-	if e.Identity != nil && len(e.Identity.Addresses) > 0 {
+	if e.Identity != nil && len(e.Identity.Addresses) > 0 && e.Identity.Addresses[0] != "" {
 		label += "@" + e.Identity.Addresses[0]
 	}
 	kev, epss := w.exploitCatalogues()
@@ -328,6 +328,47 @@ func (w *Workspace) Sets() []finding.Set {
 		}
 	}
 	return out
+}
+
+// RetireHost moves every stored result of one host (its export, its
+// configuration and package findings, its package report) out of the active
+// workspace, into retired/<date>/: nothing is erased, the host just stops
+// showing (lab correction C29). It returns how many files were moved.
+func (w *Workspace) RetireHost(target string, now time.Time) (int, error) {
+	files, _ := filepath.Glob(w.path("exports", "*.json"))
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	dest := w.path("retired", now.UTC().Format("20060102T150405Z"))
+	moved := 0
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		rep, err := confaudit.Audit(raw)
+		if err != nil || rep.Target() != target {
+			continue
+		}
+		name := strings.TrimSuffix(filepath.Base(f), ".json")
+		for _, rel := range [][]string{{"exports", name + ".json"}, {"sets", "conf-" + name + ".json"},
+			{"sets", "pkg-" + name + ".json"}, {"pkgvuln", name + ".json"}} {
+			src := w.path(rel...)
+			if _, err := os.Stat(src); err != nil {
+				continue
+			}
+			if err := os.MkdirAll(filepath.Join(dest, rel[0]), 0o700); err != nil {
+				return moved, err
+			}
+			if err := os.Rename(src, filepath.Join(dest, rel[0], rel[1])); err != nil {
+				return moved, err
+			}
+			moved++
+		}
+	}
+	if moved == 0 {
+		return 0, fmt.Errorf("hôte %q introuvable", target)
+	}
+	return moved, nil
 }
 
 // ConfigReports re-audits the stored exports.

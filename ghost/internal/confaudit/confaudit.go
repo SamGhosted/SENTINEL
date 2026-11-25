@@ -256,7 +256,7 @@ type Report struct {
 // stay apart (lab correction C15).
 func (r Report) Target() string {
 	t := r.Platform + ":" + r.Host
-	if r.Identity != nil && len(r.Identity.Addresses) > 0 {
+	if r.Identity != nil && len(r.Identity.Addresses) > 0 && r.Identity.Addresses[0] != "" {
 		t += "@" + r.Identity.Addresses[0]
 	}
 	return t
