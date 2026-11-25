@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,12 +19,22 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/conformite"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/nis2"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/cabinet"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/confaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/gouvernance"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/report"
 )
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.w.Snapshot(s.cfg.Now()))
+}
+
+// shownFinding is a finding with the guidance the console displays next to
+// it: the risk and the concrete correction (lab correction C12).
+type shownFinding struct {
+	finding.Finding
+	Risk        string `json:"risk,omitempty"`
+	Remediation string `json:"remediation"`
 }
 
 func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +43,19 @@ func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
 		all = append(all, set.Findings...)
 	}
 	finding.Sort(all)
-	writeJSON(w, http.StatusOK, all)
+	checks := map[string]confaudit.Check{}
+	for _, c := range confaudit.Checks("") {
+		checks[c.ID] = c
+	}
+	out := make([]shownFinding, 0, len(all))
+	for _, f := range all {
+		x := shownFinding{Finding: f, Remediation: report.Remediation(f.Rule)}
+		if c, ok := checks[f.Rule]; ok && f.Engine == confaudit.Engine {
+			x.Risk, x.Remediation = c.Risk, c.Remediation
+		}
+		out = append(out, x)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) config(w http.ResponseWriter, r *http.Request) {
@@ -286,7 +309,62 @@ func (s *Server) apicuGet(w http.ResponseWriter, r *http.Request) {
 			pols[a.ID] = p
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "policies": pols, "layers": LayerNames, "key_id": apicu.KeyID(pub)})
+	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "policies": pols, "layers": LayerNames, "key_id": apicu.KeyID(pub),
+		"banned": s.recentBans(s.cfg.Now())})
+}
+
+// bannedAddr is an address an agent refused as banned within the last hour
+// (a ban lasts one hour): the console lists them with a "lift" button.
+type bannedAddr struct {
+	Agent  string    `json:"agent"`
+	Client string    `json:"client"`
+	Last   time.Time `json:"last"`
+	Count  int       `json:"count"`
+}
+
+func (s *Server) recentBans(now time.Time) []bannedAddr {
+	idx := map[string]int{}
+	var out []bannedAddr
+	for _, e := range s.w.ApicuEvents(20000) {
+		if e.Rule != "NET-BANNED" || now.Sub(e.Time) > time.Hour {
+			continue
+		}
+		k := e.Agent + "\x00" + e.Client
+		if i, ok := idx[k]; ok {
+			out[i].Count++
+			if e.Time.After(out[i].Last) {
+				out[i].Last = e.Time
+			}
+			continue
+		}
+		idx[k] = len(out)
+		out = append(out, bannedAddr{Agent: e.Agent, Client: e.Client, Last: e.Time, Count: 1})
+	}
+	return out
+}
+
+// apicuUnban publishes a signed policy that lifts the ban of one address on
+// one agent (lab correction C21: restarting the agent was the only way).
+func (s *Server) apicuUnban(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Agent, Address string }
+	if err := readJSON(r, 1024, &in); err != nil {
+		fail(w, http.StatusBadRequest, "requête invalide")
+		return
+	}
+	a, err := netip.ParseAddr(in.Address)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "adresse invalide")
+		return
+	}
+	s.act(w, r, "apicu.unban", map[string]string{"agent": in.Agent, "address": a.String()}, func() (any, error) {
+		p, err := s.w.PolicySource(in.Agent)
+		if err != nil {
+			return nil, err
+		}
+		p.Network.Unban = []string{a.String()}
+		v, err := s.w.PublishPolicy(p)
+		return map[string]any{"policy_version": v, "message": "bannissement de " + a.String() + " levé à la prochaine synchronisation de l'agent (10 s)"}, err
+	})
 }
 
 func (s *Server) apicuEvents(w http.ResponseWriter, r *http.Request) {
@@ -365,6 +443,7 @@ func (s *Server) apicuPolicy(w http.ResponseWriter, r *http.Request) {
 		if in.Deny != nil {
 			p.Network.Deny = in.Deny
 		}
+		p.Network.Unban = nil // a lift applies once, never carried to the next policy
 		v, err := s.w.PublishPolicy(p)
 		return map[string]any{"policy_version": v}, err
 	})
@@ -418,4 +497,18 @@ func (s *Server) journal(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"verified": true, "entries": rep.Entries, "checkpoints": rep.Checkpoints,
 		"unsigned_tail": rep.UnanchoredEntries, "events": out})
+}
+
+// hostRetire takes an obsolete host out of the views (lab correction C29):
+// its results are archived, never erased, and the action is journaled.
+func (s *Server) hostRetire(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Target string }
+	if err := readJSON(r, 1024, &in); err != nil || in.Target == "" {
+		fail(w, http.StatusBadRequest, "requête invalide")
+		return
+	}
+	s.act(w, r, "host.retire", map[string]string{"target": in.Target}, func() (any, error) {
+		n, err := s.w.RetireHost(in.Target, s.cfg.Now())
+		return map[string]any{"moved": n, "message": fmt.Sprintf("%s retiré (%d fichier(s) archivé(s))", in.Target, n)}, err
+	})
 }

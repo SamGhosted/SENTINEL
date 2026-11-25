@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,7 +47,13 @@ type CertInfo struct {
 	TLSVersion  string    `json:"tls_version"`
 	Cipher      string    `json:"cipher"`
 	PQHybrid    *bool     `json:"pq_hybrid"` // nil: not tested
-	Error       string    `json:"error,omitempty"`
+	// OldVersions lists the obsolete protocol versions the server still
+	// accepts when a client offers only them (TLS 1.0, TLS 1.1).
+	OldVersions []string `json:"old_versions,omitempty"`
+	// WeakCipher is the suite agreed when only weak suites are offered
+	// (RSA key exchange, CBC with SHA-1, 3DES, RC4); empty: all refused.
+	WeakCipher string `json:"weak_cipher,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 func keyName(pub any) string {
@@ -153,7 +160,49 @@ func (p *Prober) Probe(ctx context.Context, endpoint string) CertInfo {
 		c2.Close()
 	}
 	ci.PQHybrid = &pq
+	// Older versions and weak suites: offer ONLY them, one handshake each.
+	// The negotiated version above is the best the server agrees to, which
+	// says nothing of what it still tolerates (lab correction C17).
+	for _, v := range []uint16{tls.VersionTLS10, tls.VersionTLS11} {
+		if c3, err := p.dial(ctx, endpoint, &tls.Config{ServerName: host, MinVersion: v, MaxVersion: v, //nolint:gosec // capability test of obsolete versions
+			CipherSuites: allSuites(), InsecureSkipVerify: true}); err == nil { // #nosec G402 -- capability test only
+			if c3.ConnectionState().Version == v {
+				ci.OldVersions = append(ci.OldVersions, tls.VersionName(v))
+			}
+			c3.Close()
+		}
+	}
+	if c4, err := p.dial(ctx, endpoint, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS10, MaxVersion: tls.VersionTLS12, //nolint:gosec // capability test of weak suites
+		CipherSuites: weakSuites(), InsecureSkipVerify: true}); err == nil { // #nosec G402 -- capability test only
+		ci.WeakCipher = tls.CipherSuiteName(c4.ConnectionState().CipherSuite)
+		c4.Close()
+	}
 	return ci
+}
+
+// allSuites lists every suite the Go client implements, weak ones included:
+// only used to find out whether an old protocol version is accepted.
+func allSuites() []uint16 {
+	var out []uint16
+	for _, cs := range tls.CipherSuites() {
+		out = append(out, cs.ID)
+	}
+	return append(out, weakSuites()...)
+}
+
+// weakSuites are the suites a server should no longer accept: no forward
+// secrecy (RSA key exchange), SHA-1 CBC, 3DES, RC4. Never offered by GHOST
+// for anything but this test.
+func weakSuites() []uint16 {
+	var out []uint16
+	for _, cs := range tls.InsecureCipherSuites() {
+		out = append(out, cs.ID)
+	}
+	return append(out,
+		tls.TLS_RSA_WITH_AES_128_CBC_SHA, tls.TLS_RSA_WITH_AES_256_CBC_SHA,
+		tls.TLS_RSA_WITH_AES_128_GCM_SHA256, tls.TLS_RSA_WITH_AES_256_GCM_SHA384,
+		tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, tls.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA,
+		tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, tls.TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA)
 }
 
 // Level of a certificate issue.
@@ -193,6 +242,13 @@ func Assess(ci CertInfo, now time.Time) []Issue {
 	case left < 7*24*time.Hour:
 		add("CERT-EXPIRES-SOON", High, "Certificat expirant dans moins de 7 jours", fmt.Sprintf("%d jour(s) restant(s)", days),
 			"Renouveler maintenant ; vérifier pourquoi le renouvellement automatique n'a pas eu lieu.")
+	case left < 14*24*time.Hour && life >= 30*24*time.Hour:
+		// Absolute threshold for ordinary certificates (lab correction C18):
+		// two weeks is the least an operator needs to renew by hand when
+		// automation has failed. Short-lived certificates (a few days, as
+		// ACME now issues) are judged by the proportional rule below only.
+		add("CERT-EXPIRES-SOON", Medium, "Certificat expirant dans moins de 14 jours", fmt.Sprintf("%d jour(s) restant(s)", days),
+			"Renouveler cette semaine ; mettre en place un renouvellement automatique (ACME) et une alerte.")
 	case left < life/3:
 		add("CERT-RENEWAL-DUE", Medium, "Renouvellement dû (moins d'un tiers de sa durée de vie)", fmt.Sprintf("%d jour(s) restant(s) sur %d", days, int(life.Hours()/24)),
 			"Un renouvellement automatique aurait déjà dû avoir lieu : contrôler l'outil ACME.")
@@ -218,9 +274,20 @@ func Assess(ci CertInfo, now time.Time) []Issue {
 	if strings.Contains(ci.Signature, "SHA1") || strings.Contains(ci.Signature, "MD5") {
 		add("CERT-SIG-WEAK", High, "Signature du certificat obsolète", ci.Signature, "Réémettre avec SHA-256 ou plus.")
 	}
+	old := append([]string(nil), ci.OldVersions...)
 	switch ci.TLSVersion {
 	case "TLS 1.0", "TLS 1.1", "SSL 3.0":
-		add("TLS-OLD", High, "Protocole TLS obsolète accepté", ci.TLSVersion, "N'accepter que TLS 1.2 et 1.3.")
+		if !slices.Contains(old, ci.TLSVersion) {
+			old = append(old, ci.TLSVersion)
+		}
+	}
+	if len(old) > 0 {
+		add("TLS-OLD", High, "Protocole TLS obsolète accepté", strings.Join(old, ", "),
+			"N'accepter que TLS 1.2 et 1.3 (Nginx : ssl_protocols TLSv1.2 TLSv1.3; Apache : SSLProtocol -all +TLSv1.2 +TLSv1.3).")
+	}
+	if ci.WeakCipher != "" {
+		add("TLS-WEAK-CIPHER", Medium, "Suite de chiffrement faible acceptée", ci.WeakCipher,
+			"Retirer les suites sans confidentialité persistante (échange RSA), CBC-SHA1, 3DES et RC4 ; garder ECDHE avec AES-GCM ou ChaCha20.")
 	}
 	if ci.PQHybrid != nil && !*ci.PQHybrid {
 		add("PQ-NO-HYBRID", Info, "Pas d'échange de clés hybride post-quantique", "X25519MLKEM768 refusé",

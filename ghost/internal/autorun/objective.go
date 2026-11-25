@@ -22,6 +22,11 @@ const (
 
 var idRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
+// operatorRe accepts the operator identities world.json declares, e-mail
+// addresses included ("sam@labo.local"): with idRe alone, autorun refused
+// every operator of the lab configuration (lab correction C22).
+var operatorRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@+-]{0,127}$`)
+
 // Declaration is the operator's declaration for the engines: what to look at,
 // in the engines' own parameter formats. An engine whose declaration is empty
 // is skipped, never guessed.
@@ -72,7 +77,7 @@ func (o Objective) validate() error {
 	bad := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", ErrObjective, fmt.Sprintf(format, a...))
 	}
-	if !idRe.MatchString(o.MandateID) || !idRe.MatchString(o.RequestedBy) {
+	if !idRe.MatchString(o.MandateID) || !operatorRe.MatchString(o.RequestedBy) {
 		return bad("mandate and operator identifiers are required")
 	}
 	if !o.MaxLevel.Valid() || o.MaxLevel > MaxLevel {

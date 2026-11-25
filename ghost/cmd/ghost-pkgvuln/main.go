@@ -61,6 +61,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if err := update(ctx, *eco, *out, stderr); err != nil {
 			return fail(err)
 		}
+		// Exploitation catalogues next to the index (lab correction C6): a
+		// failure keeps the previous files and is said, never fatal.
+		for _, c := range intelFeeds {
+			if err := fetchIntel(ctx, c, *out); err != nil {
+				fmt.Fprintf(stderr, "%s non mis à jour (fichier précédent conservé) : %v\n", c.name, err)
+			} else {
+				fmt.Fprintf(stderr, "%s à jour : %s\n", c.name, filepath.Join(*out, c.file))
+			}
+		}
 		return 0
 	case "index":
 		fs := flag.NewFlagSet("index", flag.ContinueOnError)
@@ -81,6 +90,50 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stderr, "usage: ghost-pkgvuln update|assess ...")
 	return 2
+}
+
+// intelFeed is an exploitation catalogue downloaded next to the indexes.
+type intelFeed struct {
+	name, url, file string
+	check           func([]byte) error
+}
+
+// intelFeeds: CISA's catalogue of vulnerabilities exploited in the wild, and
+// FIRST's EPSS scores (probability of exploitation within 30 days).
+var intelFeeds = []intelFeed{
+	{"catalogue CISA KEV", "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", pkgvuln.KEVFile,
+		func(b []byte) error { _, err := vulnprio.ParseKEV(b); return err }},
+	{"scores EPSS", "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz", pkgvuln.EPSSFile,
+		func(b []byte) error { _, err := vulnprio.ParseEPSS(b); return err }},
+}
+
+// fetchIntel downloads one catalogue, checks that it parses, and replaces
+// the previous file atomically.
+func fetchIntel(ctx context.Context, c intelFeed, dir string) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
+	resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: HTTP %d", c.url, resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
+	if err != nil {
+		return err
+	}
+	if err := c.check(raw); err != nil {
+		return fmt.Errorf("contenu invalide : %w", err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, "."+c.file+".tmp")
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil { // #nosec G306 -- public catalogue
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, c.file))
 }
 
 // update downloads the OSV archive of an ecosystem. The OSV bucket publishes
@@ -118,7 +171,18 @@ func update(ctx context.Context, eco, dir string, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("download failed, previous index kept: %w", err)
 	}
-	return buildIndex(eco, tmp, dir, stderr)
+	if err := buildIndex(eco, tmp, dir, stderr); err != nil {
+		return err
+	}
+	// Ubuntu publishes the fixes of a release out of standard support in a
+	// separate ecosystem, "Ubuntu:Pro:<release>" (ESM): without it every such
+	// fix reads as "no fix" (lab correction C28). Built from the same archive.
+	if pro := pkgvuln.ProEcosystem(eco); pro != "" {
+		if err := buildIndex(pro, tmp, dir, stderr); err != nil {
+			fmt.Fprintf(stderr, "index %s non construit : %v\n", pro, err)
+		}
+	}
+	return nil
 }
 
 // buildIndex extracts one release from an OSV archive into a compact index,

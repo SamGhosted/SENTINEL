@@ -15,7 +15,7 @@ func strIs(d Data, path string, ok func(string) bool, want string) (Status, stri
 	if ok(strings.ToLower(v)) {
 		return Pass, path + " = " + v
 	}
-	return Fail, fmt.Sprintf("%s = %s (expected %s)", path, v, want)
+	return Fail, fmt.Sprintf("%s = %s (attendu : %s)", path, v, want)
 }
 
 func numAtMost(d Data, path string, max float64) (Status, string) {
@@ -26,7 +26,7 @@ func numAtMost(d Data, path string, max float64) (Status, string) {
 	if v <= max {
 		return Pass, fmt.Sprintf("%s = %g", path, v)
 	}
-	return Fail, fmt.Sprintf("%s = %g (expected at most %g)", path, v, max)
+	return Fail, fmt.Sprintf("%s = %g (attendu : au plus %g)", path, v, max)
 }
 
 func numAtLeast(d Data, path string, min float64) (Status, string) {
@@ -37,7 +37,7 @@ func numAtLeast(d Data, path string, min float64) (Status, string) {
 	if v >= min {
 		return Pass, fmt.Sprintf("%s = %g", path, v)
 	}
-	return Fail, fmt.Sprintf("%s = %g (expected at least %g)", path, v, min)
+	return Fail, fmt.Sprintf("%s = %g (attendu : au moins %g)", path, v, min)
 }
 
 func boolIs(d Data, path string, want bool) (Status, string) {
@@ -48,7 +48,7 @@ func boolIs(d Data, path string, want bool) (Status, string) {
 	if v == want {
 		return Pass, fmt.Sprintf("%s = %t", path, v)
 	}
-	return Fail, fmt.Sprintf("%s = %t (expected %t)", path, v, want)
+	return Fail, fmt.Sprintf("%s = %t (attendu : %t)", path, v, want)
 }
 
 // listEmpty passes when the list is present and empty; it shows the
@@ -123,7 +123,7 @@ func init() {
 				if len(weak) == 0 {
 					return Pass, "no weak cipher or MAC offered"
 				}
-				return Fail, "weak: " + strings.Join(weak, ", ")
+				return Fail, "faibles : " + strings.Join(weak, ", ")
 			}},
 		Check{ID: "LNX-UID0", Platform: p, Domain: "identity", Level: Critical,
 			Title: "Only root has UID 0", TitleFR: "Seul root a les pleins pouvoirs (UID 0)",
@@ -139,7 +139,7 @@ func init() {
 				if len(n) == 1 && n[0] == "root" {
 					return Pass, "uid 0: root"
 				}
-				return Fail, "uid 0: " + strings.Join(n, ", ")
+				return Fail, "uid 0 : " + strings.Join(n, ", ")
 			}},
 		Check{ID: "LNX-EMPTY-PASSWORD", Platform: p, Domain: "identity", Level: Critical,
 			Title: "No account with an empty password", TitleFR: "Aucun compte sans mot de passe",

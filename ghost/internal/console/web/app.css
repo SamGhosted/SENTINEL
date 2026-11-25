@@ -205,3 +205,14 @@ svg text { font-family: var(--mono); fill: var(--fg2); }
 .login-card .btn { width: 100%; }
 .tbl td > .mono { white-space: nowrap; }
 .tbl td { max-width: 520px; }
+
+/* Finding details: risk and correction under the title (lab correction C12). */
+details.fx summary { cursor: pointer; list-style: none; }
+details.fx summary::-webkit-details-marker { display: none; }
+details.fx summary::after { content: " ▸"; color: var(--cyan, #22d3ee); }
+details.fx[open] summary::after { content: " ▾"; }
+details.fx p.note { margin: .4em 0 0; max-width: 60ch; }
+
+/* Long targets wrap instead of squeezing the finding title (lab C27). */
+.tbl td .mono.dim { word-break: break-all; }
+.tbl td details.fx { min-width: 28ch; }

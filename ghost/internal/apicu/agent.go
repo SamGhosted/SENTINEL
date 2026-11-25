@@ -65,6 +65,9 @@ type Agent struct {
 	// ApplyFirewall applies the host firewall with rollback (nil: the agent
 	// has no CAP_NET_ADMIN and leaves the kernel alone, reporting it).
 	ApplyFirewall func(HostFirewall) (*Pending, error)
+	// ServesTLS says whether the agent has an HTTPS listener, to warn when a
+	// policy requires TLS that it cannot offer.
+	ServesTLS bool
 
 	mu      sync.Mutex
 	version int64
@@ -88,6 +91,15 @@ func (a *Agent) install(p Policy, raw []byte) error {
 		return err
 	}
 	a.Chain.Swap(b.Layers, b.Conf)
+	if ps, _ := prefixes(p.Network.Unban); len(ps) > 0 && a.Bans != nil {
+		a.logf("policy %d: %d ban(s) lifted (%v)", p.Version, a.Bans.Unban(ps), p.Network.Unban)
+	}
+	if c, ok := b.Conf[3]; p.TLS.Require && !a.ServesTLS && (!ok || c.Mode == Enforce || c.Mode == "") {
+		// Lab correction C21: an agent with no HTTPS listener under a
+		// policy that requires TLS answers 426 to every visitor.
+		a.logf("ATTENTION : la couche 3 exige HTTPS, mais cet agent n'a aucun port HTTPS : tous les visiteurs reçoivent 426. " +
+			"Ajouter un certificat (cert/key ou acme) dans agent.json, ou passer la couche 3 en APPRENDRE dans la console.")
+	}
 	a.mu.Lock()
 	a.version = p.Version
 	a.stale = !p.ExpiresAt.IsZero() && time.Now().After(p.ExpiresAt)

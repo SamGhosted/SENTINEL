@@ -70,13 +70,13 @@ func Findings(evidence []byte) (finding.Batch, error) {
 		for i, p := range a.Pages {
 			ptr := fmt.Sprintf("/addresses/%d/pages/%d", ai, i)
 			for _, h := range p.MissingHeaders {
-				if err := add(base+p.Path, RuleMissingHeader, fmt.Sprintf("Security header %s missing on %s", h, p.Path),
+				if err := add(base+p.Path, RuleMissingHeader, fmt.Sprintf("En-tête de sécurité %s absent sur %s", h, p.Path),
 					finding.Low, h, ptr, p); err != nil {
 					return finding.Batch{}, err
 				}
 			}
 			if p.DirectoryListing {
-				if err := add(base+p.Path, RuleDirListing, fmt.Sprintf("Directory listing enabled on %s", p.Path),
+				if err := add(base+p.Path, RuleDirListing, fmt.Sprintf("Liste du contenu d'un répertoire affichée sur %s", p.Path),
 					finding.Medium, "", ptr, p); err != nil {
 					return finding.Batch{}, err
 				}
@@ -87,7 +87,7 @@ func Findings(evidence []byte) (finding.Batch, error) {
 				continue
 			}
 			if err := add(base+r.Path+"?"+r.Param, RuleOpenRedirect,
-				fmt.Sprintf("Parameter %s on %s redirects to an external domain (HTTP %d)", r.Param, r.Path, r.Status),
+				fmt.Sprintf("Le paramètre %s de %s redirige vers un domaine extérieur (HTTP %d)", r.Param, r.Path, r.Status),
 				finding.Medium, "", fmt.Sprintf("/addresses/%d/redirects/%d", ai, i), r); err != nil {
 				return finding.Batch{}, err
 			}
@@ -97,7 +97,7 @@ func Findings(evidence []byte) (finding.Batch, error) {
 				continue
 			}
 			if err := add(base+r.Path+"?"+r.Param, RuleOutputEncoding,
-				fmt.Sprintf("Parameter %s on %s is reflected in HTML without output encoding", r.Param, r.Path),
+				fmt.Sprintf("Le paramètre %s de %s est renvoyé dans la page sans encodage (risque XSS)", r.Param, r.Path),
 				finding.High, "", fmt.Sprintf("/addresses/%d/reflections/%d", ai, i), r); err != nil {
 				return finding.Batch{}, err
 			}
@@ -107,7 +107,7 @@ func Findings(evidence []byte) (finding.Batch, error) {
 				continue
 			}
 			if err := add(base+r.Path+"?"+r.Param, RuleErrorDisclosure,
-				fmt.Sprintf("Verbose error details disclosed on %s (parameter %s)", r.Path, r.Param),
+				fmt.Sprintf("Détails d'erreur internes divulgués sur %s (paramètre %s)", r.Path, r.Param),
 				finding.Medium, "", fmt.Sprintf("/addresses/%d/errors/%d", ai, i), r); err != nil {
 				return finding.Batch{}, err
 			}

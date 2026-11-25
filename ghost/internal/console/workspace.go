@@ -27,6 +27,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orgaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/pkgvuln"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/vulnprio"
 )
 
 // Workspace is the one directory every module reads and writes:
@@ -109,6 +110,11 @@ func fileName(s string) string {
 }
 
 func writeAtomic(path string, b []byte) error {
+	// A directory removed or moved while the console runs is recreated, so
+	// an import never fails on it (lab correction C25).
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
@@ -136,9 +142,13 @@ func (w *Workspace) AddExport(raw []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := fileName(rep.Platform + "-" + rep.Host)
+	name := hostFile(rep.Platform, rep.Host, rep.Identity)
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	replaced, err := w.keepHistory(name)
+	if err != nil {
+		return "", err
+	}
 	if err := writeAtomic(w.path("exports", name+".json"), raw); err != nil {
 		return "", err
 	}
@@ -146,24 +156,64 @@ func (w *Workspace) AddExport(raw []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := setBytes(confaudit.Engine, confaudit.Technique, []string{rep.Platform + ":" + rep.Host}, []string{rep.ExportSHA}, fs)
+	b, err := setBytes(confaudit.Engine, confaudit.Technique, []string{rep.Target()}, []string{rep.ExportSHA}, fs)
 	if err != nil {
 		return "", err
 	}
 	if err := writeAtomic(w.path("sets", "conf-"+name+".json"), b); err != nil {
 		return "", err
 	}
-	msg := fmt.Sprintf("configuration %s : %d/100", rep.Host, rep.Score)
-	if m, err := w.assessPackages(raw); err == nil && m != "" {
+	msg := fmt.Sprintf("configuration %s : %d/100", rep.Target(), rep.Score)
+	if replaced != "" {
+		msg += fmt.Sprintf(" (remplace le relevé du %s, conservé dans l'historique)", replaced)
+	}
+	if m, err := w.assessPackages(raw, name); err == nil && m != "" {
 		msg += " ; " + m
 	}
 	return msg, nil
 }
 
-func (w *Workspace) assessPackages(raw []byte) (string, error) {
+// hostFile names a host's files: platform, name and, when the collector
+// gave one, a short stable machine key, so two machines of the same name
+// never overwrite each other (lab correction C15).
+func hostFile(platform, host string, id *confaudit.Identity) string {
+	n := platform + "-" + host
+	if k := id.Key(); k != "" {
+		n += "-" + k
+	}
+	return fileName(n)
+}
+
+// keepHistory moves the previous export of the same machine to the history
+// before it is replaced, and returns its collection date ("" if none).
+func (w *Workspace) keepHistory(name string) (string, error) {
+	cur := w.path("exports", name+".json")
+	raw, err := os.ReadFile(cur)
+	if err != nil {
+		return "", nil
+	}
 	var e struct {
-		Host        string `json:"host"`
 		CollectedAt string `json:"collected_at"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	if err := os.MkdirAll(w.path("exports", "history"), 0o700); err != nil {
+		return "", err
+	}
+	stamp := fileName(strings.NewReplacer(":", "", "-", "").Replace(e.CollectedAt))
+	if err := os.Rename(cur, w.path("exports", "history", name+"-"+stamp+".json")); err != nil {
+		return "", err
+	}
+	if e.CollectedAt == "" {
+		return "?", nil
+	}
+	return e.CollectedAt, nil
+}
+
+func (w *Workspace) assessPackages(raw []byte, name string) (string, error) {
+	var e struct {
+		Host        string              `json:"host"`
+		Identity    *confaudit.Identity `json:"identity"`
+		CollectedAt string              `json:"collected_at"`
 		Data        struct {
 			Packages *pkgvuln.Inventory `json:"packages"`
 		} `json:"data"`
@@ -181,12 +231,25 @@ func (w *Workspace) assessPackages(raw []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	rep, err := pkgvuln.Assess(e.Host, inv, db, nil, nil)
+	label := e.Host
+	if e.Identity != nil && len(e.Identity.Addresses) > 0 && e.Identity.Addresses[0] != "" {
+		label += "@" + e.Identity.Addresses[0]
+	}
+	kev, epss := w.exploitCatalogues()
+	var pro *pkgvuln.Database
+	if pe := pkgvuln.ProEcosystem(inv.Ecosystem); pe != "" {
+		if pf, err := os.Open(w.path("pkgdb", "osv-"+strings.NewReplacer(":", "_", " ", "_").Replace(pe)+".idx.gz")); err == nil {
+			if pdb, _, err := pkgvuln.ReadIndex(pf, pe, inv.Names()); err == nil {
+				pro = &pdb
+			}
+			_ = pf.Close()
+		}
+	}
+	rep, err := pkgvuln.AssessWithPro(label, inv, db, pro, kev, epss)
 	if err != nil {
 		return "", err
 	}
 	rb, _ := json.MarshalIndent(rep, "", " ")
-	name := fileName(e.Host)
 	if err := writeAtomic(w.path("pkgvuln", name+".json"), rb); err != nil {
 		return "", err
 	}
@@ -199,11 +262,30 @@ func (w *Workspace) assessPackages(raw []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := setBytes("pkgvuln", "authenticated-package-review", []string{"host:" + strings.ReplaceAll(e.Host, " ", "_")}, []string{hex.EncodeToString(sum[:])}, fs)
+	b, err := setBytes("pkgvuln", "authenticated-package-review", []string{"host:" + strings.ReplaceAll(label, " ", "_")}, []string{hex.EncodeToString(sum[:])}, fs)
 	if err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%d vulnérabilité(s), %d corrigeable(s)", len(rep.Vulns), rep.FixableNow), writeAtomic(w.path("sets", "pkg-"+name+".json"), b)
+}
+
+// exploitCatalogues loads the KEV catalogue and the EPSS scores that
+// "ghost-pkgvuln update" keeps next to the indexes, when present (lab
+// correction C6: they were never read, and the KEV count stayed at 0).
+func (w *Workspace) exploitCatalogues() (*vulnprio.KEV, *vulnprio.EPSS) {
+	var kev *vulnprio.KEV
+	var epss *vulnprio.EPSS
+	if raw, err := os.ReadFile(w.path("pkgdb", pkgvuln.KEVFile)); err == nil {
+		if k, err := vulnprio.ParseKEV(raw); err == nil {
+			kev = &k
+		}
+	}
+	if raw, err := os.ReadFile(w.path("pkgdb", pkgvuln.EPSSFile)); err == nil {
+		if e, err := vulnprio.ParseEPSS(raw); err == nil {
+			epss = &e
+		}
+	}
+	return kev, epss
 }
 
 // SetAnswers stores the organisational review and its findings.
@@ -255,6 +337,47 @@ func (w *Workspace) Sets() []finding.Set {
 		}
 	}
 	return out
+}
+
+// RetireHost moves every stored result of one host (its export, its
+// configuration and package findings, its package report) out of the active
+// workspace, into retired/<date>/: nothing is erased, the host just stops
+// showing (lab correction C29). It returns how many files were moved.
+func (w *Workspace) RetireHost(target string, now time.Time) (int, error) {
+	files, _ := filepath.Glob(w.path("exports", "*.json"))
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	dest := w.path("retired", now.UTC().Format("20060102T150405Z"))
+	moved := 0
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		rep, err := confaudit.Audit(raw)
+		if err != nil || rep.Target() != target {
+			continue
+		}
+		name := strings.TrimSuffix(filepath.Base(f), ".json")
+		for _, rel := range [][]string{{"exports", name + ".json"}, {"sets", "conf-" + name + ".json"},
+			{"sets", "pkg-" + name + ".json"}, {"pkgvuln", name + ".json"}} {
+			src := w.path(rel...)
+			if _, err := os.Stat(src); err != nil {
+				continue
+			}
+			if err := os.MkdirAll(filepath.Join(dest, rel[0]), 0o700); err != nil {
+				return moved, err
+			}
+			if err := os.Rename(src, filepath.Join(dest, rel[0], rel[1])); err != nil {
+				return moved, err
+			}
+			moved++
+		}
+	}
+	if moved == 0 {
+		return 0, fmt.Errorf("hôte %q introuvable", target)
+	}
+	return moved, nil
 }
 
 // ConfigReports re-audits the stored exports.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
 	"io"
 	"net/netip"
@@ -238,5 +239,19 @@ func TestAssessIsolationAutoFailsClosedOnLinux(t *testing.T) {
 		if err != nil || cfg == nil || !cfg.AllowDegraded {
 			t.Fatalf("non-Linux: got %+v, %v", cfg, err)
 		}
+	}
+}
+
+func TestAssessJoinPrefixesMergesSlices(t *testing.T) {
+	var ps []netip.Prefix
+	for i := 0; i < 256; i += 32 {
+		ps = append(ps, netip.MustParsePrefix(fmt.Sprintf("10.66.0.%d/27", i)))
+	}
+	if got := assessJoinPrefixes(ps); got != "10.66.0.0/24" {
+		t.Fatalf("%s", got)
+	}
+	gap := []netip.Prefix{netip.MustParsePrefix("10.66.0.0/27"), netip.MustParsePrefix("10.66.0.224/27")}
+	if got := assessJoinPrefixes(gap); got != "10.66.0.0/27, 10.66.0.224/27" {
+		t.Fatalf("gap merged: %s", got)
 	}
 }

@@ -268,7 +268,7 @@ func TestEndToEnd(t *testing.T) {
 	if rep.Format != active.ReportFormat || rep.Level != "L3" || !rep.Complete {
 		t.Fatalf("report: %+v", rep)
 	}
-	if rep.Stats.Attempts != 3 || rep.Stats.Responded != 3 || rep.Stats.Exposed != 1 {
+	if rep.Stats.Attempts != 4 || rep.Stats.Responded != 3 || rep.Stats.Exposed != 1 { // 4: the witness path, then the 3 declared
 		t.Fatalf("stats: %+v", rep.Stats)
 	}
 	if len(rep.Addresses) != 1 || len(rep.Addresses[0].Paths) != 3 {
@@ -367,8 +367,8 @@ func TestEndToEnd(t *testing.T) {
 		}
 		prev = i
 	}
-	if connects != 3 {
-		t.Fatalf("%d connections journaled for the executed request, want 3", connects)
+	if connects != 4 { // the witness path, then the 3 declared paths
+		t.Fatalf("%d connections journaled for the executed request, want 4", connects)
 	}
 	for _, en := range entries {
 		for k, v := range en.Event.Data {

@@ -1,0 +1,44 @@
+# GHOST core for the test lab (docs/ghost/labo/INSTALLATION-VM.md).
+# Installed by scripts/install-ghost-labo.sh; runs as the "ghost" account.
+[Unit]
+Description=GHOST core (lab)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ghost
+Group=ghost
+ExecStartPre=/usr/local/bin/ghostd selfcheck -data /var/lib/ghost
+ExecStart=/usr/local/bin/ghostd serve -data /var/lib/ghost
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0077
+
+# Engine isolation needs these capabilities (ISOLATION.md §9); NoNewPrivileges
+# must stay off for them to reach the engine child.
+AmbientCapabilities=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_CHROOT
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_CHROOT
+NoNewPrivileges=no
+
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ghost
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

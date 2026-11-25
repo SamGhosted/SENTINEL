@@ -400,9 +400,10 @@ type Presentation struct {
 
 // risk describes each level for approvers (§4.1).
 var risk = map[model.Level]string{
-	model.L3: "L3 controlled penetration test: active vulnerability testing within the rules of engagement",
-	model.L4: "L4 in-depth investigation: forensics, threat hunting and evidence collection on the organisation's systems",
-	model.L5: "L5 approved remediation: configuration change, patch, revocation or blocking on the organisation's systems",
+	// French, neutral wording (lab correction C34): shown to approvers.
+	model.L3: "L3 évaluation de sécurité autorisée : contrôles actifs des faiblesses, dans le cadre des règles d'engagement",
+	model.L4: "L4 investigation approfondie : analyse, recherche de menaces et collecte de preuves sur les systèmes de l'organisation",
+	model.L5: "L5 correction approuvée : changement de configuration, correctif, révocation ou blocage sur les systèmes de l'organisation",
 }
 
 // Present returns what an approver must see before approving req.

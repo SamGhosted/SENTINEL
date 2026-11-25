@@ -54,6 +54,23 @@ func (b *Bans) Banned(addr netip.Addr, now time.Time) (bool, string) {
 	return true, v.reason
 }
 
+// Unban lifts the bans of the addresses inside ps and returns how many.
+func (b *Bans) Unban(ps []netip.Prefix) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := 0
+	for a := range b.m {
+		for _, p := range ps {
+			if p.Contains(a) {
+				delete(b.m, a)
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
 // bucket is a token bucket.
 type bucket struct {
 	tokens float64

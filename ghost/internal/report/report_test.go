@@ -74,11 +74,11 @@ func TestBuild(t *testing.T) {
 	if rep.Findings[0].CVSSScore != 9.8 || rep.Findings[0].CVSSRating != "critical" {
 		t.Fatalf("cvss: %+v", rep.Findings[0])
 	}
-	if !strings.Contains(rep.Findings[0].Remediation, "Restrict the resource") {
+	if !strings.Contains(rep.Findings[0].Remediation, "Restreindre la ressource") {
 		t.Fatalf("remediation: %q", rep.Findings[0].Remediation)
 	}
 	// A finding without a vector carries no score, and an unknown rule gets the default.
-	if rep.Findings[2].CVSSVector != "" || !strings.Contains(rep.Findings[2].Remediation, "Review the finding") {
+	if rep.Findings[2].CVSSVector != "" || !strings.Contains(rep.Findings[2].Remediation, "Vérifier le constat") {
 		t.Fatalf("defaults: %+v", rep.Findings[2])
 	}
 
@@ -101,7 +101,7 @@ func TestRenderMarkdownDeterministicWithCoverageAndRetest(t *testing.T) {
 		t.Fatal(err)
 	}
 	md := rep.RenderMarkdown()
-	for _, want := range []string{"# T", "## Executive summary", "## Findings", "## Methodology coverage", "## Re-test", "Restrict the resource", "Fixed since last time: **1**"} {
+	for _, want := range []string{"# T", "## Synthèse", "## Constats", "## Couverture méthodologique", "## Contre-évaluation", "Restreindre la ressource", "Corrigés depuis la dernière fois : **1**"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("markdown missing %q", want)
 		}
@@ -127,7 +127,7 @@ func TestEmptyReport(t *testing.T) {
 	if rep.Summary.Total != 0 || rep.Title == "" {
 		t.Fatalf("empty: %+v", rep.Summary)
 	}
-	if !strings.Contains(rep.RenderMarkdown(), "_No findings._") {
+	if !strings.Contains(rep.RenderMarkdown(), "_Aucun constat._") {
 		t.Fatal("empty markdown should say no findings")
 	}
 }

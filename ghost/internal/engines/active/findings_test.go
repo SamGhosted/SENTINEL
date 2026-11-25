@@ -64,3 +64,21 @@ func TestFindingsRejectWrongFormat(t *testing.T) {
 		t.Fatal("expected an error on empty evidence")
 	}
 }
+
+// TestSoftNotFoundIsNotExposure: an application that answers every path
+// with the same page (Juice Shop) must not make /.env "exposed" (C35).
+func TestSoftNotFoundIsNotExposure(t *testing.T) {
+	spa := PathResult{Reachable: true, Status: 200, ContentType: "text/html; charset=UTF-8", ContentLength: "3748", ETag: `W/"ea4-1"`}
+	git := PathResult{Path: "/.git/config", Reachable: true, Status: 200, ContentType: "application/octet-stream", ContentLength: "41"}
+	env := spa
+	env.Path = "/.env"
+	for _, r := range []*PathResult{&git, &env} {
+		r.SameAsWitness = sameAsWitness(*r, spa)
+	}
+	if git.SameAsWitness || !env.SameAsWitness {
+		t.Fatalf("git %v env %v", git.SameAsWitness, env.SameAsWitness)
+	}
+	if sameAsWitness(env, PathResult{Status: 404}) {
+		t.Fatal("a 404 witness proves nothing")
+	}
+}

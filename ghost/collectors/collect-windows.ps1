@@ -33,6 +33,12 @@ $d.software = @(Get-ItemProperty $keys | Where-Object { $_.DisplayName -and -not
   Sort-Object DisplayName -Unique | Select-Object -First 5000 |
   ForEach-Object { @{ name = [string]$_.DisplayName; version = [string]$_.DisplayVersion; publisher = [string]$_.Publisher } })
 $d.hotfixes = @(Get-HotFix | ForEach-Object HotFixID | Sort-Object -Unique)
+# Stable identity (lab correction C15): the MachineGuid is hashed, never sent as is.
+$guid = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Cryptography' -ErrorAction SilentlyContinue).MachineGuid
+$mid = ''
+if ($guid) { $sha = [Security.Cryptography.SHA256]::Create(); $mid = (-join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$guid)) | ForEach-Object { $_.ToString('x2') })).Substring(0, 32) }
+$addrs = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | ForEach-Object IPAddress)
 [ordered]@{ format = 'ghost.confcollect.v1'; platform = 'windows'; host = $env:COMPUTERNAME
-  collected_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); collector = 'collect-windows.ps1/1'; data = $d } |
+  identity = [ordered]@{ machine_id = $mid; addresses = $addrs }
+  collected_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); collector = 'collect-windows.ps1/2'; data = $d } |
   ConvertTo-Json -Depth 6

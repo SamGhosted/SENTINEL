@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +47,8 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	campaignID := fs.String("campaign", "", "campaign id announced to the decision point (§12; required from L3 up)")
 	campaignTechniques := fs.String("campaign-techniques", "", "comma-separated technique ids the campaign frame covers")
 	runID := fs.String("run-id", "", "run identifier (default: \"autorun\"; makes planned request ids unique)")
+	prepare := fs.Bool("prepare", false, "plan the steps that need an approval (L3 and above), save their requests and stop: nothing is submitted")
+	resume := fs.String("resume", "", "request `files` (comma-separated) saved by earlier runs that halted for approval, approved since with \"ghostd approval approve\"")
 	title := fs.String("title", "", "report title")
 	ports := fs.String("ports", "", "comma-separated TCP ports the engines look at")
 	scheme := fs.String("scheme", "", "http or https (default http)")
@@ -122,6 +125,24 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		obj.Bindings = bs
 	}
 
+	// A request saved by an earlier halted run and approved since (lab
+	// correction C24): replayed as is, so the approvals still match it.
+	resumed := map[string]model.ActionRequest{}
+	for _, file := range splitComma(*resume) {
+		raw, err := os.ReadFile(file) // #nosec G304 -- the operator's own file
+		if err != nil {
+			return fail(stderr, err)
+		}
+		var saved struct {
+			Request ctl.RequestJSON `json:"request"`
+		}
+		if err := json.Unmarshal(raw, &saved); err != nil || saved.Request.ID == "" || saved.Request.CreatedAt == nil {
+			return fail(stderr, fmt.Errorf("-resume: not a saved request"))
+		}
+		req := saved.Request.Action(time.Now(), func() string { return "" })
+		resumed[req.ID] = req
+	}
+	var awaiting string
 	runner, err := autorun.New(autorun.Config{
 		Guard: autorunGuard{socket: c.socket(), as: *as},
 		Engines: map[string]autorun.Planner{
@@ -131,7 +152,16 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 			webcheck.Name:    webcheck.New(webcheck.Config{}),
 			investigate.Name: investigate.New(investigate.Config{}),
 		},
-		Clock: realClock{},
+		Clock:  realClock{},
+		Resume: resumed,
+		OnAwaiting: func(req model.ActionRequest) {
+			awaiting = filepath.Join(*c.data, "autorun-attente-"+req.ID+".json")
+			b, _ := json.MarshalIndent(map[string]any{"request": ctl.RequestOf(req)}, "", "  ")
+			if err := os.WriteFile(awaiting, b, 0o600); err != nil {
+				awaiting = ""
+				fmt.Fprintf(stderr, "autorun: request awaiting approval not saved: %v\n", err)
+			}
+		},
 		// Approve is deliberately left nil: this command never approves on its
 		// own (§25 invariants). A step that needs a human approval halts, fail
 		// closed; see the halt message for the next step.
@@ -139,12 +169,41 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	if err != nil {
 		return fail(stderr, err)
 	}
+	if *prepare {
+		reqs, err := runner.Prepare(context.Background(), obj)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if len(reqs) == 0 {
+			fmt.Fprintln(stdout, "autorun: no step needs an approval for this objective: run it without -prepare")
+			return exitOK
+		}
+		var files []string
+		for _, req := range reqs {
+			f := filepath.Join(*c.data, "autorun-attente-"+req.ID+".json")
+			b, _ := json.MarshalIndent(map[string]any{"request": ctl.RequestOf(req)}, "", "  ")
+			if err := os.WriteFile(f, b, 0o600); err != nil {
+				return fail(stderr, err)
+			}
+			files = append(files, f)
+			fmt.Fprintf(stdout, "autorun: %s/%s (%s) awaiting approval: %s\n", req.Engine, req.Technique, req.Level, f)
+		}
+		fmt.Fprintln(stdout, "next steps:")
+		fmt.Fprintf(stdout, "  1. each approver, for each file: ghostd approval approve -data %s -in FILE -as <approver>\n", *c.data)
+		fmt.Fprintf(stdout, "  2. run the same command without -prepare, with: -resume %s\n", strings.Join(files, ","))
+		return exitOK
+	}
 	res, err := runner.Run(ctx, obj)
 	if err != nil {
 		return fail(stderr, err)
 	}
 
 	printAutorunSummary(stdout, res)
+	if awaiting != "" {
+		fmt.Fprintf(stdout, "autorun: request awaiting approval saved in %s\n", awaiting)
+		fmt.Fprintf(stdout, "  1. each approver: ghostd approval approve -data %s -in %s -as <approver>\n", *c.data, awaiting)
+		fmt.Fprintf(stdout, "  2. then run the same command again with: -resume %s\n", awaiting)
+	}
 	var b []byte
 	if *format == "json" {
 		if b, err = res.Report.Marshal(); err != nil {

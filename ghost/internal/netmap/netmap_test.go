@@ -67,7 +67,7 @@ func TestValidate(t *testing.T) {
 	if pl, _ := (Params{MandateID: "m", RequestedBy: "a", Range: "192.0.2.0/24", Rate: 9999}).validate(); pl.rate != hardMaxRate {
 		t.Errorf("rate %d", pl.rate)
 	}
-	many := make([]int, 33)
+	many := make([]int, maxPorts+1)
 	for i := range many {
 		many[i] = i + 1
 	}
@@ -191,7 +191,7 @@ func TestMergeThroughFakePath(t *testing.T) {
 	for _, f := range b.Findings {
 		rules[f.Rule]++
 	}
-	if rules[RuleDevice] != 3 || rules[RuleExposedService] != 1 || !b.Complete {
+	if rules[RuleDevice] != 3 || rules[RuleDatabase] != 1 || !b.Complete {
 		t.Errorf("findings: %v complete=%v", rules, b.Complete)
 	}
 	// Deterministic.

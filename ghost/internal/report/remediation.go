@@ -1,24 +1,63 @@
 package report
 
-// remediationLibrary maps a finding rule to concrete remediation guidance. It
-// is a starting set keyed by the rules the current engines emit; an unknown
-// rule falls back to defaultRemediation. The guidance is advisory text for the
-// client's report, not an instruction GHOST acts on.
+// remediationLibrary maps a finding rule to concrete remediation guidance
+// (lab correction C12: one generic sentence for every rule helped nobody).
+// An unknown rule falls back to defaultRemediation. The guidance is
+// advisory text for the client's report, not an instruction GHOST acts on.
 var remediationLibrary = map[string]string{
-	"ACTIVE-EXPOSED-RESOURCE": "Restrict the resource: require authentication and authorization, or remove it from the public surface. " +
-		"Confirm the exposure is closed with a re-test.",
-	"INVESTIGATE-SENSITIVE-CONTENT": "Remove or protect the exposed content, and rotate any secret that was reachable (treat it as compromised). " +
-		"Add access controls so the path can no longer be read anonymously.",
-	"IDGRAPH-ESCALATION-PATH": "Cut the escalation relation highlighted by the path (remove the membership, role or control that is not needed), " +
-		"apply least privilege, and prefer the cuts the analysis ranks as covering the most paths.",
-	"DETECTCHECK-COVERAGE-GAP":       "Add or tune a detection rule so the technique's trace raises an alert, then re-run the coverage check to confirm it is now detected.",
-	"DETECTCHECK-TECHNIQUE-REPLAYED": "Informational: the technique's trace was emitted as a reference for the detection-coverage comparison. No remediation by itself.",
-	"REMEDIATE-CHANGE-APPLIED":       "Informational: a reversible, approved change was applied and held. Keep the recorded rollback plan available.",
-	"REMEDIATE-CHANGE-ROLLED-BACK":   "Informational: an approved change did not hold and the declared rollback ran. Investigate why the change was refused or had no effect.",
+	"ACTIVE-EXPOSED-RESOURCE": "Restreindre la ressource : exiger une authentification et des droits, ou la retirer de la surface exposée " +
+		"(Nginx : location ~ /\\.(git|env) { deny all; } ; supprimer les copies de sauvegarde et les dépôts du répertoire publié). Confirmer la fermeture par une contre-évaluation.",
+	"INVESTIGATE-SENSITIVE-CONTENT": "Retirer ou protéger le contenu exposé et changer tout secret qui était lisible (le considérer comme compromis). " +
+		"Ajouter un contrôle d'accès pour que le chemin ne soit plus lisible anonymement.",
+	"IDGRAPH-ESCALATION-PATH": "Couper la relation d'élévation mise en évidence (appartenance, rôle ou délégation inutile), appliquer le moindre privilège, " +
+		"en commençant par les coupures que l'analyse classe comme couvrant le plus de chemins.",
+	"DETECTCHECK-COVERAGE-GAP":       "Ajouter ou ajuster une règle de détection pour que la trace de la technique lève une alerte, puis relancer le contrôle de couverture.",
+	"DETECTCHECK-TECHNIQUE-REPLAYED": "Information : la trace de la technique a été émise comme référence de comparaison. Aucune correction en soi.",
+	"REMEDIATE-CHANGE-APPLIED":       "Information : un changement réversible et approuvé a été appliqué et maintenu. Garder le plan de retour arrière enregistré.",
+	"REMEDIATE-CHANGE-ROLLED-BACK":   "Information : un changement approuvé n'a pas tenu et le retour arrière déclaré a été exécuté. Chercher pourquoi.",
+
+	// Web checks under mandate (lab correction C34).
+	"WEBCHECK-MISSING-HEADER": "Ajouter l'en-tête au serveur web. Nginx : add_header X-Content-Type-Options nosniff always; add_header X-Frame-Options DENY always; " +
+		"add_header Referrer-Policy strict-origin-when-cross-origin always; add_header Content-Security-Policy \"default-src 'self'\" always; " +
+		"et, en HTTPS, Strict-Transport-Security max-age=31536000. Apache : Header always set … (module headers). Vérifier la CSP sur une page de test avant de la généraliser.",
+	"WEBCHECK-DIR-LISTING":   "Désactiver la liste automatique du contenu des répertoires (Nginx : autoindex off ; Apache : Options -Indexes ; IIS : directoryBrowse enabled=false).",
+	"WEBCHECK-OPEN-REDIRECT": "N'accepter comme cible de redirection que des chemins internes ou une liste fixe de domaines ; refuser toute adresse absolue fournie par l'utilisateur.",
+	"WEBCHECK-OUTPUT-ENCODING": "Encoder systématiquement les données renvoyées dans la page selon leur contexte (HTML, attribut, JavaScript), avec le moteur de gabarits du framework ; " +
+		"ajouter une Content-Security-Policy stricte en seconde barrière.",
+	"WEBCHECK-ERROR-DISCLOSURE": "Désactiver l'affichage des erreurs détaillées en production (mode debug, traces) ; journaliser les détails côté serveur et renvoyer un message générique.",
+	"DISC-SERVICE-EXPOSED":      "Vérifier que ce service doit être joignable depuis le réseau ; sinon le fermer ou le filtrer au pare-feu.",
+	"FINGERPRINT-SERVICE":       "Information : service identifié. Vérifier sa version et qu'il est nécessaire.",
+
+	// Network assessment (netmap).
+	"NETMAP-DEVICE": "Information : vérifier que cette machine est connue et inventoriée ; une machine inconnue doit être identifiée ou retirée du réseau.",
+	"NETMAP-OPEN-PORT": "Vérifier que ce service est nécessaire. Sinon, l'arrêter et le désactiver au démarrage ; s'il l'est, le limiter " +
+		"aux adresses qui en ont besoin (pare-feu de l'hôte ou du réseau) et le tenir à jour.",
+	"NETMAP-CLEARTEXT-ADMIN": "Désinstaller le service (telnetd, rsh-server, rlogin, rexec) et administrer par SSH avec des clés ; " +
+		"les mots de passe déjà utilisés par ce canal ont pu être lus sur le réseau : les changer.",
+	"NETMAP-CLEARTEXT-FILE": "Remplacer FTP par SFTP (SSH) ou FTPS ; désactiver la connexion anonyme ; si le service n'est pas utilisé, le désinstaller.",
+	"NETMAP-FILE-SHARING": "Ne publier les partages qu'au réseau interne qui en a besoin (pare-feu) ; désactiver SMBv1 et l'accès invité, exiger la signature SMB ; " +
+		"pour NFS, restreindre /etc/exports aux clients autorisés avec root_squash ; fermer rpcbind s'il n'est pas utilisé.",
+	"NETMAP-REMOTE-DESKTOP": "Ne pas exposer le bureau à distance directement : le placer derrière un VPN ou une passerelle avec double authentification ; " +
+		"pour RDP, exiger NLA ; pour VNC, un mot de passe fort et le chiffrement par tunnel SSH ; fermer X11 au réseau (-nolisten tcp).",
+	"NETMAP-DATABASE": "Faire écouter la base sur l'adresse locale ou le réseau applicatif seulement (bind-address, listen_addresses), " +
+		"la filtrer au pare-feu, exiger des mots de passe forts et TLS ; supprimer les comptes sans mot de passe.",
+	"NETMAP-REMOTE-EXEC": "Arrêter ce service ou le limiter strictement aux machines de confiance : distccd (--allow), Java RMI (pas d'exposition réseau), " +
+		"AJP de Tomcat (désactiver le connecteur ou exiger le paramètre secret, Tomcat 9.0.31 ou plus).",
+	"NETMAP-OPEN-SHELL": "Urgent : un interpréteur de commandes répond sans mot de passe. Isoler la machine du réseau, arrêter le processus qui écoute " +
+		"(ss -ltnp), chercher comment il a été installé et considérer la machine comme compromise (réinstallation conseillée).",
+	"NETMAP-KNOWN-BAD-VERSION": "Remplacer immédiatement cette version par une version saine du logiciel, depuis les dépôts officiels ; " +
+		"considérer la machine comme potentiellement compromise et vérifier ses comptes et processus.",
+	"NETMAP-END-OF-LIFE":   "Mettre à jour vers une branche maintenue (ou migrer le système qui l'embarque) : une version hors support ne reçoit plus de correctifs.",
+	"NETMAP-CLEARTEXT-WEB": "Servir le site en HTTPS uniquement : rediriger HTTP vers HTTPS (301) et activer HSTS ; un certificat gratuit s'obtient par ACME.",
+	"NETMAP-VERSION-DISCLOSED": "Masquer la version annoncée (Nginx : server_tokens off ; Apache : ServerTokens Prod et ServerSignature Off ; " +
+		"SSH : DebianBanner no) et, surtout, tenir le logiciel à jour.",
+	"NETMAP-CERTIFICATE":     "Renouveler le certificat et automatiser son renouvellement (ACME) avec une alerte avant l'échéance.",
+	"NETMAP-OLD-TLS":         "N'accepter que TLS 1.2 et 1.3 (Nginx : ssl_protocols TLSv1.2 TLSv1.3 ; Apache : SSLProtocol -all +TLSv1.2 +TLSv1.3).",
+	"NETMAP-EXPOSED-SERVICE": "Vérifier que ce service doit être joignable depuis le réseau ; sinon le fermer ou le filtrer au pare-feu.",
 }
 
-const defaultRemediation = "Review the finding against your configuration, confirm whether it is exploitable in context, " +
-	"apply least privilege and defence in depth, and re-test to confirm the fix."
+const defaultRemediation = "Vérifier le constat au regard de la configuration, confirmer son exploitabilité dans le contexte, " +
+	"appliquer le moindre privilège et la défense en profondeur, puis confirmer la correction par une contre-évaluation."
 
 // Remediation returns the guidance for a rule, or a generic default.
 func Remediation(rule string) string {

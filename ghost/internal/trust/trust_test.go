@@ -14,9 +14,11 @@ import (
 	"encoding/asn1"
 	"encoding/pem"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -334,5 +336,68 @@ func TestACMEManagerGuards(t *testing.T) {
 	}
 	if m.RenewBefore != 16*24*time.Hour || m.Client.DirectoryURL != LetsEncryptStaging {
 		t.Fatalf("%v %s", m.RenewBefore, m.Client.DirectoryURL)
+	}
+}
+
+// TestProbeSeesOldVersionsAndWeakSuites: a server that negotiates TLS 1.2
+// with a modern client may still accept TLS 1.0 and weak suites; the probe
+// must offer them alone to find out (lab correction C17).
+func TestProbeSeesOldVersionsAndWeakSuites(t *testing.T) {
+	ca := root(t, "Racine site")
+	leaf := mk(t, &x509.Certificate{Subject: pkix.Name{CommonName: "localhost"}, DNSNames: []string{"localhost"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(60 * 24 * time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}, &ca)
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.cert)
+	p := &Prober{Roots: roots}
+	serve := func(c *tls.Config) string {
+		s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		c.Certificates = []tls.Certificate{{Certificate: [][]byte{leaf.cert.Raw}, PrivateKey: leaf.key}}
+		s.TLS = c
+		s.StartTLS()
+		t.Cleanup(s.Close)
+		return strings.TrimPrefix(s.URL, "https://")
+	}
+	gcm := []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384}
+	legacy := serve(&tls.Config{MinVersion: tls.VersionTLS10, //nolint:gosec // test server reproducing a weak configuration
+		CipherSuites: append([]uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA}, gcm...)})
+	ci := p.Probe(context.Background(), legacy)
+	if ci.TLSVersion != "TLS 1.3" || !slices.Equal(ci.OldVersions, []string{"TLS 1.0", "TLS 1.1"}) || ci.WeakCipher == "" {
+		t.Fatalf("legacy server: version %s, old %v, weak %q", ci.TLSVersion, ci.OldVersions, ci.WeakCipher)
+	}
+	rules := map[string]string{}
+	for _, i := range Assess(ci, time.Now()) {
+		rules[i.Rule] = i.Detail
+	}
+	if rules["TLS-OLD"] != "TLS 1.0, TLS 1.1" || rules["TLS-WEAK-CIPHER"] == "" {
+		t.Fatalf("%v", rules)
+	}
+	strict := serve(&tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: gcm})
+	ci = p.Probe(context.Background(), strict)
+	if len(ci.OldVersions) != 0 || ci.WeakCipher != "" {
+		t.Fatalf("strict server: old %v, weak %q", ci.OldVersions, ci.WeakCipher)
+	}
+}
+
+// TestExpiryAbsoluteThreshold: an ordinary certificate with less than two
+// weeks left is reported, a short-lived one only by the one-third rule (C18).
+func TestExpiryAbsoluteThreshold(t *testing.T) {
+	now := time.Now()
+	rules := func(life, left time.Duration) map[string]bool {
+		ci := CertInfo{NotBefore: now.Add(left - life), NotAfter: now.Add(left), ChainOK: true, NameOK: true, TLSVersion: "TLS 1.3"}
+		m := map[string]bool{}
+		for _, i := range Assess(ci, now) {
+			m[i.Rule] = true
+		}
+		return m
+	}
+	day := 24 * time.Hour
+	if r := rules(90*day, 10*day); !r["CERT-EXPIRES-SOON"] {
+		t.Fatalf("90-day certificate with 10 days left: %v", r)
+	}
+	if r := rules(90*day, 40*day); r["CERT-EXPIRES-SOON"] || r["CERT-RENEWAL-DUE"] {
+		t.Fatalf("90-day certificate with 40 days left: %v", r)
+	}
+	if r := rules(10*day, 9*day); r["CERT-EXPIRES-SOON"] || r["CERT-RENEWAL-DUE"] {
+		t.Fatalf("fresh short-lived certificate: %v", r)
 	}
 }
