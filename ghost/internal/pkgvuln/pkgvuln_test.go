@@ -148,3 +148,26 @@ func TestClipLinearAndValid(t *testing.T) {
 		t.Fatalf("%d bytes in %s", len(c), time.Since(start))
 	}
 }
+
+// TestNoFixMinorIsInformational: a weakness without a fix that the
+// distribution rates negligible or low is informational, counted apart from
+// what is pending, and a missing KEV catalogue is said (C5, C6).
+func TestNoFixMinorIsInformational(t *testing.T) {
+	inv := Inventory{Ecosystem: "Ubuntu:20.04:LTS", Manager: "dpkg", Items: []Package{
+		{Name: "libfoo1", Version: "1.0-1", Source: "foo"}, {Name: "linux-image", Version: "5.0-1", Source: "linux"}, {Name: "linux-image-hwe", Version: "5.0-1", Source: "linux-hwe"}}}
+	db := Database{Ecosystem: "Ubuntu:20.04:LTS", ByPackage: map[string][]Advisory{
+		"foo":       {{ID: "UBUNTU-CVE-2026-1", CVEs: []string{"CVE-2026-1"}, Package: "foo", Priority: "negligible", Events: []Event{{Introduced: "0"}}}},
+		"linux":     {{ID: "UBUNTU-CVE-2026-2", CVEs: []string{"CVE-2026-2"}, Package: "linux", Priority: "high", Events: []Event{{Introduced: "0"}}}},
+		"linux-hwe": {{ID: "UBUNTU-CVE-2026-2", CVEs: []string{"CVE-2026-2"}, Package: "linux-hwe", Priority: "high", Events: []Event{{Introduced: "0"}, {Fixed: "5.0-2"}}}},
+	}}
+	r, err := Assess("h", inv, db, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Vulns) != 3 || r.UniqueCVEs != 2 || r.FixableNow != 1 || r.Pending != 1 || r.Informational != 1 {
+		t.Fatalf("vulns %d unique %d fixable %d pending %d info %d", len(r.Vulns), r.UniqueCVEs, r.FixableNow, r.Pending, r.Informational)
+	}
+	if r.KEVLoaded || !strings.Contains(strings.Join(r.Limits, "\n"), "KEV non chargé") {
+		t.Fatalf("KEV absence not said: %v", r.Limits)
+	}
+}

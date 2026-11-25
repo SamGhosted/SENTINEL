@@ -81,6 +81,20 @@ type Report struct {
 	FixableNow int             `json:"fixable_now"`
 	NoFixYet   int             `json:"no_fix_yet"`
 	KEVCount   int             `json:"kev"`
+	// Pending counts the weaknesses without a published fix that matter
+	// (medium or above): the vendor's correction is awaited. Informational
+	// counts those without a fix that the distribution itself rates
+	// negligible or low: listed, never mixed with what must be done now
+	// (lab correction C5, where 22 033 of 22 098 lines were of this kind).
+	Pending       int `json:"pending"`
+	Informational int `json:"informational"`
+	// UniqueCVEs counts each CVE once, however many source packages carry
+	// it (a kernel CVE is tracked against every kernel source package).
+	UniqueCVEs int `json:"unique_cves"`
+	// KEVLoaded and EPSSLoaded say whether the exploitation catalogues were
+	// available: without them a KEV count of 0 means "unknown" (C6).
+	KEVLoaded  bool `json:"kev_loaded"`
+	EPSSLoaded bool `json:"epss_loaded"`
 	DBRecords  int             `json:"db_records"`
 	DBSkipped  int             `json:"db_skipped"`
 	Limits     []string        `json:"limits"`
@@ -111,8 +125,13 @@ func severity(v Vulnerability) string {
 	} else if v.EPSS >= 0.1 && s == "low" {
 		s = "medium"
 	}
-	if v.Fixed == "" && s == "info" {
-		return "info"
+	if v.Fixed == "" && !v.KEV && v.EPSS < 0.1 {
+		switch v.Priority {
+		case "negligible", "unimportant", "low":
+			// No fix, and the distribution itself rates it minor: nothing
+			// to do now; reported for information only (lab C5).
+			return "info"
+		}
 	}
 	return s
 }
@@ -126,7 +145,8 @@ func Assess(host string, inv Inventory, db Database, kev *vulnprio.KEV, epss *vu
 		return Report{}, fmt.Errorf("pkgvuln: database is for %q, inventory for %q", db.Ecosystem, inv.Ecosystem)
 	}
 	k := KindOf(inv.Ecosystem)
-	r := Report{Format: ReportFormat, Host: host, Ecosystem: inv.Ecosystem, Packages: len(inv.Items), DBRecords: db.Records, DBSkipped: db.Skipped}
+	r := Report{Format: ReportFormat, Host: host, Ecosystem: inv.Ecosystem, Packages: len(inv.Items), DBRecords: db.Records, DBSkipped: db.Skipped,
+		KEVLoaded: kev != nil, EPSSLoaded: epss != nil}
 	type src struct{ name, ver string }
 	bins := map[src][]string{}
 	for _, p := range inv.Items {
@@ -167,7 +187,9 @@ func Assess(host string, inv Inventory, db Database, kev *vulnprio.KEV, epss *vu
 			}
 		}
 	}
+	cves := map[string]bool{}
 	for _, v := range merged {
+		cves[v.ID] = true
 		sort.Strings(v.Advisories)
 		if kev != nil {
 			if e, ok := kev.Entries[v.ID]; ok {
@@ -184,12 +206,18 @@ func Assess(host string, inv Inventory, db Database, kev *vulnprio.KEV, epss *vu
 		} else {
 			v.Remediation = "Aucun correctif publié par la distribution pour l'instant : réduire l'exposition (désactiver ou isoler le composant), surveiller la publication du correctif."
 			r.NoFixYet++
+			if v.Severity == "info" || v.Severity == "low" {
+				r.Informational++
+			} else {
+				r.Pending++
+			}
 		}
 		if v.KEV {
 			r.KEVCount++
 		}
 		r.Vulns = append(r.Vulns, *v)
 	}
+	r.UniqueCVEs = len(cves)
 	rank := map[string]int{"high": 0, "medium": 1, "low": 2, "info": 3}
 	sort.Slice(r.Vulns, func(i, j int) bool {
 		a, b := r.Vulns[i], r.Vulns[j]
@@ -214,6 +242,12 @@ func Assess(host string, inv Inventory, db Database, kev *vulnprio.KEV, epss *vu
 	}
 	if db.Skipped > 0 {
 		r.Limits = append(r.Limits, fmt.Sprintf("%d database record(s) could not be read and were skipped", db.Skipped))
+	}
+	if !r.KEVLoaded {
+		r.Limits = append(r.Limits, "catalogue CISA KEV non chargé : les vulnérabilités exploitées dans le monde ne sont pas repérées (ghost-pkgvuln update le télécharge)")
+	}
+	if !r.EPSSLoaded {
+		r.Limits = append(r.Limits, "scores EPSS non chargés : la probabilité d'exploitation n'est pas prise en compte dans la gravité")
 	}
 	return r, nil
 }

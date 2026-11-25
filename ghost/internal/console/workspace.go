@@ -27,6 +27,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orgaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/pkgvuln"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/vulnprio"
 )
 
 // Workspace is the one directory every module reads and writes:
@@ -229,7 +230,8 @@ func (w *Workspace) assessPackages(raw []byte, name string) (string, error) {
 	if e.Identity != nil && len(e.Identity.Addresses) > 0 {
 		label += "@" + e.Identity.Addresses[0]
 	}
-	rep, err := pkgvuln.Assess(label, inv, db, nil, nil)
+	kev, epss := w.exploitCatalogues()
+	rep, err := pkgvuln.Assess(label, inv, db, kev, epss)
 	if err != nil {
 		return "", err
 	}
@@ -251,6 +253,25 @@ func (w *Workspace) assessPackages(raw []byte, name string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%d vulnérabilité(s), %d corrigeable(s)", len(rep.Vulns), rep.FixableNow), writeAtomic(w.path("sets", "pkg-"+name+".json"), b)
+}
+
+// exploitCatalogues loads the KEV catalogue and the EPSS scores that
+// "ghost-pkgvuln update" keeps next to the indexes, when present (lab
+// correction C6: they were never read, and the KEV count stayed at 0).
+func (w *Workspace) exploitCatalogues() (*vulnprio.KEV, *vulnprio.EPSS) {
+	var kev *vulnprio.KEV
+	var epss *vulnprio.EPSS
+	if raw, err := os.ReadFile(w.path("pkgdb", pkgvuln.KEVFile)); err == nil {
+		if k, err := vulnprio.ParseKEV(raw); err == nil {
+			kev = &k
+		}
+	}
+	if raw, err := os.ReadFile(w.path("pkgdb", pkgvuln.EPSSFile)); err == nil {
+		if e, err := vulnprio.ParseEPSS(raw); err == nil {
+			epss = &e
+		}
+	}
+	return kev, epss
 }
 
 // SetAnswers stores the organisational review and its findings.

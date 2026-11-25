@@ -314,14 +314,20 @@ views.audit = async () => {
 views.vulns = async () => {
   const reps = await api("/api/vulns");
   const g = el("div", "grid");
-  let total = 0, fix = 0, kev = 0, high = 0;
-  reps.forEach((r) => { total += r.vulnerabilities.length; fix += r.fixable_now; kev += r.kev; r.vulnerabilities.forEach((v) => { if (v.severity === "high") high++; }); });
-  g.append(panel("Analyse authentifiée", "c12", el("div", "kpis", kpi(reps.length, "Hôtes"), kpi(total, "Vulnérabilités"), kpi(high, "Élevées", "c-amber"), kpi(fix, "Corrigeables", "c-cyan"), kpi(kev, "Exploitées (KEV)", kev ? "c-red" : ""))));
+  // Three groups, never mixed (lab correction C5): to fix now, awaiting the
+  // vendor's fix, for information. A KEV count without the catalogue is
+  // "not loaded", not 0 (C6).
+  let fix = 0, pending = 0, info = 0, kev = 0, cves = 0, kevLoaded = reps.length > 0;
+  reps.forEach((r) => { fix += r.fixable_now; pending += r.pending || 0; info += r.informational || 0; kev += r.kev; cves += r.unique_cves || 0; kevLoaded = kevLoaded && r.kev_loaded; });
+  g.append(panel("Analyse authentifiée", "c12", el("div", "kpis", kpi(reps.length, "Hôtes"),
+    kpi(fix, "À corriger maintenant", fix ? "c-amber" : "c-green"), kpi(pending, "En attente d'un correctif éditeur"),
+    kpi(info, "Pour information", "dim"), kpi(kevLoaded ? kev : "—", kevLoaded ? "Exploitées (KEV)" : "KEV non chargé", kev ? "c-red" : "")),
+    el("p", "note", `${cves} CVE distinctes. Les mises à jour disponibles sont la priorité ; les vulnérabilités sans correctif publié sont suivies, celles que la distribution juge négligeables restent informatives.`)));
   for (const r of reps) {
     const pk = {};
     r.vulnerabilities.filter((v) => v.fixed).forEach((v) => { const k = v.package; pk[k] = pk[k] || { from: v.installed, to: v.fixed, n: 0, sev: v.severity }; pk[k].n++; });
     g.append(panel(r.host + " · " + r.ecosystem, "c12",
-      el("p", "note", `${r.packages} paquets · ${r.vulnerabilities.length} vulnérabilités · ${r.fixable_now} corrigeables · ${r.no_fix_yet} sans correctif publié`),
+      el("p", "note", `${r.packages} paquets · ${r.fixable_now} à corriger maintenant · ${r.pending || 0} en attente d'un correctif · ${r.informational || 0} pour information · ${r.unique_cves || 0} CVE distinctes`),
       table(["Gravité", "Paquet", "Installé", "Corrigé dans", "CVE"], Object.entries(pk).sort((a, b) => b[1].n - a[1].n),
         ([k, v]) => [pill(sevFR[v.sev], v.sev), el("b", null, k), el("span", "mono", v.from), el("span", "mono c-green", v.to), String(v.n)])));
   }
