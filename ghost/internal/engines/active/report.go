@@ -23,6 +23,11 @@ type PathResult struct {
 	// trusted beyond being shown as what the service claimed.
 	ContentType   string `json:"content_type,omitempty"`
 	ContentLength string `json:"content_length,omitempty"`
+	ETag          string `json:"etag,omitempty"`
+	// SameAsWitness is true when the answer has the same headers as the
+	// answer to a path that cannot exist: an application that answers every
+	// path with the same page (lab correction C35), so the 2xx proves nothing.
+	SameAsWitness bool `json:"same_as_witness,omitempty"`
 	// Error is the connection-level reason no response was read (refused,
 	// timed out, not HTTP); empty when Reachable.
 	Error string `json:"error,omitempty"`
@@ -33,6 +38,8 @@ type AddressResult struct {
 	Address string       `json:"address"`
 	Port    int          `json:"port"`
 	Paths   []PathResult `json:"paths"`
+	// Witness is the answer to a random path that cannot exist, asked first.
+	Witness *PathResult `json:"witness,omitempty"`
 }
 
 // Stats are the counts of the run.

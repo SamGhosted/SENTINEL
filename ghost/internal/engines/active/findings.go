@@ -49,6 +49,13 @@ func Findings(evidence []byte) (finding.Batch, error) {
 			if p.Status < 200 || p.Status >= 300 {
 				continue
 			}
+			title, sev, conf := fmt.Sprintf("Chemin %s accessible publiquement (HTTP %d)", p.Path, p.Status), finding.Medium, finding.Confirmed
+			if p.SameAsWitness {
+				// Lab correction C35: the site answers every path with the
+				// same page; this path is probably not there.
+				title = fmt.Sprintf("Chemin %s : même réponse qu'une adresse inexistante, exposition non concluante", p.Path)
+				sev, conf = finding.Info, finding.Theoretical
+			}
 			excerpt, err := json.Marshal(p)
 			if err != nil {
 				return finding.Batch{}, err
@@ -56,9 +63,9 @@ func Findings(evidence []byte) (finding.Batch, error) {
 			target := fmt.Sprintf("%s://%s:%d%s", rep.Scheme, a.Address, a.Port, p.Path)
 			fd, err := finding.New(finding.Draft{
 				Engine: Name, Technique: TechniqueExposedResource, Target: target, Rule: RuleExposedResource,
-				Title:      fmt.Sprintf("Path %s answers publicly (HTTP %d)", p.Path, p.Status),
-				Severity:   finding.Medium,
-				Confidence: finding.Confirmed,
+				Title:      title,
+				Severity:   sev,
+				Confidence: conf,
 				// Identity is the address, port, path and scheme together
 				// (the target): a path that stops answering must show as
 				// gone, one that moves to another port or scheme as a

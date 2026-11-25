@@ -54,7 +54,7 @@ func Findings(evidence []byte) (finding.Batch, error) {
 			target := fmt.Sprintf("%s:%d/%s", h.Address, s.Port, s.Protocol)
 			fd, err := finding.New(finding.Draft{
 				Engine: Name, Technique: Technique, Target: target, Rule: RuleService,
-				Title:    fmt.Sprintf("Service identified on port %d/%s: %s", s.Port, s.Protocol, s.Service),
+				Title:    fmt.Sprintf("Service identifié sur le port %d/%s : %s", s.Port, s.Protocol, s.Service),
 				Severity: finding.Info, Confidence: finding.Confidence(s.Confidence),
 				// Identity = the endpoint: a version change shows as a
 				// change of evidence, not as a service that disappeared.

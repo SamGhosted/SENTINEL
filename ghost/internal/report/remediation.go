@@ -5,8 +5,8 @@ package report
 // An unknown rule falls back to defaultRemediation. The guidance is
 // advisory text for the client's report, not an instruction GHOST acts on.
 var remediationLibrary = map[string]string{
-	"ACTIVE-EXPOSED-RESOURCE": "Restreindre la ressource : exiger une authentification et des droits, ou la retirer de la surface exposée. " +
-		"Confirmer la fermeture par une contre-évaluation.",
+	"ACTIVE-EXPOSED-RESOURCE": "Restreindre la ressource : exiger une authentification et des droits, ou la retirer de la surface exposée " +
+		"(Nginx : location ~ /\\.(git|env) { deny all; } ; supprimer les copies de sauvegarde et les dépôts du répertoire publié). Confirmer la fermeture par une contre-évaluation.",
 	"INVESTIGATE-SENSITIVE-CONTENT": "Retirer ou protéger le contenu exposé et changer tout secret qui était lisible (le considérer comme compromis). " +
 		"Ajouter un contrôle d'accès pour que le chemin ne soit plus lisible anonymement.",
 	"IDGRAPH-ESCALATION-PATH": "Couper la relation d'élévation mise en évidence (appartenance, rôle ou délégation inutile), appliquer le moindre privilège, " +
@@ -15,6 +15,18 @@ var remediationLibrary = map[string]string{
 	"DETECTCHECK-TECHNIQUE-REPLAYED": "Information : la trace de la technique a été émise comme référence de comparaison. Aucune correction en soi.",
 	"REMEDIATE-CHANGE-APPLIED":       "Information : un changement réversible et approuvé a été appliqué et maintenu. Garder le plan de retour arrière enregistré.",
 	"REMEDIATE-CHANGE-ROLLED-BACK":   "Information : un changement approuvé n'a pas tenu et le retour arrière déclaré a été exécuté. Chercher pourquoi.",
+
+	// Web checks under mandate (lab correction C34).
+	"WEBCHECK-MISSING-HEADER": "Ajouter l'en-tête au serveur web. Nginx : add_header X-Content-Type-Options nosniff always; add_header X-Frame-Options DENY always; " +
+		"add_header Referrer-Policy strict-origin-when-cross-origin always; add_header Content-Security-Policy \"default-src 'self'\" always; " +
+		"et, en HTTPS, Strict-Transport-Security max-age=31536000. Apache : Header always set … (module headers). Vérifier la CSP sur une page de test avant de la généraliser.",
+	"WEBCHECK-DIR-LISTING":   "Désactiver la liste automatique du contenu des répertoires (Nginx : autoindex off ; Apache : Options -Indexes ; IIS : directoryBrowse enabled=false).",
+	"WEBCHECK-OPEN-REDIRECT": "N'accepter comme cible de redirection que des chemins internes ou une liste fixe de domaines ; refuser toute adresse absolue fournie par l'utilisateur.",
+	"WEBCHECK-OUTPUT-ENCODING": "Encoder systématiquement les données renvoyées dans la page selon leur contexte (HTML, attribut, JavaScript), avec le moteur de gabarits du framework ; " +
+		"ajouter une Content-Security-Policy stricte en seconde barrière.",
+	"WEBCHECK-ERROR-DISCLOSURE": "Désactiver l'affichage des erreurs détaillées en production (mode debug, traces) ; journaliser les détails côté serveur et renvoyer un message générique.",
+	"DISC-SERVICE-EXPOSED":      "Vérifier que ce service doit être joignable depuis le réseau ; sinon le fermer ou le filtrer au pare-feu.",
+	"FINGERPRINT-SERVICE":       "Information : service identifié. Vérifier sa version et qu'il est nécessaire.",
 
 	// Network assessment (netmap).
 	"NETMAP-DEVICE": "Information : vérifier que cette machine est connue et inventoriée ; une machine inconnue doit être identifiée ou retirée du réseau.",

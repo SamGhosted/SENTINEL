@@ -78,6 +78,14 @@ func (p *prober) sweep(ctx context.Context, addrs []netip.Addr, ports []int, pat
 		addr := a.String()
 		for _, port := range ports {
 			ar := AddressResult{Address: addr, Port: port}
+			// The witness first: a path that cannot exist. If it answers 2xx,
+			// a declared path answering with the same headers proves nothing.
+			w, err := p.fetch(ctx, addr, port, witnessPath())
+			if err != nil {
+				return nil, Stats{}, err
+			}
+			st.Attempts++
+			ar.Witness = &w
 			for _, path := range paths {
 				res, err := p.fetch(ctx, addr, port, path)
 				if err != nil {
@@ -87,7 +95,8 @@ func (p *prober) sweep(ctx context.Context, addrs []netip.Addr, ports []int, pat
 				if res.Reachable {
 					st.Responded++
 				}
-				if res.Status >= 200 && res.Status < 300 {
+				res.SameAsWitness = sameAsWitness(res, w)
+				if res.Status >= 200 && res.Status < 300 && !res.SameAsWitness {
 					st.Exposed++
 				}
 				ar.Paths = append(ar.Paths, res)
@@ -182,6 +191,7 @@ func (p *prober) fetch(ctx context.Context, addr string, port int, path string) 
 	res.Status = httpResp.StatusCode
 	res.ContentType = oneLine(httpResp.Header.Get("Content-Type"))
 	res.ContentLength = oneLine(httpResp.Header.Get("Content-Length"))
+	res.ETag = oneLine(httpResp.Header.Get("ETag"))
 	return res, nil
 }
 
@@ -228,4 +238,23 @@ func oneLine(s string) string {
 		cut--
 	}
 	return s[:cut] + "…"
+}
+
+// witnessPath is a fixed path that no site serves on purpose. Fixed, not
+// random, so that two confirmations of the same service give the same
+// evidence (§13).
+func witnessPath() string { return "/ghost-temoin-inexistant-7f3a9c41e2d8" }
+
+// sameAsWitness reports whether a 2xx answer looks like the witness's own
+// 2xx answer: same content type and the same length or ETag. Bodies are
+// never read (see fetch), so headers are the comparison.
+func sameAsWitness(r, w PathResult) bool {
+	ok2xx := func(x PathResult) bool { return x.Status >= 200 && x.Status < 300 }
+	if !ok2xx(r) || !ok2xx(w) || r.ContentType != w.ContentType {
+		return false
+	}
+	if r.ETag != "" && r.ETag == w.ETag {
+		return true
+	}
+	return r.ContentLength != "" && r.ContentLength == w.ContentLength
 }
