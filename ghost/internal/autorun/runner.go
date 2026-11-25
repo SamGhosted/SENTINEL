@@ -49,6 +49,14 @@ type Config struct {
 	Clock   policy.Clock
 	// Specs is the chain of techniques; nil means DefaultSpecs.
 	Specs []Spec
+	// Resume holds requests saved when an earlier run halted for approval
+	// (by ID): a planned request with the same ID and the same content apart
+	// from its date is replaced by the saved one, whose digest the approvers
+	// signed off out of band (lab correction C24). Nothing is approved here.
+	Resume map[string]model.ActionRequest
+	// OnAwaiting receives the request that halted the run for approval, so
+	// the operator can have it approved out of band ("ghostd approval").
+	OnAwaiting func(model.ActionRequest)
 }
 
 // Runner runs autonomous assessments.
@@ -142,6 +150,43 @@ func (r Result) Err() error {
 	return nil
 }
 
+// Prepare plans, without submitting anything, the requests of the steps
+// that need a human approval (L3 and above), so that every approval can be
+// given before a single run (lab correction C24): a run that halts at each
+// approval cannot be resumed, since an executed request is never replayed.
+func (r *Runner) Prepare(ctx context.Context, obj Objective) ([]model.ActionRequest, error) {
+	if err := obj.validate(); err != nil {
+		return nil, err
+	}
+	announced := map[string]bool{}
+	for _, t := range obj.CampaignTechniques {
+		announced[t] = true
+	}
+	var out []model.ActionRequest
+	for _, s := range r.specs {
+		if s.Level < model.L3 || r.skipReason(s, obj, announced) != "" {
+			continue
+		}
+		params, ok := s.Params(obj.Declaration)
+		if !ok {
+			continue
+		}
+		reqs, err := r.cfg.Engines[s.Engine].Plan(ctx, orchestrator.Objective{
+			MandateID: obj.MandateID, RequestedBy: obj.RequestedBy, Targets: obj.Targets, Params: r.commonParams(obj, s, params),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("autorun: plan %s: %w", s.Technique, err)
+		}
+		for _, req := range reqs {
+			if req.Level > obj.MaxLevel || req.Technique != s.Technique || req.Engine != s.Engine {
+				return nil, errors.New("autorun: planned request outside the objective")
+			}
+			out = append(out, req)
+		}
+	}
+	return out, nil
+}
+
 // Run executes the objective. The returned error is for a malformed objective
 // or a cancelled context before anything ran; a run that stops fail closed
 // returns its partial Result with a nil error (see Result.Err).
@@ -206,6 +251,9 @@ func (r *Runner) Run(ctx context.Context, obj Objective) (Result, error) {
 			if req.Level > obj.MaxLevel || req.Technique != s.Technique || req.Engine != s.Engine {
 				halted = r.halt(&res, &sr, StatusFailed, "planned request outside the objective")
 				break
+			}
+			if saved, ok := r.cfg.Resume[req.ID]; ok && sameButDate(saved, req) {
+				req = saved
 			}
 			batch, status, reason := r.submit(ctx, req, s)
 			sr.Requests++
@@ -308,7 +356,10 @@ func (r *Runner) submit(ctx context.Context, req model.ActionRequest, s Spec) (f
 	}
 	if out.Status == orchestrator.StatusAwaitingApproval {
 		if r.cfg.Approve == nil {
-			return finding.Batch{}, StatusDenied, "approval required and no approver configured"
+			if r.cfg.OnAwaiting != nil {
+				r.cfg.OnAwaiting(req)
+			}
+			return finding.Batch{}, StatusDenied, "approval required: have the saved request approved (ghostd approval approve), then run again with -resume"
 		}
 		if err := r.cfg.Approve(ctx, req); err != nil {
 			return finding.Batch{}, StatusDenied, fmt.Sprintf("approval: %v", err)
@@ -441,4 +492,11 @@ func (r *Runner) buildReport(res Result, obj Objective, now time.Time) (report.R
 		rep.Limits = append(rep.Limits, "attack-path scenarios are hypotheses composed offline from the client's identity export, not proven paths")
 	}
 	return rep, nil
+}
+
+// sameButDate reports whether two requests are the same apart from their
+// creation date: a resumed request must be exactly what is planned now.
+func sameButDate(a, b model.ActionRequest) bool {
+	a.CreatedAt, b.CreatedAt = time.Time{}, time.Time{}
+	return a.Digest() == b.Digest()
 }

@@ -1,34 +1,129 @@
 {
-  "instance_admins": ["sam@labo.local"],
-  "modules": ["red", "blue"],
+  "instance_admins": [
+    "sam@labo.local"
+  ],
+  "modules": [
+    "red",
+    "blue"
+  ],
   "proof_ttl_hours": 24,
   "approval_l3_minutes": 1440,
   "approval_l4_minutes": 1440,
   "approval_l5_minutes": 240,
-
   "assets": [
-    { "id": "lab-web", "org": "labo", "kind": "host", "identifier": "10.66.0.20", "fragile": false },
-    { "id": "lab-msf2", "org": "labo", "kind": "host", "identifier": "10.66.0.30", "fragile": false },
-    { "id": "lab-lnx", "org": "labo", "kind": "host", "identifier": "10.66.0.40", "fragile": false },
-    { "id": "lab-dc", "org": "labo", "kind": "host", "identifier": "10.66.0.50", "fragile": false },
-    { "id": "lab-pc", "org": "labo", "kind": "host", "identifier": "10.66.0.60", "fragile": false }
+    {
+      "id": "lab-web",
+      "org": "labo",
+      "kind": "host",
+      "identifier": "10.66.0.20",
+      "fragile": false
+    },
+    {
+      "id": "lab-msf2",
+      "org": "labo",
+      "kind": "host",
+      "identifier": "10.66.0.30",
+      "fragile": false
+    },
+    {
+      "id": "lab-lnx",
+      "org": "labo",
+      "kind": "host",
+      "identifier": "10.66.0.40",
+      "fragile": false
+    },
+    {
+      "id": "lab-dc",
+      "org": "labo",
+      "kind": "host",
+      "identifier": "10.66.0.50",
+      "fragile": false
+    },
+    {
+      "id": "lab-pc",
+      "org": "labo",
+      "kind": "host",
+      "identifier": "10.66.0.60",
+      "fragile": false
+    }
   ],
-
   "operators": [
-    { "mandate": "m-labo", "subject": "sam@labo.local" }
+    {
+      "mandate": "m-labo",
+      "subject": "sam@labo.local"
+    }
   ],
   "approvers": [
-    { "mandate": "m-labo", "subject": "testeur@labo.local", "role": "provider" },
-    { "mandate": "m-labo", "subject": "sam@labo.local", "role": "client" }
+    {
+      "mandate": "m-labo",
+      "subject": "testeur@labo.local",
+      "role": "provider"
+    },
+    {
+      "mandate": "m-labo",
+      "subject": "client@labo.local",
+      "role": "client"
+    }
   ],
-
   "blue": {
     "sources": [
-      { "id": "lab-syslog", "org": "labo", "mandate": "m-labo", "rate_per_second": 500, "burst": 5000 },
-      { "id": "lab-web", "org": "labo", "mandate": "m-labo", "rate_per_second": 500, "burst": 5000 },
-      { "id": "lab-dc", "org": "labo", "mandate": "m-labo", "rate_per_second": 500, "burst": 5000 }
+      {
+        "id": "lab-syslog",
+        "org": "labo",
+        "mandate": "m-labo",
+        "rate_per_second": 500,
+        "burst": 5000
+      },
+      {
+        "id": "lab-web",
+        "org": "labo",
+        "mandate": "m-labo",
+        "rate_per_second": 500,
+        "burst": 5000
+      },
+      {
+        "id": "lab-dc",
+        "org": "labo",
+        "mandate": "m-labo",
+        "rate_per_second": 500,
+        "burst": 5000
+      }
     ],
     "correlation_window_minutes": 15,
     "max_event_age_minutes": 1440
-  }
+  },
+  "proofs": [
+    {
+      "asset": "lab-web",
+      "method": "signed_attestation"
+    },
+    {
+      "asset": "lab-msf2",
+      "method": "signed_attestation"
+    },
+    {
+      "asset": "lab-lnx",
+      "method": "signed_attestation"
+    },
+    {
+      "asset": "lab-dc",
+      "method": "signed_attestation"
+    },
+    {
+      "asset": "lab-pc",
+      "method": "signed_attestation"
+    }
+  ],
+  "notifications": [
+    {
+      "mandate": "m-labo",
+      "campaign": "c-labo",
+      "techniques": [
+        "exposed-resource-check",
+        "web-exposure-check"
+      ],
+      "not_before": "2026-11-01T00:00:00Z",
+      "not_after": "2027-06-30T00:00:00Z"
+    }
+  ]
 }
