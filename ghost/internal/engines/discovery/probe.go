@@ -157,9 +157,13 @@ feed:
 // host probes the ports of one address, one after the other.
 func (p *prober) host(ctx context.Context, ip netip.Addr, ports []int) hostResult {
 	r := hostResult{host: Host{Address: ip.String()}}
-	silent := 0
+	silent, answered := 0, false
 	for i, port := range ports {
-		if silent >= silentLimit {
+		// Only an address that has answered nothing yet is left alone: on a
+		// host that answers, a few filtered ports in a row are no reason to
+		// stop (lab correction C30: Metasploitable lost every port after
+		// 139 to three silent ports in the 57-port profile).
+		if silent >= silentLimit && !answered {
 			r.st.SkippedSilent += len(ports) - i
 			break
 		}
@@ -176,12 +180,12 @@ func (p *prober) host(ctx context.Context, ip netip.Addr, ports []int) hostResul
 			return r
 		case stateOpen:
 			r.st.Attempts++
-			silent = 0
+			silent, answered = 0, true
 			r.st.Open++
 			r.host.Services = append(r.host.Services, obs.svc)
 		case stateClosed:
 			r.st.Attempts++
-			silent = 0
+			silent, answered = 0, true
 			r.st.Closed++
 			r.host.ClosedPorts++
 		default:

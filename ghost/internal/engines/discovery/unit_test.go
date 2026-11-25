@@ -213,3 +213,27 @@ func TestTLSPortSet(t *testing.T) {
 		t.Fatalf("%v %v", s, err)
 	}
 }
+
+// TestAnsweringHostIsNotLeftAlone: a host that answered keeps being probed
+// past a run of silent ports (lab correction C30, Metasploitable 2).
+func TestAnsweringHostIsNotLeftAlone(t *testing.T) {
+	d := &fakeDialer{fn: func(addr string) (net.Conn, error) {
+		switch {
+		case strings.HasSuffix(addr, ":139"):
+			return nil, &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}
+		case strings.HasSuffix(addr, ":1524"):
+			c1, c2 := net.Pipe()
+			go func() { _, _ = c2.Write([]byte("root@metasploitable:/# ")); _ = c2.Close() }()
+			return c1, nil
+		}
+		return nil, os.ErrDeadlineExceeded
+	}}
+	ports := []int{139, 143, 389, 443, 445, 512, 1524}
+	hosts, st, err := newProber(d, 100).sweep(context.Background(), addrs("192.0.2.1"), ports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.calls) != len(ports) || st.SkippedSilent != 0 || len(hosts) != 1 || len(hosts[0].Services) != 1 || hosts[0].Services[0].Port != 1524 {
+		t.Fatalf("calls %d stats %+v hosts %+v", len(d.calls), st, hosts)
+	}
+}
