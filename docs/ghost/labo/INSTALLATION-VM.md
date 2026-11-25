@@ -253,6 +253,10 @@ sudo env PATH="$PATH" sh scripts/install-ghost-labo.sh
 #    → crée le compte « ghost », lui rend /var/lib/ghost, démarre ghostd-labo,
 #      lance selfcheck, et redémarre la console si elle est déjà initialisée
 
+#    world.json n'est jamais écrasé par le script : remplacer l'ancien (sans preuves ni campagne, C22)
+sudo install -m 600 -o ghost -g ghost docs/ghost/labo/world.labo.json /var/lib/ghost/world.json
+sudo systemctl restart ghostd-labo
+
 # 3. Régler la console (adresses, certificat de l'autorité du laboratoire)
 sudo nano /etc/ghost/console.env
 #    GHOST_ORG=Labo GHOST
