@@ -316,6 +316,30 @@ Essai de vérification (25/11/2026, sur un site de test) : la découverte, l'ide
 
 Un essai qui échoue garde une part du débit du mandat jusqu'à l'expiration de son jeton (C23). D'où la cadence modeste (`-rate 4`) et un budget de mandat de 50.
 
+## Contre-tests après corrections (25/11/2026)
+
+VM `ghost` mise à jour (branche `claude/sweet-dijkstra-cv3pau`), GHOST en services systemd sous le compte `ghost`.
+
+| Correction | Vérification | Résultat |
+|---|---|---|
+| C1 | installation : compte `ghost`, services `ghostd-labo` et `ghost-console`, `selfcheck` | confirmée |
+| C6 | `ghost-pkgvuln update` télécharge KEV et EPSS ; vue Vulnérabilités | confirmée (96 vulnérabilités exploitées repérées, contre 0 avant) |
+| C5 | tri en trois groupes | fonctionne ; volume « en attente » encore élevé sur Ubuntu 20.04 (C28) |
+| C7, C12 | constats en français, valeur relevée, risque et correction au clic | confirmées |
+| C10, C11, C13, C14, C30 | `assess` sur `msf2`, 57 ports par défaut | confirmées : 35 constats contre 13 (port 1524 ouvert sans authentification, vsftpd 2.3.4 piégé, distccd, Java RMI, AJP, rsh, rlogin, rexec, NFS, X11, VNC, bases de données, OpenSSH et Apache hors support) |
+| C15 | deux machines du même nom, identité et adresse | confirmée (`ghost` et `lnx` distinctes) |
+| C17 | `ghost-trust scan` sur `web` | confirmée : TLS 1.0 et 1.1 et suite faible signalés |
+| C19, C22, C24 | contrôles web sous mandat : `-prepare`, approbation, `-resume` | confirmées : `/.git/config`, `/admin/` et en-têtes absents trouvés ; faux positif sur `/.env` (C35) |
+| C21 | bannissement puis levée depuis la console | confirmée : 403, puis levée signée (`policy 3: 1 ban(s) lifted`), puis 200 sans redémarrer l'agent |
+| C31 | `assess` sur `web` | `web` trouvé après correction ; cause de l'essai à 0 appareil non élucidée |
+
+Nouveaux points relevés pendant ces contre-tests : C25 à C35 (voir CORRECTIONS-A-FAIRE.md). Ont été corrigés aussitôt C25, C26, C27, C30 et C31. Restent à faire C28, C29, C32, C33, C34 et C35.
+
+Pièges rencontrés :
+
+- la première collecte sur `lnx` avec `sudo -S` a échoué sans message, et l'ancien relevé a été réimporté ; utiliser `ssh -t … 'sudo sh collect-linux.sh > lnx.json'` ;
+- au niveau L3, une seule approbation (prestataire) suffit ; celle du client n'est exigée qu'à partir de L4.
+
 ## Suite
 
 Les étapes suivantes (base de vulnérabilités, premier audit, machines vulnérables) sont ajoutées à ce journal au fur et à mesure, en suivant [LABO-TESTS.md](LABO-TESTS.md) §3 et suivants.
