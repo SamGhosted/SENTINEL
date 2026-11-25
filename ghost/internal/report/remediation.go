@@ -35,12 +35,12 @@ var remediationLibrary = map[string]string{
 		"(ss -ltnp), chercher comment il a été installé et considérer la machine comme compromise (réinstallation conseillée).",
 	"NETMAP-KNOWN-BAD-VERSION": "Remplacer immédiatement cette version par une version saine du logiciel, depuis les dépôts officiels ; " +
 		"considérer la machine comme potentiellement compromise et vérifier ses comptes et processus.",
-	"NETMAP-END-OF-LIFE": "Mettre à jour vers une branche maintenue (ou migrer le système qui l'embarque) : une version hors support ne reçoit plus de correctifs.",
+	"NETMAP-END-OF-LIFE":   "Mettre à jour vers une branche maintenue (ou migrer le système qui l'embarque) : une version hors support ne reçoit plus de correctifs.",
 	"NETMAP-CLEARTEXT-WEB": "Servir le site en HTTPS uniquement : rediriger HTTP vers HTTPS (301) et activer HSTS ; un certificat gratuit s'obtient par ACME.",
 	"NETMAP-VERSION-DISCLOSED": "Masquer la version annoncée (Nginx : server_tokens off ; Apache : ServerTokens Prod et ServerSignature Off ; " +
 		"SSH : DebianBanner no) et, surtout, tenir le logiciel à jour.",
-	"NETMAP-CERTIFICATE":    "Renouveler le certificat et automatiser son renouvellement (ACME) avec une alerte avant l'échéance.",
-	"NETMAP-OLD-TLS":        "N'accepter que TLS 1.2 et 1.3 (Nginx : ssl_protocols TLSv1.2 TLSv1.3 ; Apache : SSLProtocol -all +TLSv1.2 +TLSv1.3).",
+	"NETMAP-CERTIFICATE":     "Renouveler le certificat et automatiser son renouvellement (ACME) avec une alerte avant l'échéance.",
+	"NETMAP-OLD-TLS":         "N'accepter que TLS 1.2 et 1.3 (Nginx : ssl_protocols TLSv1.2 TLSv1.3 ; Apache : SSLProtocol -all +TLSv1.2 +TLSv1.3).",
 	"NETMAP-EXPOSED-SERVICE": "Vérifier que ce service doit être joignable depuis le réseau ; sinon le fermer ou le filtrer au pare-feu.",
 }
 

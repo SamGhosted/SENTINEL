@@ -93,11 +93,11 @@ type Report struct {
 	UniqueCVEs int `json:"unique_cves"`
 	// KEVLoaded and EPSSLoaded say whether the exploitation catalogues were
 	// available: without them a KEV count of 0 means "unknown" (C6).
-	KEVLoaded  bool `json:"kev_loaded"`
-	EPSSLoaded bool `json:"epss_loaded"`
-	DBRecords  int             `json:"db_records"`
-	DBSkipped  int             `json:"db_skipped"`
-	Limits     []string        `json:"limits"`
+	KEVLoaded  bool     `json:"kev_loaded"`
+	EPSSLoaded bool     `json:"epss_loaded"`
+	DBRecords  int      `json:"db_records"`
+	DBSkipped  int      `json:"db_skipped"`
+	Limits     []string `json:"limits"`
 }
 
 // ReportFormat identifies a report.
