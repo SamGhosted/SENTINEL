@@ -43,7 +43,8 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	mandateID := fs.String("mandate", "", "mandate `id` covering every target (required)")
 	as := fs.String("as", "", "requester (an operator of the mandate) (required)")
 	targets := fs.String("targets", "", "comma-separated asset identifiers, exactly as the mandate covers them (required)")
-	maxLevel := fs.String("max-level", "", "highest level to plan, L1 to L4 (required; never above the mandate's own level)")
+	profile := fs.String("profile", "", "evaluation profile: rapide (L2, discovery only), standard (L3), approfondi (L3, higher rate), or personnalise (use the flags as given); fills -max-level and -rate when they are not set")
+	maxLevel := fs.String("max-level", "", "highest level to plan, L1 to L4 (required unless -profile is given; never above the mandate's own level)")
 	campaignID := fs.String("campaign", "", "campaign id announced to the decision point (§12; required from L3 up)")
 	campaignTechniques := fs.String("campaign-techniques", "", "comma-separated technique ids the campaign frame covers")
 	runID := fs.String("run-id", "", "run identifier (default: \"autorun\"; makes planned request ids unique)")
@@ -56,6 +57,7 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	rate := fs.Int("rate", 0, "connections per second asked of the engines (default 20)")
 	activePaths := fs.String("active-paths", "", "comma-separated paths for the exposed-resource check (L3)")
 	webPaths := fs.String("web-paths", "", "comma-separated paths for the web-conformity check (L3)")
+	sqltimeParams := fs.String("sqltime-params", "", "\"/path:param,...\" parameters tested for a time-based SQL injection (L3, harmless)")
 	redirectParams := fs.String("redirect-params", "", "\"/path:param,...\" open-redirect parameters to check (L3)")
 	reflectParams := fs.String("reflect-params", "", "\"/path:param,...\" reflected-parameter checks (L3)")
 	errorParams := fs.String("error-params", "", "\"/path:param,...\" error-triggering parameters to check (L3)")
@@ -68,8 +70,21 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
+	if *profile != "" {
+		lvl, pr, ok := profilePreset(*profile)
+		if !ok {
+			fmt.Fprintf(stderr, "unknown profile %q (rapide, standard, approfondi, personnalise)\n", *profile)
+			return exitUsage
+		}
+		if *maxLevel == "" {
+			*maxLevel = lvl
+		}
+		if *rate == 0 && pr > 0 {
+			*rate = pr
+		}
+	}
 	if *mandateID == "" || *as == "" || *targets == "" || *maxLevel == "" {
-		fmt.Fprintln(stderr, "autorun needs -mandate, -as, -targets and -max-level")
+		fmt.Fprintln(stderr, "autorun needs -mandate, -as, -targets and -max-level (or -profile)")
 		return exitUsage
 	}
 	if *format != "markdown" && *format != "json" {
@@ -87,7 +102,7 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		Declaration: autorun.Declaration{
 			Scheme: *scheme, Host: *host, RateRPS: *rate,
 			ActivePaths: *activePaths, WebPaths: *webPaths,
-			RedirectParams: *redirectParams, ReflectParams: *reflectParams, ErrorParams: *errorParams,
+			RedirectParams: *redirectParams, ReflectParams: *reflectParams, ErrorParams: *errorParams, SQLTimeParams: *sqltimeParams,
 			InvestigatePaths: *investigatePaths, Signatures: *signatures,
 		},
 	}
@@ -262,6 +277,22 @@ func (g autorunGuard) Submit(ctx context.Context, req model.ActionRequest) (orch
 type realClock struct{}
 
 func (realClock) Now() time.Time { return time.Now() }
+
+// profilePreset maps an evaluation profile to a default max level and rate
+// (E30). "personnalise" sets nothing: the operator's own flags apply.
+func profilePreset(name string) (level string, rate int, ok bool) {
+	switch strings.ToLower(name) {
+	case "rapide", "quick":
+		return "L2", 10, true // discovery and fingerprint only, gentle
+	case "standard":
+		return "L3", 20, true
+	case "approfondi", "deep":
+		return "L3", 40, true
+	case "personnalise", "personnalisé", "custom":
+		return "", 0, true
+	}
+	return "", 0, false
+}
 
 // parseLevel accepts "L1".."L4" (case-insensitive) or a bare "1".."4".
 func parseLevel(s string) (model.Level, error) {

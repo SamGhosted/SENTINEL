@@ -45,6 +45,9 @@ const (
 	// ParamErrorParams declares "path:param" entries that receive one
 	// benign, malformed value, to see whether a verbose error page appears.
 	ParamErrorParams = "error_params"
+	// ParamSQLTimeParams declares "path:param" entries tested for a
+	// time-based SQL injection (E27): a harmless pause expression, timed.
+	ParamSQLTimeParams = "sqltime_params"
 	// ParamWitnessDomain is the external witness domain used by the redirect
 	// check (default "ghost-witness.invalid", a name that cannot resolve).
 	ParamWitnessDomain = "witness_domain"
@@ -176,7 +179,7 @@ func Factory(cfg Config) func(*egress.Controller) orchestrator.Engine {
 // falling back to a guess.
 func Catalog() map[string]policy.TechniqueInfo {
 	return map[string]policy.TechniqueInfo{
-		TechniqueWebExposure: {MinLevel: model.L3, FragileSafe: false},
+		TechniqueWebExposure: {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
 	}
 }
 
@@ -345,9 +348,9 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 
 // checks is the canonical, validated declaration of one request.
 type checks struct {
-	paths                     []string
-	redirects, reflects, errs []target
-	witness                   string
+	paths                               []string
+	redirects, reflects, errs, sqltimes []target
+	witness                             string
 }
 
 // target is a declared endpoint and parameter ("path:param").
@@ -358,7 +361,7 @@ func (t target) String() string { return t.path + ":" + t.param }
 // count is the number of HTTP requests the declaration makes per address and
 // port: one per entry, whatever the control.
 func (c checks) count() int {
-	return len(c.paths) + len(c.redirects) + len(c.reflects) + len(c.errs)
+	return len(c.paths) + len(c.redirects) + len(c.reflects) + len(c.errs) + len(c.sqltimes)
 }
 
 // canonicalInto writes the canonical form of every list into params, so the
@@ -383,6 +386,7 @@ func (c checks) canonicalInto(params map[string]string) {
 	set(ParamRedirectParams, c.redirects)
 	set(ParamReflectParams, c.reflects)
 	set(ParamErrorParams, c.errs)
+	set(ParamSQLTimeParams, c.sqltimes)
 	params[ParamWitnessDomain] = c.witness
 }
 

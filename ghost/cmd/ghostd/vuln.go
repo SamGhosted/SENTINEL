@@ -10,13 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/vuln"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/vulnprio"
 )
 
 // prioritize ranks the matches with the optional KEV and EPSS files.
-func prioritize(rep vuln.Report, kevPath, epssPath, critical, low string) (vulnprio.Result, error) {
+func prioritize(rep vuln.Report, kevPath, epssPath, critical, low, worldPath string) (vulnprio.Result, error) {
 	var kev *vulnprio.KEV
 	var epss *vulnprio.EPSS
 	if kevPath != "" {
@@ -49,7 +50,15 @@ func prioritize(rep vuln.Report, kevPath, epssPath, critical, low string) (vulnp
 			}
 		}
 	}
-	return vulnprio.Prioritize(rep, kev, epss, crit, time.Now()), nil
+	var profiles map[string]vulnprio.BusinessProfile
+	if worldPath != "" {
+		w, err := ctl.LoadWorld(worldPath)
+		if err != nil {
+			return vulnprio.Result{}, err
+		}
+		profiles = w.BusinessProfiles()
+	}
+	return vulnprio.PrioritizeWithProfiles(rep, kev, epss, crit, profiles, time.Now()), nil
 }
 
 func readCapped(path string, max int64) ([]byte, error) {
@@ -87,6 +96,9 @@ func prioritiesText(r vulnprio.Result) string {
 		}
 		fmt.Fprintf(&sb, "  %s %-16s %4.1f  EPSS %-6s %-22s %s  %s %s  [%s]\n", it.Priority, it.CVE, it.CVSS, epss, it.Status,
 			it.Component.Target, it.Component.Product, it.Component.Version, it.Confidence)
+		if it.BRiskBand != "" {
+			fmt.Fprintf(&sb, "       %s — %s\n", vulnprio.BusinessRiskLabel(it.BRisk, it.BRiskBand), it.BRiskNote)
+		}
 		fmt.Fprintf(&sb, "       %s\n       -> %s\n", strings.Join(it.Reasons, "; "), it.Recommendation)
 	}
 	for _, l := range r.Limits {
@@ -114,6 +126,7 @@ func cmdVuln(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	epssPath := fs.String("epss", "", "FIRST EPSS scores `file` (CSV, plain or gzip), supplied offline")
 	critical := fs.String("critical", "", "comma-separated `targets` of high criticality (domain controller, production, medical or industrial)")
 	low := fs.String("low", "", "comma-separated `targets` of low criticality (lab, test)")
+	worldPath := fs.String("world", "", "world.json `file`: reads each asset's business profile (criticality, data class) for the business-risk score (E31)")
 	out := fs.String("out", "", "write to this `file` (created, mode 0600); default standard output")
 	if fs.Parse(args) != nil || fs.NArg() != 0 || *data == "" || *in == "" {
 		return exitUsage
@@ -139,7 +152,7 @@ func cmdVuln(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var b []byte
 	switch *format {
 	case "priorities", "priorities-json":
-		res, err := prioritize(rep, *kevPath, *epssPath, *critical, *low)
+		res, err := prioritize(rep, *kevPath, *epssPath, *critical, *low, *worldPath)
 		if err != nil {
 			return fail(stderr, err)
 		}

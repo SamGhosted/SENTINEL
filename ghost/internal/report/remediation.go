@@ -25,6 +25,7 @@ var remediationLibrary = map[string]string{
 	"WEBCHECK-OUTPUT-ENCODING": "Encoder systématiquement les données renvoyées dans la page selon leur contexte (HTML, attribut, JavaScript), avec le moteur de gabarits du framework ; " +
 		"ajouter une Content-Security-Policy stricte en seconde barrière.",
 	"WEBCHECK-ERROR-DISCLOSURE": "Désactiver l'affichage des erreurs détaillées en production (mode debug, traces) ; journaliser les détails côté serveur et renvoyer un message générique.",
+	"WEBCHECK-SQL-INJECTION":    "Urgent : utiliser des requêtes paramétrées (requêtes préparées) partout, ne jamais concaténer d'entrée utilisateur dans une requête SQL ; appliquer le moindre privilège au compte de la base ; ajouter un WAF en seconde barrière. La preuve est par le temps, sans extraction de données.",
 	"DISC-SERVICE-EXPOSED":      "Vérifier que ce service doit être joignable depuis le réseau ; sinon le fermer ou le filtrer au pare-feu.",
 	"FINGERPRINT-SERVICE":       "Information : service identifié. Vérifier sa version et qu'il est nécessaire.",
 

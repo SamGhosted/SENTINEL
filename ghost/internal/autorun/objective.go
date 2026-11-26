@@ -41,6 +41,7 @@ type Declaration struct {
 	ActivePaths                                string // comma-separated paths (active)
 	WebPaths                                   string // comma-separated paths (webcheck)
 	RedirectParams, ReflectParams, ErrorParams string // "/path:param,..." (webcheck)
+	SQLTimeParams                              string // "/path:param,..." time-based SQL injection (webcheck, E27)
 	InvestigatePaths, Signatures               string // investigate (L4 only)
 }
 
@@ -114,7 +115,7 @@ func (o Objective) validate() error {
 	if d.RateRPS < 0 || d.RateRPS > 100 {
 		return bad("rate out of range")
 	}
-	for _, s := range []string{d.Host, d.ActivePaths, d.WebPaths, d.RedirectParams, d.ReflectParams, d.ErrorParams, d.InvestigatePaths, d.Signatures} {
+	for _, s := range []string{d.Host, d.ActivePaths, d.WebPaths, d.RedirectParams, d.ReflectParams, d.ErrorParams, d.SQLTimeParams, d.InvestigatePaths, d.Signatures} {
 		if len(s) > maxParamLen {
 			return bad("declaration too long")
 		}
