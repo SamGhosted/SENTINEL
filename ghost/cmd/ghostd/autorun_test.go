@@ -66,3 +66,23 @@ func TestAutorunBindingsMismatch(t *testing.T) {
 		t.Errorf("identities without bindings: exit %d, %q", code, errb.String())
 	}
 }
+
+func TestProfilePreset(t *testing.T) {
+	cases := map[string]struct {
+		level string
+		rate  int
+		ok    bool
+	}{
+		"rapide":       {"L2", 10, true},
+		"standard":     {"L3", 20, true},
+		"approfondi":   {"L3", 40, true},
+		"personnalise": {"", 0, true},
+		"nimporte":     {"", 0, false},
+	}
+	for name, want := range cases {
+		lvl, rate, ok := profilePreset(name)
+		if lvl != want.level || rate != want.rate || ok != want.ok {
+			t.Errorf("%s: got (%q,%d,%v) want (%q,%d,%v)", name, lvl, rate, ok, want.level, want.rate, want.ok)
+		}
+	}
+}
