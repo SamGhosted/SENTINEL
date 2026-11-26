@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/assistant"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/catalog"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
@@ -33,6 +34,7 @@ func cmdReport(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	title := fs.String("title", "", "report `title`")
 	scope := fs.String("scope", "", "scope `description` (what was assessed)")
 	key := fs.String("key", "", "sign the report with the Ed25519 key at this `file` (created if missing); required for -format sealed, normally the same key an instance's ledger is signed with")
+	explain := fs.String("explain", "", "also print a plain-French summary for an audience: direction or technique (E33, level 1, no AI model)")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
@@ -60,6 +62,15 @@ func cmdReport(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	})
 	if err != nil {
 		return fail(stderr, err)
+	}
+	if *explain != "" {
+		if *explain != assistant.Direction && *explain != assistant.Technique {
+			fmt.Fprintf(stderr, "unknown -explain %q (direction or technique)\n", *explain)
+			return exitUsage
+		}
+		fmt.Fprintln(stdout, "— Résumé ("+*explain+") —")
+		fmt.Fprintln(stdout, assistant.Narrative(rep, *explain))
+		fmt.Fprintln(stdout)
 	}
 	var b []byte
 	switch *format {
