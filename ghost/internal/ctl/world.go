@@ -28,6 +28,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/vulnprio"
 )
 
 const (
@@ -245,6 +246,12 @@ type WorldAsset struct {
 	// Preproduction: holds no real data, so L5 active validation is allowed
 	// on it (decision D57). A production asset never reaches L5.
 	Preproduction bool `json:"preproduction,omitempty"`
+	// Business profile for the risk score (E31): criticality (high/low/""),
+	// the most sensitive data the asset holds, and whether it faces the
+	// Internet. Optional; declared by the administrator.
+	Criticality    string `json:"criticality,omitempty"`
+	DataClass      string `json:"data_class,omitempty"`
+	InternetFacing bool   `json:"internet_facing,omitempty"`
 }
 
 type WorldProof struct {
@@ -371,6 +378,21 @@ const maxProofTTLHours = int(policy.MaxProofTTL / time.Hour)
 
 // Durations returns the administrator's expiry durations (D17). Call it after
 // the world has been checked (Apply does); it does not validate.
+// BusinessProfiles maps each asset identifier to its business profile for
+// the risk score (E31). Assets with no declared profile are omitted.
+func (w World) BusinessProfiles() map[string]vulnprio.BusinessProfile {
+	out := map[string]vulnprio.BusinessProfile{}
+	for _, a := range w.Assets {
+		if a.Criticality == "" && a.DataClass == "" && !a.InternetFacing {
+			continue
+		}
+		out[a.Identifier] = vulnprio.BusinessProfile{
+			Criticality: a.Criticality, DataClass: a.DataClass, InternetFacing: a.InternetFacing,
+		}
+	}
+	return out
+}
+
 func (w World) Durations() policy.Durations {
 	m := func(n int) time.Duration { return time.Duration(n) * time.Minute }
 	return policy.Durations{
