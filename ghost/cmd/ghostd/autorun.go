@@ -56,6 +56,7 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	rate := fs.Int("rate", 0, "connections per second asked of the engines (default 20)")
 	activePaths := fs.String("active-paths", "", "comma-separated paths for the exposed-resource check (L3)")
 	webPaths := fs.String("web-paths", "", "comma-separated paths for the web-conformity check (L3)")
+	sqltimeParams := fs.String("sqltime-params", "", "\"/path:param,...\" parameters tested for a time-based SQL injection (L3, harmless)")
 	redirectParams := fs.String("redirect-params", "", "\"/path:param,...\" open-redirect parameters to check (L3)")
 	reflectParams := fs.String("reflect-params", "", "\"/path:param,...\" reflected-parameter checks (L3)")
 	errorParams := fs.String("error-params", "", "\"/path:param,...\" error-triggering parameters to check (L3)")
@@ -87,7 +88,7 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		Declaration: autorun.Declaration{
 			Scheme: *scheme, Host: *host, RateRPS: *rate,
 			ActivePaths: *activePaths, WebPaths: *webPaths,
-			RedirectParams: *redirectParams, ReflectParams: *reflectParams, ErrorParams: *errorParams,
+			RedirectParams: *redirectParams, ReflectParams: *reflectParams, ErrorParams: *errorParams, SQLTimeParams: *sqltimeParams,
 			InvestigatePaths: *investigatePaths, Signatures: *signatures,
 		},
 	}

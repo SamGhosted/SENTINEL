@@ -22,6 +22,7 @@ const (
 	RuleOpenRedirect    = "WEBCHECK-OPEN-REDIRECT"    // medium
 	RuleOutputEncoding  = "WEBCHECK-OUTPUT-ENCODING"  // high
 	RuleErrorDisclosure = "WEBCHECK-ERROR-DISCLOSURE" // medium
+	RuleSQLInjection    = "WEBCHECK-SQL-INJECTION"    // high (time-based proof)
 )
 
 // Findings is the adapter to the common representation (§13). It reads the
@@ -99,6 +100,16 @@ func Findings(evidence []byte) (finding.Batch, error) {
 			if err := add(base+r.Path+"?"+r.Param, RuleOutputEncoding,
 				fmt.Sprintf("Le paramètre %s de %s est renvoyé dans la page sans encodage (risque XSS)", r.Param, r.Path),
 				finding.High, "", fmt.Sprintf("/addresses/%d/reflections/%d", ai, i), r); err != nil {
+				return finding.Batch{}, err
+			}
+		}
+		for i, r := range a.SQLTimes {
+			if !r.Confirmed {
+				continue
+			}
+			if err := add(base+r.Path+"?"+r.Param, RuleSQLInjection,
+				fmt.Sprintf("Injection SQL confirmée sur %s (paramètre %s) : réponse retardée de %d s à la demande, preuve par le temps, sans lecture de données", r.Path, r.Param, r.DelaySeconds),
+				finding.High, "", fmt.Sprintf("/addresses/%d/sql_times/%d", ai, i), r); err != nil {
 				return finding.Batch{}, err
 			}
 		}
