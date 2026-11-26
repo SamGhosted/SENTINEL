@@ -81,7 +81,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f.store.PutMandate(f.mandate)
 	for _, a := range []model.Asset{
-		{ID: "a-dom", OrgID: "org1", Kind: model.AssetDomain, Identifier: "example.org"},
+		{ID: "a-dom", OrgID: "org1", Kind: model.AssetDomain, Identifier: "example.org", Preproduction: true},
 		{ID: "a-net", OrgID: "org1", Kind: model.AssetIPRange, Identifier: "192.0.2.0/24"},
 		{ID: "a-plc", OrgID: "org1", Kind: model.AssetHost, Identifier: "plc.example.org", Fragile: true},
 		{ID: "a-excl", OrgID: "org1", Kind: model.AssetHost, Identifier: "excl.example.org"},
@@ -104,7 +104,7 @@ func newFixture(t *testing.T) *fixture {
 		"pentest":   {MinLevel: model.L3},
 		"exploit.x": {MinLevel: model.L3},
 		"forensic":  {MinLevel: model.L4},
-		"remediate": {MinLevel: model.L5},
+		"remediate": {MinLevel: model.L5, ActiveValidation: true},
 	} {
 		f.store.PutTechnique("net", name, info)
 	}
@@ -538,5 +538,29 @@ func TestPolicyEvaluationErrorFailsClosed(t *testing.T) {
 	denied, reasons := rs.forbidden(cedar.Request{Context: cedar.NewRecord(cedar.RecordMap{})})
 	if !denied || len(reasons) == 0 {
 		t.Fatalf("denied=%v reasons=%v", denied, reasons)
+	}
+}
+
+// TestL5ProductionTargetRefused: L5 active validation is allowed only on an
+// asset declared preproduction (decision D57). A production asset is denied
+// even with the rollback plan and both approvals.
+func TestL5ProductionTargetRefused(t *testing.T) {
+	f := newFixture(t)
+	// a-net (192.0.2.0/24) is not preproduction.
+	f.announce("r1", NotifySOC, "remediate")
+	r := f.req()
+	r.Technique, r.Level = "remediate", model.L5
+	r.Targets = []string{"192.0.2.0/24"}
+	r.Params = map[string]string{ParamRollbackPlan: "restore"}
+	expect(t, f.decide(r), model.Deny, "l5_production_target")
+
+	// The same request on the preproduction asset is not denied for this
+	// reason (it still needs approvals, which is a separate gate).
+	r.Targets = []string{"example.org"}
+	out := f.decide(r)
+	for _, reason := range out.Reasons {
+		if reason == "l5_production_target: L5 active validation is allowed only on assets declared preproduction (decision D57)" {
+			t.Fatalf("preproduction asset refused as production: %v", out.Reasons)
+		}
 	}
 }

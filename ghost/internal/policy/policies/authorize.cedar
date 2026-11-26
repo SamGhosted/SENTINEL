@@ -150,3 +150,8 @@ when { context.level >= 3 && context.campaignFramed && !context.campaignWindowOp
 @reason("L5 requires a rollback plan (rollback_plan parameter)")
 forbid (principal, action == Action::"execute", resource)
 when { context.level >= 5 && !context.rollbackPlanSet };
+
+@id("l5_production_target")
+@reason("L5 active validation is allowed only on assets declared preproduction (decision D57)")
+forbid (principal, action == Action::"execute", resource)
+when { context.level >= 5 && context.activeValidation && context.nonPreprodTargets > 0 };

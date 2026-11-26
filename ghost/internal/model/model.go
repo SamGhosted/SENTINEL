@@ -55,6 +55,10 @@ type Asset struct {
 	// Fragile assets (OT/ICS, medical, legacy) are limited to L1 unless the
 	// mandate explicitly lifts it (architecture §12.2).
 	Fragile bool
+	// Preproduction marks an asset that holds no real data: only such an
+	// asset may reach L5 active validation (decision D57). A production
+	// asset is refused at L5 even when the mandate would allow it.
+	Preproduction bool
 }
 
 type ProofMethod string

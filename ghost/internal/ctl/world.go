@@ -242,6 +242,9 @@ type WorldAsset struct {
 	Kind       model.AssetKind `json:"kind"`
 	Identifier string          `json:"identifier"`
 	Fragile    bool            `json:"fragile,omitempty"`
+	// Preproduction: holds no real data, so L5 active validation is allowed
+	// on it (decision D57). A production asset never reaches L5.
+	Preproduction bool `json:"preproduction,omitempty"`
 }
 
 type WorldProof struct {
@@ -385,7 +388,7 @@ func (w World) Apply(s *policy.MemStore, now time.Time) error {
 	}
 	ttl := w.Durations().Proof()
 	for _, a := range w.Assets {
-		s.PutAsset(model.Asset{ID: a.ID, OrgID: a.Org, Kind: a.Kind, Identifier: a.Identifier, Fragile: a.Fragile})
+		s.PutAsset(model.Asset{ID: a.ID, OrgID: a.Org, Kind: a.Kind, Identifier: a.Identifier, Fragile: a.Fragile, Preproduction: a.Preproduction})
 	}
 	for _, p := range w.Proofs {
 		method := p.Method

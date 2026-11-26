@@ -299,6 +299,8 @@ type facts struct {
 	techniqueMinLevel                                           int
 	rateBudget, requestedRate                                   int
 	rateInvalid, contactSet, deconflicted, rollbackPlanSet      bool
+	nonPreprod                                                  int
+	activeValidation                                            bool
 	campaignFramed, techniqueAnnounced, campaignWindowOpen      bool
 	fragileUncovered                                            int
 	approvals, clientApprovals                                  int
@@ -333,6 +335,8 @@ func (f facts) record() cedar.Record {
 		"campaignWindowOpen":   cedar.Boolean(f.campaignWindowOpen),
 		"fragileUncovered":     cedar.Long(f.fragileUncovered),
 		"rollbackPlanSet":      cedar.Boolean(f.rollbackPlanSet),
+		"nonPreprodTargets":    cedar.Long(f.nonPreprod),
+		"activeValidation":     cedar.Boolean(f.activeValidation),
 		"approvals":            cedar.Long(f.approvals),
 		"clientApprovals":      cedar.Long(f.clientApprovals),
 	})
@@ -496,6 +500,9 @@ func (e *Engine) gather(ctx context.Context, req model.ActionRequest, ev *evalua
 			continue
 		}
 		ev.assets[i] = a
+		if !a.Preproduction {
+			f.nonPreprod++
+		}
 		if ids := fragileIDs(ev.scope, a, t); len(ids) > 0 {
 			f.fragile++
 			for _, id := range ids {
@@ -546,6 +553,7 @@ func (e *Engine) gather(ctx context.Context, req model.ActionRequest, ev *evalua
 	ev.info = info
 	f.techniqueMinLevel = int(info.MinLevel)
 	f.fragileSafe = f.known && info.FragileSafe
+	f.activeValidation = f.known && info.ActiveValidation
 	for _, x := range m.Rules.ForbiddenTechniques {
 		if strings.EqualFold(strings.TrimSpace(x), strings.TrimSpace(req.Technique)) {
 			f.forbidden = true
