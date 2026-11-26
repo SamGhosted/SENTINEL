@@ -131,7 +131,7 @@ func cmdDomain(ctx context.Context, args []string, stdout, stderr io.Writer) int
 func cmdConformite(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("ghost-pme conformite", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fw := fs.String("framework", "nis2", "nis2 or assurance")
+	fw := fs.String("framework", "nis2", "nis2, assurance, dora or soc2")
 	orgPath := fs.String("org", "", "organisational answers (ghost.orgaudit.answers.v1)")
 	config := fs.String("config", "", "collector exports, comma-separated")
 	domRep := fs.String("domain-report", "", "JSON report of \"ghost-pme domain -format json\"")

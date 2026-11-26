@@ -54,3 +54,20 @@ func TestEvaluate(t *testing.T) {
 		t.Fatal(none.Counts)
 	}
 }
+
+func TestDORAandSOC2Registered(t *testing.T) {
+	for _, fw := range []string{DORA, SOC2} {
+		reqs := Requirements(fw)
+		if len(reqs) == 0 {
+			t.Fatalf("%s has no requirements", fw)
+		}
+		for _, r := range reqs {
+			if r.ID == "" || r.Title == "" || (len(r.Questions) == 0 && len(r.Domains) == 0) {
+				t.Errorf("%s: incomplete requirement %+v", fw, r)
+			}
+		}
+	}
+	if Requirements("inconnu") != nil {
+		t.Fatal("unknown framework returned requirements")
+	}
+}

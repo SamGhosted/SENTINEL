@@ -9,6 +9,7 @@ const (
 	refCISAWS   = "CIS Amazon Web Services Foundations Benchmark"
 	refCISAzure = "CIS Microsoft Azure Foundations Benchmark"
 	refSecNum   = "ANSSI — Recommandations pour un usage sécurisé du cloud (SecNumCloud, principes)"
+	refCISGCP   = "CIS Google Cloud Platform Foundation Benchmark"
 )
 
 // openToWorld lists the rules of a security-group or NSG export that allow
@@ -175,5 +176,53 @@ func init() {
 			Risk:        "Un intrus pourrait détruire définitivement les clés et rendre les données illisibles.",
 			Remediation: "Activer la suppression réversible et la protection contre la purge sur chaque coffre.",
 			Eval:        func(d Data) (Status, string) { return listEmpty(d, "keyvault.without_purge_protection") }},
+	)
+}
+
+func init() {
+	const g = "gcp"
+	register(
+		Check{ID: "GCP-SA-KEYS", Platform: g, Domain: "identity", Level: High,
+			Title: "No user-managed service account keys", TitleFR: "Aucune clé de compte de service gérée par l'utilisateur",
+			Refs:        []string{refCISGCP + " — Identity and Access Management"},
+			Risk:        "Une clé de compte de service qui fuite donne un accès durable, difficile à révoquer.",
+			Remediation: "Supprimer les clés gérées par l'utilisateur ; utiliser l'identité de charge de travail ou des jetons courts.",
+			Eval:        func(d Data) (Status, string) { return listEmpty(d, "iam.user_managed_sa_keys") }},
+		Check{ID: "GCP-ADMIN-MFA", Platform: g, Domain: "identity", Level: Critical,
+			Title: "Admins protected by 2-step verification", TitleFR: "Comptes d'administration protégés par la validation en deux étapes",
+			Refs:        []string{refCISGCP + " — Identity and Access Management"},
+			Risk:        "Un mot de passe volé d'un administrateur donne le contrôle du projet.",
+			Remediation: "Imposer la validation en deux étapes (clé matérielle de préférence) à tous les comptes à privilèges.",
+			Eval:        func(d Data) (Status, string) { return boolIs(d, "iam.admins_2sv", true) }},
+		Check{ID: "GCP-SA-ADMIN-ROLES", Platform: g, Domain: "identity", Level: High,
+			Title: "No service account with primitive admin roles", TitleFR: "Aucun compte de service avec un rôle d'administration étendu",
+			Refs:        []string{refCISGCP + " — Identity and Access Management"},
+			Risk:        "Un rôle Owner ou Editor sur un compte de service rend une compromission bien plus grave.",
+			Remediation: "Remplacer les rôles primitifs (Owner, Editor) par des rôles précis (moindre privilège).",
+			Eval:        func(d Data) (Status, string) { return listEmpty(d, "iam.sa_with_primitive_roles") }},
+		Check{ID: "GCP-BUCKET-PUBLIC", Platform: g, Domain: "data", Level: Critical,
+			Title: "No publicly accessible storage bucket", TitleFR: "Aucun bucket de stockage accessible publiquement",
+			Refs:        []string{refCISGCP + " — Cloud Storage"},
+			Risk:        "Un bucket ouvert expose les données qu'il contient à tout Internet.",
+			Remediation: "Activer l'accès uniforme au niveau du bucket et retirer allUsers/allAuthenticatedUsers des droits.",
+			Eval:        func(d Data) (Status, string) { return listEmpty(d, "storage.public_buckets") }},
+		Check{ID: "GCP-FIREWALL-ADMIN-OPEN", Platform: g, Domain: "network", Level: Critical,
+			Title: "Admin ports not open to the Internet", TitleFR: "Ports d'administration non ouverts sur Internet",
+			Refs:        []string{refCISGCP + " — Networking", refSecNum},
+			Risk:        "SSH (22) ou RDP (3389) ouverts à 0.0.0.0/0 exposent l'administration à des attaques en continu.",
+			Remediation: "Restreindre les règles de pare-feu à des plages connues, ou passer par IAP (Identity-Aware Proxy).",
+			Eval:        func(d Data) (Status, string) { return openToWorld(d, "network.firewall_rules", 22, 3389) }},
+		Check{ID: "GCP-AUDIT-LOGS", Platform: g, Domain: "logging", Level: High,
+			Title: "Data-access audit logs enabled", TitleFR: "Journaux d'audit des accès aux données activés",
+			Refs:        []string{refCISGCP + " — Logging and Monitoring"},
+			Risk:        "Sans journaux d'audit, les accès aux données d'un intrus ne laissent aucune trace.",
+			Remediation: "Activer les journaux d'audit Admin Activity et Data Access au niveau de l'organisation.",
+			Eval:        func(d Data) (Status, string) { return boolIs(d, "logging.data_access_audit", true) }},
+		Check{ID: "GCP-CMEK", Platform: g, Domain: "data", Level: Medium,
+			Title: "Sensitive datasets encrypted with managed keys", TitleFR: "Jeux de données sensibles chiffrés avec des clés gérées (CMEK)",
+			Refs:        []string{refCISGCP + " — Encryption"},
+			Risk:        "Sans clés gérées par le client, la maîtrise du chiffrement des données sensibles est limitée.",
+			Remediation: "Chiffrer les ensembles sensibles (BigQuery, buckets) avec des clés CMEK dans Cloud KMS.",
+			Eval:        func(d Data) (Status, string) { return listEmpty(d, "data.datasets_without_cmek") }},
 	)
 }

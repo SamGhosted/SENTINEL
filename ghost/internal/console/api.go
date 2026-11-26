@@ -69,7 +69,7 @@ func (s *Server) vulns(w http.ResponseWriter, r *http.Request) {
 func (s *Server) conformity(w http.ResponseWriter, r *http.Request) {
 	fw := r.URL.Query().Get("fw")
 	switch fw {
-	case conformite.NIS2, conformite.Insurance:
+	case conformite.NIS2, conformite.Insurance, conformite.DORA, conformite.SOC2:
 		writeJSON(w, http.StatusOK, s.w.Conformity(fw))
 	case "iso":
 		soa, err := gouvernance.BuildSoA(gouvernance.Inputs{Organisation: s.w.Org, Org: s.w.OrgReport(), Config: s.w.ConfigReports(),
@@ -80,7 +80,7 @@ func (s *Server) conformity(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, soa)
 	default:
-		fail(w, http.StatusBadRequest, "fw : nis2, assurance ou iso")
+		fail(w, http.StatusBadRequest, "fw : nis2, assurance, dora, soc2 ou iso")
 	}
 }
 

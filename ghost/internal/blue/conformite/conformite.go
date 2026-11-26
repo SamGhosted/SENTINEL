@@ -50,10 +50,39 @@ var insurance = []Requirement{
 	{"ASSUR-EMAIL", "Messagerie protégée (filtrage, SPF, DKIM, DMARC)", nil, []string{"email"}},
 }
 
+// DORA (Règlement UE 2022/2554 sur la résilience opérationnelle numérique du
+// secteur financier). Les cinq piliers, rapprochés des mesures existantes.
+var dora = []Requirement{
+	{"DORA-ICT-RISK", "Cadre de gestion du risque lié aux TIC : gouvernance, politiques, identification des actifs", []string{"ORG-GOV-POLICY", "ORG-GOV-RISK", "ORG-GOV-ROLES", "ORG-ASSET-INVENTORY", "ORG-ASSET-CLASSIFY"}, []string{"identity", "hardening"}},
+	{"DORA-PROTECT", "Protection et prévention : contrôle d'accès, MFA, chiffrement, segmentation, correctifs", []string{"ORG-IAM-MFA", "ORG-IAM-PRIV", "ORG-DATA-CRYPTO", "ORG-NET-SEGMENT", "ORG-OPS-PATCH"}, []string{"network", "data", "patching"}},
+	{"DORA-DETECT", "Détection des anomalies et des incidents TIC", []string{"ORG-LOG-CENTRAL", "ORG-OPS-ANTIMALWARE"}, []string{"logging"}},
+	{"DORA-INCIDENT", "Gestion, classification et notification des incidents majeurs liés aux TIC", []string{"ORG-INC-PLAN", "ORG-INC-REPORT"}, []string{"logging"}},
+	{"DORA-CONTINUITY", "Politique de continuité et plans de réponse et de rétablissement ; tests", []string{"ORG-BCP-PLAN", "ORG-DATA-BACKUP"}, nil},
+	{"DORA-TESTING", "Tests de résilience opérationnelle numérique (évaluations et tests d'intrusion)", []string{"ORG-IAM-REVIEW", "ORG-OPS-HARDEN"}, []string{"hardening"}},
+	{"DORA-THIRDPARTY", "Gestion du risque lié aux prestataires TIC tiers", []string{"ORG-GOV-SUPPLIERS", "ORG-ASSET-SHADOW"}, nil},
+}
+
+// SOC 2 (critères des services de confiance de l'AICPA). GHOST couvre
+// surtout la sécurité (Common Criteria) et la disponibilité ; la
+// confidentialité est partiellement couverte.
+var soc2 = []Requirement{
+	{"SOC2-CC-GOV", "Environnement de contrôle et gouvernance (CC1) : rôles, responsabilités, politiques", []string{"ORG-GOV-POLICY", "ORG-GOV-ROLES"}, nil},
+	{"SOC2-CC-RISK", "Évaluation des risques (CC3)", []string{"ORG-GOV-RISK"}, nil},
+	{"SOC2-CC-MONITOR", "Activités de surveillance (CC4) : journaux, revue", []string{"ORG-LOG-CENTRAL", "ORG-IAM-REVIEW"}, []string{"logging"}},
+	{"SOC2-CC-ACCESS", "Contrôles d'accès logiques (CC6) : authentification, MFA, moindre privilège, chiffrement", []string{"ORG-IAM-MFA", "ORG-IAM-PRIV", "ORG-IAM-PASSWORD", "ORG-DATA-CRYPTO"}, []string{"identity", "data"}},
+	{"SOC2-CC-OPS", "Opérations (CC7) : détection, antimalware, gestion des vulnérabilités et des correctifs", []string{"ORG-OPS-ANTIMALWARE", "ORG-OPS-PATCH", "ORG-OPS-OBSOLETE"}, []string{"patching", "hardening"}},
+	{"SOC2-CC-CHANGE", "Gestion des changements (CC8)", []string{"ORG-OPS-CHANGE", "ORG-DEV-SECURE"}, nil},
+	{"SOC2-CC-INCIDENT", "Réponse aux incidents (CC7.3-7.5)", []string{"ORG-INC-PLAN", "ORG-INC-REPORT"}, nil},
+	{"SOC2-AVAILABILITY", "Disponibilité (A1) : sauvegardes, continuité, reprise", []string{"ORG-BCP-PLAN", "ORG-DATA-BACKUP"}, nil},
+	{"SOC2-CONFIDENTIALITY", "Confidentialité (C1) : classification et protection des données", []string{"ORG-ASSET-CLASSIFY", "ORG-DATA-CRYPTO"}, []string{"data"}},
+}
+
 // Frameworks.
 const (
 	NIS2      = "nis2"
 	Insurance = "assurance"
+	DORA      = "dora"
+	SOC2      = "soc2"
 )
 
 // Requirements returns a framework's items.
@@ -63,6 +92,10 @@ func Requirements(framework string) []Requirement {
 		return nis2
 	case Insurance:
 		return insurance
+	case DORA:
+		return dora
+	case SOC2:
+		return soc2
 	}
 	return nil
 }
