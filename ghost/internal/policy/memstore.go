@@ -302,3 +302,15 @@ func (r StaticResolver) Resolve(_ context.Context, identifier string) ([]string,
 type FixedClock struct{ T time.Time }
 
 func (c FixedClock) Now() time.Time { return c.T }
+
+// Assets lists the registered assets (read only; added for the Internet
+// surface watch, E13).
+func (s *MemStore) Assets() []model.Asset {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]model.Asset, 0, len(s.assets))
+	for _, a := range s.assets {
+		out = append(out, a)
+	}
+	return out
+}

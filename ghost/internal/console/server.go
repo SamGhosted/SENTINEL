@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/domaincheck"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/surface"
 )
 
 //go:embed web
@@ -33,7 +35,11 @@ type Config struct {
 	DaemonSock string // ghostd socket for the Blue Team, mandates and engines (optional)
 	TSA        string // RFC 3161 time-stamping authority: sealed reports are also time-stamped (optional)
 	CTBase     string // Certificate Transparency search service (default crt.sh)
-	Now        func() time.Time
+	// Surface replaces the sources of the Internet surface watch (tests).
+	Surface *surface.Config
+	// Channels receive the alerts the console raises itself (E9).
+	Channels map[string]notify.Channel
+	Now      func() time.Time
 }
 
 // Server is the console's HTTP handler.
@@ -43,6 +49,7 @@ type Server struct {
 	sessions Sessions
 	mux      *http.ServeMux
 	busy     sync.Mutex // one heavy action at a time (report, domain check)
+	surf     surfaceState
 }
 
 // New builds the console.
@@ -80,6 +87,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/trust/scan", s.need(RoleAnalyst, s.trustScan))
 	s.mux.HandleFunc("POST /api/trust/ct", s.need(RoleAnalyst, s.trustCT))
 	s.mux.HandleFunc("GET /api/daemon/{op...}", s.need(RoleReader, s.daemon))
+	s.mux.HandleFunc("GET /api/surface", s.need(RoleReader, s.surfaceGet))
 	return s
 }
 

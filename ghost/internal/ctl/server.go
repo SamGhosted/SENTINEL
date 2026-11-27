@@ -858,6 +858,8 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueImprove(ctx, env.Op, env.As, r)
 	case OpBlueHealth:
 		return s.blueHealth(ctx)
+	case OpAssetsOwned:
+		return s.assetsOwned(ctx)
 	case OpBlueCoverage:
 		return s.blueCoverage(ctx, env.As)
 	case OpBlueIntelReload:

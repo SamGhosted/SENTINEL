@@ -220,8 +220,10 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 			msg, err = s.w.SetAnswers(raw)
 		case "set":
 			msg, err = s.w.AddSet(raw)
+		case "netmap":
+			msg, err = s.addNetmap(r.Context(), raw)
 		default:
-			return nil, errors.New("type : export, answers ou set")
+			return nil, errors.New("type : export, answers, set ou netmap")
 		}
 		return map[string]string{"message": msg}, err
 	})

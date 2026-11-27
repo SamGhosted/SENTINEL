@@ -11,6 +11,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -36,6 +37,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/apicu"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/console"
 )
 
@@ -124,7 +126,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		lg := log.New(stderr, "ghost-console: ", log.LstdFlags)
-		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa}), lg)
+		chans, err := notify.ChannelsFromEnv(os.Getenv, time.Now)
+		if err != nil {
+			return fail(err)
+		}
+		cs := console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Channels: chans})
+		srv := apicu.HardenedServer(*addr, cs, lg)
 		srv.TLSConfig = tc
 		if *agents != "" {
 			hub := apicu.HardenedServer(*agents, w.Hub(), lg)
@@ -132,6 +139,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			go func() { lg.Print(hub.ListenAndServeTLS("", "")) }()
 			lg.Printf("hub Apicu pour les agents : https://%s", *agents)
 		}
+		// E13: the Internet surface of the proven assets, every 6 hours.
+		go cs.WatchSurface(context.Background(), chans, func(err error) { lg.Printf("surface : %v", err) })
 		lg.Printf("console : https://%s", *addr)
 		return fail(srv.ListenAndServeTLS("", ""))
 	}
