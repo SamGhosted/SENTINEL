@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/domaincheck"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
 )
 
@@ -33,7 +34,9 @@ type Config struct {
 	DaemonSock string // ghostd socket for the Blue Team, mandates and engines (optional)
 	TSA        string // RFC 3161 time-stamping authority: sealed reports are also time-stamped (optional)
 	CTBase     string // Certificate Transparency search service (default crt.sh)
-	Now        func() time.Time
+	// Channels receive the alerts the console raises itself (E9).
+	Channels map[string]notify.Channel
+	Now      func() time.Time
 }
 
 // Server is the console's HTTP handler.
@@ -158,9 +161,16 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, err.Error())
 		return
 	}
-	if err := s.w.Journal(u.Name, "login", map[string]string{"role": u.Role}); err != nil {
+	kind := "login"
+	if u.BreakGlass {
+		kind = "login.breakglass" // E18: the emergency account, journaled and alerted
+	}
+	if err := s.w.Journal(u.Name, kind, map[string]string{"role": u.Role}); err != nil {
 		fail(w, http.StatusServiceUnavailable, "journal indisponible : connexion refusée")
 		return
+	}
+	if u.BreakGlass {
+		s.breakGlassAlert(r.Context(), u.Name)
 	}
 	id, ss := s.sessions.New(u, s.cfg.Now())
 	http.SetCookie(w, &http.Cookie{Name: "ghost_session", Value: id, Path: "/", HttpOnly: true, Secure: s.cfg.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 8 * 3600})

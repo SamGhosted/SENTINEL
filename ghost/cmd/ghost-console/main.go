@@ -36,6 +36,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/apicu"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/console"
 )
 
@@ -43,7 +44,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghost-console init|user-add|serve ...")
+		fmt.Fprintln(stderr, "usage: ghost-console init|user-add|break-glass|serve ...")
 		return 2
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -118,13 +119,28 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return newUser(*admin, console.RoleAdmin)
 	case "user-add":
 		return newUser(*name, *role)
+	case "break-glass":
+		// E18: mark the local emergency account (used when the directory is
+		// down): every login with it is journaled and alerted.
+		if err := w.Accounts.SetBreakGlass(*name, true); err != nil {
+			return fail(err)
+		}
+		if err := w.Journal("ghost-console", "account.breakglass", map[string]string{"user": *name}); err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(stdout, "%s est le compte de secours : chaque connexion sera journalisée et signalée.\n", *name)
+		return 0
 	case "serve":
 		tc, err := tlsConfig(*ws, *cert, *key, *addr, *agents)
 		if err != nil {
 			return fail(err)
 		}
 		lg := log.New(stderr, "ghost-console: ", log.LstdFlags)
-		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa}), lg)
+		chans, err := notify.ChannelsFromEnv(os.Getenv, time.Now)
+		if err != nil {
+			return fail(err)
+		}
+		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Channels: chans}), lg)
 		srv.TLSConfig = tc
 		if *agents != "" {
 			hub := apicu.HardenedServer(*agents, w.Hub(), lg)
@@ -135,7 +151,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		lg.Printf("console : https://%s", *addr)
 		return fail(srv.ListenAndServeTLS("", ""))
 	}
-	fmt.Fprintln(stderr, "usage: ghost-console init|user-add|serve ...")
+	fmt.Fprintln(stderr, "usage: ghost-console init|user-add|break-glass|serve ...")
 	return 2
 }
 
