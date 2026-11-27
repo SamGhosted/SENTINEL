@@ -31,7 +31,7 @@ const (
 	hardMaxRate       = 20
 	DefaultMaxHosts   = 256
 	hardMaxHosts      = 1024
-	maxPorts          = 32
+	maxPorts          = 100
 	maxHostBitsHard   = 10
 	statusExecuted    = "executed"
 	maxReasonsShown   = 3

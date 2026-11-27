@@ -144,11 +144,12 @@ func addrs(s ...string) []netip.Addr {
 func TestSilentHostIsLeftAlone(t *testing.T) {
 	d := &fakeDialer{fn: func(string) (net.Conn, error) { return nil, os.ErrDeadlineExceeded }}
 	p := newProber(d, 100)
-	hosts, st, err := p.sweep(context.Background(), addrs("192.0.2.1"), []int{21, 22, 25, 80, 110})
+	ports := []int{21, 22, 25, 80, 110, 143, 993}
+	hosts, st, err := p.sweep(context.Background(), addrs("192.0.2.1"), ports)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.calls) != silentLimit || st.SkippedSilent != 2 || st.NoResponse != silentLimit || len(hosts) != 0 {
+	if len(d.calls) != silentLimit || st.SkippedSilent != len(ports)-silentLimit || st.NoResponse != silentLimit || len(hosts) != 0 {
 		t.Fatalf("calls %v stats %+v hosts %v", d.calls, st, hosts)
 	}
 }
@@ -211,5 +212,46 @@ func TestTLSPortSet(t *testing.T) {
 	s, err := tlsPortSet("8883", []int{8883})
 	if err != nil || !s[8883] || !s[443] {
 		t.Fatalf("%v %v", s, err)
+	}
+}
+
+// TestAnsweringHostIsNotLeftAlone: a host that answered keeps being probed
+// past a run of silent ports (lab correction C30, Metasploitable 2).
+func TestAnsweringHostIsNotLeftAlone(t *testing.T) {
+	d := &fakeDialer{fn: func(addr string) (net.Conn, error) {
+		switch {
+		case strings.HasSuffix(addr, ":139"):
+			return nil, &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}
+		case strings.HasSuffix(addr, ":1524"):
+			c1, c2 := net.Pipe()
+			go func() { _, _ = c2.Write([]byte("root@metasploitable:/# ")); _ = c2.Close() }()
+			return c1, nil
+		}
+		return nil, os.ErrDeadlineExceeded
+	}}
+	ports := []int{139, 143, 389, 443, 445, 512, 1524}
+	hosts, st, err := newProber(d, 100).sweep(context.Background(), addrs("192.0.2.1"), ports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.calls) != len(ports) || st.SkippedSilent != 0 || len(hosts) != 1 || len(hosts[0].Services) != 1 || hosts[0].Services[0].Port != 1524 {
+		t.Fatalf("calls %d stats %+v hosts %+v", len(d.calls), st, hosts)
+	}
+}
+
+// TestFirewalledHostWebPortsTriedFirst: a host that drops closed ports is
+// still found by its web ports (lab correction C31, machine web).
+func TestFirewalledHostWebPortsTriedFirst(t *testing.T) {
+	d := &fakeDialer{fn: func(addr string) (net.Conn, error) {
+		if strings.HasSuffix(addr, ":443") {
+			c1, c2 := net.Pipe()
+			go func() { _ = c2.Close() }()
+			return c1, nil
+		}
+		return nil, os.ErrDeadlineExceeded
+	}}
+	hosts, _, err := newProber(d, 100).sweep(context.Background(), addrs("192.0.2.1"), []int{21, 22, 23, 25, 53, 80, 110, 443})
+	if err != nil || len(hosts) != 1 || len(hosts[0].Services) != 1 || hosts[0].Services[0].Port != 443 {
+		t.Fatalf("hosts %+v err %v", hosts, err)
 	}
 }

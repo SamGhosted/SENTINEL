@@ -51,7 +51,10 @@ const (
 	DefaultRate = 2
 
 	defaultConnectTimeout = 2 * time.Second
-	defaultReadTimeout    = 2 * time.Second
+	// 5 s: some services greet only after a reverse DNS lookup of the
+	// client (ProFTPD, Postfix…), which can take several seconds when no
+	// resolver answers, as in an isolated network (lab correction C32).
+	defaultReadTimeout    = 5 * time.Second
 	defaultMaxConnections = 128
 	defaultMaxAddresses   = 32
 	defaultMaxRate        = 5

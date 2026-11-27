@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/netmap"
+	"net"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,8 +77,13 @@ func assessSummary(res assessResult, operator string, now time.Time, reportPath 
 	if !res.CVEChecked {
 		w("  • les vulnérabilités connues des versions trouvées (aucune base CVE fournie, option -cve)\n")
 	}
-	w("  • le contenu des sites web (en-têtes de sécurité, pages, formulaires) : il\n")
-	w("    demande une évaluation sous mandat (ghostd autorun, moteur webcheck)\n")
+	w("  • le contenu des sites web (en-têtes de sécurité, fichiers exposés comme /.git,\n")
+	w("    pages d'administration) : il demande une évaluation sous mandat signé\n")
+	w("    (ghostd autorun, moteur webcheck ; voir docs/ghost/labo/INSTALLATION-VM.md)\n")
+	if eps := assessTLSEndpoints(res.Devices); len(eps) > 0 {
+		w("  • les anciennes versions TLS et les suites faibles encore acceptées : à vérifier avec\n")
+		w("    ghost-trust scan -endpoints %s (ou la vue Confiance numérique de la console)\n", strings.Join(eps, ","))
+	}
 	w("  • les mots de passe, les comptes, les mises à jour des postes\n\n")
 
 	// Notes.
@@ -161,7 +168,21 @@ func frService(service string, port int) string {
 // frExplain turns a finding into a short French explanation. It uses the port
 // when the target carries one, and falls back to the engine's title.
 func frExplain(f finding.Finding) string {
-	if port, ok := targetPort(f.Target); ok {
+	switch f.Rule {
+	case "NETMAP-OPEN-SHELL":
+		return f.Title + " — URGENT : isoler la machine et la considérer comme compromise"
+	case "NETMAP-KNOWN-BAD-VERSION":
+		return f.Title + " — remplacer immédiatement cette version"
+	case "NETMAP-END-OF-LIFE":
+		return f.Title + " — mettre à jour vers une version maintenue"
+	case "NETMAP-REMOTE-EXEC", "NETMAP-CLEARTEXT-ADMIN":
+		return f.Title + " — à arrêter ou à restreindre strictement"
+	case "NETMAP-OPEN-PORT":
+		return f.Title + " — vérifier que ce service est nécessaire"
+	}
+	exposure := strings.HasPrefix(f.Rule, "NETMAP-EXPOSED") || f.Rule == "NETMAP-CLEARTEXT-FILE" || f.Rule == "NETMAP-FILE-SHARING" ||
+		f.Rule == "NETMAP-REMOTE-DESKTOP" || f.Rule == "NETMAP-DATABASE"
+	if port, ok := targetPort(f.Target); ok && exposure {
 		switch port {
 		case 23:
 			return "service Telnet exposé (ancien, non chiffré) — à désactiver"
@@ -261,4 +282,18 @@ func assessPortList(ports []int) string {
 		parts[i] = strconv.Itoa(p)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// assessTLSEndpoints lists the address:port pairs that answered in TLS, for
+// the certificate and protocol scan the assessment does not do itself.
+func assessTLSEndpoints(devs []netmap.Device) []string {
+	var out []string
+	for _, d := range devs {
+		for _, s := range d.Services {
+			if s.TLS != nil {
+				out = append(out, net.JoinHostPort(d.Address, strconv.Itoa(s.Port)))
+			}
+		}
+	}
+	return out
 }

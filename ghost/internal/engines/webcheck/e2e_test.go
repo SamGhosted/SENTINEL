@@ -163,6 +163,21 @@ func startServer(t *testing.T) *server {
 		}
 		_, _ = w.Write([]byte("ok"))
 	})
+	// Time-based SQL injection: pauses when the value carries a SLEEP
+	// expression (a real app would do so because the expression ran in the
+	// database); otherwise answers at once.
+	handle("/item", func(w http.ResponseWriter, r *http.Request) {
+		hardened(w)
+		if strings.Contains(r.URL.RawQuery, "SLEEP") {
+			time.Sleep(3200 * time.Millisecond)
+		}
+		_, _ = w.Write([]byte("ok"))
+	})
+	// Not injectable: ignores the value, answers at once.
+	handle("/item-safe", func(w http.ResponseWriter, r *http.Request) {
+		hardened(w)
+		_, _ = w.Write([]byte("ok"))
+	})
 	s.srv = &http.Server{Handler: mux}
 	go func() { _ = s.srv.Serve(ln) }()
 	t.Cleanup(func() { _ = s.srv.Close() })
@@ -238,6 +253,7 @@ var declared = map[string]string{
 	webcheck.ParamRedirectParams: "/go:next,/safe-go:next",
 	webcheck.ParamReflectParams:  "/echo:q,/echo-safe:q",
 	webcheck.ParamErrorParams:    "/err:id,/err-safe:id",
+	webcheck.ParamSQLTimeParams:  "/item:id,/item-safe:id",
 }
 
 // plan builds one request. Each call needs its own runID: Plan derives the
@@ -448,7 +464,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 	want := map[string]string{
 		webcheck.RuleMissingHeader: "low", webcheck.RuleDirListing: "medium", webcheck.RuleOpenRedirect: "medium",
-		webcheck.RuleOutputEncoding: "high", webcheck.RuleErrorDisclosure: "medium",
+		webcheck.RuleOutputEncoding: "high", webcheck.RuleErrorDisclosure: "medium", webcheck.RuleSQLInjection: "high",
 	}
 	count := map[string]int{}
 	for _, f := range batch.Findings {
@@ -456,14 +472,14 @@ func TestEndToEnd(t *testing.T) {
 		if string(f.Severity) != want[f.Rule] || f.Confidence != "confirmed" || f.Technique != webcheck.TechniqueWebExposure {
 			t.Fatalf("finding %+v", f)
 		}
-		for _, bad := range []string{"/hardened", "/safe-go", "/echo-safe", "/err-safe"} {
+		for _, bad := range []string{"/hardened", "/safe-go", "/echo-safe", "/err-safe", "/item-safe"} {
 			if strings.Contains(f.Target, bad) {
 				t.Fatalf("a sound endpoint produced a finding: %+v", f)
 			}
 		}
 	}
 	if count[webcheck.RuleMissingHeader] != 4 || count[webcheck.RuleDirListing] != 1 || count[webcheck.RuleOpenRedirect] != 1 ||
-		count[webcheck.RuleOutputEncoding] != 1 || count[webcheck.RuleErrorDisclosure] != 1 {
+		count[webcheck.RuleOutputEncoding] != 1 || count[webcheck.RuleErrorDisclosure] != 1 || count[webcheck.RuleSQLInjection] != 1 {
 		t.Fatalf("findings per rule: %v", count)
 	}
 	findingJSON, err := json.Marshal(batch)

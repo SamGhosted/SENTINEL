@@ -99,7 +99,7 @@ func Build(o Options) (Report, error) {
 
 	title := o.Title
 	if title == "" {
-		title = "GHOST assessment report"
+		title = "Rapport d'évaluation GHOST"
 	}
 	rep := Report{
 		Format: ReportFormat, Version: Version, Title: title, Scope: o.Scope,
@@ -107,9 +107,9 @@ func Build(o Options) (Report, error) {
 		Summary:     Summary{Total: len(fs), BySeverity: bySev, TopSeverity: topSeverity(fs)},
 		Findings:    scored, Methodology: o.Coverage,
 		Limits: []string{
-			"a finding reports what GHOST observed under the mandate; whether it is exploitable in context is for the client to confirm",
-			"severity is qualitative unless a CVSS vector is attached; a CVSS score is a base score, not adjusted for the client's environment",
-			"the methodology coverage reflects what the engines perform today, not the full catalogue of possible techniques",
+			"un constat rapporte ce que GHOST a observé dans le cadre du mandat ; son exploitabilité dans le contexte reste à confirmer par le client",
+			"la gravité est qualitative sauf si un vecteur CVSS est joint ; un score CVSS est un score de base, non ajusté à l'environnement du client",
+			"la couverture méthodologique reflète ce que les moteurs font aujourd'hui, pas tout le catalogue des techniques possibles",
 		},
 	}
 	if o.Retest != nil {

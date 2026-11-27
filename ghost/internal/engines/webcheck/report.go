@@ -73,6 +73,27 @@ type AddressResult struct {
 	Redirects   []RedirectResult   `json:"redirects"`
 	Reflections []ReflectionResult `json:"reflections"`
 	Errors      []ErrorResult      `json:"errors"`
+	SQLTimes    []SQLTimeResult    `json:"sql_times"`
+}
+
+// SQLTimeResult is a time-based SQL-injection probe (E27, decision D57): a
+// harmless proof that reads and changes nothing. Three requests to the same
+// parameter — a plain value, a value that asks the database to pause a fixed
+// time, and the plain value again — and the response times. A reliably
+// slower delayed request confirms the injected expression ran.
+type SQLTimeResult struct {
+	Path  string `json:"path"`
+	Param string `json:"param"`
+	// BaselineMs is the slower of the two plain requests; DelayedMs the one
+	// carrying the pause expression; DelaySeconds the pause asked for.
+	BaselineMs   int64 `json:"baseline_ms"`
+	DelayedMs    int64 `json:"delayed_ms"`
+	DelaySeconds int   `json:"delay_seconds"`
+	Reachable    bool  `json:"reachable"`
+	// Confirmed is true when the delayed request was slower than the
+	// baseline by about the pause asked for: a time-based SQL injection.
+	Confirmed bool   `json:"confirmed"`
+	Error     string `json:"error,omitempty"`
 }
 
 // Stats are the counts of the run.

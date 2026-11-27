@@ -30,7 +30,12 @@ have() { command -v "$1" >/dev/null 2>&1; }
 host=$(hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || echo unknown)
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-printf '{"format":"ghost.confcollect.v1","platform":"linux","host":%s,"collected_at":"%s","collector":"collect-linux.sh 1","data":{' "$(str "$host")" "$now"
+# Stable identity: two machines may share a name (lab correction C15). The
+# machine-id is hashed, never sent as is.
+mid=""
+[ -r /etc/machine-id ] && mid=$(sha256sum /etc/machine-id 2>/dev/null | cut -c1-32)
+addrs=$( (ip -4 -o addr show scope global 2>/dev/null | awk '{split($4,a,"/"); print a[1]}') | arr)
+printf '{"format":"ghost.confcollect.v1","platform":"linux","host":%s,"identity":{"machine_id":%s,"addresses":%s},"collected_at":"%s","collector":"collect-linux.sh 2","data":{' "$(str "$host")" "$(str "$mid")" "$addrs" "$now"
 
 # --- SSH: effective configuration (sshd -T) -----------------------------
 printf '"sshd":{'

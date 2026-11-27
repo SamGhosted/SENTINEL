@@ -39,6 +39,11 @@ type TechniqueInfo struct {
 	MinLevel     model.Level
 	FragileSafe  bool
 	DefaultPorts []int
+	// ActiveValidation marks a technique that actively proves a weakness
+	// (red-side validation, decision D57), as opposed to a defensive Blue
+	// response. Only such a technique is bound to preproduction at L5; a
+	// Blue response (block, isolate) acts on production by design.
+	ActiveValidation bool
 }
 
 // TechniqueCatalog holds engine declarations. The decision point rejects an

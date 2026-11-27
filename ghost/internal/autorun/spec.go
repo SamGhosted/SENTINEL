@@ -76,12 +76,13 @@ func DefaultSpecs() []Spec {
 			}, Findings: active.Findings},
 		{Engine: webcheck.Name, Technique: webcheck.TechniqueWebExposure, Level: model.L3, Phase: PhaseConformity,
 			Params: func(d Declaration) (map[string]string, bool) {
-				if d.WebPaths == "" && d.RedirectParams == "" && d.ReflectParams == "" && d.ErrorParams == "" {
+				if d.WebPaths == "" && d.RedirectParams == "" && d.ReflectParams == "" && d.ErrorParams == "" && d.SQLTimeParams == "" {
 					return nil, false
 				}
 				return withPorts(d, map[string]string{
 					webcheck.ParamPaths: d.WebPaths, webcheck.ParamRedirectParams: d.RedirectParams,
 					webcheck.ParamReflectParams: d.ReflectParams, webcheck.ParamErrorParams: d.ErrorParams,
+					webcheck.ParamSQLTimeParams: d.SQLTimeParams,
 				}), true
 			}, Findings: webcheck.Findings},
 		{Engine: investigate.Name, Technique: investigate.TechniqueResourceCharacterization, Level: model.L4, Phase: PhaseCharacterization,

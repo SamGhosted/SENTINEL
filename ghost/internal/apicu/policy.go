@@ -32,6 +32,9 @@ type Policy struct {
 	Network struct {
 		Allow, Deny, Threats, Protected []string
 		Rate, Burst                     float64
+		// Unban lifts the current bans of these addresses or prefixes when
+		// the policy is installed (lab correction C21); it carries no rule.
+		Unban []string `json:",omitempty"`
 	} `json:"network"`
 	Protocol ProtocolConfig `json:"protocol"`
 	TLS      TLSConfig      `json:"tls"`
@@ -169,6 +172,9 @@ func Build(p Policy, bans *Bans) (Built, error) {
 		if *x.dst, err = prefixes(x.src); err != nil {
 			return Built{}, err
 		}
+	}
+	if _, err := prefixes(p.Network.Unban); err != nil {
+		return Built{}, err
 	}
 	w, err := NewWAF(p.WAF)
 	if err != nil {

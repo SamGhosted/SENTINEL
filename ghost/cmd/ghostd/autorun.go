@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -42,10 +43,13 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	mandateID := fs.String("mandate", "", "mandate `id` covering every target (required)")
 	as := fs.String("as", "", "requester (an operator of the mandate) (required)")
 	targets := fs.String("targets", "", "comma-separated asset identifiers, exactly as the mandate covers them (required)")
-	maxLevel := fs.String("max-level", "", "highest level to plan, L1 to L4 (required; never above the mandate's own level)")
+	profile := fs.String("profile", "", "evaluation profile: rapide (L2, discovery only), standard (L3), approfondi (L3, higher rate), or personnalise (use the flags as given); fills -max-level and -rate when they are not set")
+	maxLevel := fs.String("max-level", "", "highest level to plan, L1 to L4 (required unless -profile is given; never above the mandate's own level)")
 	campaignID := fs.String("campaign", "", "campaign id announced to the decision point (§12; required from L3 up)")
 	campaignTechniques := fs.String("campaign-techniques", "", "comma-separated technique ids the campaign frame covers")
 	runID := fs.String("run-id", "", "run identifier (default: \"autorun\"; makes planned request ids unique)")
+	prepare := fs.Bool("prepare", false, "plan the steps that need an approval (L3 and above), save their requests and stop: nothing is submitted")
+	resume := fs.String("resume", "", "request `files` (comma-separated) saved by earlier runs that halted for approval, approved since with \"ghostd approval approve\"")
 	title := fs.String("title", "", "report title")
 	ports := fs.String("ports", "", "comma-separated TCP ports the engines look at")
 	scheme := fs.String("scheme", "", "http or https (default http)")
@@ -53,6 +57,7 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	rate := fs.Int("rate", 0, "connections per second asked of the engines (default 20)")
 	activePaths := fs.String("active-paths", "", "comma-separated paths for the exposed-resource check (L3)")
 	webPaths := fs.String("web-paths", "", "comma-separated paths for the web-conformity check (L3)")
+	sqltimeParams := fs.String("sqltime-params", "", "\"/path:param,...\" parameters tested for a time-based SQL injection (L3, harmless)")
 	redirectParams := fs.String("redirect-params", "", "\"/path:param,...\" open-redirect parameters to check (L3)")
 	reflectParams := fs.String("reflect-params", "", "\"/path:param,...\" reflected-parameter checks (L3)")
 	errorParams := fs.String("error-params", "", "\"/path:param,...\" error-triggering parameters to check (L3)")
@@ -65,8 +70,21 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
+	if *profile != "" {
+		lvl, pr, ok := profilePreset(*profile)
+		if !ok {
+			fmt.Fprintf(stderr, "unknown profile %q (rapide, standard, approfondi, personnalise)\n", *profile)
+			return exitUsage
+		}
+		if *maxLevel == "" {
+			*maxLevel = lvl
+		}
+		if *rate == 0 && pr > 0 {
+			*rate = pr
+		}
+	}
 	if *mandateID == "" || *as == "" || *targets == "" || *maxLevel == "" {
-		fmt.Fprintln(stderr, "autorun needs -mandate, -as, -targets and -max-level")
+		fmt.Fprintln(stderr, "autorun needs -mandate, -as, -targets and -max-level (or -profile)")
 		return exitUsage
 	}
 	if *format != "markdown" && *format != "json" {
@@ -84,7 +102,7 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		Declaration: autorun.Declaration{
 			Scheme: *scheme, Host: *host, RateRPS: *rate,
 			ActivePaths: *activePaths, WebPaths: *webPaths,
-			RedirectParams: *redirectParams, ReflectParams: *reflectParams, ErrorParams: *errorParams,
+			RedirectParams: *redirectParams, ReflectParams: *reflectParams, ErrorParams: *errorParams, SQLTimeParams: *sqltimeParams,
 			InvestigatePaths: *investigatePaths, Signatures: *signatures,
 		},
 	}
@@ -122,6 +140,24 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		obj.Bindings = bs
 	}
 
+	// A request saved by an earlier halted run and approved since (lab
+	// correction C24): replayed as is, so the approvals still match it.
+	resumed := map[string]model.ActionRequest{}
+	for _, file := range splitComma(*resume) {
+		raw, err := os.ReadFile(file) // #nosec G304 -- the operator's own file
+		if err != nil {
+			return fail(stderr, err)
+		}
+		var saved struct {
+			Request ctl.RequestJSON `json:"request"`
+		}
+		if err := json.Unmarshal(raw, &saved); err != nil || saved.Request.ID == "" || saved.Request.CreatedAt == nil {
+			return fail(stderr, fmt.Errorf("-resume: not a saved request"))
+		}
+		req := saved.Request.Action(time.Now(), func() string { return "" })
+		resumed[req.ID] = req
+	}
+	var awaiting string
 	runner, err := autorun.New(autorun.Config{
 		Guard: autorunGuard{socket: c.socket(), as: *as},
 		Engines: map[string]autorun.Planner{
@@ -131,7 +167,16 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 			webcheck.Name:    webcheck.New(webcheck.Config{}),
 			investigate.Name: investigate.New(investigate.Config{}),
 		},
-		Clock: realClock{},
+		Clock:  realClock{},
+		Resume: resumed,
+		OnAwaiting: func(req model.ActionRequest) {
+			awaiting = filepath.Join(*c.data, "autorun-attente-"+req.ID+".json")
+			b, _ := json.MarshalIndent(map[string]any{"request": ctl.RequestOf(req)}, "", "  ")
+			if err := os.WriteFile(awaiting, b, 0o600); err != nil {
+				awaiting = ""
+				fmt.Fprintf(stderr, "autorun: request awaiting approval not saved: %v\n", err)
+			}
+		},
 		// Approve is deliberately left nil: this command never approves on its
 		// own (§25 invariants). A step that needs a human approval halts, fail
 		// closed; see the halt message for the next step.
@@ -139,12 +184,41 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	if err != nil {
 		return fail(stderr, err)
 	}
+	if *prepare {
+		reqs, err := runner.Prepare(context.Background(), obj)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if len(reqs) == 0 {
+			fmt.Fprintln(stdout, "autorun: no step needs an approval for this objective: run it without -prepare")
+			return exitOK
+		}
+		var files []string
+		for _, req := range reqs {
+			f := filepath.Join(*c.data, "autorun-attente-"+req.ID+".json")
+			b, _ := json.MarshalIndent(map[string]any{"request": ctl.RequestOf(req)}, "", "  ")
+			if err := os.WriteFile(f, b, 0o600); err != nil {
+				return fail(stderr, err)
+			}
+			files = append(files, f)
+			fmt.Fprintf(stdout, "autorun: %s/%s (%s) awaiting approval: %s\n", req.Engine, req.Technique, req.Level, f)
+		}
+		fmt.Fprintln(stdout, "next steps:")
+		fmt.Fprintf(stdout, "  1. each approver, for each file: ghostd approval approve -data %s -in FILE -as <approver>\n", *c.data)
+		fmt.Fprintf(stdout, "  2. run the same command without -prepare, with: -resume %s\n", strings.Join(files, ","))
+		return exitOK
+	}
 	res, err := runner.Run(ctx, obj)
 	if err != nil {
 		return fail(stderr, err)
 	}
 
 	printAutorunSummary(stdout, res)
+	if awaiting != "" {
+		fmt.Fprintf(stdout, "autorun: request awaiting approval saved in %s\n", awaiting)
+		fmt.Fprintf(stdout, "  1. each approver: ghostd approval approve -data %s -in %s -as <approver>\n", *c.data, awaiting)
+		fmt.Fprintf(stdout, "  2. then run the same command again with: -resume %s\n", awaiting)
+	}
 	var b []byte
 	if *format == "json" {
 		if b, err = res.Report.Marshal(); err != nil {
@@ -203,6 +277,22 @@ func (g autorunGuard) Submit(ctx context.Context, req model.ActionRequest) (orch
 type realClock struct{}
 
 func (realClock) Now() time.Time { return time.Now() }
+
+// profilePreset maps an evaluation profile to a default max level and rate
+// (E30). "personnalise" sets nothing: the operator's own flags apply.
+func profilePreset(name string) (level string, rate int, ok bool) {
+	switch strings.ToLower(name) {
+	case "rapide", "quick":
+		return "L2", 10, true // discovery and fingerprint only, gentle
+	case "standard":
+		return "L3", 20, true
+	case "approfondi", "deep":
+		return "L3", 40, true
+	case "personnalise", "personnalisé", "custom":
+		return "", 0, true
+	}
+	return "", 0, false
+}
 
 // parseLevel accepts "L1".."L4" (case-insensitive) or a bare "1".."4".
 func parseLevel(s string) (model.Level, error) {

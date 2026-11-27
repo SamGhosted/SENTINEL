@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/bits"
 	"net"
 	"net/netip"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,7 +38,20 @@ import (
 // assessPorts is the short, common service-port list the assessment looks at
 // when the operator declares none. Chosen to recognise the usual home and
 // office devices without a long scan.
-var assessPorts = []int{21, 22, 23, 25, 53, 80, 110, 143, 443, 445, 3389, 8080}
+// assessPorts is the infrastructure profile (lab correction C10): remote
+// administration, file sharing, databases, remote execution, directories,
+// web consoles and management interfaces. Large ranges are cut into slices
+// so that addresses x ports stays within the discovery budget.
+var assessPorts = []int{
+	21, 22, 23, 25, 53, 80, 110, 111, 135, 139, 143, 389, 443, 445, 465, 512, 513, 514, 587, 631,
+	636, 873, 993, 995, 1099, 1433, 1521, 1524, 2049, 2121, 2375, 3000, 3128, 3306, 3389, 3632,
+	5000, 5432, 5900, 5985, 5986, 6000, 6379, 6667, 8000, 8009, 8080, 8180, 8443, 8888, 9000,
+	9090, 9100, 9200, 10000, 11211, 27017,
+}
+
+// assessHTTPPorts are read as HTTP when found open (web consoles and
+// application servers on non-standard ports).
+var assessHTTPPorts = []int{3000, 5000, 8000, 8180, 8888, 9000, 9090, 9200, 10000}
 
 const (
 	assessOrg        = "self"
@@ -211,7 +226,7 @@ func runAssess(ctx context.Context, opt assessRunOptions) (assessResult, report.
 	for i, c := range opt.Chunks {
 		ev, m, err := driver.Map(ctx, netmap.Params{
 			MandateID: assessMandateID, RequestedBy: opt.Operator, Range: c.String(),
-			Ports: opt.Ports, Rate: 15, RunID: fmt.Sprintf("assess-%d", i),
+			Ports: opt.Ports, HTTPPorts: assessHTTPPorts, Rate: 15, RunID: fmt.Sprintf("assess-%d", i),
 		})
 		if err != nil {
 			note("note: %s not mapped: %v\n", c, err)
@@ -231,7 +246,13 @@ func runAssess(ctx context.Context, opt assessRunOptions) (assessResult, report.
 	}
 
 	cov := catalog.Coverage(catalog.Catalog())
-	scope := "network(s): " + assessJoinPrefixes(opt.Chunks) + "; local self-assessment, read-only, up to L2"
+	ports := make([]string, len(opt.Ports))
+	for i, p := range opt.Ports {
+		ports[i] = strconv.Itoa(p)
+	}
+	scope := "réseau(x) : " + assessJoinPrefixes(opt.Chunks) +
+		" ; auto-évaluation locale, lecture seule, jusqu'au niveau L2 ; " +
+		fmt.Sprintf("%d port(s) TCP examinés : %s", len(opt.Ports), strings.Join(ports, ", "))
 	rep, err := report.Build(report.Options{
 		Title: "GHOST network assessment", Scope: scope, GeneratedAt: opt.Now, Findings: res.Findings, Coverage: &cov,
 	})
@@ -518,7 +539,35 @@ func splitPrefix4(p netip.Prefix, subLen int) []netip.Prefix {
 	return out
 }
 
+// covers reports whether the slices ps fill p exactly (no gap), so that a
+// merged prefix never claims addresses that were not assessed.
+func covers(p netip.Prefix, ps []netip.Prefix) bool {
+	total := 0.0
+	for _, x := range ps {
+		if !p.Contains(x.Addr()) {
+			return false
+		}
+		total += math.Pow(2, float64(x.Addr().BitLen()-x.Bits()))
+	}
+	return total == math.Pow(2, float64(p.Addr().BitLen()-p.Bits()))
+}
+
+// assessJoinPrefixes lists the ranges, merging the slices a range was cut
+// into back into the smallest prefix that holds them all when they are
+// contiguous (the report shows 10.66.0.0/24, not eight /27).
 func assessJoinPrefixes(ps []netip.Prefix) string {
+	if len(ps) > 1 {
+		lo, hi := ps[0].Masked().Addr(), lastAddr(ps[len(ps)-1].Masked())
+		for bits := ps[0].Bits(); bits >= 0; bits-- {
+			p, err := lo.Prefix(bits)
+			if err != nil {
+				break
+			}
+			if p.Addr() == lo && p.Contains(hi) && lastAddr(p.Masked()) == hi && covers(p, ps) {
+				return p.String()
+			}
+		}
+	}
 	s := make([]string, len(ps))
 	for i, p := range ps {
 		s[i] = p.String()

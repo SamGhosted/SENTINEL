@@ -157,9 +157,14 @@ feed:
 // host probes the ports of one address, one after the other.
 func (p *prober) host(ctx context.Context, ip netip.Addr, ports []int) hostResult {
 	r := hostResult{host: Host{Address: ip.String()}}
-	silent := 0
+	silent, answered := 0, false
+	ports = probeOrder(ports)
 	for i, port := range ports {
-		if silent >= silentLimit {
+		// Only an address that has answered nothing yet is left alone: on a
+		// host that answers, a few filtered ports in a row are no reason to
+		// stop (lab correction C30: Metasploitable lost every port after
+		// 139 to three silent ports in the 57-port profile).
+		if silent >= silentLimit && !answered {
 			r.st.SkippedSilent += len(ports) - i
 			break
 		}
@@ -176,12 +181,12 @@ func (p *prober) host(ctx context.Context, ip netip.Addr, ports []int) hostResul
 			return r
 		case stateOpen:
 			r.st.Attempts++
-			silent = 0
+			silent, answered = 0, true
 			r.st.Open++
 			r.host.Services = append(r.host.Services, obs.svc)
 		case stateClosed:
 			r.st.Attempts++
-			silent = 0
+			silent, answered = 0, true
 			r.st.Closed++
 			r.host.ClosedPorts++
 		default:
@@ -445,4 +450,33 @@ func nameForPort(port int) string {
 		return "ldap"
 	}
 	return ""
+}
+
+// likelyOpen are the ports most often open, tried first on each address:
+// a host behind a firewall that drops closed ports stays silent on 21, 22
+// and 23 and would be left alone before its web ports were tried (lab
+// correction C31). The report sorts services by port, whatever the order.
+var likelyOpen = []int{80, 443, 22, 445, 3389, 8080, 8443, 25, 53, 139, 21, 3306, 5432, 5900}
+
+// probeOrder returns ports with the likely open ones first, the others in
+// their given order; no port is added or dropped.
+func probeOrder(ports []int) []int {
+	in := make(map[int]bool, len(ports))
+	for _, p := range ports {
+		in[p] = true
+	}
+	out := make([]int, 0, len(ports))
+	first := map[int]bool{}
+	for _, p := range likelyOpen {
+		if in[p] {
+			out = append(out, p)
+			first[p] = true
+		}
+	}
+	for _, p := range ports {
+		if !first[p] {
+			out = append(out, p)
+		}
+	}
+	return out
 }

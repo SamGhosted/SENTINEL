@@ -18,6 +18,8 @@ const FR = { blocked: "bloqué", learned: "appris", error: "erreur", due: "à fa
   exempt: "exempté", enforce: "blocage", learn: "apprentissage", off: "arrêt" };
 const pill = (t, cls) => el("span", { class: "pill " + (cls || t) }, FR[t] || t);
 const sevFR = { high: "élevée", medium: "moyenne", low: "faible", info: "info" };
+const confFR = { confirmed: "certaine", probable: "probable", theoretical: "hypothèse" };
+const engineFR = { confaudit: "configuration", orgaudit: "organisation", pkgvuln: "paquets", netmap: "réseau", trust: "certificats", webcheck: "web" };
 const sevColor = { high: C.red, medium: C.amber, low: "#ffe066", info: C.fg2 };
 const fmtDate = (s) => { if (!s) return "—"; const d = new Date(s); return isNaN(d) || d.getFullYear() < 2000 ? "—" : d.toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }); };
 
@@ -258,7 +260,20 @@ views.apicu = async () => {
   const out = el("div");
   add.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    try { const r = await api("/api/apicu/agent", { method: "POST", json: { ID: $("agid").value, HTTPS: https.value === "1" } }); out.replaceChildren(el("p", "note", "Jeton de l'agent, affiché une seule fois :"), el("div", "secret", r.token)); setTimeout(render, 60000); } catch (e) { toast(e.message, true); }
+    try {
+      const id = $("agid").value, isTLS = https.value === "1";
+      const r = await api("/api/apicu/agent", { method: "POST", json: { ID: id, HTTPS: isTLS } });
+      // The token stays on screen until it is confirmed copied (lab C20:
+      // it vanished after one minute and was lost).
+      const copy = el("button", { class: "btn small", type: "button" }, "Copier le jeton");
+      copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(r.token); toast("Jeton copié"); } catch (e) { toast("Copie impossible : sélectionner le jeton à la main", true); } });
+      const done = el("button", { class: "btn small ghost", type: "button" }, "J'ai enregistré le jeton");
+      done.addEventListener("click", () => { out.replaceChildren(); render(); });
+      out.replaceChildren(el("p", "note", "Jeton de l'agent " + id + ", affiché une seule fois : à enregistrer sur le serveur protégé, sur une seule ligne, dans /etc/ghost-apicu/agent.token."),
+        el("div", "secret", r.token), el("div", "toolbar", copy, done),
+        el("p", "note", isTLS ? "Site en HTTPS : l'agent doit avoir un certificat (cert/key ou acme dans agent.json), sinon il refusera tout le trafic en clair (426)."
+          : "HTTP seulement : la couche 3 ne bloque pas le trafic en clair. À réserver au laboratoire."));
+    } catch (e) { toast(e.message, true); }
   });
   const tok = el("form", "toolbar", el("label", null, "Site", el("input", { id: "tkh", placeholder: "boutique.fr", required: "" })), el("label", null, "Chemins", el("input", { id: "tkp", value: "/admin" })),
     el("button", { class: "btn small ghost", type: "submit" }, "Obtenir mon jeton d'accès"));
@@ -269,6 +284,16 @@ views.apicu = async () => {
   });
   g.append(panel("Gestion", "c6", add, out, el("p", "note", "Clé de signature des politiques : " + a.key_id + " (fichier keys/apicu.pub.pem à installer sur les agents)."),
     el("h3", null, "Accès zéro confiance (couche 8)"), el("p", "note", "Votre connexion a exigé la double authentification : le jeton certifie cette MFA, valable 8 h."), tok, tout));
+  if ((a.banned || []).length) {
+    g.append(panel("Adresses bannies (dernière heure)", "c12", table(["Agent", "Adresse", "Refus", "Dernier", ""], a.banned,
+      (b) => {
+        const lift = el("button", { class: "btn small ghost", type: "button" }, "Lever le bannissement");
+        lift.addEventListener("click", async () => {
+          try { const r = await api("/api/apicu/unban", { method: "POST", json: { Agent: b.agent, Address: b.client } }); toast(r.message || "Bannissement levé"); } catch (e) { toast(e.message, true); }
+        });
+        return [b.agent, el("span", "mono", b.client), String(b.count), new Date(b.last).toLocaleTimeString("fr-FR"), lift];
+      })));
+  }
   if (!a.agents.length) g.prepend(panel("Aucun agent", "c12", el("p", "note", "Créez un agent, installez ghost-apicu devant le site à protéger avec ce jeton et la clé publique, puis réglez ses 8 couches ici.")));
   return g;
 };
@@ -294,13 +319,29 @@ views.audit = async () => {
     drop("export", "Relevé d'un collecteur", "Linux, AD, Windows, AWS, Azure : configuration + vulnérabilités des paquets"),
     drop("answers", "Revue organisationnelle", "Réponses au questionnaire ISO 27001 / ANSSI"),
     drop("set", "Constats d'un outil", "ZAP, Nuclei, Trivy (après ghost-toolimport), moteurs GHOST"))));
-  g.append(panel("Conformité de configuration", "c4", bars(conf.map((r) => ({ label: r.host + " · " + r.platform, value: r.score, tone: r.score < 50 ? "red" : r.score < 75 ? "amber" : "" })), { max: 100, suffix: "/100" })));
+  // Retire an obsolete host: archived, never erased (lab correction C29).
+  const targetOf = (r) => r.platform + ":" + r.host + (r.identity && r.identity.addresses && r.identity.addresses[0] ? "@" + r.identity.addresses[0] : "");
+  const retireList = me.role !== "admin" || !conf.length ? "" : el("details", "fx", el("summary", null, "Retirer un hôte obsolète"),
+    ...conf.map((r) => {
+      const b = el("button", { class: "btn small ghost", type: "button" }, "Retirer " + targetOf(r));
+      b.addEventListener("click", async () => {
+        if (!confirm("Retirer " + targetOf(r) + " des vues ? Ses résultats sont archivés, pas effacés.")) return;
+        try { const x = await api("/api/hosts/retire", { method: "POST", json: { Target: targetOf(r) } }); toast(x.message || "hôte retiré"); render(); } catch (e) { toast(e.message, true); }
+      });
+      return el("div", "toolbar", b);
+    }));
+  g.append(panel("Conformité de configuration", "c12", retireList, bars(conf.map((r) => ({ label: r.host + (r.identity && r.identity.addresses && r.identity.addresses[0] ? " (" + r.identity.addresses[0] + ")" : "") + " · " + r.platform, value: r.score, tone: r.score < 50 ? "red" : r.score < 75 ? "amber" : "" })), { max: 100, suffix: "/100" })));
   const sel = el("select", { id: "fsev" }, el("option", { value: "" }, "toutes gravités"), ...["high", "medium", "low", "info"].map((s) => el("option", { value: s }, sevFR[s])));
   const box = el("div");
   const draw = () => box.replaceChildren(table(["Gravité", "Confiance", "Constat", "Cible", "Volet", "Règle"], fs.filter((f) => !sel.value || f.severity === sel.value),
-    (f) => [pill(sevFR[f.severity], f.severity), f.confidence, f.title, el("span", "mono dim", f.target), f.engine, el("span", "mono", f.rule)]));
+    (f) => [pill(sevFR[f.severity], f.severity), confFR[f.confidence] || f.confidence,
+      el("details", "fx", el("summary", null, f.title),
+        f.risk ? el("p", "note", el("b", null, "Risque : "), f.risk) : "",
+        el("p", "note", el("b", null, "Correction : "), f.remediation || "")),
+      el("span", "mono dim", f.target), engineFR[f.engine] || f.engine, el("span", "mono", f.rule)]));
   sel.addEventListener("change", draw); draw();
-  g.append(panel(fs.length + " constat(s)", "c8", el("div", "toolbar", el("label", null, "Filtre", sel)), box));
+  // Full width: the titles now carry the observed value (lab C27).
+  g.append(panel(fs.length + " constat(s)", "c12", el("div", "toolbar", el("label", null, "Filtre", sel)), box));
   return g;
 };
 
@@ -308,14 +349,21 @@ views.audit = async () => {
 views.vulns = async () => {
   const reps = await api("/api/vulns");
   const g = el("div", "grid");
-  let total = 0, fix = 0, kev = 0, high = 0;
-  reps.forEach((r) => { total += r.vulnerabilities.length; fix += r.fixable_now; kev += r.kev; r.vulnerabilities.forEach((v) => { if (v.severity === "high") high++; }); });
-  g.append(panel("Analyse authentifiée", "c12", el("div", "kpis", kpi(reps.length, "Hôtes"), kpi(total, "Vulnérabilités"), kpi(high, "Élevées", "c-amber"), kpi(fix, "Corrigeables", "c-cyan"), kpi(kev, "Exploitées (KEV)", kev ? "c-red" : ""))));
+  // Three groups, never mixed (lab correction C5): to fix now, awaiting the
+  // vendor's fix, for information. A KEV count without the catalogue is
+  // "not loaded", not 0 (C6).
+  let fix = 0, pro = 0, pending = 0, info = 0, kev = 0, cves = 0, kevLoaded = reps.length > 0;
+  reps.forEach((r) => { fix += r.fixable_now; pro += r.fixable_with_pro || 0; pending += r.pending || 0; info += r.informational || 0; kev += r.kev; cves += r.unique_cves || 0; kevLoaded = kevLoaded && r.kev_loaded; });
+  g.append(panel("Analyse authentifiée", "c12", el("div", "kpis", kpi(reps.length, "Hôtes"),
+    kpi(fix, "À corriger maintenant", fix ? "c-amber" : "c-green"), kpi(pro, "Corrigeables avec Ubuntu Pro", pro ? "c-amber" : ""), kpi(pending, "En attente d'un correctif éditeur"),
+    kpi(info, "Pour information", "dim"), kpi(kevLoaded ? kev : "—", kevLoaded ? "Exploitées (KEV)" : "KEV non chargé", kev ? "c-red" : "")),
+    el("p", "note", `${cves} CVE distinctes. Les mises à jour disponibles sont la priorité ; les vulnérabilités sans correctif publié sont suivies, celles que la distribution juge négligeables restent informatives.`)));
   for (const r of reps) {
     const pk = {};
     r.vulnerabilities.filter((v) => v.fixed).forEach((v) => { const k = v.package; pk[k] = pk[k] || { from: v.installed, to: v.fixed, n: 0, sev: v.severity }; pk[k].n++; });
     g.append(panel(r.host + " · " + r.ecosystem, "c12",
-      el("p", "note", `${r.packages} paquets · ${r.vulnerabilities.length} vulnérabilités · ${r.fixable_now} corrigeables · ${r.no_fix_yet} sans correctif publié`),
+      el("p", "note", `${r.packages} paquets · ${r.fixable_now} à corriger maintenant · ${r.fixable_with_pro || 0} corrigeables avec Ubuntu Pro · ${r.pending || 0} en attente d'un correctif · ${r.informational || 0} pour information · ${r.unique_cves || 0} CVE distinctes`),
+      (r.fixable_with_pro || 0) > 0 ? el("p", "note c-amber", "Ce système n'a plus de support standard : ses correctifs de sécurité ne sont publiés que pour Ubuntu Pro (ESM). Activer Ubuntu Pro ou migrer vers Ubuntu 24.04 LTS.") : "",
       table(["Gravité", "Paquet", "Installé", "Corrigé dans", "CVE"], Object.entries(pk).sort((a, b) => b[1].n - a[1].n),
         ([k, v]) => [pill(sevFR[v.sev], v.sev), el("b", null, k), el("span", "mono", v.from), el("span", "mono c-green", v.to), String(v.n)])));
   }

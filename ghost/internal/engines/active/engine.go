@@ -175,7 +175,7 @@ func Register(s interface {
 func (e *Engine) Describe() orchestrator.Description {
 	return orchestrator.Description{Name: Name, Version: Version, Techniques: []orchestrator.Technique{
 		{Name: TechniqueExposedResource, MinLevel: model.L3,
-			Impact: "one minimal HTTP GET per declared path, status line and headers only (body never read, nothing sent beyond the request), " +
+			Impact: "one minimal HTTP GET per declared path, plus one to a fixed path that cannot exist (to tell an application answering every path apart), status line and headers only (body never read, nothing sent beyond the request), " +
 				"paced by the token's rate; confirms whether a path expected to be private answers publicly; not for fragile assets"},
 	}}
 }
@@ -282,7 +282,7 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 
 	// The worst-case number of connections must fit the budget BEFORE
 	// anything is opened (fail closed, not cut halfway through).
-	n := len(addrs) * len(ports) * len(paths)
+	n := len(addrs) * len(ports) * (len(paths) + 1) // +1: the witness path
 	if n > e.cfg.MaxConnections {
 		return orchestrator.Result{}, fmt.Errorf("active: %d address(es) x %d port(s) x %d path(s) = %d connections exceed the budget of %d; narrow the request",
 			len(addrs), len(ports), len(paths), n, e.cfg.MaxConnections)

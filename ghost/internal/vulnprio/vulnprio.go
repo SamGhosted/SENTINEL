@@ -254,9 +254,14 @@ type Item struct {
 	Exposed        bool           `json:"exposed"`         // seen from the network (netmap), not only installed
 	Criticality    string         `json:"criticality,omitempty"`
 	Priority       string         `json:"priority"`
-	Confidence     string         `json:"confidence"` // probable, or low when the intelligence is stale
-	Reasons        []string       `json:"reasons"`
-	Recommendation string         `json:"recommendation"`
+	// BRisk is the business-risk score 0..100 and its band (E31), set when a
+	// business profile was given for the target.
+	BRisk          int      `json:"b_risk,omitempty"`
+	BRiskBand      string   `json:"b_risk_band,omitempty"`
+	BRiskNote      string   `json:"b_risk_note,omitempty"`
+	Confidence     string   `json:"confidence"` // probable, or low when the intelligence is stale
+	Reasons        []string `json:"reasons"`
+	Recommendation string   `json:"recommendation"`
 }
 
 // Result is the prioritized list, most urgent first.
@@ -283,6 +288,12 @@ func days(d time.Duration) int { return int(math.Floor(d.Hours() / 24)) }
 // criticality maps a target to CriticalityHigh or CriticalityLow (absent:
 // normal). now is the time of the evaluation.
 func Prioritize(rep vuln.Report, kev *KEV, epss *EPSS, criticality map[string]string, now time.Time) Result {
+	return PrioritizeWithProfiles(rep, kev, epss, criticality, nil, now)
+}
+
+// PrioritizeWithProfiles also computes a business-risk score per item from a
+// per-target business profile (E31). profiles may be nil.
+func PrioritizeWithProfiles(rep vuln.Report, kev *KEV, epss *EPSS, criticality map[string]string, profiles map[string]BusinessProfile, now time.Time) Result {
 	now = now.UTC()
 	fr := Freshness{KEVAgeDays: -1, EPSSAgeDays: -1, Notes: []string{}}
 	if kev == nil {
@@ -360,6 +371,11 @@ func Prioritize(rep vuln.Report, kev *KEV, epss *EPSS, criticality map[string]st
 		it.Recommendation = fmt.Sprintf("apply the vendor fix for %s on %s (%s %s), then re-test", m.CVE, m.Component.Target, m.Component.Product, m.Component.Version)
 		if it.KEVDue != "" {
 			it.Recommendation += "; CISA due date " + it.KEVDue
+		}
+		if profiles != nil {
+			if pr, ok := profiles[it.Component.Target]; ok {
+				it.BRisk, it.BRiskBand, it.BRiskNote = BusinessRisk(it, pr)
+			}
 		}
 		res.Items = append(res.Items, it)
 	}

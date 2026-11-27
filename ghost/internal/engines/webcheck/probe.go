@@ -71,6 +71,10 @@ type response struct {
 	header    http.Header
 	body      []byte
 	err       string
+	// elapsed is the wall-clock time the request took, for the time-based
+	// SQL-injection check (E27). Measured with the real clock, not the
+	// injected one, so a test's fake dialer can simulate a server delay.
+	elapsed time.Duration
 }
 
 // sweep runs every declared check on every address and port, evenly paced,
@@ -86,7 +90,7 @@ func (p *prober) sweep(ctx context.Context, addrs []netip.Addr, ports []int, cs 
 		addr := a.String()
 		for _, port := range ports {
 			ar := AddressResult{Address: addr, Port: port,
-				Pages: []PageResult{}, Redirects: []RedirectResult{}, Reflections: []ReflectionResult{}, Errors: []ErrorResult{}}
+				Pages: []PageResult{}, Redirects: []RedirectResult{}, Reflections: []ReflectionResult{}, Errors: []ErrorResult{}, SQLTimes: []SQLTimeResult{}}
 			do := func(requestTarget string) (response, error) {
 				r, err := p.fetch(ctx, addr, port, requestTarget)
 				if err != nil {
@@ -163,10 +167,66 @@ func (p *prober) sweep(ctx context.Context, addrs []netip.Addr, ports []int, cs 
 				}
 				ar.Errors = append(ar.Errors, er)
 			}
+			for _, t := range cs.sqltimes {
+				sr := SQLTimeResult{Path: t.path, Param: t.param, DelaySeconds: sqlDelaySeconds}
+				// Plain, delayed, plain again: the baseline is the slower of
+				// the two plain requests, so ordinary load or a slow first hit
+				// does not look like an injection.
+				r1, err := do(t.path + "?" + t.param + "=" + sqlPlainWire)
+				if err != nil {
+					return nil, Stats{}, err
+				}
+				rd, err := do(t.path + "?" + t.param + "=" + sqlSleepWire)
+				if err != nil {
+					return nil, Stats{}, err
+				}
+				r2, err := do(t.path + "?" + t.param + "=" + sqlPlainWire)
+				if err != nil {
+					return nil, Stats{}, err
+				}
+				sr.Reachable = rd.reachable
+				if rd.err != "" {
+					sr.Error = rd.err
+				}
+				base := r1.elapsed
+				if r2.elapsed > base {
+					base = r2.elapsed
+				}
+				sr.BaselineMs = base.Milliseconds()
+				sr.DelayedMs = rd.elapsed.Milliseconds()
+				// Confirmed when the delayed request took at least the pause
+				// longer than the baseline (a margin absorbs jitter), and the
+				// baseline itself stayed well under the pause.
+				if rd.reachable && sqlConfirmed(base, rd.elapsed, time.Duration(sqlDelaySeconds)*time.Second) {
+					sr.Confirmed = true
+					st.Defects++
+				}
+				ar.SQLTimes = append(ar.SQLTimes, sr)
+			}
 			out = append(out, ar)
 		}
 	}
 	return out, st, nil
+}
+
+const (
+	// sqlDelaySeconds is the pause a time-based SQL-injection proof asks the
+	// database for: long enough to tell from jitter, short enough to stay
+	// harmless. Bounded by the token's own deadline like any request.
+	sqlDelaySeconds = 3
+	// sqlPlainWire is an inert value; sqlSleepWire asks several engines to
+	// pause sqlDelaySeconds (MySQL SLEEP, PostgreSQL pg_sleep, MSSQL
+	// WAITFOR). It reads and changes nothing. URL-encoded for the wire.
+	sqlPlainWire = "1"
+	sqlSleepWire = "1%27%20AND%20SLEEP(3)--%20-"
+)
+
+// sqlConfirmed reports whether a time-based SQL injection is proven: the
+// delayed request was slower than the baseline by at least the pause (minus
+// a quarter for jitter), and the baseline itself stayed well under the
+// pause, so a merely slow server is not mistaken for an injection.
+func sqlConfirmed(baseline, delayed, pause time.Duration) bool {
+	return delayed-baseline >= pause-pause/4 && baseline < pause/2
 }
 
 // fetch makes one idempotent GET: one TCP connection (TLS-wrapped for
@@ -189,6 +249,7 @@ func (p *prober) fetch(ctx context.Context, addr string, port int, requestTarget
 		return res, fmt.Errorf("%w: token deadline reached", errFatal)
 	}
 
+	start := time.Now()
 	dctx, cancel := context.WithTimeout(ctx, p.connectTimeout)
 	defer cancel()
 	conn, err := p.d.DialContext(dctx, "tcp", net.JoinHostPort(addr, strconv.Itoa(port)))
@@ -255,6 +316,7 @@ func (p *prober) fetch(ctx context.Context, addr string, port int, requestTarget
 	res.status = httpResp.StatusCode
 	res.header = httpResp.Header
 	res.body = body
+	res.elapsed = time.Since(start)
 	return res, nil
 }
 

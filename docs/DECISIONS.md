@@ -646,6 +646,35 @@ de bout en bout (confinement d'egress à travers le relais, fermeture vérifiée
 absence de fuite, refus UDP, refus hors périmètre). Aucune fusion sans ces
 preuves vertes.
 
+### D57 – GHOST : validation active encadrée des faiblesses (exploitation L5 en préproduction)
+
+*26 novembre 2026 – Décidé (porteur de projet), à la suite de la comparaison avec des plateformes concurrentes d'audit autonome (AntroSec/ZeroWeak).*
+
+Lève, dans des bornes strictes, l'interdiction d'exploitation qui plafonnait GHOST à L4 (voie 2 du 26/11/2026). Objectif : prouver une faiblesse par une **validation active**, pas seulement par signature ou version.
+
+**Deux degrés, selon le niveau :**
+
+- **Validation sans dommage (L3) — par défaut, toujours permise dans le cadre existant.** Une preuve démonstrative qui ne modifie rien et ne lit aucune donnée réelle :
+  - XSS réfléchi : un marqueur inoffensif propre à l'exécution est renvoyé tel quel dans la page ;
+  - injection SQL : différence de temps de réponse mesurée (`SLEEP`/`pg_sleep` borné), sans extraire aucune donnée ;
+  - SSRF : requête vers un domaine témoin que GHOST contrôle et qui ne résout pas ailleurs ;
+  - IDOR/BOLA : accès à un **objet témoin** créé pour le test, jamais à l'objet d'un tiers.
+  La preuve est reproductible, bornée, et le corps des réponses n'est pas conservé (§13).
+
+- **Exploitation encadrée (L5) — uniquement sur un actif déclaré « préproduction ».** Preuves plus poussées, réservées à un environnement sans données réelles, avec **toutes** les conditions suivantes, sans exception (fail closed) :
+  1. l'actif porte la marque `preproduction` dans `world.json`, et une **preuve de propriété fraîche** (D17) ;
+  2. **double approbation** : prestataire **et** client (comme tout L5) ;
+  3. **cadre de campagne annoncé** (§12.1) couvrant la technique et les dates ;
+  4. **journalisation avant exécution** ; un échec de journalisation refuse l'action ;
+  5. **aucune action destructrice, persistante ou latérale** : pas d'effacement, pas de modification de données, pas de dépôt de fichier, pas de création de compte, pas de mouvement vers une autre machine, pas de déni de service ;
+  6. **aucune donnée réelle lue** : une preuve se limite à un enregistrement témoin créé pour le test ;
+  7. **retour arrière** : toute trace laissée par la preuve (enregistrement témoin) est supprimée à la fin, et la suppression est journalisée ;
+  8. un actif de **production** ne peut jamais atteindre L5 : le point de décision le refuse même si un mandat le permet.
+
+**Ce qui reste interdit, à tout niveau :** les charges d'exploitation réutilisables comme armes — exécution de commandes à distance pour prendre le contrôle d'une machine, lecture de vraies données clients, élévation de privilèges effective, persistance, effacement de traces, déni de service, évasion de détection à fin malveillante. GHOST **démontre** une faiblesse ; il ne la **transforme pas** en intrusion.
+
+**Mise en œuvre :** une marque `preproduction` sur l'actif (`model.Asset`), vérifiée par le point de décision à l'émission du jeton L5 ; les moteurs de validation produisent la preuve démonstrative puis nettoient ; la convention d'audit (modèle `CONVENTION-AUDIT-MODELE.md`) ajoute une clause « validation active en préproduction » que le client signe. Une revue juridique de cette clause reste à faire par le porteur de projet avant tout usage sur un vrai réseau client.
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |

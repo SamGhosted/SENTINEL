@@ -167,3 +167,62 @@ func TestWindowsLifecycle(t *testing.T) {
 		t.Error("unknown build must stay unknown")
 	}
 }
+
+// TestGCPPlatform: the GCP check set is registered and a weak export fails
+// the expected controls (E32).
+func TestGCPPlatform(t *testing.T) {
+	raw := []byte(`{"format":"ghost.confcollect.v1","platform":"gcp","host":"projet-x","collected_at":"2026-11-26T10:00:00Z","collector":"t",
+	"data":{"iam":{"user_managed_sa_keys":["sa-1"],"admins_2sv":false,"sa_with_primitive_roles":["sa-2"]},
+	"storage":{"public_buckets":["b-public"]},
+	"network":{"firewall_rules":[{"name":"ssh-all","source":"0.0.0.0/0","protocol":"tcp","from_port":22,"to_port":22}]},
+	"logging":{"data_access_audit":false}}}`)
+	r, err := Audit(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, err := Findings(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, f := range fs {
+		got[f.Rule] = true
+	}
+	for _, rule := range []string{"GCP-SA-KEYS", "GCP-ADMIN-MFA", "GCP-SA-ADMIN-ROLES", "GCP-BUCKET-PUBLIC", "GCP-FIREWALL-ADMIN-OPEN", "GCP-AUDIT-LOGS"} {
+		if !got[rule] {
+			t.Errorf("%s not reported on a weak GCP project", rule)
+		}
+	}
+}
+
+// TestDrift: a GCP project that opens SSH and disables audit logs between two
+// reviews shows those controls as regressions (E32).
+func TestDrift(t *testing.T) {
+	good := []byte(`{"format":"ghost.confcollect.v1","platform":"gcp","host":"p","collected_at":"2026-11-20T10:00:00Z","collector":"t",
+	"data":{"logging":{"data_access_audit":true},"network":{"firewall_rules":[]}}}`)
+	bad := []byte(`{"format":"ghost.confcollect.v1","platform":"gcp","host":"p","collected_at":"2026-11-26T10:00:00Z","collector":"t",
+	"data":{"logging":{"data_access_audit":false},"network":{"firewall_rules":[{"name":"ssh","source":"0.0.0.0/0","protocol":"tcp","from_port":22,"to_port":22}]}}}`)
+	o, _ := Audit(good)
+	c, _ := Audit(bad)
+	dr, err := Drift(o, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dr.Regressions < 2 {
+		t.Fatalf("expected regressions for audit logs and firewall, got %d: %+v", dr.Regressions, dr.Changes)
+	}
+	reg := map[string]bool{}
+	for _, ch := range dr.Changes {
+		if ch.Regression {
+			reg[ch.ID] = true
+		}
+	}
+	if !reg["GCP-AUDIT-LOGS"] || !reg["GCP-FIREWALL-ADMIN-OPEN"] {
+		t.Fatalf("missing expected regressions: %v", reg)
+	}
+	// Reverse: improvements, no regression.
+	back, _ := Drift(c, o)
+	if back.Regressions != 0 || back.Improvements < 2 {
+		t.Fatalf("reverse: reg %d imp %d", back.Regressions, back.Improvements)
+	}
+}

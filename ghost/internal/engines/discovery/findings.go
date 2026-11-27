@@ -51,7 +51,7 @@ func Findings(evidence []byte) (finding.Batch, error) {
 			target := fmt.Sprintf("%s:%d/%s", h.Address, s.Port, s.Protocol)
 			fd, err := finding.New(finding.Draft{
 				Engine: Name, Technique: Technique, Target: target, Rule: RuleServiceExposed,
-				Title:    fmt.Sprintf("Service reachable on port %d/%s", s.Port, s.Protocol),
+				Title:    fmt.Sprintf("Service joignable sur le port %d/%s", s.Port, s.Protocol),
 				Severity: finding.Info, Confidence: finding.Confidence(s.Confidence),
 				// Identity = the open port (address:port/protocol, the
 				// target): the identification of the service may vary between

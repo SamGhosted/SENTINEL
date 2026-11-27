@@ -13,64 +13,64 @@ func (r Report) RenderMarkdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n", r.Title)
 	if r.Scope != "" {
-		fmt.Fprintf(&b, "**Scope:** %s\n\n", r.Scope)
+		fmt.Fprintf(&b, "**Périmètre :** %s\n\n", r.Scope)
 	}
-	fmt.Fprintf(&b, "**Generated:** %s\n\n", r.GeneratedAt)
+	fmt.Fprintf(&b, "**Produit le :** %s\n\n", r.GeneratedAt)
 
 	// Executive summary.
-	b.WriteString("## Executive summary\n\n")
-	fmt.Fprintf(&b, "%d finding(s).", r.Summary.Total)
+	b.WriteString("## Synthèse\n\n")
+	fmt.Fprintf(&b, "%d constat(s).", r.Summary.Total)
 	if r.Summary.TopSeverity != "" {
-		fmt.Fprintf(&b, " Highest severity: **%s**.", r.Summary.TopSeverity)
+		fmt.Fprintf(&b, " Gravité la plus haute : **%s**.", frSeverity(r.Summary.TopSeverity))
 	}
 	b.WriteString("\n\n")
 	if r.Summary.Total > 0 {
-		b.WriteString("| Severity | Count |\n|---|---|\n")
+		b.WriteString("| Gravité | Nombre |\n|---|---|\n")
 		for _, s := range severitiesOrdered(r.Summary.BySeverity) {
-			fmt.Fprintf(&b, "| %s | %d |\n", s, r.Summary.BySeverity[s])
+			fmt.Fprintf(&b, "| %s | %d |\n", frSeverity(s), r.Summary.BySeverity[s])
 		}
 		b.WriteString("\n")
 	}
 
 	// Retest.
 	if r.Retest != nil {
-		b.WriteString("## Re-test\n\n")
+		b.WriteString("## Contre-évaluation\n\n")
 		if !r.Retest.SameBasis {
-			b.WriteString("_Note: the two assessments did not share the same basis; compare with care._\n\n")
+			b.WriteString("_Note : les deux évaluations n'ont pas la même base ; comparer avec prudence._\n\n")
 		}
-		fmt.Fprintf(&b, "- Fixed since last time: **%d**\n- New: **%d**\n- Still present: **%d**\n\n",
+		fmt.Fprintf(&b, "- Corrigés depuis la dernière fois : **%d**\n- Nouveaux : **%d**\n- Toujours présents : **%d**\n\n",
 			r.Retest.Fixed, r.Retest.New, r.Retest.Unchanged)
 	}
 
 	// Findings.
-	b.WriteString("## Findings\n\n")
+	b.WriteString("## Constats\n\n")
 	if len(r.Findings) == 0 {
-		b.WriteString("_No findings._\n\n")
+		b.WriteString("_Aucun constat._\n\n")
 	}
 	for _, f := range r.Findings {
 		fmt.Fprintf(&b, "### %s\n\n", f.Title)
-		fmt.Fprintf(&b, "- **Severity:** %s", f.Severity)
+		fmt.Fprintf(&b, "- **Gravité :** %s", frSeverity(string(f.Severity)))
 		if f.CVSSVector != "" {
 			fmt.Fprintf(&b, " (CVSS %.1f %s)", f.CVSSScore, f.CVSSRating)
 		}
 		b.WriteString("\n")
-		fmt.Fprintf(&b, "- **Confidence:** %s\n", f.Confidence)
-		fmt.Fprintf(&b, "- **Target:** `%s`\n", f.Target)
-		fmt.Fprintf(&b, "- **Engine / rule:** %s / %s\n", f.Engine, f.Rule)
+		fmt.Fprintf(&b, "- **Confiance :** %s\n", frConfidence(string(f.Confidence)))
+		fmt.Fprintf(&b, "- **Cible :** `%s`\n", f.Target)
+		fmt.Fprintf(&b, "- **Moteur / règle :** %s / %s\n", f.Engine, f.Rule)
 		if f.CVSSVector != "" {
-			fmt.Fprintf(&b, "- **CVSS vector:** `%s`\n", f.CVSSVector)
+			fmt.Fprintf(&b, "- **Vecteur CVSS :** `%s`\n", f.CVSSVector)
 		}
-		fmt.Fprintf(&b, "- **Evidence:** `%s`\n", f.Evidence.Ref)
-		fmt.Fprintf(&b, "\n**Remediation.** %s\n\n", f.Remediation)
+		fmt.Fprintf(&b, "- **Preuve :** `%s`\n", f.Evidence.Ref)
+		fmt.Fprintf(&b, "\n**Correction.** %s\n\n", f.Remediation)
 	}
 
 	// Methodology coverage.
 	if r.Methodology != nil {
 		m := r.Methodology
-		b.WriteString("## Methodology coverage\n\n")
-		fmt.Fprintf(&b, "%d technique(s) in the catalogue, **%d covered**, %d gap(s).\n\n",
+		b.WriteString("## Couverture méthodologique\n\n")
+		fmt.Fprintf(&b, "%d technique(s) au catalogue, **%d couverte(s)**, %d manque(s).\n\n",
 			m.Overall.Total, m.Overall.Covered, m.Overall.Gaps)
-		b.WriteString("| Domain | Covered | Total |\n|---|---|---|\n")
+		b.WriteString("| Domaine | Couvertes | Total |\n|---|---|---|\n")
 		for _, d := range sortedKeys(m.ByDomain) {
 			fmt.Fprintf(&b, "| %s | %d | %d |\n", d, m.ByDomain[d].Covered, m.ByDomain[d].Total)
 		}
@@ -79,13 +79,43 @@ func (r Report) RenderMarkdown() string {
 
 	// Limits.
 	if len(r.Limits) > 0 {
-		b.WriteString("## Limits\n\n")
+		b.WriteString("## Limites\n\n")
 		for _, l := range r.Limits {
 			fmt.Fprintf(&b, "- %s\n", l)
 		}
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// frSeverity and frConfidence translate the shared vocabulary of findings
+// for French reports (lab correction C12).
+func frSeverity(s string) string {
+	switch s {
+	case "critical":
+		return "critique"
+	case "high":
+		return "élevée"
+	case "medium":
+		return "moyenne"
+	case "low":
+		return "faible"
+	case "info":
+		return "information"
+	}
+	return s
+}
+
+func frConfidence(c string) string {
+	switch c {
+	case "confirmed":
+		return "certaine"
+	case "probable":
+		return "probable"
+	case "theoretical":
+		return "hypothèse"
+	}
+	return c
 }
 
 func sortedKeys(m map[string]catalog.Count) []string {

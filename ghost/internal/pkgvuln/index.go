@@ -117,3 +117,9 @@ func ReadIndex(r io.Reader, ecosystem string, wanted map[string]bool) (Database,
 	}
 	return db, h.Built, nil
 }
+
+// File names of the exploitation catalogues kept next to the indexes.
+const (
+	KEVFile  = "kev.json"
+	EPSSFile = "epss.csv.gz"
+)
