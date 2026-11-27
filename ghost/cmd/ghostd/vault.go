@@ -1,0 +1,82 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/vault"
+)
+
+// cmdVault manages the credential vault used by agentless collection (E2).
+// The passphrase comes from GHOST_VAULT_PASSPHRASE (never a flag, so it is
+// not left in shell history). Secret values also come from the environment,
+// for the same reason.
+//
+//	ghostd vault add  -id lnx-ssh -kind ssh -scope 10.66.0.0/24 -label "SSH labo" -user roott
+//	ghostd vault list -path /var/lib/ghost/vault.json
+//	ghostd vault del  -id lnx-ssh
+func cmdVault(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "usage: ghostd vault add|list|del ...")
+		return exitUsage
+	}
+	fs := flag.NewFlagSet("vault "+args[0], flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	path := fs.String("path", "/var/lib/ghost/vault.json", "vault `file`")
+	id := fs.String("id", "", "credential id")
+	kind := fs.String("kind", vault.KindSSH, "ssh, winrm, snmpv3, hypervisor, directory or api_token")
+	label := fs.String("label", "", "human label")
+	scope := fs.String("scope", "", "comma-separated CIDRs or host identifiers the credential may be used against (required for add)")
+	user := fs.String("user", "", "username (add)")
+	keyFile := fs.String("key-file", "", "SSH private key file (add)")
+	if fs.Parse(args[1:]) != nil {
+		return exitUsage
+	}
+	pass := os.Getenv("GHOST_VAULT_PASSPHRASE")
+	if pass == "" {
+		fmt.Fprintln(stderr, "set GHOST_VAULT_PASSPHRASE (the vault passphrase)")
+		return exitUsage
+	}
+	v, err := vault.Open(*path, pass)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	switch args[0] {
+	case "list":
+		for _, e := range v.List() {
+			fmt.Fprintf(stdout, "%-20s %-10s %-24s scope=%s\n", e.ID, e.Kind, e.Label, strings.Join(e.Scope, ","))
+		}
+		return exitOK
+	case "del":
+		if err := v.Delete(*id); err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprintf(stdout, "%s supprimé\n", *id)
+		return exitOK
+	case "add":
+		if *id == "" || *scope == "" {
+			fmt.Fprintln(stderr, "vault add needs -id and -scope")
+			return exitUsage
+		}
+		s := vault.Secret{Username: *user, Password: os.Getenv("GHOST_VAULT_SECRET")}
+		if *keyFile != "" {
+			kb, err := os.ReadFile(*keyFile) // #nosec G304 -- the operator's own key
+			if err != nil {
+				return fail(stderr, err)
+			}
+			s.PrivateKey = string(kb)
+		}
+		e := vault.Entry{ID: *id, Kind: *kind, Label: *label, Scope: splitComma(*scope)}
+		if err := v.Put(e, s); err != nil {
+			return fail(stderr, err)
+		}
+		fmt.Fprintf(stdout, "%s enregistré (portée %s)\n", *id, *scope)
+		fmt.Fprintln(stderr, "note : le secret vient de GHOST_VAULT_SECRET (mot de passe) ou -key-file (clé), jamais d'un argument visible")
+		return exitOK
+	}
+	fmt.Fprintln(stderr, "usage: ghostd vault add|list|del ...")
+	return exitUsage
+}
