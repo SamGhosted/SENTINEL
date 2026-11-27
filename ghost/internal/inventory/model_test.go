@@ -81,3 +81,36 @@ func TestFromNetmap(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 }
+
+func TestFromExportAndPersistence(t *testing.T) {
+	inv := New()
+	raw := []byte(`{"format":"ghost.confcollect.v1","platform":"linux","host":"lnx",
+	"identity":{"machine_id":"332106974528fd4b","addresses":["10.66.0.40"]},
+	"collected_at":"2026-11-27T10:00:00Z","collector":"t",
+	"data":{"packages":{"items":[{"name":"nginx"},{"name":"openssl"}]}}}`)
+	id := inv.FromExport(raw)
+	if id != "mid:332106974528fd4b" {
+		t.Fatalf("id %q", id)
+	}
+	d := inv.Devices[id]
+	if d.Hostname.Value != "lnx" || d.OS.Value != "Linux" || d.Hostname.Confidence != Confirmed || len(d.Software) != 2 {
+		t.Fatalf("%+v", d)
+	}
+	// Save and reload.
+	p := t.TempDir() + "/inv.json"
+	if err := inv.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	back, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Devices[id].Hostname.Value != "lnx" {
+		t.Fatal("inventory did not round-trip")
+	}
+	// Load of a missing file is an empty inventory, not an error.
+	empty, err := Load(t.TempDir() + "/none.json")
+	if err != nil || len(empty.Devices) != 0 {
+		t.Fatalf("missing file: %v %d", err, len(empty.Devices))
+	}
+}
