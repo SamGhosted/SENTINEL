@@ -1,0 +1,41 @@
+# GHOST base updater (evolution E21, decision D40): the only component that
+# downloads the vulnerability and detection bases. It checks every minute
+# what is due (KEV every 6 hours, the others daily) and whether the
+# console asked "update now".
+#
+#   install -m 0644 ghost-updater.service /etc/systemd/system/
+#   systemctl enable --now ghost-updater
+#
+# Least privilege: it runs as the console's user but can only write the two
+# directories it owns (pkgdb/ for the installed bases, bases/ for the kept
+# versions, its state and its ledger); the console's keys, accounts and
+# client data are out of its reach. No secret: the mirror is public, every
+# base is signed (trust file in /etc/ghost/updater-trust.json).
+[Unit]
+Description=GHOST base updater
+Documentation=https://github.com/SamGhosted/SENTINEL/blob/main/docs/ghost/MISE-A-JOUR-BASES.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ghost
+Group=ghost
+EnvironmentFile=-/etc/ghost/updater.env
+ExecStart=/usr/local/bin/ghost-updater run -workspace /var/lib/ghost/console -trust /etc/ghost/updater-trust.json
+Restart=on-failure
+RestartSec=30s
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ReadWritePaths=/var/lib/ghost/console/pkgdb /var/lib/ghost/console/bases
+InaccessiblePaths=-/var/lib/ghost/console/keys -/var/lib/ghost/console/exports -/var/lib/ghost/console/ledger -/var/lib/ghost/console/accounts.json
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
