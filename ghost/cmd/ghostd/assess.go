@@ -79,12 +79,17 @@ func cmdAssess(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	out := fs.String("out", "", "write the report to this `file`; default: report.(md|json|txt) under -data")
 	format := fs.String("format", "text", "report `format`: text (plain language), markdown or json")
 	invPath := fs.String("inventory", "", "optional central inventory `file`; mapped devices are recorded in it (discovery feeds the parc)")
+	period := fs.Duration("period", 0, "keep discovering: re-run the sweep every `duration` (e.g. 30m) to keep the inventory fresh; requires -inventory; runs until interrupted")
 	isol := fs.String("engine-isolation", "auto", "engine isolation: auto (isolate; on Linux refuse if isolation is unavailable, elsewhere degraded), required, degraded or off")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
 	if !*own || strings.TrimSpace(*operator) == "" {
 		fmt.Fprintln(stderr, "assess needs -i-own-this-network and -operator NAME (you confirm you own the network you assess)")
+		return exitUsage
+	}
+	if *period > 0 && strings.TrimSpace(*invPath) == "" {
+		fmt.Fprintln(stderr, "assess -period needs -inventory FILE (the continuous discovery keeps that inventory fresh)")
 		return exitUsage
 	}
 	if *format != "text" && *format != "markdown" && *format != "json" {
@@ -140,6 +145,34 @@ func cmdAssess(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 
 	fmt.Fprint(stdout, assessSummary(res, *operator, now, outPath))
+
+	if *period > 0 {
+		fmt.Fprintf(stderr, "continuous discovery: re-running every %s (Ctrl-C to stop)\n", *period)
+		ticker := time.NewTicker(*period)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return exitOK
+			case <-ticker.C:
+				cycle := time.Now().UTC()
+				cres, _, cerr := runAssess(ctx, assessRunOptions{
+					DataDir: *data, Operator: *operator, Chunks: chunks, Ports: ports, Isolation: iso, CVEData: cveData, Now: cycle,
+					Note:          func(format string, a ...any) { fmt.Fprintf(stderr, format, a...) },
+					InventoryPath: *invPath,
+				})
+				if cerr != nil {
+					if ctx.Err() != nil {
+						return exitOK
+					}
+					fmt.Fprintf(stderr, "note: discovery cycle failed: %v\n", cerr)
+					continue
+				}
+				fmt.Fprintf(stderr, "%s: inventory refreshed (%d équipement(s), %d constat(s))\n",
+					cycle.Format("15:04:05"), len(cres.Devices), len(cres.Findings))
+			}
+		}
+	}
 	return exitOK
 }
 
