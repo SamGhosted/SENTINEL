@@ -32,6 +32,12 @@ type Alert struct {
 	// Matched is, for an indicator rule, the field found in the list (not
 	// its value: the evidence events carry it).
 	Matched Field `json:"matched,omitempty"`
+	// Measure, Volume and Usual describe a measuring spike (E4): what was
+	// added up, how much in the alert's bucket, and the usual amount (the
+	// baseline mean) it is compared with.
+	Measure string `json:"measure,omitempty"`
+	Volume  uint64 `json:"volume,omitempty"`
+	Usual   uint64 `json:"usual,omitempty"`
 }
 
 // MaxEvidence bounds the event numbers an alert carries: the first ones and
@@ -69,6 +75,11 @@ func (a Alert) journalData() map[string]string {
 	}
 	if a.Matched != "" {
 		data["matched"] = string(a.Matched)
+	}
+	if a.Measure != "" {
+		data["measure"] = a.Measure
+		data["volume"] = strconv.FormatUint(a.Volume, 10)
+		data["usual"] = strconv.FormatUint(a.Usual, 10)
 	}
 	if len(a.Attack) > 0 {
 		data["attack"] = strings.Join(a.Attack, ",")

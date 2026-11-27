@@ -67,6 +67,7 @@ func init() {
 		{"T1078.003", "Local Accounts", nil},
 		{"T1078.004", "Cloud Accounts", nil},
 		{"T1133", "External Remote Services", []Tactic{"TA0001", "TA0003"}},
+		{"T1200", "Hardware Additions", []Tactic{"TA0001"}},
 		{"T1059", "Command and Scripting Interpreter", []Tactic{"TA0002"}},
 		{"T1136", "Create Account", []Tactic{"TA0003"}},
 		{"T1136.001", "Local Account", nil},

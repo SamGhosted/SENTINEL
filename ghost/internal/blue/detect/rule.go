@@ -3,6 +3,7 @@ package detect
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -76,14 +77,66 @@ const (
 	// (D3: what threat intelligence indicators are compared with).
 	FieldDomain Field = "domain"
 	FieldSHA256 Field = "sha256"
+	// FieldTimeSlot is when the event happened, as a week slot: "weekday-14"
+	// or "weekend-03" (hour in the ruleset's time zone). A new_value rule on
+	// it learns the usual hours of an entity (E4: activity at unusual
+	// hours).
+	FieldTimeSlot Field = "time_slot"
 )
 
 func validField(f Field) bool {
 	switch f {
-	case FieldHost, FieldUser, FieldSrcIP, FieldDstIP, FieldDstPort, FieldProcess, FieldAction, FieldDomain, FieldSHA256:
+	case FieldHost, FieldUser, FieldSrcIP, FieldDstIP, FieldDstPort, FieldProcess, FieldAction, FieldDomain, FieldSHA256, FieldTimeSlot:
 		return true
 	}
 	return false
+}
+
+// timeSlot returns the week slot of an instant (FieldTimeSlot).
+func timeSlot(t time.Time, loc *time.Location) string {
+	t = t.In(loc)
+	day := "weekday"
+	if wd := t.Weekday(); wd == time.Saturday || wd == time.Sunday {
+		day = "weekend"
+	}
+	return fmt.Sprintf("%s-%02d", day, t.Hour())
+}
+
+// seasonSlot is the index (0 to 47) of a week slot: hour, plus 24 on
+// weekends.
+func seasonSlot(t time.Time, loc *time.Location) int {
+	t = t.In(loc)
+	i := t.Hour()
+	if wd := t.Weekday(); wd == time.Saturday || wd == time.Sunday {
+		i += 24
+	}
+	return i
+}
+
+// Address scopes of a filter (E4): "internal" is a private, shared,
+// loopback or link-local address (RFC 1918, RFC 6598, RFC 4193…);
+// "external" is any other.
+const (
+	ScopeInternal = "internal"
+	ScopeExternal = "external"
+)
+
+var sharedSpace = netip.MustParsePrefix("100.64.0.0/10") // RFC 6598
+
+// Internal reports whether an address is of the internal scope.
+func Internal(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || sharedSpace.Contains(a)
+}
+
+func inScope(a netip.Addr, scope string) bool {
+	if scope == "" {
+		return true
+	}
+	if !a.IsValid() {
+		return false
+	}
+	return Internal(a) == (scope == ScopeInternal)
 }
 
 // groupable fields are entities (alerts name them).
@@ -135,6 +188,11 @@ type Filter struct {
 	// logic assumes a person.
 	Users        []string `json:"users,omitempty"`
 	UserSuffixes []string `json:"user_suffixes,omitempty"`
+	// SrcScope and DstScope keep the events whose source or destination
+	// address is "internal" or "external" (E4); an event without that
+	// address does not match.
+	SrcScope string `json:"src_scope,omitempty"`
+	DstScope string `json:"dst_scope,omitempty"`
 }
 
 // Match reports whether ev passes the filter.
@@ -146,6 +204,9 @@ func (f Filter) Match(ev monitor.Event) bool {
 		return false
 	}
 	if len(f.Outcomes) > 0 && !contains(f.Outcomes, ev.Outcome) {
+		return false
+	}
+	if !inScope(ev.SrcIP, f.SrcScope) || !inScope(ev.DstIP, f.DstScope) {
 		return false
 	}
 	if len(f.Users) > 0 || len(f.UserSuffixes) > 0 {
@@ -197,6 +258,11 @@ func (f Filter) validate() error {
 	if len(f.Kinds) > maxFilterItems || len(f.Actions) > maxFilterItems || len(f.Outcomes) > 3 || len(f.Attrs) > 8 ||
 		len(f.Users) > maxFilterItems || len(f.UserSuffixes) > maxFilterItems {
 		return errors.New("filter too large")
+	}
+	for _, sc := range []string{f.SrcScope, f.DstScope} {
+		if sc != "" && sc != ScopeInternal && sc != ScopeExternal {
+			return fmt.Errorf("unknown address scope %q (internal or external)", sc)
+		}
 	}
 	for _, list := range [][]string{f.Users, f.UserSuffixes} {
 		for _, u := range list {
@@ -302,7 +368,18 @@ type Rule struct {
 	// (indicator rules).
 	List   string  `json:"list,omitempty"`
 	Lookup []Field `json:"lookup,omitempty"`
+	// Measure makes a spike rule add up a numeric attribute of the events
+	// ("bytes" or "packets") instead of counting them; Threshold is then in
+	// that unit (E4: unusual outbound volume).
+	Measure string `json:"measure,omitempty"`
+	// Seasonal makes a spike rule keep one baseline per week slot (hour of
+	// the day, weekdays apart from weekends) instead of one: the night is
+	// compared with past nights, Monday morning with past mornings (E4).
+	Seasonal bool `json:"seasonal,omitempty"`
 }
+
+// Measures a spike rule may add up.
+var measures = map[string]bool{"bytes": true, "packets": true}
 
 // Bounds of a rule.
 const (
@@ -312,6 +389,12 @@ const (
 	// behavioural rules (new_value, spike).
 	MaxBaselineWindow = 90 * 24 * time.Hour
 	maxSigma          = 20
+	// MaxMeasureThreshold bounds the threshold of a measuring spike rule
+	// (1 PiB).
+	MaxMeasureThreshold = 1 << 50
+	// MinSeasonalLearn is the least learning of a seasonal rule: every
+	// week slot must have been seen.
+	MinSeasonalLearn  = 7 * 24 * time.Hour
 	DefaultCooldown   = 10 * time.Minute
 	reservedPrefix    = "ghost."
 	maxTitleBytes     = 160
@@ -374,6 +457,9 @@ func (r Rule) validate(reserved bool) error {
 	if r.Type != TypeNewValue && r.Type != TypeSpike && r.Learn != 0 {
 		return fail("only a new_value or spike rule takes learn")
 	}
+	if r.Type != TypeSpike && (r.Measure != "" || r.Seasonal) {
+		return fail("only a spike rule takes measure or seasonal")
+	}
 	if r.Type != TypeIndicator && (r.List != "" || len(r.Lookup) > 0) {
 		return fail("only an indicator rule takes list and lookup")
 	}
@@ -401,11 +487,21 @@ func (r Rule) validate(reserved bool) error {
 		if r.Then != nil || r.Distinct != "" {
 			return fail("a spike rule takes no then or distinct")
 		}
-		if r.Threshold < 1 || r.Threshold > MaxThreshold {
-			return fail("threshold must be between 1 and %d", MaxThreshold)
+		maxT := MaxThreshold
+		if r.Measure != "" {
+			if !measures[r.Measure] {
+				return fail("measure must be bytes or packets")
+			}
+			maxT = MaxMeasureThreshold
+		}
+		if r.Threshold < 1 || r.Threshold > maxT {
+			return fail("threshold must be between 1 and %d", maxT)
 		}
 		if r.Window < time.Minute || r.Window > MaxRuleWindow {
 			return fail("the bucket (window) of a spike rule must be between 1 min and %v", MaxRuleWindow)
+		}
+		if r.Seasonal && (r.Window > time.Hour || time.Hour%r.Window != 0 || r.Learn < MinSeasonalLearn) {
+			return fail("a seasonal spike rule needs a bucket dividing one hour and at least %v of learning", MinSeasonalLearn)
 		}
 		if r.Learn < 2*r.Window || r.Learn > MaxBaselineWindow {
 			return fail("learn must cover at least two buckets and at most %v", MaxBaselineWindow)
@@ -458,7 +554,7 @@ func (r Rule) validateIndicator() error {
 	}
 	seen := map[Field]bool{}
 	for _, f := range r.Lookup {
-		if !validField(f) || seen[f] {
+		if !validField(f) || f == FieldTimeSlot || seen[f] {
 			return fmt.Errorf("detect: rule %q: invalid or repeated lookup field %q", r.ID, f)
 		}
 		seen[f] = true

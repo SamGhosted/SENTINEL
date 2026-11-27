@@ -195,7 +195,15 @@ func TestExceptInCustomRuleAndDigest(t *testing.T) {
 func TestBuiltinRulesRecordTheirTuning(t *testing.T) {
 	want := map[string]bool{"auth.failures.account": true, "auth.many-accounts.source": true,
 		"auth.success-after-failures": true, "auth.new-source.account": true, "auth.new-host.account": true}
+	// Rules created with their exclusion (E4) start at version 1.
+	born := map[string]bool{"auth.off-hours.account": true}
 	for _, r := range Builtin() {
+		if born[r.ID] {
+			if r.Except == nil {
+				t.Errorf("%s lost its exclusion", r.ID)
+			}
+			continue
+		}
 		if want[r.ID] {
 			if r.Except == nil || r.Version < 2 {
 				t.Errorf("%s: exclusion %v, version %d (a changed rule must raise its version)", r.ID, r.Except, r.Version)
