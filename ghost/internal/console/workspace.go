@@ -27,6 +27,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orgaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/pkgvuln"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/remediation"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/vulnprio"
 )
 
@@ -45,6 +46,10 @@ type Workspace struct {
 	mu       sync.Mutex
 	led      *audit.FileLedger
 	key      ed25519.PrivateKey
+	// RemediationPolicy sets the due delays of the actions (E10); zero
+	// fields keep the defaults (7, 30, 90 days).
+	RemediationPolicy remediation.Policy
+	rem               *remediation.Book
 }
 
 // OpenWorkspace opens (and creates) a workspace.
@@ -83,6 +88,11 @@ func (w *Workspace) Close() error {
 func (w *Workspace) Journal(actor, kind string, data map[string]string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	return w.journalEntry(actor, kind, data)
+}
+
+// journalEntry appends and signs one entry (the caller serialises).
+func (w *Workspace) journalEntry(actor, kind string, data map[string]string) error {
 	if _, err := w.led.Append(context.Background(), audit.Event{Time: time.Now().UTC(), Actor: actor, Kind: "console." + kind,
 		RequestID: "console-" + time.Now().UTC().Format("20060102T150405.000000000Z"), Data: data}); err != nil {
 		return err
