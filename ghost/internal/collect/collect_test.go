@@ -55,3 +55,78 @@ func TestRunnerAndScriptRequired(t *testing.T) {
 		t.Fatal("missing runner/script accepted")
 	}
 }
+
+func TestKnownHostsTOFU(t *testing.T) {
+	p := t.TempDir() + "/known.json"
+	kh, err := LoadKnownHosts(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var firstSeen string
+	kh.OnFirstSee = func(host, fp string) { firstSeen = host }
+	cb := kh.Callback()
+	k1 := testKey(t, 1)
+	// First use: trusted and recorded.
+	if err := cb("10.0.0.1:22", nil, k1); err != nil {
+		t.Fatalf("first use refused: %v", err)
+	}
+	if firstSeen != "10.0.0.1" {
+		t.Fatal("first-see hook not called")
+	}
+	// Same key again: accepted.
+	if err := cb("10.0.0.1:22", nil, k1); err != nil {
+		t.Fatalf("same key refused: %v", err)
+	}
+	// A different key for the same host: refused.
+	if err := cb("10.0.0.1:22", nil, testKey(t, 2)); err == nil {
+		t.Fatal("changed host key accepted")
+	}
+	// Persisted: a reload still knows the host.
+	kh2, _ := LoadKnownHosts(p)
+	if err := kh2.Callback()("10.0.0.1:22", nil, testKey(t, 2)); err == nil {
+		t.Fatal("changed key accepted after reload")
+	}
+}
+
+func TestSchedulerPlanAndRunOnce(t *testing.T) {
+	dir := t.TempDir()
+	// Vault with one SSH credential scoped to 10.66.0.0/24.
+	v, _ := vaultOpen(t, dir)
+	// Inventory seeded with two hosts: one in scope, one out.
+	invPath := dir + "/inv.json"
+	inv := inventory.New()
+	inv.Apply(inventory.Observation{Source: "discovery", Seen: timeNow(), Addresses: []string{"10.66.0.40"}})
+	inv.Apply(inventory.Observation{Source: "discovery", Seen: timeNow(), Addresses: []string{"192.168.1.5"}})
+	_ = inv.Save(invPath)
+
+	targets := Plan(v, inv)
+	if len(targets) != 1 || targets[0].Host != "10.66.0.40" {
+		t.Fatalf("plan: %+v", targets)
+	}
+
+	// RunOnce with a fake dialer that serves the SSH export.
+	kh, _ := LoadKnownHosts(dir + "/known.json")
+	var results []string
+	s := &Scheduler{Vault: v, Known: kh, Script: []byte("x"), InvPath: invPath,
+		Dial: fakeSSHDial(t), OnResult: func(h, d string, err error) {
+			results = append(results, h+"/"+d+"/"+errStr(err))
+		}}
+	if err := s.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0] != "10.66.0.40/mid:aabbccddeeff0011/" {
+		t.Fatalf("results: %v", results)
+	}
+	// The inventory now has the collected hostname.
+	back, _ := inventory.Load(invPath)
+	if back.Devices["mid:aabbccddeeff0011"] == nil {
+		t.Fatal("scheduled collection did not update the inventory")
+	}
+}
+
+func errStr(e error) string {
+	if e == nil {
+		return ""
+	}
+	return e.Error()
+}

@@ -109,3 +109,59 @@ func handleSSH(conn net.Conn, signer ssh.Signer) {
 		}()
 	}
 }
+
+func testKey(t *testing.T, seed byte) ssh.PublicKey {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), deterministicRand(seed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := ssh.NewPublicKey(&k.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pub
+}
+
+type seededReader struct{ b byte }
+
+func (s *seededReader) Read(p []byte) (int, error) {
+	for i := range p {
+		s.b = s.b*31 + 7
+		p[i] = s.b
+	}
+	return len(p), nil
+}
+
+func deterministicRand(seed byte) *seededReader { return &seededReader{b: seed} }
+
+func vaultOpen(t *testing.T, dir string) (*vault.Vault, *ecdsa.PrivateKey) {
+	v, err := vault.Open(dir+"/vault.json", "pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Put(vault.Entry{ID: "c1", Kind: vault.KindSSH, Label: "l", Scope: []string{"10.66.0.0/24"}},
+		vault.Secret{Username: "roott", Password: "pw"}); err != nil {
+		t.Fatal(err)
+	}
+	return v, nil
+}
+
+func timeNow() time.Time { return time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC) }
+
+// fakeSSHDial returns a dialer that connects to a real in-memory SSH server
+// (TCP on loopback) serving the fixed export, so the scheduler runs without a
+// real host. Every Dial reaches the same server, whatever the address asked.
+func fakeSSHDial(t *testing.T) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	hostKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	signer, _ := ssh.NewSignerFromKey(hostKey)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go serveSSH(ln, signer)
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", ln.Addr().String())
+	}
+}
