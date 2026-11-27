@@ -134,6 +134,7 @@ type Server struct {
 	cases        *cases.Book                // investigation cases (D6); nil when blue is off
 	improve      *improve.Book              // verdicts, exercises, scenarios (D7); nil when blue is off
 	notifier     *notify.Notifier           // alert notifications (D8); nil without routes
+	oncall       *notify.Escalator          // on-call escalation (E9); nil without a rota
 	analysts     map[string]map[string]bool // identity -> readable organizations (D8); nil: no restriction
 	connWG       sync.WaitGroup
 	assessments  *investigate.Assessments
@@ -565,6 +566,10 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 	// accepts them (§5.2 of the November 2026 report).
 	s.connWG.Add(1)
 	go s.runEmergencyReconcile(ctx)
+	if s.oncall != nil {
+		s.connWG.Add(1)
+		go func() { defer s.connWG.Done(); s.oncall.Run(ctx) }()
+	}
 	if s.blue != nil {
 		// A source that falls silent is an alert, not only a dashboard
 		// line (§10.1, scenario 4).
@@ -858,6 +863,8 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueImprove(ctx, env.Op, env.As, r)
 	case OpBlueHealth:
 		return s.blueHealth(ctx)
+	case OpBlueOnCall, OpBlueAck, OpBlueOnCallSet:
+		return s.blueOnCall(ctx, env.Op, env.As, func(v any) error { return decode(env.Data, v) })
 	case OpBlueCoverage:
 		return s.blueCoverage(ctx, env.As)
 	case OpBlueIntelReload:

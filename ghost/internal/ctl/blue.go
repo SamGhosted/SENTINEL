@@ -143,6 +143,9 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		return err
 	}
 	var emitters []detect.Emitter
+	if s.oncall != nil {
+		emitters = append(emitters, s.oncall)
+	}
 	if notifier != nil {
 		emitters = append(emitters, notifier)
 		prev := closeStore

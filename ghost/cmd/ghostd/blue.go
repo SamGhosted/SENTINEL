@@ -44,6 +44,33 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return cmdBlueQuery(ctx, args[1:], stdout, stderr)
 	case "coverage":
 		return cmdBlueCoverage(ctx, args[1:], stdout, stderr)
+	case "ack", "oncall":
+		fs := newFlags("blue "+args[0], stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "who takes the alert (a person of the on-call chain)")
+		alert := fs.String("alert", "", "ack: the alert taken in charge")
+		set := fs.String("set", "", "oncall: replace the rota with this JSON `file` (instance administrators)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || (args[0] == "ack" && (*alert == "" || *as == "")) {
+			fs.Usage()
+			return exitUsage
+		}
+		op, payload := ctl.OpBlueOnCall, any(nil)
+		switch {
+		case args[0] == "ack":
+			op, payload = ctl.OpBlueAck, ctl.BlueAckRequest{Alert: *alert}
+		case *set != "":
+			raw, err := os.ReadFile(*set) // #nosec G304 G703 -- chosen by the administrator
+			if err != nil {
+				fmt.Fprintln(stderr, "error:", err)
+				return exitUsage
+			}
+			op, payload = ctl.OpBlueOnCallSet, json.RawMessage(raw)
+		}
+		data, code := call(ctx, c, op, *as, payload, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
 	case "health":
 		fs := newFlags("blue health", stderr)
 		c := addCommon(fs)

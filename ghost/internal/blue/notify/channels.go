@@ -436,6 +436,9 @@ const (
 	EnvMailFrom      = "GHOST_BLUE_NOTIFY_MAIL_FROM"
 	EnvMailTo        = "GHOST_BLUE_NOTIFY_MAIL_TO"
 	EnvSimulate      = "GHOST_BLUE_NOTIFY_SIMULATE"
+	// EnvConsoleURL is the console's https address: messages link to the
+	// alert there (E9). Not a secret.
+	EnvConsoleURL = "GHOST_BLUE_NOTIFY_CONSOLE_URL"
 	// EnvSMTPTLS forces the TLS mode of the relay: "implicit" (SMTPS) or
 	// "starttls"; empty: implicit on port 465, STARTTLS elsewhere.
 	EnvSMTPTLS = "GHOST_BLUE_NOTIFY_SMTP_TLS"

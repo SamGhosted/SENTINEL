@@ -116,11 +116,16 @@ type WorldBlue struct {
 	// Analysts restricts what each identity reads to its organizations
 	// (palier D8, multi-client). Absent: no restriction (single client).
 	Analysts []WorldAnalyst `json:"analysts,omitempty"`
+	// OnCall is the on-call rota (E9); the console may replace it (kept in
+	// the data directory).
+	OnCall *notify.Rota `json:"oncall,omitempty"`
 }
 
 // WorldBlueNotify lists the notification routes.
 type WorldBlueNotify struct {
-	Routes []notify.Route `json:"routes"`
+	// Timezone is the IANA time zone of the route windows (E9; default UTC).
+	Timezone string         `json:"timezone,omitempty"`
+	Routes   []notify.Route `json:"routes"`
 }
 
 // WorldAnalyst binds an identity to the organizations it may read.

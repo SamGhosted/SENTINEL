@@ -37,6 +37,9 @@ const (
 // what happened, what to do; at most max runes.
 func shortText(m Message, max int) string {
 	s := fmt.Sprintf("GHOST %s (%s) : %s Que faire : %s", severityFR(m.Severity), m.Org, m.Explain.What, m.Explain.Action)
+	if m.Link != "" {
+		s += " " + m.Link
+	}
 	s = oneLine(s)
 	if utf8.RuneCountInString(s) <= max {
 		return s
