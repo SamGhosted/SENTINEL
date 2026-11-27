@@ -25,6 +25,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/fingerprint"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/inventory"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/mandate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
@@ -77,6 +78,7 @@ func cmdAssess(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	portsArg := fs.String("ports", "", "TCP `ports` to look at, comma separated (default: a short list of common service ports)")
 	out := fs.String("out", "", "write the report to this `file`; default: report.(md|json|txt) under -data")
 	format := fs.String("format", "text", "report `format`: text (plain language), markdown or json")
+	invPath := fs.String("inventory", "", "optional central inventory `file`; mapped devices are recorded in it (discovery feeds the parc)")
 	isol := fs.String("engine-isolation", "auto", "engine isolation: auto (isolate; on Linux refuse if isolation is unavailable, elsewhere degraded), required, degraded or off")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return exitUsage
@@ -115,7 +117,8 @@ func cmdAssess(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	now := time.Now().UTC()
 	res, rep, err := runAssess(ctx, assessRunOptions{
 		DataDir: *data, Operator: *operator, Chunks: chunks, Ports: ports, Isolation: iso, CVEData: cveData, Now: now,
-		Note: func(format string, a ...any) { fmt.Fprintf(stderr, format, a...) },
+		Note:          func(format string, a ...any) { fmt.Fprintf(stderr, format, a...) },
+		InventoryPath: *invPath,
 	})
 	if err != nil {
 		return fail(stderr, err)
@@ -158,6 +161,10 @@ type assessRunOptions struct {
 	// correlation); the assessment continues (Result.Partial is set). Nil is
 	// fine (the note is dropped).
 	Note func(format string, a ...any)
+	// InventoryPath, when set, is the path of the central inventory file (E2):
+	// every mapped device is fed into it as a discovery observation and the
+	// inventory is saved at the end of the sweep. Empty means no inventory.
+	InventoryPath string
 }
 
 // runAssess builds the whole guarded path in this process (its own store,
@@ -222,6 +229,12 @@ func runAssess(ctx context.Context, opt assessRunOptions) (assessResult, report.
 	}
 
 	res := assessResult{Ranges: opt.Chunks, Ports: opt.Ports}
+	var inv *inventory.Inventory
+	if opt.InventoryPath != "" {
+		if inv, err = inventory.Load(opt.InventoryPath); err != nil {
+			return assessResult{}, report.Report{}, fmt.Errorf("loading inventory: %w", err)
+		}
+	}
 	seen := map[string]bool{}
 	for i, c := range opt.Chunks {
 		ev, m, err := driver.Map(ctx, netmap.Params{
@@ -234,6 +247,9 @@ func runAssess(ctx context.Context, opt assessRunOptions) (assessResult, report.
 			continue
 		}
 		res.Devices = append(res.Devices, m.Devices...)
+		if inv != nil {
+			inv.FromNetmap(m, opt.Now)
+		}
 		assessAccumulate(&res.Findings, seen, mapFindings(ev))
 		if opt.CVEData != nil {
 			if vev, _, err := vuln.Analyze(opt.CVEData, ev); err == nil {
@@ -242,6 +258,12 @@ func runAssess(ctx context.Context, opt assessRunOptions) (assessResult, report.
 			} else {
 				note("note: CVE correlation on %s failed: %v\n", c, err)
 			}
+		}
+	}
+
+	if inv != nil {
+		if err := inv.Save(opt.InventoryPath); err != nil {
+			return assessResult{}, report.Report{}, fmt.Errorf("saving inventory: %w", err)
 		}
 	}
 
