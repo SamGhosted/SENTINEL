@@ -2,6 +2,7 @@ package connect
 
 import (
 	"encoding/binary"
+	"math"
 	"net/netip"
 	"strconv"
 	"sync"
@@ -363,19 +364,21 @@ func (f *flowRecord) read(b []byte, t *flowTemplate) (int, bool) {
 				f.dst = netip.AddrFrom16([16]byte(v)).Unmap()
 			}
 		case ieSrcPort:
-			f.sport = int(uintOf(v))
+			f.sport = bounded(v, 65535)
 		case ieDstPort:
-			f.dport = int(uintOf(v))
+			f.dport = bounded(v, 65535)
 		case ieProtocol:
-			f.proto = int(uintOf(v))
+			f.proto = bounded(v, 255)
 		case ieTCPFlags:
-			f.flags, f.hasFlags = int(uintOf(v)), true
+			f.flags, f.hasFlags = bounded(v, 0xffff), true
 		case ieOctets, ieOctetsTotal:
 			f.octets = uintOf(v)
 		case iePackets, iePktsTotal:
 			f.packets = uintOf(v)
 		case ieFirstUptime:
-			f.firstUp, f.hasFirstUp = uint32(uintOf(v)), true
+			if x := uintOf(v); x <= math.MaxUint32 {
+				f.firstUp, f.hasFirstUp = uint32(x), true
+			}
 		case ieStartMilli:
 			f.startMs = uintOf(v)
 		case ieStartSec:
@@ -396,6 +399,16 @@ func uintOf(v []byte) uint64 {
 		x = x<<8 | uint64(c)
 	}
 	return x
+}
+
+// bounded reads an integer element that must not exceed max; a larger
+// value (a malformed record) reads as 0, i.e. absent.
+func bounded(v []byte, max uint64) int {
+	x := uintOf(v)
+	if x > max {
+		return 0
+	}
+	return int(x) // #nosec G115 -- x <= max <= 65535
 }
 
 // Flow times are bounded: a record claiming a start far from the export is
@@ -436,9 +449,9 @@ func flowV1(t time.Time, c Context, src, dst netip.Addr, sp, dp, proto, flags in
 			outcome = "success"
 		}
 	}
-	attrs := map[string]string{"proto": protoName(byte(proto))}
-	if proto > 255 || proto < 0 {
-		attrs["proto"] = "unknown"
+	attrs := map[string]string{"proto": "unknown"}
+	if proto >= 0 && proto <= 255 {
+		attrs["proto"] = protoName(byte(proto))
 	}
 	if octets > 0 {
 		attrs["bytes"] = strconv.FormatUint(octets, 10)

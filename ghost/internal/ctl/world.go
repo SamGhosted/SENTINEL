@@ -116,6 +116,9 @@ type WorldBlue struct {
 	// Analysts restricts what each identity reads to its organizations
 	// (palier D8, multi-client). Absent: no restriction (single client).
 	Analysts []WorldAnalyst `json:"analysts,omitempty"`
+	// MaxSeries bounds the time series of the network operations view
+	// (E4; 0: 2048, each about 20 KiB).
+	MaxSeries int `json:"max_series,omitempty"`
 }
 
 // WorldBlueNotify lists the notification routes.

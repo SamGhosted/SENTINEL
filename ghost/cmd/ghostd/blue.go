@@ -18,6 +18,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/hunt"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/improve"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/metrics"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/ocsf"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
@@ -44,6 +45,8 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return cmdBlueQuery(ctx, args[1:], stdout, stderr)
 	case "coverage":
 		return cmdBlueCoverage(ctx, args[1:], stdout, stderr)
+	case "series":
+		return cmdBlueSeries(ctx, args[1:], stdout, stderr)
 	case "health":
 		fs := newFlags("blue health", stderr)
 		c := addCommon(fs)
@@ -497,6 +500,39 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// cmdBlueSeries reads a time series of the network operations view (E4),
+// or lists the kept series (-list).
+func cmdBlueSeries(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("blue series", stderr)
+	c := addCommon(fs)
+	as := fs.String("as", "", "who reads (journaled)")
+	list := fs.Bool("list", false, "list the kept series instead of reading one")
+	org := fs.String("org", "", "`organization` of the series")
+	entity := fs.String("entity", "", "internal `address`, or source ID for the events metric")
+	metric := fs.String("metric", metrics.BytesInternet, "bytes_sent, bytes_received, bytes_internet, flows or events")
+	res := fs.String("resolution", "hour", "minute, hour or day")
+	since := fs.Duration("since", 24*time.Hour, "period read, back from now")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || *as == "" || (!*list && (*org == "" || *entity == "")) || *since <= 0 {
+		fs.Usage()
+		return exitUsage
+	}
+	if *list {
+		data, code := call(ctx, c, ctl.OpBlueSeriesList, *as, ctl.BlueSeriesListRequest{Org: *org}, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
+	}
+	now := time.Now().UTC()
+	q := metrics.Query{Key: metrics.Key{Org: *org, Entity: *entity, Metric: *metric}, Resolution: metrics.Resolution(*res),
+		From: now.Add(-*since), To: now}
+	data, code := call(ctx, c, ctl.OpBlueSeries, *as, q, stdout, stderr)
+	if code == exitOK {
+		printJSON(stdout, data)
+	}
+	return code
 }
 
 // cmdBlueCoverage prints the MITRE ATT&CK coverage of the rules in use.

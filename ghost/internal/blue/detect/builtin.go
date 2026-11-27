@@ -97,8 +97,8 @@ func Builtin() []Rule {
 		},
 		{
 			ID: "auth.off-hours.account", Version: 1, Severity: SevLow, Type: TypeNewValue,
-			Title:   "Successful authentication of an account at an hour it is not used",
-			Filter:  Filter{Kinds: auth, Outcomes: success}, Except: notPeople,
+			Title:  "Successful authentication of an account at an hour it is not used",
+			Filter: Filter{Kinds: auth, Outcomes: success}, Except: notPeople,
 			GroupBy: FieldUser, Distinct: FieldTimeSlot, Window: 30 * 24 * time.Hour, Learn: 14 * 24 * time.Hour,
 			Attack: []string{"T1078"},
 		},

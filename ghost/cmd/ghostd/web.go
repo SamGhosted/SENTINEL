@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/metrics"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/catalog"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
@@ -165,6 +166,22 @@ func newWebHandler(cfg webConfig) http.Handler {
 	mux.HandleFunc("/api/verify", relay(ctl.OpVerify, nil))
 	mux.HandleFunc("/api/blue/status", relay(ctl.OpBlueStatus, nil))
 	mux.HandleFunc("/api/blue/health", relay(ctl.OpBlueHealth, nil))
+	mux.HandleFunc("/api/blue/series/list", relay(ctl.OpBlueSeriesList, func(r *http.Request) (any, error) {
+		return ctl.BlueSeriesListRequest{Org: r.URL.Query().Get("org")}, nil
+	}))
+	mux.HandleFunc("/api/blue/series", relay(ctl.OpBlueSeries, func(r *http.Request) (any, error) {
+		v := r.URL.Query()
+		since, err := time.ParseDuration(v.Get("since"))
+		if v.Get("since") == "" {
+			since, err = 24*time.Hour, nil
+		}
+		if err != nil || since <= 0 || since > 400*24*time.Hour {
+			return nil, errors.New("since: a duration such as 24h")
+		}
+		now := time.Now().UTC()
+		return metrics.Query{Key: metrics.Key{Org: v.Get("org"), Entity: v.Get("entity"), Metric: v.Get("metric")},
+			Resolution: metrics.Resolution(v.Get("resolution")), From: now.Add(-since), To: now}, nil
+	}))
 	mux.HandleFunc("/api/blue/alerts", relay(ctl.OpBlueAlerts, func(r *http.Request) (any, error) {
 		req := ctl.BlueAlertsRequest{Limit: 100}
 		if m := r.URL.Query().Get("min"); m != "" {

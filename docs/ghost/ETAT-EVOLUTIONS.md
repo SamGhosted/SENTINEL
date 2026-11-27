@@ -11,7 +11,7 @@ Légende : ✅ fait sur `main` · 🔄 en cours sur une branche · 🟡 en parti
 | `claude/ghost-e2-e3-inventaire` | E2/E3 : coffre, inventaire central, collecte SSH, carte, découverte continue | 10 commits, non fusionnée |
 | `claude/ghost-e20-self-security` | E20 : empreinte d'intégrité, SBOM, fuzzing de l'import d'API, test de restauration, `SECURITY.md` | 3 commits, non fusionnée |
 | `claude/ghost-e20-securite` | E20 : deux correctifs de la CI (fuzzing relancé, exécution annulée) | 2 commits, non fusionnée |
-| `claude/ghost-e4-surveillance` | E4 : ce document, puis la surveillance (ci-dessous) | en cours |
+| `claude/ghost-e4-surveillance` | E4 : ce document, flux v9/IPFIX/sFlow, détection saisonnière, séries temporelles | poussée, non fusionnée |
 
 Les deux branches E20 se complètent sans se recouvrir : l'une touche la CI, l'autre le code.
 
@@ -22,7 +22,7 @@ Les deux branches E20 se complètent sans se recouvrir : l'une touche la CI, l'a
 | E1 | Tout depuis l'interface, assistants | 🟡 | Console unifiée et assistant d'explication (E33). Manquent : assistant du premier lancement, assistants par objectif, commandes du labo en actions de console. |
 | E2 | Collecte automatique, coffre | 🔄 | Branche `e2-e3` : coffre (AES-256-GCM, clé dérivée par **PBKDF2** alors que le prompt demande **Argon2id**, à trancher), collecte SSH. Manquent : WinRM, SNMPv3, hyperviseurs. |
 | E3 | Inventaire, carte, fiches | 🔄 | Branche `e2-e3` : inventaire central, vue Parc, carte, découverte continue. Manquent : séries temporelles du NOC (E4), écoute passive ARP/mDNS/DHCP/LLDP, table OUI. |
-| E4 | Surveillance temps réel, anomalies | 🟡 → 🔄 | Existant : syslog, NetFlow v5, lignes de base par moyenne glissante, nouvelles valeurs, balayage de ports. Manquent : NetFlow v9/IPFIX/sFlow, interrogation SNMP, saisonnalité, volume sortant, nouvelle machine ou service, hors heures, séries temporelles. |
+| E4 | Surveillance temps réel, anomalies | 🔄 | Branche `e4` ([BLUE-SURVEILLANCE.md](BLUE-SURVEILLANCE.md)) : NetFlow v9, IPFIX, sFlow ; lignes de base saisonnières ; volume sortant, nouvelle machine, nouveau service, nouveau port sortant, balayage interne, heures inhabituelles ; séries temporelles. Manquent : interrogation SNMP (à faire avec la collecte SNMP d'E2), métriques d'agent, graphiques dans la console, essai en laboratoire. |
 | E5 | Audits plus profonds, avis fournisseurs | 🟡 | Existant : fins de support (C28, C33), correspondance NVD/CPE de la veille, OSV/KEV/EPSS. Manquent : CSAF, CERT-FR, NVD en direct, détection fine des technologies web, firmware. |
 | E6 | Apicu pour tout le réseau | ⬜ | Apicu protège les sites et l'hôte. Manquent : mode passerelle, filtres de protocoles, apprentissage par zone. |
 | E7 | Sécurité de GHOST, console interne | 🟡 | `ghostd selfcheck`, TOTP de la console. Manquent : console d'instance séparée, surveillance des connexions à GHOST, analyse `security-audit` complète. |

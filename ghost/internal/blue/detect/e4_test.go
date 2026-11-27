@@ -182,15 +182,19 @@ func TestE4RuleValidation(t *testing.T) {
 	spike := RuleSpec{ID: "x", Version: 1, Title: "x", Severity: "low", Type: TypeSpike, GroupBy: FieldSrcIP,
 		Filter: Filter{Kinds: []monitor.Kind{monitor.KindNetwork}}, Threshold: 1000, WindowSeconds: 3600, LearnSeconds: 8 * 86400, Sigma: 3}
 	bad := map[string]func(*RuleSpec){
-		"measure":        func(s *RuleSpec) { s.Measure = "duration" },
-		"measure type":   func(s *RuleSpec) { s.Type, s.Measure, s.Threshold, s.Sigma, s.LearnSeconds = TypeThreshold, "bytes", 5, 0, 0 },
+		"measure": func(s *RuleSpec) { s.Measure = "duration" },
+		"measure type": func(s *RuleSpec) {
+			s.Type, s.Measure, s.Threshold, s.Sigma, s.LearnSeconds = TypeThreshold, "bytes", 5, 0, 0
+		},
 		"seasonal type":  func(s *RuleSpec) { s.Type, s.Seasonal, s.Sigma, s.LearnSeconds = TypeThreshold, true, 0, 0 },
 		"seasonal width": func(s *RuleSpec) { s.Seasonal, s.WindowSeconds = true, 420 },
 		"seasonal learn": func(s *RuleSpec) { s.Seasonal, s.LearnSeconds = true, 3*86400 },
 		"count bound":    func(s *RuleSpec) { s.Threshold = MaxThreshold + 1 },
 		"scope":          func(s *RuleSpec) { s.Filter.DstScope = "dmz" },
-		"lookup":         func(s *RuleSpec) { s.Type, s.List, s.Lookup, s.Threshold, s.WindowSeconds, s.LearnSeconds, s.Sigma = TypeIndicator, "l", []Field{FieldTimeSlot}, 0, 0, 0, 0 },
-		"group":          func(s *RuleSpec) { s.GroupBy = FieldTimeSlot },
+		"lookup": func(s *RuleSpec) {
+			s.Type, s.List, s.Lookup, s.Threshold, s.WindowSeconds, s.LearnSeconds, s.Sigma = TypeIndicator, "l", []Field{FieldTimeSlot}, 0, 0, 0, 0
+		},
+		"group": func(s *RuleSpec) { s.GroupBy = FieldTimeSlot },
 	}
 	for name, mod := range bad {
 		s := spike

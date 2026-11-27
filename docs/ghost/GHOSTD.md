@@ -228,6 +228,8 @@ Entrepôt d'évènements (D1) : actif par défaut sous `DATA/blue-events/` (sous
 
 Exploitation (D8) : notifications des alertes journalisées (webhook signé, messagerie, astreinte, courriel STARTTLS ; routes dans `blue.notify`, secrets dans l'environnement ; files bornées, nouvelles tentatives, pertes comptées), rattachement des analystes à leurs organisations (`blue.analysts`, refus journalisés), `blue health` pour un superviseur (actif/passif) ; voir [BLUE-EXPLOITATION.md](BLUE-EXPLOITATION.md).
 
+Surveillance du réseau (E4) : flux NetFlow v9, IPFIX et sFlow en plus de NetFlow v5, avec octets et paquets ; règles de balayage interne, nouvelle machine, nouveau service, nouveau port sortant, volume inhabituel vers Internet (lignes de base par créneau horaire) et connexion à une heure inhabituelle (`blue.detection.timezone`) ; séries temporelles par adresse (`ghostd blue series`, journalisées et cloisonnées) ; voir [BLUE-SURVEILLANCE.md](BLUE-SURVEILLANCE.md).
+
 Amélioration continue (D7) : verdicts d'analystes et propositions de réglage (`blue feedback`, `blue tuning`), vérification de la détection par exercices (§15.2, `blue exercise`), scénarios de non-régression rejoués à chaque démarrage (`blue scenario`, `blue regress`), rapport périodique lu dans le registre avec correspondance ISO 27001 / NIS 2 (`blue report`) ; voir [BLUE-AMELIORATION.md](BLUE-AMELIORATION.md).
 
 Dossiers d'investigation (D6) : dossiers par organisation, pièces figées sous empreinte SHA-256 avec chaîne de conservation journalisée, chronologie, export vérifiable hors ligne (`blue case open|list|show|link|note|status|collect|verify|timeline|export|verify-bundle`) ; voir [BLUE-DOSSIERS.md](BLUE-DOSSIERS.md).
