@@ -37,6 +37,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/apicu"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/console"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/ransomready"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -124,7 +125,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		lg := log.New(stderr, "ghost-console: ", log.LstdFlags)
-		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa}), lg)
+		// E14: the backup solutions read for the ransomware readiness.
+		backups, err := ransomready.DriversFromEnv(os.Getenv)
+		if err != nil {
+			return fail(err)
+		}
+		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Backups: backups}), lg)
 		srv.TLSConfig = tc
 		if *agents != "" {
 			hub := apicu.HardenedServer(*agents, w.Hub(), lg)

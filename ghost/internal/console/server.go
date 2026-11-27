@@ -18,6 +18,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/domaincheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/ransomready"
 )
 
 //go:embed web
@@ -33,7 +34,10 @@ type Config struct {
 	DaemonSock string // ghostd socket for the Blue Team, mandates and engines (optional)
 	TSA        string // RFC 3161 time-stamping authority: sealed reports are also time-stamped (optional)
 	CTBase     string // Certificate Transparency search service (default crt.sh)
-	Now        func() time.Time
+	// Backups are the backup solutions read for the ransomware readiness
+	// (E14, ransomready.DriversFromEnv).
+	Backups []ransomready.Driver
+	Now     func() time.Time
 }
 
 // Server is the console's HTTP handler.
@@ -80,6 +84,9 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/trust/scan", s.need(RoleAnalyst, s.trustScan))
 	s.mux.HandleFunc("POST /api/trust/ct", s.need(RoleAnalyst, s.trustCT))
 	s.mux.HandleFunc("GET /api/daemon/{op...}", s.need(RoleReader, s.daemon))
+	s.mux.HandleFunc("GET /api/ransomware", s.need(RoleReader, s.ransomGet))
+	s.mux.HandleFunc("GET /api/ransomware/plan", s.need(RoleReader, s.ransomPlan))
+	s.mux.HandleFunc("POST /api/restore-tests", s.need(RoleAnalyst, s.restoreTestPost))
 	return s
 }
 
