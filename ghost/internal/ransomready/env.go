@@ -9,15 +9,15 @@ import (
 // the service's environment, later in the vault, E2).
 const (
 	EnvPBSURL      = "GHOST_BACKUP_PBS_URL"
-	EnvPBSToken    = "GHOST_BACKUP_PBS_TOKEN" // user@realm!tokenid:secret
+	EnvPBSToken    = "GHOST_BACKUP_PBS_TOKEN" // #nosec G101 -- the name of a variable (user@realm!tokenid:secret)
 	EnvPBSIsolated = "GHOST_BACKUP_PBS_ISOLATED"
 	EnvVeeamURL    = "GHOST_BACKUP_VEEAM_URL"
 	EnvVeeamUser   = "GHOST_BACKUP_VEEAM_USER"
-	EnvVeeamPass   = "GHOST_BACKUP_VEEAM_PASSWORD"
+	EnvVeeamPass   = "GHOST_BACKUP_VEEAM_PASSWORD" // #nosec G101 -- the name of a variable
 	EnvVeeamIso    = "GHOST_BACKUP_VEEAM_ISOLATED"
 	EnvSynoURL     = "GHOST_BACKUP_SYNOLOGY_URL"
 	EnvSynoUser    = "GHOST_BACKUP_SYNOLOGY_USER"
-	EnvSynoPass    = "GHOST_BACKUP_SYNOLOGY_PASSWORD"
+	EnvSynoPass    = "GHOST_BACKUP_SYNOLOGY_PASSWORD" // #nosec G101 -- the name of a variable
 	EnvSynoIso     = "GHOST_BACKUP_SYNOLOGY_ISOLATED"
 	EnvResticFiles = "GHOST_BACKUP_RESTIC" // repo=…,path=…[,isolated=1] separated by ";"
 	EnvBorgFiles   = "GHOST_BACKUP_BORG"
