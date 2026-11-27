@@ -80,6 +80,9 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd blue regress -as NAME                          replay the regression scenarios on the rules in use
   ghostd blue report -org ORG [-from T] [-to T] [-json] -as NAME   periodic report (reads the ledger, journaled)
   ghostd blue health                                    ok (exit 0) or degraded (exit 1), for a supervisor
+  ghostd blue queue|claim|escalate|time|queue-report -as NAME [-alert ID] [-note T] [-minutes N]   analysts' queue (E17)
+  ghostd blue grant|revoke|grants -as ADMIN [-subject EXPERT -orgs O -days N -reason R] [-id G]  time-limited expert access
+  ghostd msp -clients clients.json -as EXPERT            provider board: every client, separately (E17)
   ghostd blue coverage [-json]                         MITRE ATT&CK coverage of the rules in use
   ghostd blue intel reload -as ADMIN                    read the indicator lists again (journaled first)
   ghostd blue investigate -alert ID -as NAME            case of an alert: evidence, related events, responses
@@ -166,6 +169,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdKill(ctx, rest, stdout, stderr)
 	case "checkpoint":
 		return cmdCheckpoint(ctx, rest, stdout, stderr)
+	case "msp":
+		return cmdMSP(ctx, args[1:], stdout, stderr)
 	case "blue":
 		return cmdBlue(ctx, rest, stdin, stdout, stderr)
 	case "selfcheck":

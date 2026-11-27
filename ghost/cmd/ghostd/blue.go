@@ -23,6 +23,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/msp"
 )
 
 const (
@@ -44,6 +45,8 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return cmdBlueQuery(ctx, args[1:], stdout, stderr)
 	case "coverage":
 		return cmdBlueCoverage(ctx, args[1:], stdout, stderr)
+	case "queue", "claim", "escalate", "time", "queue-report", "grant", "revoke", "grants":
+		return cmdBlueQueue(ctx, args[0], args[1:], stdout, stderr)
 	case "health":
 		fs := newFlags("blue health", stderr)
 		c := addCommon(fs)
@@ -911,5 +914,56 @@ func cmdBlueImprove(ctx context.Context, args []string, stdin io.Reader, stdout,
 		return exitOK
 	}
 	printJSON(stdout, data)
+	return exitOK
+}
+
+// cmdBlueQueue runs the analysts' queue and the experts' access (E17).
+func cmdBlueQueue(ctx context.Context, sub string, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("blue "+sub, stderr)
+	c := addCommon(fs)
+	as := fs.String("as", "", "who acts (journaled)")
+	alert := fs.String("alert", "", "alert `id`")
+	note := fs.String("note", "", "note (escalation, time entry)")
+	minutes := fs.Int("minutes", 0, "time spent, in minutes")
+	reassign := fs.Bool("reassign", false, "claim: take over from someone else")
+	subject := fs.String("subject", "", "grant: the expert's identity")
+	orgs := fs.String("orgs", "", "grant: organisations, comma-separated")
+	days := fs.Int("days", 0, "grant: length of the access, 1 to 90 days")
+	reason := fs.String("reason", "", "grant: why")
+	id := fs.String("id", "", "revoke: grant `id`")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || *as == "" {
+		fs.Usage()
+		return exitUsage
+	}
+	op := map[string]string{"queue": ctl.OpBlueQueue, "claim": ctl.OpBlueQueueClaim, "escalate": ctl.OpBlueQueueEscalate, "time": ctl.OpBlueQueueTime,
+		"queue-report": ctl.OpBlueQueueReport, "grant": ctl.OpBlueAccessGrant, "revoke": ctl.OpBlueAccessRevoke, "grants": ctl.OpBlueAccessList}[sub]
+	r := ctl.BlueQueueRequest{Alert: *alert, Note: *note, Minutes: *minutes, Reassign: *reassign, Subject: *subject, Orgs: splitList(*orgs),
+		Days: *days, Reason: *reason, ID: *id}
+	data, code := call(ctx, c, op, *as, r, stdout, stderr)
+	if code == exitOK {
+		printJSON(stdout, data)
+	}
+	return code
+}
+
+// cmdMSP prints the provider board: each client asked separately with the
+// expert's identity (E17).
+func cmdMSP(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("msp", stderr)
+	clients := fs.String("clients", "", "JSON `file`: [{\"name\": …, \"socket\": …}]")
+	as := fs.String("as", "", "the expert's identity")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || *clients == "" || *as == "" {
+		fs.Usage()
+		return exitUsage
+	}
+	cs, err := msp.LoadClients(*clients)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	rows := msp.Board(ctx, cs, *as, func(ctx context.Context, sock, op, who string, payload any) (json.RawMessage, error) {
+		return ctl.Call(ctx, sock, op, who, payload)
+	}, 0)
+	b, _ := json.MarshalIndent(rows, "", "  ")
+	fmt.Fprintln(stdout, string(b))
 	return exitOK
 }
