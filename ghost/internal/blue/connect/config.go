@@ -84,12 +84,17 @@ const (
 	EnvFlowListen        = "GHOST_BLUE_NETFLOW_LISTEN"
 	EnvFlowAllow         = "GHOST_BLUE_NETFLOW_ALLOW"
 	EnvFlowHost          = "GHOST_BLUE_NETFLOW_HOST"
-	EnvFiles             = "GHOST_BLUE_FILES"
-	EnvEDRSource         = "GHOST_BLUE_EDR_SOURCE"
-	EnvEDRURL            = "GHOST_BLUE_EDR_URL"
-	EnvEDRToken          = "GHOST_BLUE_EDR_TOKEN" // #nosec G101 -- the name of a variable, not a credential
-	EnvEDRPoll           = "GHOST_BLUE_EDR_POLL_SECONDS"
-	EnvSimulate          = "GHOST_BLUE_SIMULATE"
+	// sFlow v5 agents (switches): a second flow listener (E4).
+	EnvSFlowSource = "GHOST_BLUE_SFLOW_SOURCE"
+	EnvSFlowListen = "GHOST_BLUE_SFLOW_LISTEN"
+	EnvSFlowAllow  = "GHOST_BLUE_SFLOW_ALLOW"
+	EnvSFlowHost   = "GHOST_BLUE_SFLOW_HOST"
+	EnvFiles       = "GHOST_BLUE_FILES"
+	EnvEDRSource   = "GHOST_BLUE_EDR_SOURCE"
+	EnvEDRURL      = "GHOST_BLUE_EDR_URL"
+	EnvEDRToken    = "GHOST_BLUE_EDR_TOKEN" // #nosec G101 -- the name of a variable, not a credential
+	EnvEDRPoll     = "GHOST_BLUE_EDR_POLL_SECONDS"
+	EnvSimulate    = "GHOST_BLUE_SIMULATE"
 	// EnvProbes lists website probes: "source=…,url=https://…,host=…[,every=SECONDS]"
 	// separated by ";" (availability and certificate, audit AUD-04).
 	EnvProbes = "GHOST_BLUE_PROBES"
@@ -141,6 +146,14 @@ func FromEnv(getenv func(string) string) ([]Spec, error) {
 			return nil, err
 		}
 		s.Format, s.Host = FormatNetFlow5, getenv(EnvFlowHost)
+		specs = append(specs, s)
+	}
+	if src := getenv(EnvSFlowSource); src != "" || getenv(EnvSFlowListen) != "" {
+		s, err := listenerSpec(KindNetFlow, src, "udp", getenv(EnvSFlowListen), getenv(EnvSFlowAllow))
+		if err != nil {
+			return nil, err
+		}
+		s.Format, s.Host = FormatSFlow, getenv(EnvSFlowHost)
 		specs = append(specs, s)
 	}
 	if v := getenv(EnvFiles); v != "" {
