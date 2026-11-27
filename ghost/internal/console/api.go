@@ -22,6 +22,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/confaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/gouvernance"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/inventory"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/report"
 )
 
@@ -511,4 +512,23 @@ func (s *Server) hostRetire(w http.ResponseWriter, r *http.Request) {
 		n, err := s.w.RetireHost(in.Target, s.cfg.Now())
 		return map[string]any{"moved": n, "message": fmt.Sprintf("%s retiré (%d fichier(s) archivé(s))", in.Target, n)}, err
 	})
+}
+
+// inventory returns the central device record (E3): the list of devices with
+// their merged fields, for the network-map / asset view.
+func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
+	inv := s.w.Inventory()
+	writeJSON(w, http.StatusOK, map[string]any{"devices": inv.List(), "history": lastChanges(inv, 50)})
+}
+
+func lastChanges(inv *inventory.Inventory, n int) []inventory.Change {
+	h := inv.History
+	if len(h) > n {
+		h = h[len(h)-n:]
+	}
+	out := make([]inventory.Change, 0, len(h))
+	for i := len(h) - 1; i >= 0; i-- {
+		out = append(out, h[i])
+	}
+	return out
 }

@@ -101,3 +101,24 @@ func TestRetireHost(t *testing.T) {
 		t.Fatal("unknown host accepted")
 	}
 }
+
+// TestInventoryFedOnImport: importing a collector export populates the
+// central inventory, and /api/inventory returns the device (E2/E3).
+func TestInventoryFedOnImport(t *testing.T) {
+	w, h, users := setup(t)
+	raw := []byte(`{"format":"ghost.confcollect.v1","platform":"linux","host":"lnx",
+	"identity":{"machine_id":"1122334455667788","addresses":["10.66.0.40"]},
+	"collected_at":"2026-11-27T10:00:00Z","collector":"t","data":{"accounts":{"uid0":["root"]}}}`)
+	if _, err := w.AddExport(raw); err != nil {
+		t.Fatal(err)
+	}
+	devs := w.Inventory().List()
+	if len(devs) != 1 || devs[0].Hostname.Value != "lnx" {
+		t.Fatalf("inventory not fed: %+v", devs)
+	}
+	c := login(t, h, "lea", users["lea"])
+	resp := c.do("GET", "/api/inventory", nil)
+	if resp.Code != 200 || !strings.Contains(resp.Body.String(), "lnx") || !strings.Contains(resp.Body.String(), "10.66.0.40") {
+		t.Fatalf("api inventory: %d %s", resp.Code, resp.Body)
+	}
+}

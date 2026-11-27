@@ -25,6 +25,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/nis2"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/confaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/inventory"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orgaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/pkgvuln"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/vulnprio"
@@ -49,7 +50,7 @@ type Workspace struct {
 
 // OpenWorkspace opens (and creates) a workspace.
 func OpenWorkspace(dir, org string) (*Workspace, error) {
-	for _, d := range []string{"", "exports", "sets", "pkgvuln", "pkgdb", "domain", "reports", "apicu", "keys"} {
+	for _, d := range []string{"", "exports", "sets", "pkgvuln", "pkgdb", "domain", "reports", "apicu", "keys", "inventory"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
 			return nil, err
 		}
@@ -163,6 +164,7 @@ func (w *Workspace) AddExport(raw []byte) (string, error) {
 	if err := writeAtomic(w.path("sets", "conf-"+name+".json"), b); err != nil {
 		return "", err
 	}
+	w.feedInventory(raw)
 	msg := fmt.Sprintf("configuration %s : %d/100", rep.Target(), rep.Score)
 	if replaced != "" {
 		msg += fmt.Sprintf(" (remplace le relevé du %s, conservé dans l'historique)", replaced)
@@ -171,6 +173,29 @@ func (w *Workspace) AddExport(raw []byte) (string, error) {
 		msg += " ; " + m
 	}
 	return msg, nil
+}
+
+// feedInventory folds a collector export into the central inventory (E2/E3).
+// It is best-effort: an inventory error never fails an import.
+func (w *Workspace) feedInventory(raw []byte) {
+	path := w.path("inventory", "inventory.json")
+	inv, err := inventory.Load(path)
+	if err != nil {
+		return
+	}
+	if inv.FromExport(raw) == "" {
+		return
+	}
+	_ = inv.Save(path)
+}
+
+// Inventory returns the central device record.
+func (w *Workspace) Inventory() *inventory.Inventory {
+	inv, err := inventory.Load(w.path("inventory", "inventory.json"))
+	if err != nil {
+		return inventory.New()
+	}
+	return inv
 }
 
 // hostFile names a host's files: platform, name and, when the collector

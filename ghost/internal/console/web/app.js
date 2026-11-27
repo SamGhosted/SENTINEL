@@ -87,7 +87,7 @@ async function boot() {
 setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("fr-FR"); }, 1000);
 
 const titles = { home: "Centre de commandement", soc: "SOC · Centre des opérations de sécurité", noc: "NOC · Supervision", siem: "SIEM · Recherche d'événements",
-  apicu: "Apicu · Pare-feu et WAF à 8 couches", audit: "Audit", vulns: "Vulnérabilités", conformity: "Conformité", nis2: "Incidents NIS2",
+  apicu: "Apicu · Pare-feu et WAF à 8 couches", parc: "Parc · équipements découverts", audit: "Audit", vulns: "Vulnérabilités", conformity: "Conformité", nis2: "Incidents NIS2",
   gov: "Gouvernance", reports: "Rapports", journal: "Journal signé", trust: "Confiance numérique · certificats, signatures, horodatage" };
 const views = {};
 function go(v) {
@@ -368,6 +368,39 @@ views.vulns = async () => {
         ([k, v]) => [pill(sevFR[v.sev], v.sev), el("b", null, k), el("span", "mono", v.from), el("span", "mono c-green", v.to), String(v.n)])));
   }
   if (!reps.length) g.append(panel("Aucune analyse", "c12", el("p", "note", "Importez le relevé d'un serveur Linux (collect-linux.sh) depuis la vue Audit ; la base de vulnérabilités de la distribution doit être présente (ghost-pkgvuln update).")));
+  return g;
+};
+
+views.parc = async () => {
+  const data = await api("/api/inventory");
+  const devs = data.devices || [];
+  const g = el("div", "grid");
+  const typeFR = { router: "routeur", switch: "commutateur", firewall: "pare-feu", server: "serveur", workstation: "poste", printer: "imprimante", hypervisor: "hyperviseur", vm: "machine virtuelle", iot: "objet connecté", unknown: "inconnu" };
+  const confFR = { confirmed: "certaine", probable: "probable", theoretical: "hypothèse" };
+  const v = (f) => (f && f.value) ? f.value : "—";
+  g.append(panel("Équipements découverts", "c12", el("p", "note", `${devs.length} équipement(s) dans l'inventaire. Rempli automatiquement par la découverte réseau et les relevés.`),
+    table(["Type", "Nom", "Adresse", "Système", "Services", "Vu", "Confiance"], devs, (d) => [
+      typeFR[v(d.type)] || v(d.type),
+      el("b", null, v(d.hostname) === "—" ? (d.addresses && d.addresses[0] || d.id) : v(d.hostname)),
+      el("span", "mono", (d.addresses || []).join(", ") || "—"),
+      v(d.os),
+      String((d.services || []).length),
+      d.present ? "présent" : el("span", "dim", "absent"),
+      confFR[d.hostname && d.hostname.confidence] || "—",
+    ])));
+  for (const d of devs) {
+    if (!(d.services || []).length && !(d.software || []).length && !(d.hosts || []).length) continue;
+    const parts = [];
+    if ((d.services || []).length) parts.push(panel("Services", "c6", table(["Port", "Protocole", "Service", "Version"], d.services, (s) => [String(s.port), s.protocol, s.name || "—", s.version || "—"])));
+    if ((d.software || []).length) parts.push(panel("Logiciels (" + d.software.length + ")", "c6", el("div", "note mono", d.software.slice(0, 40).join(", ") + (d.software.length > 40 ? " …" : ""))));
+    if ((d.hosts || []).length) parts.push(panel("Machines virtuelles hébergées", "c6", el("div", "note", d.hosts.join(", "))));
+    g.append(panel(v(d.hostname) === "—" ? (d.addresses && d.addresses[0] || d.id) : v(d.hostname), "c12", ...parts));
+  }
+  if ((data.history || []).length) {
+    g.append(panel("Changements récents", "c12", table(["Quand", "Équipement", "Quoi", "Avant", "Après"], data.history,
+      (c) => [new Date(c.at).toLocaleString("fr-FR"), el("span", "mono dim", c.device), c.what, c.from || "—", c.to || "—"])));
+  }
+  if (!devs.length) g.append(panel("Inventaire vide", "c12", el("p", "note", "Aucun équipement découvert pour l'instant. La découverte réseau et les relevés des collecteurs remplissent cette vue automatiquement.")));
   return g;
 };
 
