@@ -11,6 +11,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -36,6 +37,7 @@ import (
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/apicu"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/console"
 )
 
@@ -132,6 +134,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			go func() { lg.Print(hub.ListenAndServeTLS("", "")) }()
 			lg.Printf("hub Apicu pour les agents : https://%s", *agents)
 		}
+		// E11: one snapshot an hour for the trends, and the monthly
+		// management report (GHOST_MONTHLY_REPORT=off disables it).
+		chans, err := notify.ChannelsFromEnv(os.Getenv, time.Now)
+		if err != nil {
+			return fail(err)
+		}
+		go w.WatchReports(context.Background(), chans, os.Getenv("GHOST_MONTHLY_REPORT") != "off", time.Now, func(err error) { lg.Printf("rapports : %v", err) })
 		lg.Printf("console : https://%s", *addr)
 		return fail(srv.ListenAndServeTLS("", ""))
 	}

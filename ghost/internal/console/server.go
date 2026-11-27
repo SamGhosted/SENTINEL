@@ -80,6 +80,10 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/trust/scan", s.need(RoleAnalyst, s.trustScan))
 	s.mux.HandleFunc("POST /api/trust/ct", s.need(RoleAnalyst, s.trustCT))
 	s.mux.HandleFunc("GET /api/daemon/{op...}", s.need(RoleReader, s.daemon))
+	s.mux.HandleFunc("GET /api/direction", s.need(RoleReader, s.directionGet))
+	s.mux.HandleFunc("GET /api/trends", s.need(RoleReader, s.trendsGet))
+	s.mux.HandleFunc("POST /api/report/pdf", s.need(RoleAnalyst, s.reportPDF))
+	s.mux.HandleFunc("GET /api/report/pdf/{name}", s.need(RoleReader, s.reportPDFGet))
 	return s
 }
 
