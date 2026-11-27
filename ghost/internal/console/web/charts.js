@@ -182,3 +182,107 @@ function bars(items, opts) {
   }
   return box;
 }
+
+// networkMap draws a radial topology of the inventory (E3): a central network
+// hub, one node per subnet (the /24 of a device's first address), and the
+// devices clustered around their subnet. Hypervisors are linked to the VMs
+// they host with a dashed line. Everything is built as SVG nodes (no HTML
+// string), legible on the dark console. devices is the /api/inventory list.
+function networkMap(devices) {
+  const typeColor = {
+    router: C.cyan, switch: C.cyan, firewall: C.red, server: C.violet,
+    workstation: C.green, printer: C.amber, hypervisor: C.cyan, vm: C.fg2,
+    iot: C.amber, unknown: C.fg2,
+  };
+  const typeFR = {
+    router: "routeur", switch: "commutateur", firewall: "pare-feu", server: "serveur",
+    workstation: "poste", printer: "imprimante", hypervisor: "hyperviseur",
+    vm: "machine virtuelle", iot: "objet connecté", unknown: "inconnu",
+  };
+  const tval = (d) => (d.type && d.type.value) || "unknown";
+  const name = (d) => (d.hostname && d.hostname.value) || (d.addresses && d.addresses[0]) || d.id;
+  const subnetOf = (d) => {
+    const a = (d.addresses || [])[0];
+    if (!a) return "sans adresse";
+    const p = a.split(".");
+    return p.length === 4 ? p[0] + "." + p[1] + "." + p[2] + ".0/24" : a;
+  };
+  const W = 900, H = 620, cx = W / 2, cy = H / 2, R1 = 150, R2 = 265;
+  const s = sv("svg", { viewBox: `0 0 ${W} ${H}`, class: "netmap", width: "100%" });
+
+  if (!devices.length) {
+    s.append(stext(cx, cy, "Aucun équipement à cartographier", { "text-anchor": "middle", fill: C.fg2, "font-size": 14 }));
+    return s;
+  }
+
+  // Group by subnet.
+  const groups = new Map();
+  for (const d of devices) {
+    const k = subnetOf(d);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(d);
+  }
+  const subnets = [...groups.keys()].sort();
+  const total = devices.length;
+  const pos = {};            // device id -> {x,y}
+  const edges = s;            // draw edges first (under nodes)
+  const nodeLayer = sv("g", {});
+
+  // Hub.
+  edges.append(sv("circle", { cx, cy, r: 28, fill: "#0c2330", stroke: C.cyan, "stroke-width": 2 }));
+  edges.append(stext(cx, cy + 5, "réseau", { "text-anchor": "middle", fill: C.cyan, "font-size": 12 }));
+
+  let placed = 0;
+  subnets.forEach((sub, si) => {
+    const devs = groups.get(sub);
+    // Subnet node: evenly spaced on the inner ring.
+    const a = (-Math.PI / 2) + (2 * Math.PI * si) / subnets.length;
+    const sx = cx + R1 * Math.cos(a), sy = cy + R1 * Math.sin(a);
+    edges.append(sv("line", { x1: cx, y1: cy, x2: sx, y2: sy, stroke: C.dim, "stroke-width": 1.5 }));
+    nodeLayer.append(sv("circle", { cx: sx, cy: sy, r: 15, fill: "#0a1b26", stroke: C.cyan, "stroke-width": 1.5 }));
+    const subLabel = stext(sx, sy - 20, sub, { "text-anchor": "middle", fill: C.fg2, "font-size": 11 });
+    nodeLayer.append(subLabel);
+    nodeLayer.append(stext(sx, sy + 4, String(devs.length), { "text-anchor": "middle", fill: C.cyan, "font-size": 11 }));
+
+    // Devices on the outer ring, within the angular slice owned by this subnet.
+    const slice = (2 * Math.PI) / subnets.length;
+    const span = slice * 0.82;
+    const n = devs.length;
+    devs.forEach((d, di) => {
+      const off = n === 1 ? 0 : (-span / 2) + (span * di) / (n - 1);
+      const da = a + off;
+      const dx = cx + R2 * Math.cos(da), dy = cy + R2 * Math.sin(da);
+      pos[d.id] = { x: dx, y: dy };
+      edges.append(sv("line", { x1: sx, y1: sy, x2: dx, y2: dy, stroke: C.dim, "stroke-width": 1 }));
+      const t = tval(d), col = typeColor[t] || C.fg2;
+      const g = sv("g", {});
+      g.append(sv("circle", { cx: dx, cy: dy, r: 8, fill: d.present === false ? "#0a1b26" : col, stroke: col, "stroke-width": 1.5, opacity: d.present === false ? 0.5 : 1 }));
+      const ti = sv("title", {});
+      ti.textContent = `${name(d)} — ${typeFR[t] || t}${d.present === false ? " (absent)" : ""}`;
+      g.append(ti);
+      // Short label only when the subnet is not crowded.
+      if (n <= 10) {
+        const lx = cx + (R2 + 16) * Math.cos(da), ly = cy + (R2 + 16) * Math.sin(da);
+        const anchor = Math.cos(da) < -0.2 ? "end" : Math.cos(da) > 0.2 ? "start" : "middle";
+        g.append(stext(lx, ly + 3, name(d).slice(0, 18), { "text-anchor": anchor, fill: C.fg2, "font-size": 10 }));
+      }
+      nodeLayer.append(g);
+      placed++;
+    });
+  });
+
+  // Hypervisor -> VM links (dashed), drawn under the nodes.
+  for (const d of devices) {
+    if (!(d.hosts || []).length || !pos[d.id]) continue;
+    for (const vmID of d.hosts) {
+      if (!pos[vmID]) continue;
+      edges.append(sv("line", {
+        x1: pos[d.id].x, y1: pos[d.id].y, x2: pos[vmID].x, y2: pos[vmID].y,
+        stroke: C.violet, "stroke-width": 1.5, "stroke-dasharray": "4 3", opacity: 0.7,
+      }));
+    }
+  }
+
+  s.append(nodeLayer);
+  return s;
+}

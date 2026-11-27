@@ -216,3 +216,9 @@ details.fx p.note { margin: .4em 0 0; max-width: 60ch; }
 /* Long targets wrap instead of squeezing the finding title (lab C27). */
 .tbl td .mono.dim { word-break: break-all; }
 .tbl td details.fx { min-width: 28ch; }
+
+/* Carte du réseau (vue Parc) */
+.netmap { display: block; max-height: 640px; margin: 4px auto; }
+.maplegend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12px; color: var(--fg2, #8fb6c8); }
+.maplegend .legitem { display: inline-flex; align-items: center; gap: 6px; }
+.maplegend .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }

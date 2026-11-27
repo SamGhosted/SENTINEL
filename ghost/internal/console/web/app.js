@@ -378,6 +378,14 @@ views.parc = async () => {
   const typeFR = { router: "routeur", switch: "commutateur", firewall: "pare-feu", server: "serveur", workstation: "poste", printer: "imprimante", hypervisor: "hyperviseur", vm: "machine virtuelle", iot: "objet connecté", unknown: "inconnu" };
   const confFR = { confirmed: "certaine", probable: "probable", theoretical: "hypothèse" };
   const v = (f) => (f && f.value) ? f.value : "—";
+  if (devs.length) {
+    const legTypes = [["router","routeur"],["firewall","pare-feu"],["server","serveur"],["workstation","poste"],["hypervisor","hyperviseur"],["vm","machine virtuelle"],["printer","imprimante"]];
+    const legColor = { router: C.cyan, firewall: C.red, server: C.violet, workstation: C.green, hypervisor: C.cyan, vm: C.fg2, printer: C.amber };
+    const legend = el("div", "maplegend");
+    for (const [k, lab] of legTypes) legend.append(el("span", "legitem", el("i", { class: "dot", style: "background:" + legColor[k] }), lab));
+    legend.append(el("span", "legitem", el("i", { class: "dot", style: "border:1px solid " + C.violet + ";background:transparent" }), "lien hyperviseur → VM"));
+    g.append(panel("Carte du réseau", "c12", el("p", "note", "Topologie par sous-réseau ; survolez un point pour le nom. Les points pleins sont présents, les creux absents."), networkMap(devs), legend));
+  }
   g.append(panel("Équipements découverts", "c12", el("p", "note", `${devs.length} équipement(s) dans l'inventaire. Rempli automatiquement par la découverte réseau et les relevés.`),
     table(["Type", "Nom", "Adresse", "Système", "Services", "Vu", "Confiance"], devs, (d) => [
       typeFR[v(d.type)] || v(d.type),
