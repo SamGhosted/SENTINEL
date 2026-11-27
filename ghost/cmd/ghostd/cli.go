@@ -98,6 +98,8 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd cabinet build -mission M.json -sets A.json,.. -out R.md|R.html [-key K] | verify   firm-grade sealed report
   ghostd release sign|verify -sums SHA256SUMS ...         sign a release, or verify one before installing (docs/ghost/VERSIONS.md)
   ghostd selfcheck [-data DIR] [-key FILE]              check the installation before serve (exit 1: do not start)
+  ghostd integrity record|verify [-data DIR] [-note T] [files...]   fingerprint the instance's files and detect later tampering (E20)
+  ghostd sbom [-pretty]                                 software bill of materials (CycloneDX) of this binary (E20)
 
 Every command takes -data DIR (default $GHOST_DATA_DIR or .ghost-dev) and,
 except sign, demo and serve's own use, -sock FILE (default DIR/ghostd.sock).
@@ -108,7 +110,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
-	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true,
+	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "integrity": true, "sbom": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -170,6 +172,10 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdBlue(ctx, rest, stdin, stdout, stderr)
 	case "selfcheck":
 		return cmdSelfcheck(ctx, rest, stdout, stderr)
+	case "integrity":
+		return cmdIntegrity(ctx, rest, stdout, stderr)
+	case "sbom":
+		return cmdSBOM(ctx, rest, stdout, stderr)
 	case "intel":
 		return cmdIntel(ctx, rest, stdout, stderr)
 	case "engage":
