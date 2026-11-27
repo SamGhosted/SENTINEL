@@ -621,7 +621,7 @@ func cmdBlueHunt(ctx context.Context, args []string, stdin io.Reader, stdout, st
 
 // cmdBlueCase manages the investigation cases (palier D6).
 func cmdBlueCase(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	usage := "usage: ghostd blue case open|list|show|link|note|status|collect|verify|timeline|export|verify-bundle ..."
+	usage := "usage: ghostd blue case open|list|show|link|note|status|collect|verify|timeline|export|verify-bundle|playbooks|playbook|step|evidence|incident ..."
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
 		return exitUsage
@@ -732,6 +732,39 @@ func cmdBlueCase(ctx context.Context, args []string, stdin io.Reader, stdout, st
 			*t.dst = v
 		}
 		r.Query = &q
+	case "playbooks":
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op, needID = ctl.OpBlueCasePlaybooks, false
+	case "playbook":
+		pb := fs.String("guide", "", "ransomware, account, leak, defacement or phishing")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *pb == "" {
+			return exitUsage
+		}
+		op, r.Playbook = ctl.OpBlueCasePlaybook, *pb
+	case "step":
+		step := fs.String("step", "", "step `id` of the guide")
+		state := fs.String("state", "done", "done, skipped (with -comment) or todo")
+		comment := fs.String("comment", "", "comment (the reason of a skipped step)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *step == "" {
+			return exitUsage
+		}
+		op, r.Step, r.State, r.Comment = ctl.OpBlueCaseStep, *step, *state, *comment
+	case "incident":
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		op = ctl.OpBlueCaseIncident
+	case "evidence":
+		// The collector's file holds several elements: each one is frozen
+		// as its own artifact, with its digest and custody.
+		in := fs.String("in", "", "output `file` of collect-incident-linux.sh or collect-incident-windows.ps1")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *in == "" || *as == "" || *id == "" {
+			fs.Usage()
+			return exitUsage
+		}
+		return caseEvidence(ctx, c, *as, *id, *in, stdout, stderr)
 	default:
 		fmt.Fprintln(stderr, usage)
 		return exitUsage
@@ -911,5 +944,55 @@ func cmdBlueImprove(ctx context.Context, args []string, stdin io.Reader, stdout,
 		return exitOK
 	}
 	printJSON(stdout, data)
+	return exitOK
+}
+
+// incidentEvidence is the output of the incident collectors.
+type incidentEvidence struct {
+	Format      string            `json:"format"`
+	Host        string            `json:"host"`
+	CollectedAt string            `json:"collected_at"`
+	Tool        string            `json:"tool"`
+	Elements    map[string]string `json:"elements"`
+}
+
+// maxElementBytes keeps one element within one request to ghostd.
+const maxElementBytes = 1 << 20
+
+func caseEvidence(ctx context.Context, c common, as, id, in string, stdout, stderr io.Writer) int {
+	raw, err := os.ReadFile(in) // #nosec G304 G703 -- the operator's file
+	if err != nil {
+		return fail(stderr, err)
+	}
+	var ev incidentEvidence
+	if err := json.Unmarshal(raw, &ev); err != nil || ev.Format != "ghost.incident.evidence.v1" || ev.Host == "" || len(ev.Elements) == 0 {
+		return fail(stderr, errors.New("not a ghost.incident.evidence.v1 file"))
+	}
+	names := make([]string, 0, len(ev.Elements))
+	for n := range ev.Elements {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	tool := ev.Tool
+	if ev.CollectedAt != "" {
+		tool += " (" + ev.CollectedAt + ")"
+	}
+	for _, n := range names {
+		content := []byte(ev.Elements[n])
+		if len(content) == 0 {
+			continue
+		}
+		if len(content) > maxElementBytes {
+			fmt.Fprintf(stderr, "%s: %d bytes, more than %d: cut it (for instance fewer log lines) and run again\n", n, len(content), maxElementBytes)
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueCaseEvidence, as, ctl.BlueCaseRequest{ID: id, Element: n, Origin: ev.Host, Tool: tool, Content: content}, stdout, stderr)
+		if code != exitOK {
+			return code
+		}
+		var art cases.Artifact
+		_ = json.Unmarshal(data, &art)
+		fmt.Fprintf(stdout, "%s: %s sha256 %s\n", n, art.ID, art.Digest)
+	}
 	return exitOK
 }
