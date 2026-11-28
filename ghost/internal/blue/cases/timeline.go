@@ -58,6 +58,9 @@ func (b *Book) Timeline(id string, src Sources) (Timeline, error) {
 	seen := map[uint64]bool{}
 	var events []Item
 	for _, a := range c.Artifacts {
+		if a.Source == "host" {
+			continue // a host element is not a list of events (its entry is in the history)
+		}
 		evs, err := b.Content(id, a.ID)
 		if err != nil {
 			return Timeline{}, err
@@ -126,6 +129,12 @@ func historyLine(e Entry) string {
 		return fmt.Sprintf("artifacts verified by %s: %s ok, %s failed", e.By, e.Data["ok"], e.Data["failed"])
 	case KindExported:
 		return fmt.Sprintf("case exported by %s (bundle %s)", e.By, e.Data["bundle_digest"])
+	case KindEvidence:
+		return fmt.Sprintf("evidence %s (%s from %s, tool %s, sha256 %s) collected by %s", e.Data["artifact"], e.Data["label"], e.Data["origin"], e.Data["tool"], e.Data["digest"], e.By)
+	case KindPlaybook:
+		return fmt.Sprintf("guide %s started by %s", e.Data["playbook"], e.By)
+	case KindStep:
+		return fmt.Sprintf("step %s %s by %s", e.Data["step"], e.Data["state"], e.By)
 	}
 	return e.Kind
 }

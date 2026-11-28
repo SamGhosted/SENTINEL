@@ -65,6 +65,10 @@ const (
 	KindCollected = "artifact.collected"
 	KindVerified  = "verified"
 	KindExported  = "exported"
+	// Incident response (E16).
+	KindEvidence = "evidence.collected" // an element read on a machine
+	KindPlaybook = "playbook.started"
+	KindStep     = "playbook.step"
 )
 
 // LedgerPrefix prefixes the ledger kinds of the cases.
@@ -94,9 +98,12 @@ type Artifact struct {
 	Size        int64     `json:"size"`
 	Events      int       `json:"events"`
 	Label       string    `json:"label"`
-	Source      string    `json:"source"` // what it was collected from ("query", "alert")
+	Source      string    `json:"source"` // what it was collected from ("query", "alert", "host")
 	CollectedBy string    `json:"collected_by"`
 	CollectedAt time.Time `json:"collected_at"`
+	// Host evidence (E16): the machine it was read on and the tool.
+	Origin string `json:"origin,omitempty"`
+	Tool   string `json:"tool,omitempty"`
 }
 
 // Case is the state of one case, rebuilt from its history.
@@ -113,6 +120,8 @@ type Case struct {
 	Notes     []Note     `json:"notes"`
 	Artifacts []Artifact `json:"artifacts"`
 	History   []Entry    `json:"history"`
+	// Playbook is the incident response guide followed (E16), if any.
+	Playbook *PlaybookState `json:"playbook,omitempty"`
 }
 
 // Bounds.
@@ -257,6 +266,30 @@ func (b *Book) apply(e Entry) error {
 		}
 		c.Artifacts = append(c.Artifacts, Artifact{ID: e.Data["artifact"], Digest: e.Data["digest"], Size: size, Events: n,
 			Label: e.Data["label"], Source: e.Data["source"], CollectedBy: e.By, CollectedAt: e.At})
+	case KindEvidence:
+		size, serr := strconv.ParseInt(e.Data["size"], 10, 64)
+		d := e.Data["digest"]
+		if serr != nil || size < 1 || size > MaxArtifactSize || !digestRE.MatchString(d) || e.Data["artifact"] != "art-"+d[:16] ||
+			!printable(e.Data["label"], maxTitle, false) || !printable(e.Data["origin"], maxTitle, false) || !printable(e.Data["tool"], maxTitle, false) {
+			return errors.New("invalid evidence")
+		}
+		c.Artifacts = append(c.Artifacts, Artifact{ID: e.Data["artifact"], Digest: d, Size: size, Label: e.Data["label"], Source: "host",
+			CollectedBy: e.By, CollectedAt: e.At, Origin: e.Data["origin"], Tool: e.Data["tool"]})
+	case KindPlaybook:
+		pb, ok := PlaybookByID(e.Data["playbook"])
+		if !ok || c.Playbook != nil {
+			return errors.New("invalid playbook")
+		}
+		c.Playbook = &PlaybookState{ID: pb.ID, Started: e.At, Steps: map[string]StepState{}}
+	case KindStep:
+		if c.Playbook == nil {
+			return errors.New("step without a playbook")
+		}
+		pb, _ := PlaybookByID(c.Playbook.ID)
+		if !pb.hasStep(e.Data["step"]) || (e.Data["state"] != "done" && e.Data["state"] != "skipped" && e.Data["state"] != "todo") || !printable(e.Data["comment"], maxText, true) {
+			return errors.New("invalid step")
+		}
+		c.Playbook.Steps[e.Data["step"]] = StepState{State: e.Data["state"], By: e.By, At: e.At, Comment: e.Data["comment"]}
 	default:
 		return fmt.Errorf("unknown kind %q", e.Kind)
 	}
@@ -463,6 +496,129 @@ func (b *Book) Collect(ctx context.Context, id string, events []monitor.Event, s
 	return c.Artifacts[len(c.Artifacts)-1], nil
 }
 
+// MaxEvidenceElements bounds the host elements of one case.
+const MaxEvidenceElements = 200
+
+// AddEvidence freezes one element read on a machine (processes,
+// connections, sessions, scheduled tasks, recent logs), read only by the
+// collector: the content is written once under its SHA-256, and the chain
+// of custody (digest, size, element, machine, tool, who, when) is
+// journaled in the audit ledger and recorded in the case.
+func (b *Book) AddEvidence(ctx context.Context, id, element string, content []byte, origin, tool, who string) (Artifact, error) {
+	if who == "" || !printable(element, maxTitle, false) || element == "" || !printable(origin, maxTitle, false) || origin == "" ||
+		!printable(tool, maxTitle, false) || tool == "" {
+		return Artifact{}, fmt.Errorf("%w: who collects, the element, the machine and the tool are required", ErrInvalid)
+	}
+	if len(content) == 0 || len(content) > MaxArtifactSize {
+		return Artifact{}, fmt.Errorf("%w: element empty or larger than %d bytes", ErrInvalid, MaxArtifactSize)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	c, err := b.caseFor(id, true)
+	if err != nil {
+		return Artifact{}, err
+	}
+	n := 0
+	for _, a := range c.Artifacts {
+		if a.Source == "host" {
+			n++
+		}
+	}
+	if n >= MaxEvidenceElements || len(c.Artifacts) >= MaxArtifacts {
+		return Artifact{}, fmt.Errorf("%w: too many elements in the case", ErrFull)
+	}
+	sum := sha256.Sum256(content)
+	digest := hex.EncodeToString(sum[:])
+	for _, a := range c.Artifacts {
+		if a.Digest == digest {
+			return a, nil
+		}
+	}
+	if err := b.writeOnce(digest, content); err != nil {
+		return Artifact{}, err
+	}
+	data := map[string]string{"artifact": "art-" + digest[:16], "digest": digest, "size": strconv.Itoa(len(content)),
+		"label": element, "origin": origin, "tool": tool}
+	if err := b.record(ctx, b.entry(c, id, KindEvidence, who, data), data); err != nil {
+		return Artifact{}, err
+	}
+	return c.Artifacts[len(c.Artifacts)-1], nil
+}
+
+// EvidenceContent reads a host element back, verified against its digest.
+func (b *Book) EvidenceContent(id, artifact string) ([]byte, error) {
+	b.mu.Lock()
+	c, ok := b.cases[id]
+	var art Artifact
+	found := false
+	if ok {
+		for _, a := range c.Artifacts {
+			if a.ID == artifact && a.Source == "host" {
+				art, found = a, true
+			}
+		}
+	}
+	b.mu.Unlock()
+	if !ok {
+		return nil, ErrUnknownCase
+	}
+	if !found {
+		return nil, fmt.Errorf("%w: unknown host element", ErrInvalid)
+	}
+	return b.checked(art)
+}
+
+// StartPlaybook attaches an incident response guide to the case
+// (journaled).
+func (b *Book) StartPlaybook(ctx context.Context, id, playbook, who string) (Case, error) {
+	if _, ok := PlaybookByID(playbook); !ok || who == "" {
+		return Case{}, fmt.Errorf("%w: unknown guide (ransomware, account, leak, defacement, phishing)", ErrInvalid)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	c, err := b.caseFor(id, true)
+	if err != nil {
+		return Case{}, err
+	}
+	if c.Playbook != nil {
+		return Case{}, fmt.Errorf("%w: a guide is already followed", ErrInvalid)
+	}
+	if err := b.record(ctx, b.entry(c, id, KindPlaybook, who, map[string]string{"playbook": playbook}), map[string]string{"playbook": playbook}); err != nil {
+		return Case{}, err
+	}
+	return cloneCase(c), nil
+}
+
+// MarkStep ticks a step of the guide (done, skipped with a comment, or
+// back to todo), time-stamped and journaled.
+func (b *Book) MarkStep(ctx context.Context, id, step, state, comment, who string) (Case, error) {
+	if who == "" || (state != "done" && state != "skipped" && state != "todo") || !printable(comment, maxText, true) {
+		return Case{}, fmt.Errorf("%w: state done, skipped or todo, printable comment", ErrInvalid)
+	}
+	if state == "skipped" && len(comment) < 5 {
+		return Case{}, fmt.Errorf("%w: a skipped step needs the reason", ErrInvalid)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	c, err := b.caseFor(id, true)
+	if err != nil {
+		return Case{}, err
+	}
+	if c.Playbook == nil {
+		return Case{}, fmt.Errorf("%w: no guide followed in this case", ErrInvalid)
+	}
+	pb, _ := PlaybookByID(c.Playbook.ID)
+	if !pb.hasStep(step) {
+		return Case{}, fmt.Errorf("%w: unknown step", ErrInvalid)
+	}
+	data := map[string]string{"step": step, "state": state}
+	book := map[string]string{"step": step, "state": state, "comment": comment}
+	if err := b.record(ctx, b.entry(c, id, KindStep, who, book), data); err != nil {
+		return Case{}, err
+	}
+	return cloneCase(c), nil
+}
+
 // writeOnce stores content under its digest (aside, synced, renamed). An
 // existing file is checked, never overwritten.
 func (b *Book) writeOnce(digest string, content []byte) error {
@@ -640,6 +796,14 @@ func (b *Book) List(org string, st Status) []Summary {
 
 func cloneCase(c *Case) Case {
 	x := *c
+	if c.Playbook != nil {
+		pb := *c.Playbook
+		pb.Steps = make(map[string]StepState, len(c.Playbook.Steps))
+		for k, v := range c.Playbook.Steps {
+			pb.Steps[k] = v
+		}
+		x.Playbook = &pb
+	}
 	x.Alerts = append([]string{}, c.Alerts...)
 	x.Notes = append([]Note{}, c.Notes...)
 	x.Artifacts = append([]Artifact{}, c.Artifacts...)

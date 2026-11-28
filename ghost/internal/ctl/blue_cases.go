@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/cases"
@@ -25,6 +26,12 @@ const (
 	OpBlueCaseVerify   = "blue.case.verify"
 	OpBlueCaseTimeline = "blue.case.timeline"
 	OpBlueCaseExport   = "blue.case.export"
+	// Incident response (E16).
+	OpBlueCasePlaybooks = "blue.case.playbooks" // the guides
+	OpBlueCasePlaybook  = "blue.case.playbook"  // follow a guide in a case
+	OpBlueCaseStep      = "blue.case.step"      // tick a step
+	OpBlueCaseEvidence  = "blue.case.evidence"  // freeze an element read on a machine
+	OpBlueCaseIncident  = "blue.case.incident"  // incident view, report and authority drafts
 
 	// JournalCaseViewed: someone read a case (notes, artifacts, timeline):
 	// client data shown, journaled before.
@@ -49,6 +56,22 @@ type BlueCaseRequest struct {
 	Label    string       `json:"label,omitempty"`
 	// Query collects stored events (its organization is the case's).
 	Query *store.Query `json:"query,omitempty"`
+	// Incident response (E16).
+	Playbook string `json:"playbook,omitempty"`
+	Step     string `json:"step,omitempty"`
+	State    string `json:"state,omitempty"`
+	Comment  string `json:"comment,omitempty"`
+	Element  string `json:"element,omitempty"`
+	Origin   string `json:"origin,omitempty"`
+	Tool     string `json:"tool,omitempty"`
+	Content  []byte `json:"content,omitempty"`
+}
+
+// BlueIncident is the incident view of a case.
+type BlueIncident struct {
+	cases.Incident
+	Report string            `json:"report"` // Markdown, the source of the PDF export (E11)
+	Drafts map[string]string `json:"drafts"` // declarations to the authorities, by kind
 }
 
 func (s *Server) openCases() (*cases.Book, error) {
@@ -79,7 +102,7 @@ func (s *Server) blueCase(ctx context.Context, op, who string, r BlueCaseRequest
 	// Multi-client isolation: a case is read and changed only by who may
 	// read its organization.
 	switch op {
-	case OpBlueCaseList:
+	case OpBlueCaseList, OpBlueCasePlaybooks:
 	case OpBlueCaseOpen:
 		if err := s.mayRead(ctx, who, r.Org); err != nil {
 			return nil, err
@@ -157,6 +180,42 @@ func (s *Server) blueCase(ctx context.Context, op, who string, r BlueCaseRequest
 		return b.Timeline(r.ID, src)
 	case OpBlueCaseExport:
 		return b.Export(ctx, r.ID, who) // journaled (export entry) before returning
+	case OpBlueCasePlaybooks:
+		return cases.Playbooks(), nil
+	case OpBlueCasePlaybook:
+		return b.StartPlaybook(ctx, r.ID, r.Playbook, who)
+	case OpBlueCaseStep:
+		return b.MarkStep(ctx, r.ID, r.Step, r.State, r.Comment, who)
+	case OpBlueCaseEvidence:
+		return b.AddEvidence(ctx, r.ID, r.Element, r.Content, r.Origin, r.Tool, who)
+	case OpBlueCaseIncident:
+		c, ok := b.Get(r.ID)
+		if !ok {
+			return nil, cases.ErrUnknownCase
+		}
+		if err := viewed(c); err != nil {
+			return nil, err
+		}
+		var props []cases.Proposal
+		if mon.Responder != nil {
+			linked := map[string]bool{}
+			for _, a := range c.Alerts {
+				linked[a] = true
+			}
+			for _, x := range mon.Responder.List("", 0) {
+				if linked[x.Alert] {
+					props = append(props, cases.Proposal{Response: x.ID, Action: string(x.Action), Target: strings.Join(x.Request.Targets, ","), Status: string(x.Status)})
+				}
+			}
+		}
+		now := s.clock.Now().UTC()
+		inc := cases.IncidentOf(c, props, now)
+		src := cases.Sources{Alert: mon.Alerts.Get}
+		tl, err := b.Timeline(r.ID, src)
+		if err != nil {
+			return nil, err
+		}
+		return BlueIncident{Incident: inc, Report: cases.Report(inc, tl, c.Org, now), Drafts: cases.Drafts(inc, c.Org, now)}, nil
 	}
 	return nil, errors.New("unknown case operation")
 }

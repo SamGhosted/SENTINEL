@@ -846,7 +846,8 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 			return decode(env.Data, v)
 		})
 	case OpBlueCaseOpen, OpBlueCaseList, OpBlueCaseShow, OpBlueCaseLink, OpBlueCaseNote, OpBlueCaseStatus,
-		OpBlueCaseCollect, OpBlueCaseVerify, OpBlueCaseTimeline, OpBlueCaseExport:
+		OpBlueCaseCollect, OpBlueCaseVerify, OpBlueCaseTimeline, OpBlueCaseExport,
+		OpBlueCasePlaybooks, OpBlueCasePlaybook, OpBlueCaseStep, OpBlueCaseEvidence, OpBlueCaseIncident:
 		var r BlueCaseRequest
 		if len(env.Data) > 0 {
 			if err := decode(env.Data, &r); err != nil {
