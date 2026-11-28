@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -55,6 +56,7 @@ type Engine struct {
 	allow  []Allow
 	sat    Rule
 	digest string
+	loc    *time.Location // hours of time_slot and seasonal baselines
 
 	mu        sync.Mutex
 	pending   []Alert
@@ -92,9 +94,21 @@ type entityState struct {
 	// spike: current bucket and the moving baseline of past buckets.
 	bucket     time.Time
 	count      int
+	sum        float64 // measuring rule: the bucket's total
 	buckets    int64
 	mean, vari float64
+	season     *[48]slotBaseline // seasonal rule: one baseline per week slot
 }
+
+// slotBaseline is the baseline of one week slot of a seasonal rule.
+type slotBaseline struct {
+	mean, vari float64
+	n          int32
+}
+
+// minSlotBuckets is how many past buckets of its week slot a seasonal rule
+// needs before it may fire.
+const minSlotBuckets = 2
 
 // Bounds of the behavioural state.
 const (
@@ -145,7 +159,7 @@ func NewEngine(cfg Config) (*Engine, error) {
 	if cfg.MaxEntities < 1 || cfg.MaxEntities > maxCeiling || cfg.MaxPending < 1 || cfg.MaxPending > maxCeiling {
 		return nil, fmt.Errorf("detect: entity and pending bounds must be between 1 and %d", maxCeiling)
 	}
-	e := &Engine{cfg: cfg, intel: cfg.Intel, allow: cfg.Ruleset.Allow, sat: saturationRule(), digest: cfg.Ruleset.Digest()}
+	e := &Engine{cfg: cfg, intel: cfg.Intel, allow: cfg.Ruleset.Allow, sat: saturationRule(), digest: cfg.Ruleset.Digest(), loc: cfg.Ruleset.Location()}
 	seen := map[string]bool{}
 	for _, r := range cfg.Ruleset.Rules {
 		if err := r.validate(true); err != nil {
@@ -230,7 +244,7 @@ func (e *Engine) observe(ev monitor.Event, learning bool) {
 		if !first && !closing {
 			continue
 		}
-		gv, ok := value(ev, r.GroupBy)
+		gv, ok := e.value(ev, r.GroupBy)
 		if !ok {
 			continue
 		}
@@ -267,7 +281,7 @@ func (e *Engine) observe(ev monitor.Event, learning bool) {
 				e.fire(rs, st, ev, gv, len(st.hits), st.hits)
 			}
 		case TypeDistinct:
-			dv, ok := value(ev, r.Distinct)
+			dv, ok := e.value(ev, r.Distinct)
 			if !ok {
 				break
 			}
@@ -286,7 +300,7 @@ func (e *Engine) observe(ev monitor.Event, learning bool) {
 				}
 			}
 		case TypeNewValue:
-			dv, ok := value(ev, r.Distinct)
+			dv, ok := e.value(ev, r.Distinct)
 			if !ok {
 				break
 			}
@@ -301,15 +315,27 @@ func (e *Engine) observe(ev monitor.Event, learning bool) {
 				e.fire(rs, st, ev, gv, 1, []hit{{now, ev.Seq}})
 			}
 		case TypeSpike:
-			st.advance(now, r.Window)
+			if r.Measure != "" {
+				n, err := strconv.ParseUint(ev.Attrs[r.Measure], 10, 64)
+				if err != nil || n == 0 {
+					break // nothing to add up
+				}
+				st.advance(now, r, e.loc)
+				st.sum += float64(min(n, uint64(MaxMeasureThreshold)))
+			} else {
+				st.advance(now, r, e.loc)
+			}
 			st.count++
 			if len(st.hits) < MaxEvidence {
 				st.hits = append(st.hits, hit{now, ev.Seq})
 			} else {
 				st.hits[MaxEvidence-1] = hit{now, ev.Seq}
 			}
-			if !learning && st.spiking(r) {
-				e.fire(rs, st, ev, gv, st.count, st.hits)
+			if spike, usual := st.spiking(r, e.loc); !learning && spike {
+				if e.fire(rs, st, ev, gv, st.count, st.hits) && r.Measure != "" {
+					a := &e.pending[len(e.pending)-1]
+					a.Measure, a.Volume, a.Usual = r.Measure, uint64(st.sum), uint64(max(usual, 0))
+				}
 			}
 		case TypeIndicator:
 			if e.fire(rs, st, ev, gv, 1, []hit{{now, ev.Seq}}) {
@@ -319,13 +345,26 @@ func (e *Engine) observe(ev monitor.Event, learning bool) {
 	}
 }
 
+// value reads a field of ev; time_slot is computed in the ruleset's time
+// zone, from the time the source gives (bounded by the collector).
+func (e *Engine) value(ev monitor.Event, f Field) (string, bool) {
+	if f == FieldTimeSlot {
+		t := ev.Time
+		if t.IsZero() {
+			t = ev.Received
+		}
+		return timeSlot(t, e.loc), true
+	}
+	return value(ev, f)
+}
+
 // indicator returns the first Lookup field of ev found in the rule's list.
 func (e *Engine) indicator(r Rule, ev monitor.Event) Field {
 	if e.intel == nil {
 		return ""
 	}
 	for _, f := range r.Lookup {
-		if v, ok := value(ev, f); ok && e.intel.Contains(r.List, f, v) {
+		if v, ok := e.value(ev, f); ok && e.intel.Contains(r.List, f, v) {
 			return f
 		}
 	}
@@ -359,26 +398,44 @@ func (st *entityState) remember(v string, now, cutoff time.Time) {
 }
 
 // advance closes the buckets of a spike rule that ended before now and
-// folds their counts (and the empty ones) into the baseline.
-func (st *entityState) advance(now time.Time, width time.Duration) {
+// folds their amounts (and the empty ones) into the baseline: the rule's
+// one baseline, or the baseline of each bucket's week slot (seasonal).
+func (st *entityState) advance(now time.Time, r Rule, loc *time.Location) {
+	width := r.Window
 	if st.bucket.IsZero() {
 		st.bucket, st.first = now, now
+		if r.Seasonal {
+			st.season = &[48]slotBaseline{}
+		}
 		return
 	}
 	if now.Before(st.bucket.Add(width)) {
 		return
 	}
 	n := int64(now.Sub(st.bucket) / width)
-	st.fold(float64(st.count))
-	for i := int64(1); i < n && i < maxIdleBuckets; i++ {
-		st.fold(0)
+	x := float64(st.count)
+	if r.Measure != "" {
+		x = st.sum
 	}
-	if n >= maxIdleBuckets {
-		st.mean, st.vari = 0, 0
+	if st.season != nil {
+		st.season[seasonSlot(st.bucket, loc)].fold(x)
+		// Idle buckets: at most one week of them matters (each slot then
+		// holds an empty bucket); a longer silence resets nothing more.
+		for i := int64(1); i < n && i <= int64(7*24*time.Hour/width); i++ {
+			st.season[seasonSlot(st.bucket.Add(time.Duration(i)*width), loc)].fold(0)
+		}
+	} else {
+		st.fold(x)
+		for i := int64(1); i < n && i < maxIdleBuckets; i++ {
+			st.fold(0)
+		}
+		if n >= maxIdleBuckets {
+			st.mean, st.vari = 0, 0
+		}
 	}
 	st.buckets = min(st.buckets+n, math.MaxInt32)
 	st.bucket = st.bucket.Add(time.Duration(n) * width)
-	st.count, st.hits = 0, st.hits[:0]
+	st.count, st.sum, st.hits = 0, 0, st.hits[:0]
 }
 
 // fold adds one bucket count to the exponentially weighted mean and
@@ -394,16 +451,53 @@ func (st *entityState) fold(x float64) {
 	st.vari = (1 - spikeAlpha) * (st.vari + d*inc)
 }
 
-// spiking reports whether the current bucket stands out: enough history,
-// at least Threshold events, and above the mean by Sigma deviations (one
-// event of deviation at least, so a perfectly flat baseline does not make
-// every extra event an anomaly).
-func (st *entityState) spiking(r Rule) bool {
-	if st.buckets < int64(r.Learn/r.Window) || st.count < r.Threshold {
-		return false
+// fold adds one bucket amount to a week slot's baseline (the first one
+// starts it).
+func (sb *slotBaseline) fold(x float64) {
+	if sb.n == 0 {
+		sb.mean, sb.n = x, 1
+		return
 	}
-	sd := math.Max(math.Sqrt(st.vari), 1)
-	return float64(st.count) > st.mean+float64(r.Sigma)*sd
+	d := x - sb.mean
+	inc := spikeAlpha * d
+	sb.mean += inc
+	sb.vari = (1 - spikeAlpha) * (sb.vari + d*inc)
+	if sb.n < math.MaxInt32 {
+		sb.n++
+	}
+}
+
+// spiking reports whether the current bucket stands out, and the usual
+// amount it is compared with: enough history, at least Threshold (events,
+// or units of the measure), and above the mean by Sigma deviations. The
+// deviation is at least one event, or a tenth of the usual amount for a
+// measure: a perfectly flat baseline must not make every extra byte an
+// anomaly.
+func (st *entityState) spiking(r Rule, loc *time.Location) (bool, float64) {
+	if st.buckets < int64(r.Learn/r.Window) {
+		return false, 0
+	}
+	x := float64(st.count)
+	if r.Measure != "" {
+		x = st.sum
+	}
+	if x < float64(r.Threshold) {
+		return false, 0
+	}
+	mean, vari := st.mean, st.vari
+	if st.season != nil {
+		sb := st.season[seasonSlot(st.bucket, loc)]
+		if sb.n < minSlotBuckets {
+			return false, 0
+		}
+		mean, vari = sb.mean, sb.vari
+	}
+	floor := 1.0
+	if r.Measure != "" {
+		floor = math.Max(1, mean/10)
+	}
+	sd := math.Max(math.Sqrt(vari), floor)
+	return x > mean+float64(r.Sigma)*sd, mean
 }
 
 // recent keeps the hits after cutoff, at most the last n.

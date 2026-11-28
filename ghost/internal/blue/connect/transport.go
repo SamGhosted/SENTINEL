@@ -37,6 +37,10 @@ type Stats struct {
 	DroppedFull   uint64 `json:"dropped_full"`   // records dropped: queue full
 	RefusedSender uint64 `json:"refused_sender"` // datagrams or connections from a sender not allowed
 	TooLong       uint64 `json:"too_long"`       // records above the size bound
+	// Flow listener (E4): data sets refused for an unknown template, and
+	// exporter template states forgotten to make room.
+	FlowNoTemplate     uint64 `json:"flow_no_template,omitempty"`
+	FlowDomainsEvicted uint64 `json:"flow_domains_evicted,omitempty"`
 }
 
 type counters struct {
@@ -108,7 +112,7 @@ type ListenerConfig struct {
 	Network string         // "udp" or "tcp" (syslog only)
 	Addr    string         // host:port to listen on
 	Allow   []netip.Prefix // senders allowed; required
-	Format  Format         // FormatSyslog, or "netflow5"
+	Format  Format         // FormatSyslog, FormatNetFlow5 (NetFlow v5, v9 and IPFIX) or FormatSFlow
 	Host    string         // for flows: the exporter's asset identifier (default: its address)
 	Clock   monitor.Clock
 	Queue   int
@@ -118,7 +122,9 @@ type ListenerConfig struct {
 	Sensors []string
 }
 
-// FormatNetFlow5 is the binary NetFlow v5 format (UDP listener only).
+// FormatNetFlow5 is the binary flow export format (UDP listener only). The
+// name is kept from D2; since E4 the listener also decodes NetFlow v9 and
+// IPFIX, recognized by the version of each datagram.
 const FormatNetFlow5 Format = "netflow5"
 
 // Listener receives syslog lines (UDP or TCP) or NetFlow v5 datagrams
@@ -136,6 +142,7 @@ type Listener struct {
 	done  chan struct{} // closed by Close
 
 	sensors map[string]bool // over TLS: the declared sensor identities
+	flows   *FlowDecoder    // flow listener: template state (v9, IPFIX)
 }
 
 // Listen binds the socket and starts receiving.
@@ -152,6 +159,8 @@ func Listen(cfg ListenerConfig) (*Listener, error) {
 	case cfg.Format == FormatSyslog:
 		l.adapt = adaptSyslog
 	case cfg.Format == FormatNetFlow5 && cfg.Network == "udp":
+		l.flows = NewFlowDecoder()
+	case cfg.Format == FormatSFlow && cfg.Network == "udp":
 	default:
 		return nil, fmt.Errorf("connect: format %q cannot be received on %s", cfg.Format, cfg.Network)
 	}
@@ -212,7 +221,13 @@ func (l *Listener) ID() string { return l.cfg.Source }
 func (l *Listener) Next(ctx context.Context) ([][]byte, error) { return l.q.next(ctx) }
 
 // Stats returns the counters.
-func (l *Listener) Stats() Stats { return l.c.snapshot() }
+func (l *Listener) Stats() Stats {
+	st := l.c.snapshot()
+	if l.flows != nil {
+		st.FlowNoTemplate, st.FlowDomainsEvicted = l.flows.Counts()
+	}
+	return st
+}
 
 // Close stops receiving and waits for the goroutines.
 func (l *Listener) Close() error {
@@ -259,9 +274,15 @@ func (l *Listener) serveUDP() {
 		sender := ua.AddrPort().Addr().Unmap().String()
 		data := append([]byte(nil), buf[:n]...)
 		ctx := Context{Now: l.cfg.Clock.Now().UTC(), Sender: sender, Host: l.cfg.Host}
-		if l.cfg.Format == FormatNetFlow5 {
+		if l.cfg.Format == FormatNetFlow5 || l.cfg.Format == FormatSFlow {
 			l.c.received.Add(1)
-			for _, r := range AdaptNetFlow5(data, ctx) {
+			var recs [][]byte
+			if l.flows != nil {
+				recs = l.flows.Decode(data, ctx)
+			} else {
+				recs = AdaptSFlow(data, ctx)
+			}
+			for _, r := range recs {
 				l.q.put(r)
 			}
 			continue

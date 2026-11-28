@@ -707,6 +707,7 @@ Ces points sont suivis comme des prérequis de mise en production, pas comme du 
 | P4 | Groupes chiffrés | OpenMLS (implémentation Rust de MLS) | idem |
 | P5 | Synchronisation hors ligne des plans familiaux | CRDT (par exemple Automerge) | [SENTINEL §7.4](sentinel/ARCHITECTURE.md#74-prepare) |
 | P6 | Groupes hors connexion | ajouts/retraits de membres réservés à un administrateur | [SENTINEL §3.4](sentinel/ARCHITECTURE.md#34-groupes-hors-connexion) |
+| P7 | GHOST E4 : séries temporelles et portée des adresses | séries en mémoire, bornées, reconstruites depuis l'entrepôt d'événements au démarrage (pas de base de séries externe) ; « interne » = RFC 1918, RFC 6598, ULA, bouclage, lien local, sans liste de réseaux déclarés par client pour l'instant ; pas d'alerte par nouvelle adresse Internet (trop bruyant), mais par nouveau port sortant et par réputation | [BLUE-SURVEILLANCE.md](ghost/BLUE-SURVEILLANCE.md) |
 
 ---
 

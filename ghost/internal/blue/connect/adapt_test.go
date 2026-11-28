@@ -163,10 +163,10 @@ func TestCloudTrailAdapter(t *testing.T) {
 }
 
 func TestZeekAdapter(t *testing.T) {
-	raw := `{"ts":1793872740.25,"uid":"C1","id.orig_h":"203.0.113.5","id.orig_p":51515,"id.resp_h":"192.0.2.10","id.resp_p":22,"proto":"tcp","service":"ssh","conn_state":"REJ"}`
+	raw := `{"ts":1793872740.25,"uid":"C1","id.orig_h":"203.0.113.5","id.orig_p":51515,"id.resp_h":"192.0.2.10","id.resp_p":22,"proto":"tcp","service":"ssh","conn_state":"REJ","orig_bytes":1200,"resp_bytes":0}`
 	ev := decoded(t, adaptZeek, raw, Context{Host: "sensor-1.acme.example"})
 	if ev.Kind != monitor.KindNetwork || ev.Outcome != monitor.OutcomeFailure || ev.DstPort != 22 || ev.Host != "sensor-1.acme.example" ||
-		ev.SourceEventID != "zeek-C1" || ev.Attrs["service"] != "ssh" {
+		ev.SourceEventID != "zeek-C1" || ev.Attrs["service"] != "ssh" || ev.Attrs["bytes"] != "1200" || ev.Attrs["bytes_back"] != "" {
 		t.Fatalf("%+v", ev)
 	}
 	if _, ok := adaptZeek([]byte(raw), Context{Now: t0}); ok {

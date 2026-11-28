@@ -22,6 +22,8 @@ type zeekConn struct {
 	Proto     string      `json:"proto"`
 	Service   string      `json:"service"`
 	ConnState string      `json:"conn_state"`
+	OrigBytes json.Number `json:"orig_bytes"` // sent by the originator (E4: volume)
+	RespBytes json.Number `json:"resp_bytes"`
 }
 
 // adaptZeek maps a connection record. Flows carry no monitored host: the
@@ -54,6 +56,12 @@ func adaptZeek(raw []byte, c Context) ([]byte, bool) {
 	if z.Service != "" {
 		e.Attrs["service"] = token(z.Service)
 	}
+	if n, err := strconv.ParseUint(string(z.OrigBytes), 10, 64); err == nil && n > 0 {
+		e.Attrs["bytes"] = strconv.FormatUint(n, 10)
+	}
+	if n, err := strconv.ParseUint(string(z.RespBytes), 10, 64); err == nil && n > 0 {
+		e.Attrs["bytes_back"] = strconv.FormatUint(n, 10)
+	}
 	if len(z.UID) <= 128 && !strings.ContainsAny(z.UID, " \t\n") && z.UID != "" {
 		e.ID = "zeek-" + z.UID
 	}
@@ -84,15 +92,13 @@ func AdaptNetFlow5(dgram []byte, c Context) [][]byte {
 	secs := binary.BigEndian.Uint32(dgram[8:12])
 	nsecs := binary.BigEndian.Uint32(dgram[12:16])
 	export := time.Unix(int64(secs), int64(nsecs)).UTC()
-	host := c.Host
-	if host == "" {
-		host = c.Sender
-	}
 	out := make([][]byte, 0, count)
 	for i := 0; i < count; i++ {
 		r := dgram[nf5Header+i*nf5Record : nf5Header+(i+1)*nf5Record]
 		src := netip.AddrFrom4([4]byte(r[0:4]))
 		dst := netip.AddrFrom4([4]byte(r[4:8]))
+		packets := uint64(binary.BigEndian.Uint32(r[16:20]))
+		octets := uint64(binary.BigEndian.Uint32(r[20:24]))
 		first := binary.BigEndian.Uint32(r[24:28])
 		sp := int(binary.BigEndian.Uint16(r[32:34]))
 		dp := int(binary.BigEndian.Uint16(r[34:36]))
@@ -102,21 +108,7 @@ func AdaptNetFlow5(dgram []byte, c Context) [][]byte {
 		if first <= uptime {
 			t = export.Add(-time.Duration(uptime-first) * time.Millisecond)
 		}
-		outcome := "unknown"
-		if proto == 6 { // TCP: a SYN without ACK seen only means no established session
-			outcome = "failure"
-			if flags&0x10 != 0 {
-				outcome = "success"
-			}
-		}
-		e := v1{Time: stamp(t), Kind: "network", Action: "conn.open", Outcome: outcome, Host: host,
-			SrcIP: src.String(), SrcPort: port(sp), DstIP: dst.String(), DstPort: port(dp),
-			Attrs: map[string]string{"proto": protoName(proto)}}
-		b, ok := e.marshal()
-		if !ok {
-			b = []byte(`"unusable netflow v5 record"`)
-		}
-		out = append(out, b)
+		out = append(out, flowV1(t, c, src, dst, sp, dp, int(proto), int(flags), true, octets, packets, nil))
 	}
 	return out
 }

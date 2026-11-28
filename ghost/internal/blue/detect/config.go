@@ -32,6 +32,10 @@ type Settings struct {
 	// Intel declares the threat intelligence indicator lists (D3); each
 	// list gets an indicator rule "intel.<id>".
 	Intel []IntelSpec `json:"intel,omitempty"`
+	// Timezone is the IANA time zone of the monitored organizations (for
+	// instance "Europe/Paris"): the hours of the time_slot field and of the
+	// seasonal baselines are read in it (E4). Empty: UTC.
+	Timezone string `json:"timezone,omitempty"`
 }
 
 // IntelSpec declares an indicator list. The file is read by the instance
@@ -101,7 +105,13 @@ type RuleSpec struct {
 	Sigma           int      `json:"sigma,omitempty"`
 	List            string   `json:"list,omitempty"`
 	Lookup          []Field  `json:"lookup,omitempty"`
+	Measure         string   `json:"measure,omitempty"`
+	Seasonal        bool     `json:"seasonal,omitempty"`
 }
+
+// tzRE is the form of an IANA time zone name (no path tricks reach the
+// zone database).
+var tzRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]{0,30}(/[A-Za-z0-9_+-]{1,30}){0,2}$`)
 
 var orgRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
@@ -109,6 +119,21 @@ var orgRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 type Ruleset struct {
 	Rules []Rule
 	Allow []Allow
+	// Timezone is the validated Settings.Timezone (empty: UTC).
+	Timezone string
+}
+
+// Location returns the time zone of the ruleset (UTC when unset or
+// unknown: Build has already refused an unknown one).
+func (rs Ruleset) Location() *time.Location {
+	if rs.Timezone == "" {
+		return time.UTC
+	}
+	loc, err := time.LoadLocation(rs.Timezone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
 }
 
 // Allow is a validated allow entry.
@@ -126,6 +151,11 @@ const maxCustomRules = 256
 func (s Settings) Build() (Ruleset, error) {
 	if len(s.Disable) > maxRuleIDsPerList || len(s.Tune) > maxRuleIDsPerList || len(s.Allow) > 4096 || len(s.Rules) > maxCustomRules || len(s.Intel) > maxIntelLists {
 		return Ruleset{}, errors.New("detect: settings too large")
+	}
+	if s.Timezone != "" {
+		if _, err := time.LoadLocation(s.Timezone); err != nil || !tzRE.MatchString(s.Timezone) {
+			return Ruleset{}, fmt.Errorf("detect: unknown time zone %q (an IANA name such as Europe/Paris)", s.Timezone)
+		}
 	}
 	byID := map[string]*Rule{}
 	var order []string
@@ -227,7 +257,7 @@ func (s Settings) Build() (Ruleset, error) {
 		}
 		disabled[id] = true
 	}
-	var rs Ruleset
+	rs := Ruleset{Timezone: s.Timezone}
 	for _, id := range order {
 		if !disabled[id] {
 			rs.Rules = append(rs.Rules, *byID[id])
@@ -277,6 +307,7 @@ func (s RuleSpec) rule() (Rule, error) {
 		Filter: s.Filter, Then: s.Then, Except: s.Except, GroupBy: s.GroupBy, Distinct: s.Distinct, Threshold: s.Threshold,
 		Window: seconds(s.WindowSeconds), Cooldown: seconds(s.CooldownSeconds), Attack: s.Attack,
 		Learn: seconds(s.LearnSeconds), Sigma: s.Sigma, List: s.List, Lookup: s.Lookup,
+		Measure: s.Measure, Seasonal: s.Seasonal,
 	}, nil
 }
 
@@ -383,9 +414,10 @@ func (rs Ruleset) Digest() string {
 	}
 	sort.Strings(allow)
 	b, _ := json.Marshal(struct {
-		Rules []canon  `json:"rules"`
-		Allow []string `json:"allow"`
-	}{cs, allow})
+		Rules    []canon  `json:"rules"`
+		Allow    []string `json:"allow"`
+		Timezone string   `json:"timezone,omitempty"`
+	}{cs, allow, rs.Timezone})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }

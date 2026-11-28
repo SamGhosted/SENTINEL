@@ -24,6 +24,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/hunt"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/improve"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/investigate"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/metrics"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
@@ -134,6 +135,7 @@ type Server struct {
 	cases        *cases.Book                // investigation cases (D6); nil when blue is off
 	improve      *improve.Book              // verdicts, exercises, scenarios (D7); nil when blue is off
 	notifier     *notify.Notifier           // alert notifications (D8); nil without routes
+	series       *metrics.Store             // time series of the network operations view (E4); nil when blue is off
 	analysts     map[string]map[string]bool // identity -> readable organizations (D8); nil: no restriction
 	connWG       sync.WaitGroup
 	assessments  *investigate.Assessments
@@ -858,6 +860,18 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueImprove(ctx, env.Op, env.As, r)
 	case OpBlueHealth:
 		return s.blueHealth(ctx)
+	case OpBlueSeries:
+		var q metrics.Query
+		if err := decode(env.Data, &q); err != nil {
+			return nil, err
+		}
+		return s.blueSeries(ctx, env.As, q)
+	case OpBlueSeriesList:
+		var r BlueSeriesListRequest
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.blueSeriesList(ctx, env.As, r)
 	case OpBlueCoverage:
 		return s.blueCoverage(ctx, env.As)
 	case OpBlueIntelReload:

@@ -148,6 +148,11 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		prev := closeStore
 		closeStore = func() { notifier.Close(); prev() }
 	}
+	series, err := newSeries(cfg)
+	if err != nil {
+		closeStore()
+		return fmt.Errorf("ctl: blue module: %w", err)
+	}
 	silenceAfter, silenceBySrc := cfg.silence()
 	mon, err := blue.Module{}.NewMonitor(blue.MonitorConfig{
 		SilenceAfter: silenceAfter, SilenceBySource: silenceBySrc,
@@ -164,6 +169,7 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 			Kill:     anyEngaged{s.app.ApprovalData, s.app.Stores},
 			Journal:  s.blueJournal,
 			Sources:  cfg.specs(),
+			Sinks:    []monitor.Sink{series},
 		},
 		Correlation: monitor.CorrelatorConfig{Window: minutes(cfg.CorrelationWindowMinutes)},
 	})
@@ -183,6 +189,12 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		}
 		if learnTruncated {
 			warn(fmt.Sprintf("blue detection: only the oldest %d stored events restored the behavioural baselines", learned))
+		}
+		if n, truncated, err := warmSeries(ctx, st, series, s.clock.Now().UTC()); err != nil {
+			closeStore()
+			return fmt.Errorf("ctl: blue module: event store: %w", err)
+		} else if truncated {
+			warn(fmt.Sprintf("blue time series: only the oldest %d stored events rebuilt them", n))
 		}
 	} else {
 		warn("the blue event store is disabled: events are kept in memory only and lost at restart")
@@ -250,7 +262,7 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		closeAll()
 		return fmt.Errorf("ctl: blue module: %w", err)
 	}
-	s.blue, s.store, s.hunts, s.cases, s.improve, s.notifier = mon, st, hunts, caseBook, imp, notifier
+	s.blue, s.store, s.hunts, s.cases, s.improve, s.notifier, s.series = mon, st, hunts, caseBook, imp, notifier, series
 	s.investigator = &investigate.Investigator{
 		Correlator: mon.Correlator, Alerts: mon.Alerts, Responder: mon.Responder, Assessments: s.assessments,
 		Collector: mon.Collector, Detector: mon.Detector, Guard: s.guard,

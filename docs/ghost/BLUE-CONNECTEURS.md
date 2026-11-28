@@ -21,7 +21,8 @@ Code : `ghost/internal/blue/connect` (formats, transports, configuration, mode s
 | Connecteur | Transport | Variables (voir `.env.example`) |
 |---|---|---|
 | Syslog | écoute UDP ou TCP (RFC 6587 : comptage d'octets ou une ligne par message) | `GHOST_BLUE_SYSLOG_SOURCE`, `_LISTEN`, `_PROTOCOL`, `_ALLOW` |
-| Flux NetFlow v5 | écoute UDP | `GHOST_BLUE_NETFLOW_SOURCE`, `_LISTEN`, `_ALLOW`, `_HOST` |
+| Flux NetFlow v5, v9 et IPFIX (v9 et IPFIX depuis E4) | écoute UDP | `GHOST_BLUE_NETFLOW_SOURCE`, `_LISTEN`, `_ALLOW`, `_HOST` |
+| Flux sFlow v5 (E4) | écoute UDP | `GHOST_BLUE_SFLOW_SOURCE`, `_LISTEN`, `_ALLOW`, `_HOST` |
 | Fichiers | suivi d'un fichier écrit par un transitaire (rotation et troncature gérées) | `GHOST_BLUE_FILES` |
 | Agent de poste (EDR) | interrogation d'une API HTTPS avec jeton | `GHOST_BLUE_EDR_SOURCE`, `_URL`, `_TOKEN`, `_POLL_SECONDS` |
 | **Mode simulé** | générateur déterministe, sans infrastructure | `GHOST_BLUE_SIMULATE` |
@@ -102,7 +103,7 @@ Chaque agent du marché a son propre format ; plutôt qu'un adaptateur par édit
 
 ## 7. Limites et pistes
 
-- Adaptateurs dédiés Azure (journal d'activité, Entra ID) et GCP (Cloud Audit Logs) ; NetFlow v9 et IPFIX (modèles) ; syslog sur TLS.
+- Adaptateurs dédiés Azure (journal d'activité, Entra ID) et GCP (Cloud Audit Logs) ; syslog sur TLS. (NetFlow v9, IPFIX et sFlow : faits en E4, voir [BLUE-SURVEILLANCE.md](BLUE-SURVEILLANCE.md).)
 - Un fichier remplacé (rotation) pendant que l'instance était arrêtée : la fin de l'ancien fichier, non lue, n'est pas récupérée (suivre aussi le fichier tourné est une piste).
 - Les écoutes (syslog, NetFlow) ne reçoivent rien pendant un arrêt : c'est à l'émetteur ou à un transitaire de mettre en attente.
 - Un connecteur arrêté (erreur) ne redémarre qu'avec le serveur.

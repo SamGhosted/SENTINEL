@@ -66,6 +66,42 @@ var explanations = map[string]Plain{
 		Action:      "Débrancher la machine du réseau sans l'éteindre, prévenir l'équipe informatique et vérifier vos sauvegardes.",
 		Urgency:     "immédiatement",
 	},
+	"network.internal-scan.source": {
+		What:        "Une machine du réseau interne a contacté un grand nombre d'autres machines internes en quelques minutes.",
+		Consequence: "C'est le comportement d'un outil d'inventaire, mais aussi d'un programme malveillant qui cherche où se propager.",
+		Action:      "Vérifier si un inventaire ou un audit autorisé était prévu depuis cette machine ; sinon l'isoler et l'examiner.",
+		Urgency:     "dans l'heure",
+	},
+	"network.new-device.sensor": {
+		What:        "Une adresse interne jamais vue depuis un mois apparaît dans les flux du réseau.",
+		Consequence: "C'est souvent un nouvel appareil légitime, mais un équipement inconnu branché au réseau peut aussi servir à une intrusion.",
+		Action:      "Identifier l'appareil (inventaire, adresse MAC, emplacement) et le rattacher à une personne ou le retirer.",
+		Urgency:     "dans la journée",
+	},
+	"network.new-service.host": {
+		What:        "Une machine interne répond sur un port réseau qu'elle n'utilisait pas.",
+		Consequence: "Un nouveau service peut être une installation prévue, ou une porte ouverte par un programme non autorisé.",
+		Action:      "Vérifier auprès de l'équipe informatique que ce service est voulu ; sinon l'arrêter et chercher qui l'a installé.",
+		Urgency:     "dans la semaine",
+	},
+	"network.new-outbound-port.source": {
+		What:        "Une machine interne envoie du trafic vers Internet sur un port qu'elle n'utilisait pas.",
+		Consequence: "C'est parfois un nouveau logiciel, mais un programme malveillant utilise souvent un port inhabituel pour joindre son serveur.",
+		Action:      "Identifier le programme à l'origine de ce trafic sur la machine et vérifier la destination.",
+		Urgency:     "dans la semaine",
+	},
+	"network.outbound-volume.source": {
+		What:        "Une machine interne a envoyé vers Internet beaucoup plus de données que d'habitude à cette heure-ci.",
+		Consequence: "Cela peut être une sauvegarde ou une mise à jour, mais aussi une fuite de données en cours.",
+		Action:      "Identifier la destination et le programme ; si l'envoi n'est pas expliqué, couper l'accès de la machine à Internet.",
+		Urgency:     "immédiatement",
+	},
+	"auth.off-hours.account": {
+		What:        "Un compte s'est connecté à une heure où il n'est jamais utilisé.",
+		Consequence: "C'est parfois du travail en horaires décalés, mais cela peut aussi être une personne qui utilise un mot de passe volé.",
+		Action:      "Demander à la personne titulaire si elle reconnaît cette connexion.",
+		Urgency:     "dans la journée",
+	},
 	"auth.new-source.account": {
 		What:        "Un compte s'est connecté depuis une adresse jamais vue pour lui.",
 		Consequence: "C'est souvent normal (déplacement, nouveau réseau), mais cela peut aussi être une personne qui utilise un mot de passe volé.",
