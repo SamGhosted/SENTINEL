@@ -414,8 +414,10 @@ place (jamais de régression silencieuse).
 prises en parallèle par la session autonome SENTINEL ; initialement rédigée
 comme « D26 » côté GHOST.)*
 
-### D40 – SENTINEL : preuve de possession pour le relais Internet
+### D59 – SENTINEL : preuve de possession pour le relais Internet
 *14 novembre 2026 – Décidé (session autonome)*
+
+*(Renumérotée le 28 novembre 2026 : elle portait aussi le numéro D40, déjà pris par la décision GHOST ci-dessus. Le contenu est inchangé.)*
 
 Une étiquette de boîte aux lettres est connue des contacts ; pour qu'aucun d'eux ne puisse vider la boîte, le destinataire **réserve** chaque étiquette avec une clé Ed25519 propre à l'étiquette, dérivée (HKDF) d'un secret jamais partagé, et **signe** chaque retrait (horodatage, nonce). Premier arrivé, 48 h ; une étiquette non réservée ne peut pas être vidée (refus par défaut). Le téléphone réserve à l'avance les étiquettes des époques à venir. Vérifié de bout en bout entre le client Rust et le serveur Go (`scripts/interop.sh`).
 
