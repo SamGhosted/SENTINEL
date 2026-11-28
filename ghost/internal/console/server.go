@@ -118,6 +118,10 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/ransomware/plan", s.need(RoleReader, s.ransomPlan))
 	s.mux.HandleFunc("POST /api/restore-tests", s.need(RoleAnalyst, s.restoreTestPost))
 	s.mux.HandleFunc("POST /api/me/lang", s.need(RoleReader, s.setLang))
+	s.mux.HandleFunc("GET /api/bases", s.need(RoleReader, s.basesGet))
+	s.mux.HandleFunc("POST /api/bases/update", s.need(RoleAdmin, s.basesUpdate))
+	s.mux.HandleFunc("GET /bases", s.basesHTML)
+	s.mux.HandleFunc("GET /bases.js", s.basesJS)
 	return s
 }
 

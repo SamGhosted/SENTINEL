@@ -272,11 +272,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		go w.WatchReports(context.Background(), chans, os.Getenv("GHOST_MONTHLY_REPORT") != "off", time.Now, func(err error) { lg.Printf("rapports : %v", err) })
 		// E13: the Internet surface of the proven assets, every 6 hours.
 		go main.WatchSurface(context.Background(), chans, func(err error) { lg.Printf("surface : %v", err) })
+		// E21: after each base installed by ghost-updater, reassess the
+		// inventories offline and alert at once on a new KEV entry.
+		go w.WatchBases(context.Background(), console.BasesAlerter{W: w, Channels: chans}, time.Now, func(err error) { lg.Printf("bases : %v", err) })
 		lg.Printf("console : https://%s", *addr)
 		return fail(srv.ListenAndServeTLS("", ""))
 	}
-	fmt.Fprintln(stderr, "usage: ghost-console init|user-add|instance-user-add|serve|manifest ...")
-	fmt.Fprintln(stderr, "usage: ghost-console init|user-add|break-glass|serve ...")
+	fmt.Fprintln(stderr, "usage: ghost-console init|user-add|instance-user-add|break-glass|serve|manifest ...")
 	return 2
 }
 

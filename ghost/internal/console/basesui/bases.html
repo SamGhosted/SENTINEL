@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bases et mises à jour — GHOST</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/bases.js" defer></script>
+</head>
+<body>
+<main class="bases">
+<h1>Bases et mises à jour</h1>
+<p>Organisation : {{.Org}}. Les bases sont téléchargées et vérifiées (signature, contenu complet) par le service séparé <code>ghost-updater</code> ; la console ne fait que lire leur état.</p>
+<p id="warning" hidden></p>
+<table>
+<thead><tr><th>Base</th><th>Version</th><th>Source</th><th>Installée</th><th>État</th><th>Prochaine mise à jour</th><th>Détail</th></tr></thead>
+<tbody id="rows"><tr><td colspan="7">Chargement…</td></tr></tbody>
+</table>
+<p><button id="now" type="button">Mettre à jour maintenant</button> <span id="msg"></span></p>
+<p><a href="/">Retour à la console</a></p>
+</main>
+</body>
+</html>

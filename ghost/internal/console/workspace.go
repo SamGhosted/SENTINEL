@@ -58,7 +58,7 @@ type Workspace struct {
 
 // OpenWorkspace opens (and creates) a workspace.
 func OpenWorkspace(dir, org string) (*Workspace, error) {
-	for _, d := range []string{"", "exports", "sets", "pkgvuln", "pkgdb", "domain", "reports", "apicu", "keys", "inventory"} {
+	for _, d := range []string{"", "exports", "sets", "pkgvuln", "pkgdb", "domain", "reports", "apicu", "keys", "inventory", "bases"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
 			return nil, err
 		}
