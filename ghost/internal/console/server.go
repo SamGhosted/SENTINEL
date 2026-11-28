@@ -47,7 +47,6 @@ type Config struct {
 	Surface *surface.Config
 	// Channels receive the alerts the console raises itself (E9).
 	Channels map[string]notify.Channel
-	Now      func() time.Time
 }
 
 // Server is the console's HTTP handler.

@@ -173,7 +173,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 				return fail(errors.New("-work-hours : de la forme 8-19"))
 			}
 		}
-		main := console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Watch: watch, BehindApicu: *useApicu, Assistant: assistant(*bin, *ghostdData)})
+		// E9: the alert channels, shared by every watch below.
+		chans, err := notify.ChannelsFromEnv(os.Getenv, time.Now)
+		if err != nil {
+			return fail(err)
+		}
+		main := console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Watch: watch, BehindApicu: *useApicu, Assistant: assistant(*bin, *ghostdData), Channels: chans})
 		var front http.Handler = main
 		if *useApicu {
 			px, err := apicuFront(main, watch, lg)
@@ -184,12 +189,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 			lg.Print("Apicu devant la console : politique de protection intégrée en vigueur")
 		}
 		srv := apicu.HardenedServer(*addr, front, lg)
-		chans, err := notify.ChannelsFromEnv(os.Getenv, time.Now)
-		if err != nil {
-			return fail(err)
-		}
-		cs := console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Channels: chans})
-		srv := apicu.HardenedServer(*addr, cs, lg)
 		srv.TLSConfig = tc
 		srv.ConnState = watch.ConnState("principale")
 		if *agents != "" {
@@ -251,15 +250,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// E9: reminders before each NIS2 deadline of the register.
 		// E11: one snapshot an hour for the trends, and the monthly
 		// management report (GHOST_MONTHLY_REPORT=off disables it).
-		chans, err := notify.ChannelsFromEnv(os.Getenv, time.Now)
-		if err != nil {
-			return fail(err)
-		}
 		go w.WatchNIS2(context.Background(), chans, time.Now, func(err error) { lg.Printf("rappels NIS2 : %v", err) })
 		go w.WatchRemediation(context.Background(), chans, tickets, time.Now, func(err error) { lg.Printf("corrections : %v", err) })
 		go w.WatchReports(context.Background(), chans, os.Getenv("GHOST_MONTHLY_REPORT") != "off", time.Now, func(err error) { lg.Printf("rapports : %v", err) })
 		// E13: the Internet surface of the proven assets, every 6 hours.
-		go cs.WatchSurface(context.Background(), chans, func(err error) { lg.Printf("surface : %v", err) })
+		go main.WatchSurface(context.Background(), chans, func(err error) { lg.Printf("surface : %v", err) })
 		lg.Printf("console : https://%s", *addr)
 		return fail(srv.ListenAndServeTLS("", ""))
 	}
