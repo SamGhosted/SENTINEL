@@ -47,8 +47,8 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/console"
-	"github.com/SamGhosted/SENTINEL/ghost/internal/selfguard"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/remediation"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/selfguard"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -231,7 +231,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 			go func() { lg.Print(isrv.ListenAndServeTLS("", "")) }()
 			lg.Printf("console d'instance : https://%s (adresses autorisées : %s)", *instAddr, *instAllow)
 		}
-		// E9: reminders before each NIS2 deadline of the register.
 		// E10: corrections proven by the latest evaluations, reminders of
 		// the due dates, ticket tool synchronised both ways.
 		pol, err := remediationPolicy(os.Getenv)
@@ -243,6 +242,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
+		// E9: reminders before each NIS2 deadline of the register.
 		chans, err := notify.ChannelsFromEnv(os.Getenv, time.Now)
 		if err != nil {
 			return fail(err)
@@ -498,6 +498,8 @@ func assistant(bin, data string) console.AssistantConfig {
 		c.Runner = console.ExecRunner{Bin: bin}
 	}
 	return c
+}
+
 // remediationPolicy reads the due delays of the corrections (E10) from the
 // environment: GHOST_REMEDIATION_HIGH_DAYS, _MEDIUM_DAYS, _LOW_DAYS,
 // _REMIND_DAYS (empty: 7, 30, 90 and 3).
