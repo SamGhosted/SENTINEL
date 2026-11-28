@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/domaincheck"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/surface"
 )
 
 //go:embed web
@@ -41,6 +43,11 @@ type Config struct {
 	// BehindApicu: the console is served through Apicu on the loopback,
 	// which gives the client address in X-Forwarded-For.
 	BehindApicu bool
+	// Surface replaces the sources of the Internet surface watch (tests).
+	Surface *surface.Config
+	// Channels receive the alerts the console raises itself (E9).
+	Channels map[string]notify.Channel
+	Now      func() time.Time
 }
 
 // Server is the console's HTTP handler.
@@ -51,6 +58,7 @@ type Server struct {
 	jobs     jobs
 	mux      *http.ServeMux
 	busy     sync.Mutex // one heavy action at a time (report, domain check)
+	surf     surfaceState
 }
 
 // New builds the console.
@@ -100,6 +108,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/trends", s.need(RoleReader, s.trendsGet))
 	s.mux.HandleFunc("POST /api/report/pdf", s.need(RoleAnalyst, s.reportPDF))
 	s.mux.HandleFunc("GET /api/report/pdf/{name}", s.need(RoleReader, s.reportPDFGet))
+	s.mux.HandleFunc("GET /api/surface", s.need(RoleReader, s.surfaceGet))
 	return s
 }
 

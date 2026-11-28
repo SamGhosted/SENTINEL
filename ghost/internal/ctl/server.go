@@ -879,6 +879,8 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueSeriesList(ctx, env.As, r)
 	case OpBlueOnCall, OpBlueAck, OpBlueOnCallSet:
 		return s.blueOnCall(ctx, env.Op, env.As, func(v any) error { return decode(env.Data, v) })
+	case OpAssetsOwned:
+		return s.assetsOwned(ctx)
 	case OpBlueCoverage:
 		return s.blueCoverage(ctx, env.As)
 	case OpBlueIntelReload:
