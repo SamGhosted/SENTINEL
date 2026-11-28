@@ -354,9 +354,9 @@ func TestAttackCoverage(t *testing.T) {
 		}
 		// Impact is covered by the mass file change rule (scenario 3 of the
 		// November 2026 report), the website server-errors surge and the
-		// website outage;
+		// website outage, and the agent's file integrity rule (E8);
 		// Reconnaissance by the website scanner rule (audit AUD-04).
-		if ta.ID == "TA0040" && (ta.Rules != 3 || strings.Join(ta.Techniques, ",") != "T1485,T1486,T1499") {
+		if ta.ID == "TA0040" && (ta.Rules != 4 || strings.Join(ta.Techniques, ",") != "T1485,T1486,T1499,T1565.001") {
 			t.Fatalf("impact: %+v", ta)
 		}
 		if ta.ID == "TA0043" && (ta.Rules != 1 || strings.Join(ta.Techniques, ",") != "T1595.002,T1595.003") {

@@ -1,0 +1,181 @@
+package av
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+)
+
+type memJournal struct{ kinds []string }
+
+func (m *memJournal) Append(_ context.Context, e audit.Event) (audit.Entry, error) {
+	m.kinds = append(m.kinds, e.Kind)
+	return audit.Entry{}, nil
+}
+
+type downJournal struct{}
+
+func (downJournal) Append(context.Context, audit.Event) (audit.Entry, error) {
+	return audit.Entry{}, errors.New("down")
+}
+
+func newAgent(t *testing.T) (*Agent, ed25519.PrivateKey, *[]string, *memJournal) {
+	t.Helper()
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	dir := t.TempDir()
+	watch := filepath.Join(dir, "tmp")
+	os.MkdirAll(watch, 0o700)
+	var sent []string
+	j := &memJournal{}
+	a := &Agent{Cfg: Config{ID: "lnx", StateDir: dir, Watch: []string{watch}, FIM: []string{filepath.Join(dir, "etc")}}, Keys: []ed25519.PublicKey{pub}, Journal: j,
+		Send: func(l []string) error { sent = append(sent, l...); return nil }}
+	a.Cfg.Defaults()
+	if err := a.Load(); err != nil {
+		t.Fatal(err)
+	}
+	return a, priv, &sent, j
+}
+
+// TestEICARAndYARAOnAgent is E8's end criterion: an EICAR test file and a
+// test YARA rule are detected by the agent, and the alert goes to Blue.
+func TestEICARAndYARAOnAgent(t *testing.T) {
+	a, priv, sent, j := newAgent(t)
+	ctx := context.Background()
+	// A signed pack with a test rule and a digest.
+	p, err := SignPack(Pack{Version: 1, Issued: "2026-11-28", Rules: []string{`rule GHOST_Lab_Test { strings: $m = "ghost-lab-malware-marker" condition: $m }`},
+		Hashes: map[string]string{strings.Repeat("ab", 32): "Lab.Known.Sample"}, Sources: []string{"laboratoire"}}, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(p)
+	if _, err := a.InstallPack(ctx, raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.InstallPack(ctx, raw); err == nil {
+		t.Fatal("same pack version installed twice (replay)")
+	}
+	w := a.Cfg.Watch[0]
+	os.WriteFile(filepath.Join(w, "eicar.com"), []byte(eicar), 0o600)
+	os.WriteFile(filepath.Join(w, "dropper.sh"), []byte("#!/bin/sh\n# ghost-lab-malware-marker\n"), 0o600)
+	os.WriteFile(filepath.Join(w, "notes.txt"), []byte("rien"), 0o600)
+	ds := a.WatchOnce(ctx)
+	names := map[string]bool{}
+	for _, d := range ds {
+		names[d.Name] = true
+	}
+	if !names["EICAR_Test_File"] || !names["GHOST_Lab_Test"] || len(ds) != 3 { // EICAR by rule and by digest
+		t.Fatalf("%+v", ds)
+	}
+	if len(*sent) != 3 || !strings.Contains((*sent)[0], " ghost-av - - - malware.detected rule=") {
+		t.Fatalf("%v", *sent)
+	}
+	// A second pass does not re-report unchanged files.
+	if again := a.WatchOnce(ctx); len(again) != 0 {
+		t.Fatalf("re-reported: %+v", again)
+	}
+	if !strings.Contains(strings.Join(j.kinds, ","), "av.pack.install,av.detection") {
+		t.Fatalf("journal %v", j.kinds)
+	}
+	// An older pack is refused.
+	old, _ := SignPack(Pack{Version: 0, Rules: nil}, priv)
+	rawOld, _ := json.Marshal(old)
+	if _, err := a.InstallPack(ctx, rawOld); err == nil {
+		t.Fatal("older pack installed")
+	}
+	// A pack from another key is refused.
+	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	forged, _ := SignPack(Pack{Version: 9}, other)
+	rawF, _ := json.Marshal(forged)
+	if _, err := a.InstallPack(ctx, rawF); err == nil {
+		t.Fatal("pack from an untrusted key installed")
+	}
+}
+
+func TestOrdersQuarantineAndRestore(t *testing.T) {
+	a, priv, _, _ := newAgent(t)
+	ctx := context.Background()
+	path := filepath.Join(a.Cfg.Watch[0], "eicar.com")
+	os.WriteFile(path, []byte(eicar), 0o640)
+	ds, _ := a.scanner.ScanFile(path)
+	order := func(approvers ...string) []byte {
+		o := Order{ID: "O-1", Agent: "lnx", Action: "quarantine", Path: path, SHA256: ds[0].SHA256, Alert: "A-1", Requester: "analyste1",
+			Expires: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
+		for _, ap := range approvers {
+			o.Approvals = append(o.Approvals, Approval{Approver: ap, At: "2026-11-28T10:00:00Z"})
+		}
+		b, _ := json.Marshal(SignOrder(o, priv))
+		return b
+	}
+	if _, err := a.Execute(ctx, order("chef")); err == nil {
+		t.Fatal("one approver accepted")
+	}
+	if _, err := a.Execute(ctx, order("analyste1", "chef")); err == nil {
+		t.Fatal("requester counted as approver")
+	}
+	a.Journal = downJournal{}
+	_, err := a.Execute(ctx, order("chef", "rssi"))
+	a.Journal = &memJournal{}
+	if err == nil {
+		t.Fatal("executed without journal")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("file moved without journal")
+	}
+	msg, err := a.Execute(ctx, order("chef", "rssi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("file still in place")
+	}
+	qid := strings.Fields(msg)[1]
+	ro := Order{ID: "O-2", Agent: "lnx", Action: "restore", Path: path, Quarantine: qid, Alert: "A-1", Requester: "analyste1",
+		Approvals: []Approval{{Approver: "chef"}, {Approver: "rssi"}}, Expires: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
+	rb, _ := json.Marshal(SignOrder(ro, priv))
+	if _, err := a.Execute(ctx, rb); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != eicar {
+		t.Fatal("not restored")
+	}
+	// An order whose file changed since the alert is refused.
+	os.WriteFile(path, []byte(eicar+"x"), 0o640)
+	if _, err := a.Execute(ctx, order("chef", "rssi")); err == nil {
+		t.Fatal("changed file quarantined")
+	}
+	// Another agent's order is refused.
+	o := Order{ID: "O-3", Agent: "web", Action: "quarantine", Path: path, SHA256: ds[0].SHA256, Requester: "x", Approvals: []Approval{{Approver: "a"}, {Approver: "b"}}, Expires: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
+	ob, _ := json.Marshal(SignOrder(o, priv))
+	if _, err := a.Execute(ctx, ob); err == nil {
+		t.Fatal("order for another agent executed")
+	}
+}
+
+func TestIntegrity(t *testing.T) {
+	a, _, sent, _ := newAgent(t)
+	ctx := context.Background()
+	etc := a.Cfg.FIM[0]
+	os.MkdirAll(etc, 0o700)
+	os.WriteFile(filepath.Join(etc, "crontab"), []byte("17 * * * * root run-parts\n"), 0o600)
+	if _, err := a.Baseline(ctx); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(etc, "crontab"), []byte("17 * * * * root run-parts\n*/5 * * * * root /tmp/.x\n"), 0o600)
+	os.WriteFile(filepath.Join(etc, "new"), []byte("x"), 0o600)
+	ch, err := a.CheckIntegrity(ctx)
+	if err != nil || len(ch) != 2 || ch[0].What != "modified" || ch[1].What != "added" {
+		t.Fatalf("%v %+v", err, ch)
+	}
+	if !strings.Contains(strings.Join(*sent, "\n"), "fim.changed what=modified") {
+		t.Fatalf("%v", *sent)
+	}
+}

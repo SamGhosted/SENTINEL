@@ -1,0 +1,33 @@
+# GHOST agent, antivirus-like function (docs/ghost/AGENT-ANALYSE.md).
+#   install -m 0644 ghost-agent.service /etc/systemd/system/ && systemctl enable --now ghost-agent
+# It reads the whole disk (scan) and moves a file only on a signed order
+# approved by two people (quarantine, reversible): it runs as root, with
+# the rest of the system protected from writes except its state directory.
+[Unit]
+Description=GHOST agent (analysis, integrity)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ghost-agent run -config /etc/ghost-agent/agent.json
+Restart=on-failure
+RestartSec=10s
+UMask=0077
+StateDirectory=ghost-agent
+StateDirectoryMode=0700
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ghost-agent /tmp /var/tmp /home /srv /opt
+PrivateTmp=no
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=40%
+
+[Install]
+WantedBy=multi-user.target

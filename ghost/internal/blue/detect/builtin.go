@@ -65,6 +65,23 @@ func Builtin() []Rule {
 			GroupBy: FieldHost,
 			Attack:  []string{"T1070.001", "T1562.002", "T1562.008"},
 		},
+		// GHOST agent, antivirus-like function (E8): a file matching a
+		// content rule or a known malicious digest, and a change of a
+		// watched file.
+		{
+			ID: "agent.malware.detected", Version: 1, Severity: SevHigh, Type: TypeMatch,
+			Title:   "Malicious file detected by the GHOST agent",
+			Filter:  Filter{Kinds: []monitor.Kind{monitor.KindFile}, Actions: []string{"malware.detected"}},
+			GroupBy: FieldHost,
+			Attack:  []string{"T1204.002", "T1105"},
+		},
+		{
+			ID: "agent.fim.changed", Version: 1, Severity: SevMedium, Type: TypeMatch,
+			Title:   "Watched file changed (file integrity)",
+			Filter:  Filter{Kinds: []monitor.Kind{monitor.KindFile}, Actions: []string{"fim.changed"}},
+			GroupBy: FieldHost,
+			Attack:  []string{"T1565.001", "T1543"},
+		},
 		{
 			ID: "account.privileged-group-add", Version: 1, Severity: SevMedium, Type: TypeMatch,
 			Title: "Account added to a privileged group",
