@@ -69,11 +69,22 @@ func plan(s Settings, p Play, prop Proposal, a detect.Alert, now time.Time) (mod
 			// The token covers the enforcement API's port only.
 			"ports":     strconv.Itoa(s.port(p.Action)),
 			"protocols": "tcp",
+			// One call to the enforcement API: without a declared rate the
+			// token would reserve the whole mandate budget until it expires,
+			// and the release (or any other request) would be refused.
+			ParamRate: ResponseRate,
 		},
 		Justification: fmt.Sprintf("blue alert %s: rule %s, severity %s", a.ID, a.Rule, a.Severity),
 		CreatedAt:     now.UTC().Truncate(time.Second),
 	}, planned
 }
+
+// ParamRate is the policy's declared request rate; ResponseRate is what one
+// response needs (a single call to the enforcement API).
+const (
+	ParamRate    = "rate_rps"
+	ResponseRate = "1"
+)
 
 // releaseRequest builds the request lifting an applied response: same
 // mandate, target and subject, L5, asked by who.
@@ -100,6 +111,7 @@ func releaseRequest(s Settings, o Response, id, who string, now time.Time) (mode
 			p.Param:                  subject,
 			"ports":                  strconv.Itoa(s.port(o.Action)),
 			"protocols":              "tcp",
+			ParamRate:                ResponseRate,
 		},
 		Justification: fmt.Sprintf("release of response %s (%s) before its term", o.ID, o.Action),
 		CreatedAt:     now.UTC().Truncate(time.Second),

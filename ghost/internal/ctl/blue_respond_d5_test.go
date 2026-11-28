@@ -81,6 +81,12 @@ func TestBlueReleaseOperation(t *testing.T) {
 	if resp.Request.Params["ports"] != "443" || resp.Request.Params["protocols"] != "tcp" {
 		t.Fatalf("token scope not in the request: %v", resp.Request.Params)
 	}
+	// A response declares its rate: otherwise its token would reserve the
+	// whole mandate budget until it expires and the release would be
+	// refused (found in the laboratory with a real enforcement bridge).
+	if resp.Request.Params["rate_rps"] != "1" {
+		t.Fatalf("response without a declared rate: %v", resp.Request.Params)
+	}
 	// Awaiting approval: nothing applied, nothing to release.
 	if _, err := r.op(s, OpBlueRelease, "alice", BlueResponseID{ID: resp.ID}); err == nil || !strings.Contains(err.Error(), "only an applied response") {
 		t.Fatalf("release of a response not applied: %v", err)
