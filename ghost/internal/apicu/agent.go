@@ -239,7 +239,9 @@ func (a *Agent) Run(ctx context.Context, syncEvery, shipEvery time.Duration) {
 	st, sh := time.NewTicker(syncEvery), time.NewTicker(shipEvery)
 	defer st.Stop()
 	defer sh.Stop()
-	_ = a.Sync(ctx)
+	if err := a.Sync(ctx); err != nil {
+		a.logf("sync: %v (current policy kept)", err)
+	}
 	for {
 		select {
 		case <-ctx.Done():

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"net/http"
 	"net/netip"
 	"os"
@@ -217,11 +218,27 @@ var Actions = []Action{
 			}
 			cfg := map[string]any{"agent": p["id"], "saas": p["hub"], "token_file": "/etc/ghost-apicu/token", "trusted_keys": "/etc/ghost-apicu/apicu.pub.pem",
 				"state_dir": "/var/lib/ghost-apicu", "upstream": p["upstream"], "listen_http": ":80"}
+			// The policy key and, when the console serves its own
+			// certificate, the hub's TLS authority go in the command: both
+			// are public, and without them the agent cannot trust the hub.
+			key, err := s.w.ApicuPublicKey()
+			if err != nil {
+				return nil, err
+			}
+			pub, err := audit.MarshalPublicKeyPEM(key)
+			if err != nil {
+				return nil, err
+			}
+			files := "sudo tee /etc/ghost-apicu/apicu.pub.pem >/dev/null <<'EOF'\n" + strings.TrimSpace(string(pub)) + "\nEOF\n"
+			if ca, err := os.ReadFile(s.w.path("keys", "console.crt")); err == nil { // #nosec G304 -- the workspace's own certificate
+				cfg["saas_ca"] = "/etc/ghost-apicu/hub-ca.pem"
+				files += "sudo tee /etc/ghost-apicu/hub-ca.pem >/dev/null <<'EOF'\n" + strings.TrimSpace(string(ca)) + "\nEOF\n"
+			}
 			cj, _ := json.MarshalIndent(cfg, "", "  ")
 			cmd := "sudo install -d -m 0750 /etc/ghost-apicu /var/lib/ghost-apicu\n" +
 				"printf '%s' '" + tok + "' | sudo tee /etc/ghost-apicu/token >/dev/null && sudo chmod 0600 /etc/ghost-apicu/token\n" +
+				files +
 				"sudo tee /etc/ghost-apicu/agent.json >/dev/null <<'EOF'\n" + string(cj) + "\nEOF\n" +
-				"# copier aussi la clé publique Apicu de la console (keys/apicu.pub.pem) dans /etc/ghost-apicu/apicu.pub.pem\n" +
 				"sudo ghost-apicu -config /etc/ghost-apicu/agent.json"
 			return map[string]string{"token": tok, "install": cmd, "note": "jeton affiché une seule fois : le copier maintenant"}, nil
 		}},
