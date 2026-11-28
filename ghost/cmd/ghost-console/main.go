@@ -60,6 +60,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	sock := fs.String("ghostd-sock", "", "ghostd socket (Blue Team, mandates, engines)")
 	qr := fs.String("qr", "", "also write the two-factor QR code as a PNG `file` (init, user-add); delete it once scanned")
 	tsa := fs.String("tsa", "", "RFC 3161 time-stamping authority URL: reports are time-stamped (e.g. a qualified eIDAS authority)")
+	bin := fs.String("bin", "/usr/local/bin", "directory of the GHOST programs the console actions run (E1); empty: actions disabled")
+	ghostdData := fs.String("ghostd-data", "/var/lib/ghost", "ghostd's data directory, used by the console actions")
 	if fs.Parse(args[1:]) != nil {
 		return 2
 	}
@@ -124,7 +126,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		lg := log.New(stderr, "ghost-console: ", log.LstdFlags)
-		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa}), lg)
+		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Assistant: assistant(*bin, *ghostdData)}), lg)
 		srv.TLSConfig = tc
 		if *agents != "" {
 			hub := apicu.HardenedServer(*agents, w.Hub(), lg)
@@ -268,3 +270,13 @@ func writeQR(k *otp.Key, path string) error {
 }
 
 var _ = http.StatusOK
+
+// assistant configures the console actions (E1): the fixed GHOST programs
+// of -bin, run with ghostd's data directory.
+func assistant(bin, data string) console.AssistantConfig {
+	c := console.AssistantConfig{GhostdData: data}
+	if bin != "" {
+		c.Runner = console.ExecRunner{Bin: bin}
+	}
+	return c
+}
