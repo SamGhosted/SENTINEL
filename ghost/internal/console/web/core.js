@@ -277,7 +277,8 @@ const SPACES = [
     { id: "alertes", label: "Alertes", view: "alertes", live: true },
     { id: "recherche", label: "Recherche", view: "recherche" },
     { id: "supervision", label: "Supervision", view: "supervision", live: true },
-    { id: "astreinte", label: "Astreinte", view: "astreinte", live: true }] },
+    { id: "astreinte", label: "Astreinte", view: "astreinte", live: true },
+    { id: "reponses", label: "Réponses", view: "reponses", live: true }] },
   { id: "agir", label: "Agir", icon: "check", tabs: [
     { id: "corrections", label: "Corrections", view: "corrections" },
     { id: "sauvegardes", label: "Sauvegardes", view: "sauvegardes" },

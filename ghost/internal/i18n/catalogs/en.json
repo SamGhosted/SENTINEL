@@ -71,6 +71,7 @@
  "type de rapport : direction, audit, nis2 ou governance": "report type: direction, audit, nis2 or governance",
  "un administrateur doit se connecter avec sa clé physique : aucune clé enregistrée pour ce compte (utiliser le compte de secours pour en enregistrer une)": "an administrator must log in with their physical key: no key registered for this account (use the emergency account to register one)",
  "un refus doit être motivé": "a refusal must give a reason",
+ "réponse inconnue": "unknown response",
  "une analyse est déjà en cours": "an analysis is already running",
  "une approbation L4 ou L5 doit être signée hors ligne (clé et signature)": "an L4 or L5 approval must be signed offline (key and signature)",
  "une génération est déjà en cours": "a generation is already running",

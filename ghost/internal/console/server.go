@@ -110,6 +110,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/upload", s.need(RoleAnalyst, s.upload))
 	s.assistantRoutes()
 	s.redRoutes()
+	s.blueResponseRoutes()
 	s.gatewayRoutes()
 	s.codeRoutes()
 	s.mux.HandleFunc("POST /api/hosts/retire", s.need(RoleAdmin, s.hostRetire))

@@ -71,6 +71,7 @@
  "type de rapport : direction, audit, nis2 ou governance": "tipo di rapporto: direction, audit, nis2 o governance",
  "un administrateur doit se connecter avec sa clé physique : aucune clé enregistrée pour ce compte (utiliser le compte de secours pour en enregistrer une)": "un amministratore deve accedere con la propria chiave fisica: nessuna chiave registrata per questo account (usare l'account di emergenza per registrarne una)",
  "un refus doit être motivé": "un rifiuto deve essere motivato",
+ "réponse inconnue": "risposta sconosciuta",
  "une analyse est déjà en cours": "un'analisi è già in corso",
  "une approbation L4 ou L5 doit être signée hors ligne (clé et signature)": "un'approvazione L4 o L5 deve essere firmata offline (chiave e firma)",
  "une génération est déjà en cours": "una generazione è già in corso",

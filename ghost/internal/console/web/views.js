@@ -500,6 +500,77 @@ function rotaEditor(ctx, rota) {
     el("p", "note", "Personnes, créneaux, chaîne par défaut et délai de prise en charge. La modification est journalisée."), ta, el("div", "toolbar", save)));
 }
 
+// Réponses Blue : préparées par ghostd à partir d'une détection, soumises,
+// approuvées (L5 : deux approbations signées hors ligne, dont une du client),
+// appliquées, levées. La console relaie, ghostd décide et journalise.
+const ACTION_FR = { "address-block": "Bloquer l'adresse", "session-revoke": "Révoquer la session", "account-disable": "Désactiver le compte",
+  "host-isolate": "Isoler le poste", "response-release": "Lever une réponse" };
+const RSTATUS = { proposed: ["proposée", "waiting"], awaiting_approval: ["en attente d'approbation", "awaiting_approval"], denied: ["refusée", "denied"],
+  executed: ["appliquée", "executed"], failed: ["échec", "late"], held: ["retenue (arrêt d'urgence)", "late"] };
+V.reponses = async (ctx) => {
+  const g = el("div", "grid");
+  if (!me.daemon) { g.append(panel(null, "c12", emptyState({ icon: "shield", title: "Démon GHOST non relié", text: "Les réponses sont préparées et appliquées par ghostd (option -ghostd-sock)." }))); return g; }
+  let list;
+  try { list = await api("/api/blue/responses"); } catch (e) { g.append(panel("Réponses", "c12", alertBox("warn", e.message))); return g; }
+  list = Array.isArray(list) ? list : [];
+  const act = async (path, id, label) => {
+    try { const r = await api(path, { method: "POST", json: { id } }); toast(label + " : " + ((RSTATUS[r.status] || [r.status || "fait"])[0])); ctx.refresh(); }
+    catch (e) { toast(e.message, true); }
+  };
+  const halt = el("button", { class: "btn danger small", type: "button", onclick: async () => {
+    const x = await ask({ title: "Arrêter toutes les réponses", danger: true, ok: "Arrêter", text: "Plus aucune réponse n'est soumise ni appliquée jusqu'à la reprise par un administrateur. L'arrêt est journalisé.",
+      fields: [{ name: "reason", label: "Motif", required: true }] });
+    if (!x) return;
+    try { await api("/api/blue/halt", { method: "POST", json: { reason: x.reason } }); toast("Toutes les réponses sont arrêtées"); ctx.refresh(); } catch (e) { toast(e.message, true); }
+  } }, icon("stop"), "Arrêter toutes les réponses");
+  const resume = el("button", { class: "btn ghost small", type: "button", onclick: async () => {
+    if (!(await confirmDlg("Reprendre les réponses ?", "Les réponses pourront de nouveau être soumises et appliquées.", "Reprendre"))) return;
+    try { await api("/api/blue/resume", { method: "POST" }); toast("Réponses reprises"); ctx.refresh(); } catch (e) { toast(e.message, true); }
+  } }, "Reprendre");
+  const tools = [can("analyste") ? halt : null, can("admin") ? resume : null].filter(Boolean);
+  const card = (r) => {
+    const q = r.request || {}, st = RSTATUS[r.status] || [r.status, "info"];
+    const btns = [];
+    if (can("analyste")) {
+      if (r.status === "proposed" || r.status === "held") btns.push(el("button", { class: "btn small", type: "button", onclick: () => act("/api/blue/respond", r.id, "Soumission") }, "Soumettre"));
+      if (r.status === "awaiting_approval") {
+        btns.push(el("button", { class: "btn ghost small", type: "button", onclick: () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(q, null, 2)], { type: "application/json" })), download: r.id + ".json" }); a.click(); } }, "Télécharger la demande"));
+        btns.push(el("button", { class: "btn small", type: "button", onclick: async () => {
+          const x = await ask({ title: "Approuver : " + (ACTION_FR[r.action] || r.action) + " · " + (q.targets || []).join(", "), ok: "Approuver",
+            text: el("p", "note", "Signez la demande téléchargée sur votre poste : ghostd approval sign -in DEMANDE.json -as " + me.user + " -key-id ID -signing-key CLÉ."),
+            fields: [{ name: "key_id", label: "Identifiant de votre clé d'approbation", required: true }, { name: "signature", label: "Signature (base64)", type: "textarea", required: true }] });
+          if (!x) return;
+          try { await api("/api/blue/approval", { method: "POST", json: { id: r.id, action: "approve", key_id: x.key_id, signature: x.signature } }); toast("Approbation enregistrée"); ctx.refresh(); } catch (e) { toast(e.message, true); }
+        } }, "Approuver"));
+        btns.push(el("button", { class: "btn ghost small", type: "button", onclick: async () => {
+          const x = await ask({ title: "Refuser la réponse", ok: "Refuser", danger: true, fields: [{ name: "reason", label: "Motif (journalisé)", type: "textarea", required: true }] });
+          if (!x) return;
+          try { await api("/api/blue/approval", { method: "POST", json: { id: r.id, action: "refuse", reason: x.reason } }); toast("Réponse refusée"); ctx.refresh(); } catch (e) { toast(e.message, true); }
+        } }, "Refuser"));
+        btns.push(el("button", { class: "btn small", type: "button", onclick: () => act("/api/blue/respond", r.id, "Application") }, "Appliquer (une fois approuvée)"));
+      }
+      if (r.status === "executed" && !r.released) btns.push(el("button", { class: "btn ghost small", type: "button", onclick: async () => {
+        if (!(await confirmDlg("Lever cette réponse avant son terme ?", "La levée est elle-même une action L5, journalisée.", "Lever"))) return;
+        act("/api/blue/release", r.id, "Levée");
+      } }, "Lever"));
+    }
+    return el("div", { class: "card" + (r.status === "awaiting_approval" ? " detail" : "") },
+      el("div", "t", pill(st[0], st[1]), el("b", null, ACTION_FR[r.action] || r.action), el("span", "sp"), el("span", "note mono", fmtDate(r.updated))),
+      dl([["Cible", (q.targets || []).join(", ")], ["Règle de détection", r.rule], ["Alerte", r.alert], ["Organisation", r.org], ["Mode", r.mode === "auto" ? "automatique (après approbation)" : "proposée"],
+        ["Échéance", r.expires_at && new Date(r.expires_at).getFullYear() > 2000 ? fmtDate(r.expires_at) : null], ["Levée par", r.released || null]]),
+      (r.reasons || []).length && r.status !== "executed" ? el("p", "note", el("b", null, "Point de décision : "), r.reasons.join(" ; ")) : null,
+      r.summary ? alertBox(r.status === "executed" ? "ok" : "info", r.summary) : null,
+      btns.length ? el("div", "toolbar", ...btns) : null);
+  };
+  const open = list.filter((r) => r.status === "proposed" || r.status === "awaiting_approval" || r.status === "held");
+  badges["surveiller/reponses"] = open.length || 0;
+  g.append(panelT("Réponses à traiter", "c12", tools, el("p", "note", "Une réponse change l'état d'un équipement du client : elle exige deux approbations signées (dont une du client), puis s'applique pour une durée bornée et peut être levée."),
+    open.length ? el("div", "cards", ...open.map(card)) : emptyState({ icon: "shield", title: "Aucune réponse en attente", text: "Les réponses sont préparées automatiquement quand une détection correspond au plan de réponse (world.json blue.response)." })));
+  const done = list.filter((r) => !open.includes(r));
+  if (done.length) g.append(panel("Historique", "c12", el("div", "cards", ...done.slice(0, 30).map(card))));
+  return g;
+};
+
 // ================= AGIR =================
 V.corrections = async (ctx) => {
   const g = el("div", "grid");
