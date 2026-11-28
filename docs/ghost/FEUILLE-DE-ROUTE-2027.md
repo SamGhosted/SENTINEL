@@ -61,7 +61,7 @@ Les règles de `CLAUDE.md` et `CONTRIBUTING.md` s'appliquent aux deux IA, en par
 
 ## 3. Chantiers confiés à Codex (la majeure partie)
 
-Ordre conseillé : A1 → A2 → A3 → A4, puis A5 à A8 selon l'avancement. A1 et A2 sont les constats P1 de l'audit.
+Ordre conseillé : A1 → A2 → **A9** → A3 → A4, puis A5 à A8 selon l'avancement. A1 et A2 sont les constats P1 de l'audit.
 
 ### A1 — Agent : aucune détection sans trace, file d'envoi durable
 
@@ -151,6 +151,33 @@ Ordre conseillé : A1 → A2 → A3 → A4, puis A5 à A8 selon l'avancement. A1
   - export JSON signé avec la clé du registre, vérifiable hors ligne avec `ghost-verify`.
 - **Fichiers réservés** : nouveau paquet `ghost/internal/trustcard/`, et la commande `ghostd trustcard`. L'écran de la console sera fait par Claude.
 
+### A9 — Agent Windows installable (prioritaire, juste après A1 et A2)
+
+Le serveur GHOST (ghostd, console, collecteur Blue) reste sur Linux. Les postes et serveurs Windows du client reçoivent un **agent** qui envoie leurs informations au serveur. C'est le modèle habituel des outils du marché.
+
+**État au 28 novembre 2026 :**
+- `ghost-agent.exe` se compile pour Windows (analyse de fichiers, intégrité, ordres), mais il n'a jamais été essayé sous Windows et ne s'installe pas comme service ;
+- les journaux d'évènements Windows n'arrivent que par un outil tiers (Winlogbeat ou NXLog, format lu par `internal/blue/connect/windows.go`) ;
+- l'inventaire et l'audit de configuration passent par des scripts PowerShell lancés à la main (`ghost/collectors/collect-windows.ps1`, `collect-windows-fleet.ps1`).
+
+**À faire**, dans l'ordre :
+1. **Service Windows** : `ghost-agent install | uninstall | start | stop`, démarrage automatique, compte `LocalSystem` ou compte de service dédié, journal local dans `%ProgramData%\GHOST\agent`, droits de dossier restreints aux administrateurs. Utiliser `golang.org/x/sys/windows/svc` et `golang.org/x/sys/windows/registry` (projet Go officiel ; à ajouter à `vendor/`, avec la licence dans `LICENCES-TIERCES.md`).
+2. **Enrôlement** : un jeton à usage unique généré par la console (même principe que l'agent Apicu, action `agent.install`), l'autorité TLS du serveur épinglée, et une commande PowerShell d'installation affichée par la console, à copier.
+3. **Journaux d'évènements natifs**, sans outil tiers : connexions (4624, 4625, 4634, 4648, 4672), comptes et groupes (4720, 4722, 4725, 4728, 4732, 4740, 4756), processus (4688, avec la ligne de commande si l'audit est activé), services (7045), tâches planifiées (4698), effacement du journal (1102), PowerShell (4104), Defender (1116, 1117). Lecture par l'API officielle `wevtapi` (EvtSubscribe), avec un point de reprise persistant (signet) et une conversion au format v1 de GHOST. Envoi par la file durable d'A1.
+4. **Inventaire** : logiciels installés (clés `Uninstall` 32 et 64 bits), correctifs (KB), version de Windows, comptes locaux et administrateurs, état de Defender, de BitLocker et du pare-feu. Reprendre ce que lit `collect-windows.ps1`, sans PowerShell.
+5. **Battement de cœur et santé** : version, dernière collecte, retard de la file, CPU et mémoire de l'agent, erreurs. Ces éléments alimentent A4.
+6. **Installateur** : un `.msi` (WiX Toolset) ou, à défaut, un script PowerShell signé. Une note dit comment signer l'exécutable avec un certificat Authenticode : la signature elle-même est faite par Samuel, la clé n'est jamais dans Git.
+
+**Tests :**
+- tests unitaires de la conversion des évènements à partir de fichiers d'exemple ;
+- **essai réel sur le poste Windows** de Samuel : installation, enrôlement contre le labo, un échec de connexion volontaire (4625) visible côté GHOST, désinstallation propre.
+
+**Fichiers réservés :** `ghost/cmd/ghost-agent/`, nouveau `ghost/internal/av/winevent/` (ou `ghost/internal/agent/windows/`), `ghost/deploy/windows/`, `docs/ghost/AGENT-WINDOWS.md`.
+
+**Limites à écrire dans le rapport :**
+- ce n'est pas un EDR : pas de pilote noyau, pas de blocage de processus, pas de protection contre l'arrêt par un administrateur local ;
+- l'agent s'intègre avec Defender au lieu de le remplacer.
+
 ---
 
 ## 4. Chantiers de Claude
@@ -164,6 +191,7 @@ Ordre conseillé : A1 → A2 → A3 → A4, puis A5 à A8 selon l'avancement. A1
 | C5 | **Relecture, essai réel et fusion** de chaque branche de Codex | garde la cohérence de `main` |
 | C6 | **Écrans de la console** pour A4 (santé des sources), A8 (fiche de confiance) et le registre A5 | la console a été refaite par Claude |
 | C7 | **Alertes réelles** : Signal, SMS, appel pour le critique, testés en réel quand les comptes existent | dépend des comptes |
+| C9 | **Console et ghost-apicu compilables sous Windows** : aujourd'hui, la console et ghost-apicu ne se compilent pas pour Windows, à cause de nftables (propre à Linux). Isoler ce code derrière des balises de compilation, pour qu'on puisse au moins lancer une console de démonstration sur un poste Windows | demande de vérifier que rien ne change sous Linux |
 | C8 | **Coût par client** : mesure CPU, mémoire, disque et volume de journaux sur un parc simulé, d'où un tableau « VPS conseillé et coût mensuel » par taille de parc | demande le labo |
 
 ---
@@ -173,7 +201,7 @@ Ordre conseillé : A1 → A2 → A3 → A4, puis A5 à A8 selon l'avancement. A1
 | Jalon | Contenu | Condition de sortie |
 |---|---|---|
 | **M0 Fiabilité** | S1, A1, A2, C1, C2, A5 | CI verte sur `main`, agent sans perte silencieuse, ordres vraiment signés, registre des capacités publié |
-| **M1 Réponse réelle** | A3, C3, A4, C6 (santé) | au moins 2 pilotes de pare-feu essayés en réel, sources silencieuses détectées |
+| **M1 Réponse réelle et Windows** | A9, A3, C3, A4, C6 (santé) | au moins 2 pilotes de pare-feu essayés en réel, sources silencieuses détectées |
 | **M2 Utilisable par une PME** | A7, C4, C7, A6 | installation en une commande essayée sur un VPS neuf, approbation au téléphone, RGPD documenté |
 | **M3 Différenciation** | A8, C6 (fiche), C8 | fiche de confiance vérifiable hors ligne, tableau des coûts |
 
@@ -188,6 +216,7 @@ Les fonctions déjà faites hors de cette liste (E12, E15 et la feuille de route
 | S1 | Samuel | — | à faire | — |
 | A1 | Codex | `codex/A1-agent-journal` | à faire | — |
 | A2 | Codex | `codex/A2-ordres-signes` | à faire | — |
+| A9 | Codex | `codex/A9-agent-windows` | à faire | — |
 | A3 | Codex | `codex/A3-pilotes-parefeu` | à faire | — |
 | A4 | Codex | `codex/A4-sante-sources` | à faire | — |
 | A5 | Codex | `codex/A5-capacites` | à faire | — |
