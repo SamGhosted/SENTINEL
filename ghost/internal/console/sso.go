@@ -3,6 +3,7 @@ package console
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -92,7 +93,7 @@ func (s *Server) ssoBegin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	c, err := r.Cookie("ghost_sso")
 	if err != nil {
-		fail(w, http.StatusBadRequest, "connexion par l'annuaire : session de connexion absente")
+		ssoRefuse(w, r, "absent")
 		return
 	}
 	s.flows.mu.Lock()
@@ -100,13 +101,13 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	delete(s.flows.m, c.Value) // one use
 	s.flows.mu.Unlock()
 	if !ok || s.cfg.Now().Sub(f.at) > 10*time.Minute {
-		fail(w, http.StatusBadRequest, "connexion par l'annuaire expirée : recommencer")
+		ssoRefuse(w, r, "expired")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: "ghost_sso", Value: "", Path: "/api/sso/", MaxAge: -1, HttpOnly: true, Secure: s.cfg.Secure})
 	p := s.provider(f.provider)
 	if err := r.ParseForm(); err != nil {
-		fail(w, http.StatusBadRequest, "réponse illisible")
+		ssoRefuse(w, r, "unreadable")
 		return
 	}
 	ans := map[string]string{}
@@ -118,13 +119,17 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	id, err := p.Finish(ctx, ans, f.st)
 	if err != nil {
 		_ = s.w.Journal("sso:"+f.provider, "login.sso.failed", map[string]string{"reason": err.Error()})
-		fail(w, http.StatusUnauthorized, err.Error())
+		ssoRefuse(w, r, "failed")
 		return
 	}
 	role, err := s.cfg.SSO.Mappings.Authorize(id)
 	if err != nil {
 		_ = s.w.Journal(id.Name, "login.sso.refused", map[string]string{"provider": f.provider, "subject": id.Subject, "reason": err.Error()})
-		fail(w, http.StatusForbidden, err.Error())
+		reason := "nogroup"
+		if errors.Is(err, sso.ErrNoStrongFactor) {
+			reason = "strong"
+		}
+		ssoRefuse(w, r, reason)
 		return
 	}
 	name := strings.ToLower(id.Name)
@@ -136,7 +141,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	s.cfg.Watch.Login(u.Name, ip, "principale", true) // E7: same watch as every other way in
 	if err := s.w.Journal(u.Name, "login.sso", map[string]string{"provider": f.provider, "subject": id.Subject, "role": role, "ip": ip,
 		"strong_factor": map[bool]string{true: "oui", false: "non"}[id.StrongFactor]}); err != nil {
-		fail(w, http.StatusServiceUnavailable, "journal indisponible : connexion refusée")
+		ssoRefuse(w, r, "journal")
 		return
 	}
 	sid, _ := s.sessions.New(u, s.cfg.Now())
@@ -144,6 +149,14 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	// Back to the console; the page reads its CSRF token from /api/me.
 	// (SameSite=Strict: the cookie is sent from the next same-site navigation.)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// ssoRefuse brings the browser back to the login page with the reason of
+// the refusal (a short code the page explains in the user's language): the
+// directory sent a person here, a raw error would leave them stranded. The
+// detail stays in the journal.
+func ssoRefuse(w http.ResponseWriter, r *http.Request, reason string) {
+	http.Redirect(w, r, "/?sso="+reason, http.StatusSeeOther)
 }
 
 func (s *Server) ssoMetadata(w http.ResponseWriter, _ *http.Request) {

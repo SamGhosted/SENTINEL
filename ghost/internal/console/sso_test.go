@@ -62,7 +62,7 @@ func TestDirectoryLogin(t *testing.T) {
 		cb2 := httptest.NewRequest("GET", "/api/sso/callback?code=c&state="+url.QueryEscape(state), nil)
 		cb2.AddCookie(cookie)
 		h.ServeHTTP(again, cb2)
-		if again.Code != 400 {
+		if again.Header().Get("Location") != "/?sso=expired" || strings.Contains(strings.Join(again.Header().Values("Set-Cookie"), ";"), "ghost_session=") {
 			t.Fatalf("flow reused: %d", again.Code)
 		}
 		return out
@@ -71,13 +71,13 @@ func TestDirectoryLogin(t *testing.T) {
 	if r.Code != http.StatusSeeOther || !strings.Contains(strings.Join(r.Header().Values("Set-Cookie"), ";"), "ghost_session=") {
 		t.Fatalf("analyst login: %d %s", r.Code, r.Body)
 	}
-	if r := run(sso.Identity{Subject: "s2", Name: "Alice", Groups: []string{"ghost-admins"}}, false); r.Code != http.StatusForbidden {
+	if r := run(sso.Identity{Subject: "s2", Name: "Alice", Groups: []string{"ghost-admins"}}, false); r.Header().Get("Location") != "/?sso=strong" {
 		t.Fatalf("admin without strong factor: %d", r.Code)
 	}
-	if r := run(sso.Identity{Subject: "s3", Name: "Eve", Groups: []string{"marketing"}}, false); r.Code != http.StatusForbidden {
+	if r := run(sso.Identity{Subject: "s3", Name: "Eve", Groups: []string{"marketing"}}, false); r.Header().Get("Location") != "/?sso=nogroup" {
 		t.Fatalf("unmapped group: %d", r.Code)
 	}
-	if r := run(sso.Identity{Subject: "s1", Name: "Bob", Groups: []string{"ghost-analysts"}}, true); r.Code != http.StatusUnauthorized {
+	if r := run(sso.Identity{Subject: "s1", Name: "Bob", Groups: []string{"ghost-analysts"}}, true); r.Header().Get("Location") != "/?sso=failed" {
 		t.Fatalf("forged state: %d", r.Code)
 	}
 	if r := run(sso.Identity{Subject: "s4", Name: "Alice", Groups: []string{"ghost-admins"}, StrongFactor: true}, false); r.Code != http.StatusSeeOther {

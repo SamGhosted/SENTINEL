@@ -331,15 +331,16 @@ func apicuFront(main http.Handler, watch *console.SelfWatch, lg *log.Logger) (ht
 	// its body is not inspected by the WAF; the endpoint stays behind the
 	// session, the CSRF token and the analyst role, every other layer
 	// still applies, and the body is parsed strictly by the console.
-	// The console's own settings name services by URL, often with an IP
-	// address (agent creation: protected service and hub): only the CRS
-	// rules reading "URL with an IP address" (931100) and "loopback or
-	// metadata address" (934110) are lifted there (the console stores
-	// those URLs in agent settings, it never fetches them),
-	// every other rule still inspects those bodies.
+	// Some console URLs legitimately carry another URL given by IP
+	// address: the settings (agent creation: protected service and hub)
+	// and the directory login callback (its iss parameter names the
+	// provider, RFC 9207, often an internal Keycloak by IP). There, and
+	// only there, the CRS rules "URL with an IP address" (931100) and
+	// "loopback or metadata address" (934110) are lifted: the console
+	// never fetches those URLs, and every other rule still applies.
 	pol.WAF.Exclusions = []string{
 		`SecRule REQUEST_URI "@beginsWith /api/upload" "id:1001,phase:1,pass,nolog,ctl:requestBodyAccess=Off"`,
-		`SecRule REQUEST_URI "@rx ^/api/(actions/|apicu/)" "id:1002,phase:1,pass,nolog,ctl:ruleRemoveById=931100,ctl:ruleRemoveById=934110"`,
+		`SecRule REQUEST_URI "@rx ^/api/(actions/|apicu/|sso/)" "id:1002,phase:1,pass,nolog,ctl:ruleRemoveById=931100,ctl:ruleRemoveById=934110"`,
 	}
 	b, err := apicu.Build(pol, bans)
 	if err != nil {

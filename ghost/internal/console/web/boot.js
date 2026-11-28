@@ -88,8 +88,23 @@ async function registerKey() {
     toast("Clé enregistrée : elle sera demandée à chaque connexion");
   } catch (e) { toast(e.name === "NotAllowedError" ? "Enregistrement annulé" : e.message, true); }
 }
-// Connexion par l'annuaire : un bouton par fournisseur configuré.
+// Connexion par l'annuaire : un bouton par fournisseur configuré, et le
+// motif d'un refus au retour de l'annuaire (le détail est au journal).
+const SSO_REFUS = {
+  absent: "La connexion par l'annuaire a été interrompue. Recommencez depuis cette page.",
+  expired: "La connexion par l'annuaire a expiré (10 minutes). Recommencez.",
+  unreadable: "La réponse de l'annuaire est illisible. Recommencez ; si cela se répète, prévenez l'administrateur.",
+  failed: "L'annuaire n'a pas confirmé votre identité. Recommencez ; si cela se répète, prévenez l'administrateur.",
+  nogroup: "Votre compte de l'annuaire n'appartient à aucun groupe autorisé dans GHOST. Demandez l'accès à votre administrateur.",
+  strong: "Un administrateur doit se connecter à l'annuaire avec une clé physique ou une clé d'accès. Reconnectez-vous avec votre clé.",
+  journal: "Le journal de GHOST est indisponible : par sécurité, aucune connexion n'est ouverte. Prévenez l'administrateur.",
+};
 async function loadSSO() {
+  const why = new URLSearchParams(location.search).get("sso");
+  if (why) {
+    $("l-err").textContent = SSO_REFUS[why] || "Connexion par l'annuaire refusée.";
+    history.replaceState(null, "", "/" + location.hash);
+  }
   try {
     const d = await (await fetch("/api/sso")).json();
     const ps = d.providers || [];

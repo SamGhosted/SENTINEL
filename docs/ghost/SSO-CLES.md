@@ -63,7 +63,18 @@ ghost-console serve … -webauthn-rpid ghost.labo -webauthn-origins https://ghos
 | `TestPhysicalKeyLogin` | Authentificateur WebAuthn virtuel (ES256) : enregistrement, puis connexion en deux étapes ; assertion rejouée, clé inconnue, origine d'un autre site et administrateur sans clé (si exigée) refusés |
 | `TestDirectoryLogin` | Parcours de la console : session ouverte pour un analyste ; administrateur sans facteur fort, groupe inconnu, état forgé et cookie réutilisé refusés |
 
-## 5. Ce qui reste (laboratoire)
+## 5. Essai avec un vrai Keycloak (labo du 28 novembre 2026)
 
-- Le critère de fin d'E18 sur le labo : connexion OpenID Connect avec un vrai Keycloak, et connexion avec une vraie clé physique (YubiKey, clé d'accès d'un téléphone) dans un navigateur. Les tests utilisent un fournisseur et un authentificateur simulés, par les mêmes bibliothèques.
-- Les boutons « Se connecter avec l'annuaire » et « Enregistrer une clé » dans l'interface web : `internal/console/web` est en cours ailleurs. Les API sont prêtes.
+Keycloak 26.0.7, domaine `labo`, client `ghost-console` (flux par code, PKCE S256), groupes transmis dans le jeton (`groups`), console GHOST derrière Apicu :
+
+| Compte | Résultat |
+|---|---|
+| alice, groupe `ghost-analystes` | connexion par la page Keycloak, retour dans la console, rôle « analyste » |
+| dave, aucun groupe GHOST | refusé, message en français sur la page de connexion |
+| carl, groupe `ghost-admins`, sans clé physique | refusé : un administrateur doit utiliser une clé |
+
+Deux défauts trouvés et corrigés pendant l'essai :
+- la protection devant la console bloquait le retour de l'annuaire quand celui-ci est désigné par une adresse IP (paramètre `iss` de la RFC 9207, lu comme une attaque) ;
+- un refus affichait un message technique brut, en anglais, sans retour possible : la personne revient maintenant sur la page de connexion avec le motif en français (le détail reste au journal).
+
+Reste à faire avec du vrai matériel : la connexion avec une vraie clé physique (YubiKey, clé d'accès d'un téléphone) dans un navigateur, et un essai avec Entra ID et en SAML.

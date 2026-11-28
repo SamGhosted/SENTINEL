@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -53,6 +54,16 @@ func TestFrontLetsSettingsNameIPs(t *testing.T) {
 	body := `{"id":"web-labo","upstream":"http://127.0.0.1:8080","hub":"https://10.0.0.1:8443"}`
 	if c := post("/api/actions/agent.install", body); c != 200 || reached != 1 {
 		t.Fatalf("agent creation blocked by the front: %d", c)
+	}
+	// The directory login callback names its provider (RFC 9207), often an
+	// internal Keycloak given by IP address.
+	r := httptest.NewRequest("GET", "https://console/api/sso/callback?state=s&code=c&iss="+url.QueryEscape("https://10.0.0.7:8443/realms/labo"), nil)
+	r.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0")
+	r.Header.Set("Accept", "text/html")
+	w := httptest.NewRecorder()
+	front.ServeHTTP(w, r)
+	if w.Code != 200 || reached != 2 {
+		t.Fatalf("directory login callback blocked by the front: %d", w.Code)
 	}
 	if c := post("/api/login", body); c != 403 {
 		t.Fatalf("an IP URL elsewhere must stay blocked: %d", c)

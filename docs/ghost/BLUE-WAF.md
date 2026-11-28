@@ -42,5 +42,8 @@ Côté GHOST (`world.json`, `blue.response`) : exécuteur `api`, point d'applica
 
 ## 4. Limites
 
+- **Essai réel du 28 novembre 2026** : ghostd (exécuteur `api`) → ghost-enforce (TLS, jeton) → Nginx 1.24. Après les deux approbations signées, l'adresse entre dans la liste de refus et Nginx est rechargé : 403 pour elle, 200 pour les autres ; après la levée approuvée, elle en sort. L'essai a révélé qu'un blocage gelait son mandat (jeton sans débit déclaré), corrigé.
+- **Pas de pilote direct pour un pare-feu réseau** (nftables, pfSense, Fortigate, MikroTik) : le pont ne sait écrire que pour Cloudflare, Nginx ou un fichier d'adresses. Pour un pare-feu, il faut aujourd'hui une commande de rechargement qui lit ce fichier.
+
 - Les appels réels à l'API Cloudflare n'ont **pas** été faits (pas de compte dans l'environnement de l'audit) ; le format suit la documentation publique des *IP Access Rules*. À valider sur une zone de test.
 - Le rechargement de Nginx est une commande fixée par l'administrateur. Si elle échoue, le blocage est refusé et l'état n'est pas modifié.
