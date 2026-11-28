@@ -21,22 +21,33 @@ Un seul outil, une seule interface, un seul espace de travail, un seul journal :
 
 Un relevé déposé une fois alimente la configuration, les vulnérabilités, la conformité, la déclaration d'applicabilité, le dossier EBIOS et le rapport. La console est aussi **le SaaS** auquel parlent les agents Apicu (adresse séparée, HTTPS) ; un utilisateur connecté (donc authentifié avec MFA) obtient directement son jeton d'accès de couche 8.
 
-## Vues
+## Espaces et vues
 
-| Vue | Contenu |
-|---|---|
-| Commandement | indice de sécurité, risque global, maturité, configuration, couverture NIS2, activité défensive 24 h, **bouclier Apicu à 8 anneaux**, constats par gravité et par volet, échéances NIS2, constats prioritaires (ce qui se corrige d'abord), mises à jour à appliquer |
-| SOC | situation, flux d'événements en direct, bouclier, sources et règles les plus actives, alertes Blue Team (démon) |
-| NOC | agents Apicu (en ligne, version de politique, mode des 8 couches), domaines et messagerie, hôtes, santé du démon |
-| SIEM | recherche dans les événements (texte, couche, action), histogramme 24 h, détail des règles WAF déclenchées |
-| Apicu | réglage des 8 couches par agent (bloquer / apprendre / arrêt), paranoïa WAF, signature et publication ; création d'agent ; jeton d'accès zéro confiance |
-| Audit | dépôt par glisser-déposer (relevés, réponses, constats d'outils), conformité de configuration, tous les constats filtrables |
-| Vulnérabilités | analyse authentifiée par hôte : mises à jour à faire, CVE corrigées, exploitées (KEV) |
-| Conformité | NIS2 article 21, assurance cyber, ISO 27001 (93 contrôles) |
-| Incidents NIS2 | déclaration, échéances 24 h / 72 h / 1 mois / RGPD avec progression, brouillons, envoi enregistré |
-| Gouvernance | PSSI, dossier de préparation EBIOS RM |
-| Rapports | rapport de cabinet scellé, téléchargement |
-| Journal signé | toutes les actions, registre **revérifié** à chaque affichage |
+L'interface est organisée en **7 espaces**, chacun avec ses onglets. Le menu s'adapte au rôle (un lecteur ne voit pas les actions d'écriture) et au **mode** choisi : *Direction* (langage simple, espaces techniques masqués) ou *Analyste* (tout). Les adresses sont de la forme `#espace/onglet` ; les anciens liens (`#parc`, `#soc`…) restent valides.
+
+| Espace | Onglets | Pour qui |
+|---|---|---|
+| **Accueil** | Synthèse (posture, *à faire maintenant*, indicateurs cliquables, panneaux personnalisables) · Direction (tendance sur 12 mois, 5 risques principaux, PDF scellés) · Assistant (réseaux autorisés, parcours guidés, actions, exécutions) | tous |
+| **Évaluer** (Red) | Campagnes (demande guidée : mandat, moteur, technique, cibles, niveau plafonné par le mandat, justification ; historique) · Approbations (file des demandes L4/L5, double approbation signée hors ligne) · Mandats (liste, publication d'un mandat signé) | analyste |
+| **Résultats** | Constats · Parc (carte **3D** ou 2D, fiche de l'équipement) · Vulnérabilités · Surface exposée · Certificats · Code source (dépôt d'un rapport, revue) | tous |
+| **Surveiller** (Blue) | Alertes (détection, flux Apicu, bouclier) · Recherche · Supervision (agents, domaines, santé du démon) · Astreinte (prise en charge, réglage de la chaîne) | analyste |
+| **Agir** | Corrections (responsable, échéance, état, acceptation motivée du risque) · Sauvegardes (préparation aux rançongiciels, tests de restauration) · Incidents NIS2 | direction et analyste |
+| **Conformité** | Référentiels (NIS2, assurance, ISO 27001) · Gouvernance (PSSI, EBIOS RM, sommaire) · Rapports (rapport de cabinet scellé, PDF) | direction |
+| **Administration** | Import · Protection Apicu · Bases · Journal · Préférences | admin, préférences pour tous |
+
+### L'espace Évaluer ne contourne rien
+
+La console **ne décide rien** pour les évaluations : elle relaie chaque opération à `ghostd` sous l'identité de l'utilisateur connecté (jamais une autre, quoi que contienne la requête). `ghostd` applique le point de décision (mandat, périmètre, niveau, horaires, préproduction pour L5 — D57), la double approbation et son propre journal. La console journalise aussi l'action **avant** de la relayer (refus si le journal est indisponible). Une approbation à partir de L4 porte une signature Ed25519 faite **hors ligne** : la clé privée de l'approbateur ne passe jamais par le navigateur ni par la console. Le bouton **Arrêt d'urgence** est visible en permanence dans la barre du haut pour qui peut l'engager.
+
+### Navigation et réglages
+
+- **Palette de commandes** : `Ctrl + K` (ou `/`) pour aller à une vue, lancer une action (thème, mode, taille du texte, arrêt d'urgence) ou retrouver un équipement par son nom ou son adresse.
+- **Ordinateur** : menu latéral repliable. **Mobile** : barre inférieure (Accueil, Évaluer, Résultats, Surveiller, « Plus »), sous-onglets défilants, tableaux affichés en cartes.
+- **Préférences** (Administration › Préférences, ou menu du compte), mémorisées dans le navigateur : thème (système, sombre, clair, contraste élevé), taille du texte (90 à 125 %), densité, animations, fond animé, actualisation automatique (jamais, 15 s, 30 s, 1 min), menu replié, panneaux de l'accueil affichés et ordonnés (boutons monter/descendre, sans glisser-déposer). La langue se règle dans le menu du compte.
+
+### Parc 3D
+
+Moteur 3D **écrit pour GHOST** (WebGL 1, aucune bibliothèque, aucun script externe) : équipements regroupés par sous-réseau, machines virtuelles en orbite autour de leur hyperviseur, couleur par type ou par gravité du pire constat, équipements absents atténués. Glisser pour tourner, molette ou pincement pour zoomer ; au clavier : flèches, `+`/`−`, `N`/`P` pour passer d'un équipement à l'autre, `Entrée` pour ouvrir sa fiche. Le rendu s'arrête quand la vue est hors écran ou l'onglet caché ; sans WebGL, en cas de perte du contexte graphique ou avec les animations réduites (pas de rotation automatique), la **carte 2D** prend le relais. Le tableau des équipements, juste dessous, donne la même information pour les lecteurs d'écran.
 
 ## Sécurité
 
@@ -64,6 +75,7 @@ ghost-console user-add -workspace /var/lib/ghost/console -name lea -role lecteur
 
 ## Limites
 
-- Les alertes Blue Team s'affichent quand le démon `ghostd` est relié (`-ghostd-sock`) ; les actions Blue (cas, réponses) restent dans la ligne de commande sous le point de décision.
+- Les espaces Évaluer et Surveiller (alertes, astreinte, santé) demandent le démon `ghostd` relié (`-ghostd-sock`). Les actions Blue avancées (cas d'investigation, réponses) restent dans la ligne de commande sous le point de décision.
+- La rédaction et la signature d'un mandat, comme la signature d'une approbation L4/L5, se font hors de la console, par conception.
 - Une instance de console par client (cohérent avec la règle « une instance par client »).
 - Les sessions sont en mémoire : un redémarrage déconnecte tout le monde.
