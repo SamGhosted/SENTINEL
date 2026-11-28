@@ -23,7 +23,7 @@ func TestConsoleDelegateSubjects(t *testing.T) {
 		{1003, "lea@labo.local", "lea@labo.local", ""},
 		{1003, "alice", "", "not allowed"}, // a console cannot borrow a local user
 		{1003, "client-approver", "", "not allowed"},
-		{1003, "", "", "must name"},  // no silent identity
+		{1003, "", "", ""},           // a service call: no subject, so no right
 		{1001, "alice", "alice", ""}, // local user unchanged
 		{1001, "sam@labo.local", "", "does not match"},
 		{1002, "sam@labo.local", "", "not registered"},

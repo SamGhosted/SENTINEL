@@ -61,7 +61,7 @@ func (s *Server) ownedAssets(ctx context.Context) (surface.Owned, error) {
 	if s.cfg.DaemonSock == "" {
 		return surface.Owned{}, errors.New("démon GHOST non relié : les preuves de possession ne sont pas lisibles, rien n'est surveillé")
 	}
-	raw, err := ctl.Call(ctx, s.cfg.DaemonSock, ctl.OpAssetsOwned, "ghost-console", nil)
+	raw, err := ctl.Call(ctx, s.cfg.DaemonSock, ctl.OpAssetsOwned, "", nil) // a service read: no identity
 	if err != nil {
 		return surface.Owned{}, err
 	}

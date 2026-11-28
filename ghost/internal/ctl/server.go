@@ -703,8 +703,13 @@ func (s *Server) authenticatedSubject(c net.Conn, declared string) (string, erro
 // console delegate may name one of its listed subjects, and only those.
 func (s *Server) subjectFor(uid uint32, declared string) (string, error) {
 	if set, ok := s.delegates[uid]; ok {
+		if declared == "" {
+			// A service call of the console itself (lists, owned assets):
+			// no subject, so any operation that needs one refuses it.
+			return "", nil
+		}
 		normalized, valid := policy.NormalizeSubject(declared)
-		if declared == "" || !valid {
+		if !valid {
 			return "", errors.New("the console must name the person it acts for")
 		}
 		if !set[normalized] {

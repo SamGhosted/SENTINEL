@@ -29,9 +29,11 @@ func (s *Server) redRoutes() {
 	s.mux.HandleFunc("GET /api/red/mandates", s.need(RoleReader, s.redMandates))
 	s.mux.HandleFunc("POST /api/red/mandates", s.need(RoleAdmin, s.redPublish))
 	s.mux.HandleFunc("GET /api/red/engines", s.need(RoleReader, s.redEngines))
+	s.mux.HandleFunc("GET /api/red/assets", s.need(RoleReader, s.redAssets))
 	s.mux.HandleFunc("GET /api/red/requests", s.need(RoleReader, s.redRequests))
 	s.mux.HandleFunc("POST /api/red/submit", s.need(RoleAnalyst, s.redSubmit))
 	s.mux.HandleFunc("POST /api/red/approval", s.need(RoleAnalyst, s.redApproval))
+	s.mux.HandleFunc("POST /api/red/execute", s.need(RoleAnalyst, s.redExecute))
 	s.mux.HandleFunc("POST /api/red/kill", s.need(RoleAnalyst, s.redKill))
 	s.mux.HandleFunc("POST /api/red/checkpoint", s.need(RoleAnalyst, s.redCheckpoint))
 }
@@ -143,6 +145,12 @@ func (s *Server) redMandates(w http.ResponseWriter, r *http.Request) {
 	s.relayDaemon(w, r, ctl.OpMandateList, nil)
 }
 
+// redAssets lists the assets whose ownership is proven, with their real
+// identifiers: a request targets identifiers, not asset IDs.
+func (s *Server) redAssets(w http.ResponseWriter, r *http.Request) {
+	s.relayDaemon(w, r, ctl.OpAssetsOwned, nil)
+}
+
 func (s *Server) redEngines(w http.ResponseWriter, r *http.Request) {
 	s.relayDaemon(w, r, ctl.OpEngines, nil)
 }
@@ -212,6 +220,48 @@ func (s *Server) redSubmit(w http.ResponseWriter, r *http.Request) {
 			if err := s.w.redSave(rec); err != nil {
 				return nil, err
 			}
+		}
+		return res, nil
+	})
+}
+
+// redExecute submits again, exactly as recorded, a request whose approvals
+// are granted: ghostd checks them against the request digest, so the
+// request must not change. Only its requester may run it.
+func (s *Server) redExecute(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID string `json:"id"`
+	}
+	if err := readJSON(r, 4096, &in); err != nil {
+		fail(w, http.StatusBadRequest, "requête invalide")
+		return
+	}
+	rec, ok := s.w.redFind(in.ID)
+	if !ok {
+		fail(w, http.StatusNotFound, "demande inconnue")
+		return
+	}
+	user := sessionOf(r).User
+	if rec.By != user {
+		fail(w, http.StatusForbidden, "seul le demandeur peut lancer sa demande approuvée")
+		return
+	}
+	s.act(w, r, "red.execute", map[string]string{"request": rec.ID}, func() (any, error) {
+		raw, err := s.callDaemon(r.Context(), ctl.OpSubmit, user, rec.Request)
+		if err != nil {
+			return nil, err
+		}
+		var res ctl.SubmitResult
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return nil, err
+		}
+		next := rec
+		next.Status, next.Reasons, next.Approval = res.Status, res.Decision.Reasons, res.Approval
+		if res.Result != nil {
+			next.Summary = res.Result.Summary
+		}
+		if err := s.w.redSave(next); err != nil {
+			return nil, err
 		}
 		return res, nil
 	})

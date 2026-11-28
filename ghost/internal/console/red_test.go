@@ -205,3 +205,39 @@ func TestRedHighLevelApprovalNeedsSignature(t *testing.T) {
 		t.Fatalf("signed approval: %d %s", w.Code, w.Body)
 	}
 }
+
+// An approved request runs when its requester submits it again, unchanged.
+func TestRedExecuteByRequesterOnly(t *testing.T) {
+	sock, fd := startFakeDaemon(t)
+	ws, h, users := redSetup(t, sock)
+	sam := login(t, h, "sam", users["sam"])
+	req := map[string]any{"mandate": "MND-1", "engine": "passive", "technique": "dns-records", "targets": []string{"app.example"},
+		"level": "L3", "justification": "contrôle prévu", "params": map[string]string{"campaign": "c-1"}}
+	if w := sam.do("POST", "/api/red/submit", req); w.Code != 200 {
+		t.Fatalf("submit: %d %s", w.Code, w.Body)
+	}
+	if w := sam.do("POST", "/api/red/execute", map[string]string{"id": "nope"}); w.Code != 404 {
+		t.Fatalf("unknown request: %d", w.Code)
+	}
+	// Another console user cannot run sam's request.
+	pw, uri, err := ws.Accounts.Create("bob", RoleAnalyst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(uri)
+	bob := login(t, h, "bob", [2]string{pw, u.Query().Get("secret")})
+	if w := bob.do("POST", "/api/red/execute", map[string]string{"id": "REQ-1"}); w.Code != 403 {
+		t.Fatalf("someone else ran the request: %d %s", w.Code, w.Body)
+	}
+	n := len(fd.calls())
+	if w := sam.do("POST", "/api/red/execute", map[string]string{"id": "REQ-1"}); w.Code != 200 {
+		t.Fatalf("execute: %d %s", w.Code, w.Body)
+	}
+	// The exact recorded request went back to ghostd.
+	last := fd.calls()[len(fd.calls())-1]
+	var sent ctl.RequestJSON
+	_ = json.Unmarshal(last.Data, &sent)
+	if len(fd.calls()) != n+1 || last.Op != ctl.OpSubmit || sent.ID != "REQ-1" || sent.Params["campaign"] != "c-1" {
+		t.Fatalf("resubmission: %+v %+v", last, sent)
+	}
+}

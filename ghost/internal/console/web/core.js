@@ -455,7 +455,7 @@ document.addEventListener("keydown", (e) => {
 async function killDialog() {
   const r = await ask({
     title: "Arrêt d'urgence des évaluations", danger: true, ok: "Arrêter maintenant",
-    text: "Coupe immédiatement les évaluations en cours dans la portée choisie. L'arrêt est journalisé ; seul un administrateur pourra le lever.",
+    text: "Coupe immédiatement les évaluations dans la portée choisie. Un mandat ne peut être arrêté que par le signataire client du mandat ; l'instance entière, par un administrateur d'instance. L'arrêt est journalisé et survit à un redémarrage.",
     fields: [
       { name: "scope", label: "Portée", type: "choice", options: [["mandate", "Un mandat"], ["organisation", "Une organisation"], ["instance", "Toute l'instance"]], value: "mandate" },
       { name: "id", label: "Identifiant du mandat ou de l'organisation (vide pour toute l'instance)", placeholder: "MND-2026-001" },
@@ -463,7 +463,7 @@ async function killDialog() {
   });
   if (!r) return;
   try { await api("/api/red/kill", { method: "POST", json: { scope: r.scope, id: r.id.trim() } }); toast("Arrêt d'urgence engagé (" + r.scope + ")"); render(false); }
-  catch (e) { toast("Arrêt refusé : " + e.message, true); }
+  catch (e) { toast("Arrêt refusé" + (/not allowed/.test(e.message) ? " : vous n'avez pas le droit d'arrêter cette portée (mandat : signataire client ; instance : administrateur d'instance)." : " : " + e.message), true); }
 }
 
 // ---------- Session ----------

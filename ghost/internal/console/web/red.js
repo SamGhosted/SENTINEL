@@ -54,10 +54,10 @@ function requestCard(r, opts) {
 }
 
 // ---------- Campagnes ----------
-const draft = { mandate: "", engine: "", technique: "", targets: [], level: "L2", params: "", justification: "" };
+const draft = { mandate: "", engine: "", technique: "", targets: [], level: "L2", params: "", justification: "", campaign: "", rate: "2" };
 V.campagnes = async (ctx) => {
   if (!me.daemon) return daemonMissing();
-  const [mandates, engines, reqs] = await Promise.all([api("/api/red/mandates"), api("/api/red/engines"), redRequests()]);
+  const [mandates, engines, reqs, owned] = await Promise.all([api("/api/red/mandates"), api("/api/red/engines"), redRequests(), api("/api/red/assets").catch(() => [])]);
   const g = el("div", "grid");
   const active = (mandates || []).filter((m) => m.active && !m.suspended);
   const waiting = reqs.filter((r) => r.status === "awaiting_approval").length;
@@ -70,14 +70,16 @@ V.campagnes = async (ctx) => {
   if (!active.length) {
     g.append(panel(null, "c12", emptyState({ icon: "doc", title: "Aucun mandat actif", text: "Une évaluation n'est possible que dans le cadre d'un mandat signé par le client (périmètre, niveaux, dates).",
       actions: [{ label: "Voir les mandats", primary: true, go: "evaluer/mandats" }] })));
-  } else if (can("analyste")) g.append(campaignForm(ctx, active, engines || []));
-  g.append(panel("Demandes récentes", "c12", reqs.length ? el("div", "cards", ...reqs.slice(0, 24).map((r) => requestCard(r)))
+  } else if (can("analyste")) g.append(campaignForm(ctx, active, engines || [], owned || []));
+  g.append(panel("Demandes récentes", "c12", reqs.length ? el("div", "cards", ...reqs.slice(0, 24).map((r) => requestCard(r, { actions: executeAction(ctx, r) })))
     : el("div", "empty", "Aucune demande relayée depuis cette console.")));
   refreshRedBadges();
   return g;
 };
 
-function campaignForm(ctx, mandates, engines) {
+function campaignForm(ctx, mandates, engines, owned) {
+  // Une demande vise des identifiants réels (nom, adresse, plage), pas des numéros d'actifs.
+  const byID = Object.fromEntries(owned.map((a) => [a.id, a]));
   if (!mandates.some((m) => m.id === draft.mandate)) draft.mandate = mandates[0].id;
   const m = () => mandates.find((x) => x.id === draft.mandate);
   if (!engines.some((e) => e.name === draft.engine)) draft.engine = (engines[0] || {}).name || "";
@@ -88,18 +90,23 @@ function campaignForm(ctx, mandates, engines) {
   const draw = () => {
     const mx = levelNum(m().max_level), mn = levelNum(tech().min_level) || 1;
     if (levelNum(draft.level) > mx || levelNum(draft.level) < mn) draft.level = "L" + Math.min(mx, Math.max(mn, levelNum(draft.level)));
-    draft.targets = draft.targets.filter((t) => (m().assets || []).includes(t));
+    const idents = (m().assets || []).map((id) => (byID[id] ? byID[id].identifier : null)).filter(Boolean);
+    draft.extra = draft.extra || "";
     const mandSel = el("select", { "aria-label": "Mandat" }, ...mandates.map((x) => el("option", { value: x.id, selected: x.id === draft.mandate ? true : null }, x.id + " · " + x.org + " · jusqu'à " + x.max_level)));
     mandSel.addEventListener("change", () => { draft.mandate = mandSel.value; draw(); });
     const engSel = el("select", { "aria-label": "Moteur" }, ...engines.map((e) => el("option", { value: e.name, selected: e.name === draft.engine ? true : null }, e.name + " " + e.version)));
     engSel.addEventListener("change", () => { draft.engine = engSel.value; draft.technique = ""; campaignRedraw(); });
     const techSel = el("select", { "aria-label": "Technique" }, ...eng().techniques.map((t) => el("option", { value: t.name, selected: t.name === draft.technique ? true : null }, t.name + " (dès " + t.min_level + ")")));
     techSel.addEventListener("change", () => { draft.technique = techSel.value; draw(); });
-    const targets = el("div", "choice", ...(m().assets || []).map((a) => {
-      const cb = el("input", { type: "checkbox", value: a, checked: draft.targets.includes(a) ? true : null });
-      cb.addEventListener("change", () => { draft.targets = cb.checked ? [...draft.targets, a] : draft.targets.filter((x) => x !== a); });
-      return el("label", null, cb, el("span", "mono", a));
+    const targets = el("div", "choice", ...(m().assets || []).map((id) => {
+      const a = byID[id];
+      if (!a) return el("label", { title: "Propriété non prouvée ou expirée : cet actif ne peut pas être visé" }, el("input", { type: "checkbox", disabled: true }), el("span", "mono dim", id + " · preuve de propriété absente"));
+      const cb = el("input", { type: "checkbox", value: a.identifier, checked: draft.targets.includes(a.identifier) ? true : null });
+      cb.addEventListener("change", () => { draft.targets = cb.checked ? [...draft.targets, a.identifier] : draft.targets.filter((x) => x !== a.identifier); });
+      return el("label", null, cb, el("span", null, el("span", "mono", a.identifier), el("span", "note", " · " + id + " (" + a.kind + ")")));
     }));
+    const extra = el("input", { "aria-label": "Autres cibles", placeholder: "ex. 198.51.100.7 dans une plage autorisée (séparées par des virgules)", value: draft.extra });
+    extra.addEventListener("input", () => (draft.extra = extra.value));
     const levels = el("div", "levels", ...LEVELS.map(([l, name, help]) => {
       const n = levelNum(l);
       const b = el("button", { type: "button", class: "l" + n + (draft.level === l ? " on" : ""), disabled: n > mx || n < mn ? true : null, title: help,
@@ -110,16 +117,23 @@ function campaignForm(ctx, mandates, engines) {
     const lv = levelNum(draft.level);
     const just = el("textarea", { "aria-label": "Justification", placeholder: "Pourquoi cette action, dans quel objectif du mandat ?" }, draft.justification);
     just.addEventListener("input", () => (draft.justification = just.value));
+    const campaign = el("input", { "aria-label": "Campagne annoncée", placeholder: "c-2026-q1", value: draft.campaign });
+    campaign.addEventListener("input", () => (draft.campaign = campaign.value));
+    const rate = el("input", { "aria-label": "Débit maximal", type: "number", min: "1", max: "50", value: draft.rate });
+    rate.addEventListener("input", () => (draft.rate = rate.value));
     const params = el("textarea", { "aria-label": "Paramètres", placeholder: "clé=valeur, une par ligne (facultatif)" }, draft.params);
     params.addEventListener("input", () => (draft.params = params.value));
     const submit = el("button", { class: "btn" + (lv >= 4 ? " warn" : ""), type: "button", onclick: () => submitRequest(ctx, m(), tech()) }, icon("play"), lv >= 4 ? "Demander l'approbation" : "Lancer");
     box.replaceChildren(
       el("div", "toolbar", el("label", null, "1 · Mandat", mandSel), el("label", null, "2 · Moteur", engSel), el("label", null, "3 · Technique", techSel)),
       tech().impact ? el("p", "note", el("b", null, "Effet de la technique : "), tech().impact) : null,
-      el("div", null, el("div", "note", "4 · Cibles (actifs du mandat)"), (m().assets || []).length ? targets : el("p", "empty", "Ce mandat ne déclare aucun actif.")),
+      el("div", null, el("div", "note", "4 · Cibles (actifs du mandat dont la propriété est prouvée)"), (m().assets || []).length ? targets : el("p", "empty", "Ce mandat ne déclare aucun actif."),
+        el("label", "field", el("span", null, "Autres cibles dans le périmètre (facultatif)"), extra)),
       el("div", null, el("div", "note", "5 · Niveau (plafonné par le mandat à " + m().max_level + ")"), levels),
       lv >= 5 ? alertBox("bad", "L5 : seulement sur des actifs déclarés « préproduction », avec double approbation, cadre de campagne et retour arrière. Le point de décision refusera toute cible de production (D57).")
         : lv === 4 ? alertBox("warn", "L4 : la demande attendra la double approbation (prestataire et client), signée hors ligne.") : null,
+      el("div", "toolbar", el("label", null, "Campagne annoncée au SOC du client" + (lv >= 3 ? " (obligatoire dès L3)" : " (facultatif)"), campaign),
+        el("label", null, "Débit maximal (requêtes par seconde)", rate)),
       el("label", "field", el("span", null, "6 · Justification (obligatoire)"), just),
       el("details", "fx", el("summary", null, "Paramètres avancés"), params),
       el("div", "toolbar", submit));
@@ -131,23 +145,40 @@ function campaignForm(ctx, mandates, engines) {
 }
 
 async function submitRequest(ctx, mandate, tech) {
-  if (!draft.targets.length) { toast("Choisissez au moins une cible", true); return; }
+  const all = [...draft.targets, ...(draft.extra || "").split(",").map((x) => x.trim()).filter(Boolean)];
+  if (!all.length) { toast("Choisissez au moins une cible", true); return; }
   if (draft.justification.trim().length < 10) { toast("Une justification d'au moins quelques mots est obligatoire", true); return; }
   const params = {};
   for (const line of draft.params.split("\n")) { const i = line.indexOf("="); if (i > 0) params[line.slice(0, i).trim()] = line.slice(i + 1).trim(); }
   const lv = levelNum(draft.level);
+  if (draft.campaign.trim()) params.campaign = params.campaign || draft.campaign.trim();
+  if (draft.rate) params.rate_rps = params.rate_rps || String(draft.rate);
+  if (lv >= 3 && !params.campaign) { toast("Dès L3, indiquez la campagne annoncée au SOC du client (cadre de campagne, §12.1)", true); return; }
   const ok = await confirmDlg(lv >= 4 ? "Demander l'approbation ?" : "Lancer l'évaluation ?",
-    el("div", null, dl([["Mandat", mandate.id], ["Moteur · technique", draft.engine + " · " + draft.technique], ["Cibles", draft.targets.join(", ")], ["Niveau", draft.level], ["Justification", draft.justification]]),
+    el("div", null, dl([["Mandat", mandate.id], ["Moteur · technique", draft.engine + " · " + draft.technique], ["Cibles", all.join(", ")], ["Niveau", draft.level], ["Justification", draft.justification]]),
       el("p", "note", "Votre identité (" + me.user + ") est celle du demandeur, journalisée.")), lv >= 4 ? "Envoyer pour approbation" : "Lancer", lv >= 4);
   if (!ok) return;
   try {
-    const r = await api("/api/red/submit", { method: "POST", json: { mandate: mandate.id, engine: draft.engine, technique: draft.technique, targets: draft.targets, level: draft.level, params, justification: draft.justification.trim() } });
+    const r = await api("/api/red/submit", { method: "POST", json: { mandate: mandate.id, engine: draft.engine, technique: draft.technique, targets: all, level: draft.level, params, justification: draft.justification.trim() } });
     if (r.status === "executed") toast("Évaluation exécutée" + (r.result && r.result.summary ? " : " + r.result.summary : ""));
     else if (r.status === "awaiting_approval") toast("Demande en attente d'approbation");
     else toast("Refusée par le point de décision : " + ((r.decision && r.decision.reasons) || []).join(" ; "), true);
     draft.justification = ""; draft.params = "";
     ctx.refresh();
   } catch (e) { toast("Demande refusée : " + e.message, true); }
+}
+
+// Une demande approuvée s'exécute quand son demandeur la relance, inchangée.
+function executeAction(ctx, r) {
+  if (r.status !== "approved" || r.by !== me.user || !can("analyste")) return [];
+  return [el("button", { class: "btn small", type: "button", onclick: async () => {
+    if (!(await confirmDlg("Exécuter la demande approuvée ?", "Elle part telle qu'approuvée ; ghostd vérifie les approbations sur son empreinte.", "Exécuter"))) return;
+    try {
+      const res = await api("/api/red/execute", { method: "POST", json: { id: r.id } });
+      toast(res.status === "executed" ? "Évaluation exécutée" + (res.result && res.result.summary ? " : " + res.result.summary : "") : (STATUS_FR[res.status] || res.status) + " : " + ((res.decision && res.decision.reasons) || []).join(" ; "), res.status !== "executed");
+      ctx.refresh();
+    } catch (e) { toast("Exécution refusée : " + e.message, true); }
+  } }, icon("play"), "Exécuter maintenant")];
 }
 
 // ---------- Approbations ----------
@@ -160,12 +191,15 @@ V.approbations = async (ctx) => {
   g.append(panel("Demandes en attente", "c12", el("p", "note", "Un niveau L4 ou L5 exige deux approbations (prestataire et client). L'approbation est signée hors ligne avec votre clé : la console ne voit jamais la clé privée."),
     waiting.length ? el("div", "cards", ...waiting.map((r) => requestCard(r, { actions: approvalActions(ctx, r) }))) : emptyState({ icon: "check", title: "Rien à approuver", text: "Les demandes d'évaluation qui exigent une approbation apparaîtront ici." })));
   const done = reqs.filter((r) => r.status === "approved");
-  if (done.length) g.append(panel("Approuvées (révocables)", "c12", el("div", "cards", ...done.slice(0, 20).map((r) => requestCard(r, { actions: can("analyste") ? [el("button", { class: "btn ghost small", type: "button", onclick: () => decide(ctx, r, "revoke") }, "Révoquer")] : [] })))));
+  if (done.length) g.append(panel("Approuvées (révocables)", "c12", el("div", "cards", ...done.slice(0, 20).map((r) => requestCard(r, { actions: [...executeAction(ctx, r), ...(can("analyste") ? [el("button", { class: "btn ghost small", type: "button", onclick: () => decide(ctx, r, "revoke") }, "Révoquer")] : [])] })))));
   return g;
 };
 function approvalActions(ctx, r) {
   const st = el("button", { class: "btn ghost small", type: "button", onclick: () => decide(ctx, r, "status") }, "Actualiser");
   if (!can("analyste")) return [st];
+  // ghostd refuse toujours l'auto-approbation : on ne la propose pas.
+  if (r.by === me.user) return [el("span", "note", "Votre demande : un autre approbateur doit la valider."), st,
+    el("button", { class: "btn ghost small", type: "button", onclick: () => decide(ctx, r, "revoke") }, "Retirer ma demande")];
   return [el("button", { class: "btn small", type: "button", onclick: () => decide(ctx, r, "approve") }, "Approuver"),
     el("button", { class: "btn ghost small", type: "button", onclick: () => decide(ctx, r, "refuse") }, "Refuser"), st,
     el("button", { class: "btn ghost small", type: "button", onclick: () => downloadRequest(r) }, "Télécharger la demande")];
@@ -215,7 +249,7 @@ V.mandats = async (ctx) => {
       el("p", "note", "Le mandat est rédigé et signé par le client hors de la console (ghostd mandate sign) ; la console le transmet à ghostd, qui vérifie chaque signature avant de l'accepter."),
       dropZone("Mandat signé (JSON)", "Fichier produit par ghostd mandate sign", async (f) => {
         let m; try { m = JSON.parse(await f.text()); } catch (e) { toast("JSON invalide : " + e.message, true); return; }
-        if (!(await confirmDlg("Publier le mandat " + (m.id || "") + " ?", "ghostd vérifie les signatures ; l'opération est journalisée.", "Publier"))) return;
+        if (!(await confirmDlg("Publier le mandat " + (m.ID || m.id || "") + " ?", "ghostd vérifie les signatures ; l'opération est journalisée.", "Publier"))) return;
         try { await api("/api/red/mandates", { method: "POST", json: m }); toast("Mandat publié"); ctx.refresh(); } catch (e) { toast("Refusé : " + e.message, true); }
       })));
   }

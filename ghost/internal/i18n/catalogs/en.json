@@ -53,6 +53,7 @@
  "réseaux requis": "networks required",
  "rôle insuffisant : ": "insufficient role: ",
  "session expirée": "session expired",
+ "seul le demandeur peut lancer sa demande approuvée": "only the requester can run their approved request",
  "site et chemins requis": "site and paths required",
  "too many failed attempts: wait 15 minutes": "too many failed attempts: wait 15 minutes",
  "type : export, answers, set ou netmap": "type: export, answers, set or netmap",
