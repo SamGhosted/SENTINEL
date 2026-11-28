@@ -33,11 +33,15 @@ func certFor(t *testing.T, cn string) (*rsa.PrivateKey, *x509.Certificate) {
 
 type spLookup struct{ md *saml.EntityDescriptor }
 
-func (s spLookup) GetServiceProvider(*http.Request, string) (*saml.EntityDescriptor, error) { return s.md, nil }
+func (s spLookup) GetServiceProvider(*http.Request, string) (*saml.EntityDescriptor, error) {
+	return s.md, nil
+}
 
 type session struct{ s *saml.Session }
 
-func (s session) GetSession(http.ResponseWriter, *http.Request, *saml.IdpAuthnRequest) *saml.Session { return s.s }
+func (s session) GetSession(http.ResponseWriter, *http.Request, *saml.IdpAuthnRequest) *saml.Session {
+	return s.s
+}
 
 var formValue = regexp.MustCompile(`name="(SAMLResponse|RelayState)" value="([^"]*)"`)
 
