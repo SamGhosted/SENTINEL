@@ -58,3 +58,22 @@ func TestSelfcheck(t *testing.T) {
 		t.Fatal("missing data directory accepted")
 	}
 }
+
+func TestHardeningChecks(t *testing.T) {
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "ghost.service")
+	os.WriteFile(unit, []byte("[Service]\nUser=ghost\nProtectSystem=strict\n"), 0o644)
+	items := hardeningChecks(unit, "", "", "", time.Now())
+	if len(items) != 1 || items[0].err == nil || !strings.Contains(items[0].err.Error(), "PrivateTmp=yes") {
+		t.Fatalf("%+v", items)
+	}
+	good, _ := os.ReadFile("../../deploy/labo/ghost-console.service")
+	os.WriteFile(unit, good, 0o644)
+	if items := hardeningChecks(unit, "", "", "", time.Now()); items[0].err != nil {
+		t.Fatalf("shipped unit: %v", items[0].err)
+	}
+	items = hardeningChecks("", "", filepath.Join(dir, "none.json"), "", time.Now())
+	if !items[0].fatal || items[0].err == nil {
+		t.Fatalf("%+v", items)
+	}
+}

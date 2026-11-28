@@ -31,6 +31,10 @@ const (
 	RoleAdmin   = "admin"    // everything, including Apicu policies and accounts
 	RoleAnalyst = "analyste" // runs analyses, manages incidents and reports
 	RoleReader  = "lecteur"  // reads only
+	// RoleInstance administers the GHOST instance itself (E7): it only
+	// exists in the instance console's own account store, and has no
+	// right in the main console.
+	RoleInstance = "instance"
 )
 
 // User is an account.
@@ -84,7 +88,7 @@ func (a *Accounts) Create(name, role string) (password, otpURI string, err error
 	if !userRe.MatchString(name) {
 		return "", "", errors.New("console: user name: lowercase letters, digits, . _ -")
 	}
-	if role != RoleAdmin && role != RoleAnalyst && role != RoleReader {
+	if role != RoleAdmin && role != RoleAnalyst && role != RoleReader && role != RoleInstance {
 		return "", "", errors.New("console: role must be admin, analyste or lecteur")
 	}
 	a.mu.Lock()
@@ -228,4 +232,43 @@ func dummyHash() string {
 		dummy = string(h)
 	})
 	return dummy
+}
+
+// List returns the live sessions, without their tokens.
+func (s *Sessions) List(now time.Time) []Session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Session
+	for id, ss := range s.m {
+		if now.Sub(ss.Created) > 8*time.Hour || now.Sub(ss.Seen) > 30*time.Minute {
+			delete(s.m, id)
+			continue
+		}
+		c := *ss
+		c.CSRF = ""
+		out = append(out, c)
+	}
+	return out
+}
+
+// Account is a user as listed to an administrator (no secret).
+type Account struct {
+	Name     string `json:"name"`
+	Role     string `json:"role"`
+	Disabled bool   `json:"disabled"`
+}
+
+// List returns the accounts.
+func (a *Accounts) List() ([]Account, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	m, err := a.load()
+	if err != nil {
+		return nil, err
+	}
+	var out []Account
+	for _, u := range m {
+		out = append(out, Account{Name: u.Name, Role: u.Role, Disabled: u.Disabled})
+	}
+	return out, nil
 }
