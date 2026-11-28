@@ -22,6 +22,7 @@ func cmdCollect(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	script := fs.String("script", "/usr/local/share/ghost/collectors/collect-linux.sh", "Linux collector `file` run read-only over SSH")
 	once := fs.Bool("once", false, "collect a single cycle and stop")
 	period := fs.Duration("period", time.Hour, "time between cycles when running as a service")
+	invPath := fs.String("inventory", "", "central inventory `file` to feed (default DATA/inventory/inventory.json); point it at the console workspace (…/console/inventory/inventory.json) for the Parc view")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
@@ -43,7 +44,7 @@ func cmdCollect(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		return fail(stderr, err)
 	}
 	kh.OnFirstSee = func(host, fp string) { fmt.Fprintf(stderr, "collect: clé d'hôte de %s mémorisée (%s)\n", host, fp) }
-	s := &collect.Scheduler{Vault: v, Known: kh, Script: sc, InvPath: *data + "/inventory/inventory.json", Period: *period,
+	s := &collect.Scheduler{Vault: v, Known: kh, Script: sc, InvPath: inventoryPath(*data, *invPath), Period: *period,
 		OnResult: func(host, dev string, err error) {
 			if err != nil {
 				fmt.Fprintf(stderr, "collect %s : %v\n", host, err)
@@ -61,4 +62,13 @@ func cmdCollect(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		return fail(stderr, err)
 	}
 	return exitOK
+}
+
+// inventoryPath is the inventory the collection feeds: the one given, or the
+// conventional one under the data directory.
+func inventoryPath(data, given string) string {
+	if given != "" {
+		return given
+	}
+	return data + "/inventory/inventory.json"
 }

@@ -56,7 +56,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghost-console init|user-add|break-glass|serve ...")
+		fmt.Fprintln(stderr, "usage: ghost-console init|user-add|instance-user-add|break-glass|serve|manifest ...")
 		return 2
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
