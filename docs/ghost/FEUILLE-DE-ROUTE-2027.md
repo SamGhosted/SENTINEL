@@ -1,0 +1,220 @@
+# GHOST — feuille de route de fiabilisation et de différenciation
+
+*Établie le 28 novembre 2026, à partir de l'audit externe et du plan directeur du même jour ([audits/2026-11-28-audit-externe.md](audits/2026-11-28-audit-externe.md), [audits/2026-11-28-plan-directeur.md](audits/2026-11-28-plan-directeur.md)) et des essais de laboratoire réels du 28 novembre (Nginx, Keycloak, relais de messagerie, agent Apicu).*
+
+Deux IA travaillent en parallèle :
+- **Claude** (session cloud, Linux avec droits réseau, labo réel) ;
+- **Codex** (poste Windows du propriétaire, dossier `Documents\Codex\…\SENTINEL`).
+
+Le propriétaire (Samuel) arbitre, et seul lui peut agir sur le compte GitHub.
+
+Principe directeur, repris du plan : **la preuve avant la promesse.** Aucune fonction n'est déclarée « faite » sans test automatique et, quand c'est possible, sans essai réel au labo.
+
+---
+
+## 1. Règles communes (à lire avant toute tâche)
+
+Les règles de `CLAUDE.md` et `CONTRIBUTING.md` s'appliquent aux deux IA, en particulier :
+
+**Cryptographie et secrets**
+- aucune cryptographie maison : bibliothèque standard Go ou bibliothèques auditées ;
+- aucun secret dans Git.
+
+**GHOST**
+- tout passe par le point de décision ;
+- tout est journalisé avant exécution (fail closed) ;
+- pas d'effacement de traces, pas d'extension de périmètre.
+
+**Code et rédaction**
+- `internal/model` ne se modifie pas sans nécessité, et toute modification est signalée ;
+- code et commentaires en anglais, documentation en français ;
+- vocabulaire neutre (`docs/GLOSSAIRE.md`) : « faiblesse », « évaluation de sécurité autorisée », « auditeur ».
+
+**Organisation du travail**
+
+1. **Une branche par chantier**, nommée `codex/<id>-<sujet>` (exemple : `codex/A1-agent-journal`) ou `claude/<id>-<sujet>`. **Codex ne pousse jamais sur `main`** : Claude relit, fait l'essai réel au labo, puis fusionne.
+2. **Fichiers réservés** : chaque chantier liste les dossiers qu'il possède. Ne pas modifier ceux d'un autre chantier en cours. Si c'est nécessaire, le noter dans le rapport et faire le plus petit changement possible.
+3. **Avant chaque poussée :**
+   ```sh
+   cd ghost && go vet ./... && go test ./...
+   ```
+   Sous Windows, les tests propres à Linux (isolation, nftables, `/proc`, permissions POSIX) échouent : c'est attendu. Dans ce cas, faire au minimum :
+   ```sh
+   GOOS=linux GOARCH=amd64 go build ./... && GOOS=linux GOARCH=amd64 go vet ./...
+   ```
+   Lancer aussi les tests des paquets modifiés, et sous WSL2 Ubuntu si disponible. Les i18n (`TestNoUntranslatedText`) doivent passer : chaque nouveau message de la console est traduit dans `internal/i18n/catalogs/*.json`.
+4. **Rapport de chantier** : chaque branche se termine par un fichier `docs/ghost/rapports/<id>.md`. Il dit ce qui est fait, comment c'est testé, ce qui n'a pas pu être testé (et pourquoi), et les limites. Il ne revendique rien qui ne soit pas prouvé.
+5. **Commits** : message en anglais, au présent, qui explique le pourquoi.
+
+---
+
+## 2. Étape 0 — à faire par Samuel (bloque la CI)
+
+| # | Tâche | Détail |
+|---|---|---|
+| S1 | Débloquer GitHub Actions | Les 52 exécutions de `GHOST CI` depuis le 27 novembre échouent en 2 secondes, avant la première étape, et sans journal : GitHub refuse de démarrer les tâches. Le fichier de workflow est correct. Voir la section 7. |
+| S2 | Supprimer les branches fusionnées | Les 27 branches distantes sont toutes déjà dans `main`. |
+| S3 | Choisir le segment pilote | Proposition : PME européennes de 20 à 250 postes, parc Linux et Windows, Microsoft 365 ou Google Workspace, pas de SOC interne. |
+| S4 | Fournir les comptes de test | Une zone Cloudflare de test, un locataire Microsoft 365 / Entra de test, une YubiKey. Sans eux, ces intégrations restent « non testées en réel ». |
+
+---
+
+## 3. Chantiers confiés à Codex (la majeure partie)
+
+Ordre conseillé : A1 → A2 → A3 → A4, puis A5 à A8 selon l'avancement. A1 et A2 sont les constats P1 de l'audit.
+
+### A1 — Agent : aucune détection sans trace, file d'envoi durable
+
+- **Constat** : `ghost/internal/av/agent.go` ignore les erreurs de `Journal.Append` (lignes 147 et 240) et d'envoi (ligne 244).
+- **À faire** :
+  - les fonctions `report` et `CheckIntegrity` renvoient une erreur ;
+  - une détection est journalisée avant d'être envoyée, et si le journal échoue, rien n'est envoyé et l'erreur est comptée et visible (état « dégradé ») ;
+  - une file locale durable sur disque, bornée, avec un identifiant stable par évènement, une reprise après redémarrage, des tentatives avec backoff et gigue, et un accusé de réception du collecteur Blue (déduplication côté serveur par identifiant) ;
+  - des compteurs : en attente, envoyés, perdus (avec motif) ;
+  - le battement de cœur de l'agent publie ces compteurs.
+- **Tests** : disque plein, journal verrouillé ou corrompu, réseau coupé puis rétabli, redémarrage pendant l'envoi, doublons.
+- **Fichiers réservés** : `ghost/internal/av/`, `ghost/cmd/ghost-agent/`. Côté collecteur, seulement l'ajout de la déduplication dans `ghost/internal/blue/` (le signaler).
+- **Fini quand** : aucun chemin ne perd une détection sans compteur ni journal, et les tests de panne passent.
+
+### A2 — Ordres signés : l'agent vérifie lui-même les approbations
+
+- **Constat** : `ghost/internal/av/signed.go` (`OpenOrder`) compte deux noms d'approbateurs sans vérifier leurs signatures.
+- **À faire** :
+  - l'ordre embarque les approbations signées (Ed25519, format `ApprovalSigningMessage` déjà utilisé par `ghostd approval sign`) ;
+  - chaque approbation porte la clé, le rôle, le mandat, le demandeur, la cible, l'empreinte de la demande, l'action et l'expiration ;
+  - l'agent vérifie ces signatures contre une liste de clés d'approbation publiques livrée par configuration signée ;
+  - anti-rejeu par nonce et identifiant d'ordre déjà exécuté (persistant).
+- **Tests négatifs** : approbateur en double, rôle insuffisant, clé révoquée, approbation expirée, cible ou empreinte modifiée, rejeu, demandeur qui s'approuve lui-même.
+- **Fichiers réservés** : `ghost/internal/av/signed.go` et ses tests, `ghost/cmd/ghost-agent/` (`sign-order`).
+- **Attention** : ne pas inventer de cryptographie. Réutiliser `crypto/ed25519` et le message d'approbation existant (chercher `ApprovalSigningMessage`).
+
+### A3 — Pilotes de pare-feu par API dans `ghost-enforce`
+
+- **Constat** : le pont `ghost-enforce` ne sait bloquer que sur Cloudflare, Nginx ou un fichier simple (`ghost/internal/enforce/backends.go`).
+- **À faire**, un pilote par API officielle, chacun avec sa liste d'adresses dédiée à GHOST (jamais les règles du client) :
+  1. **OPNsense** : API REST, alias de type liste d'adresses, puis application de l'alias ;
+  2. **pfSense** : API REST du paquet officiel ou alias via l'API disponible, à documenter ;
+  3. **Fortigate** : FortiOS REST, groupe d'adresses dédié ;
+  4. **MikroTik RouterOS** : REST (v7), `address-list` dédiée.
+- **Exigences communes** :
+  - TLS vérifié (autorité du client configurable), jeton dans l'environnement, jamais en argument ;
+  - idempotence ;
+  - **vérification après action** : relire la liste sur l'équipement et confirmer que l'adresse y est, ou n'y est plus ;
+  - levée à l'échéance tenue par le pont ;
+  - adresses protégées respectées ;
+  - états distincts « envoyé », « confirmé », « échoué ».
+- **Tests** : serveurs simulés `httptest` reproduisant les réponses documentées de chaque API (succès, 401, 404, liste absente, délai dépassé).
+- **Fichiers réservés** : `ghost/internal/enforce/` (nouveaux fichiers `backend_<nom>.go`), `ghost/cmd/ghost-enforce/`, `docs/ghost/BLUE-WAF.md` (section Pilotes).
+- **Limite à écrire dans le rapport** : sans équipement réel, chaque pilote est « testé contre un simulateur de l'API documentée ». Claude fera l'essai réel quand c'est possible (OPNsense et MikroTik CHR tournent en VM).
+- **nftables** : c'est le chantier C3 de Claude.
+
+### A4 — Santé et fraîcheur par source (« ce que GHOST ne voit pas »)
+
+- **À faire** :
+  - pour chaque source Blue et chaque connecteur : dernier évènement reçu, délai de fraîcheur attendu (configurable), retard, débit, erreurs, évènements rejetés ou mis en quarantaine, compteurs persistants (qui survivent au redémarrage) ;
+  - une source muette au-delà de son délai lève une alerte « source silencieuse » et n'est jamais affichée comme couverte ;
+  - les connecteurs gardent un point de reprise persistant, et reprennent sans doublon après une coupure ou une rotation de fichier ;
+  - API exposée à la console : `GET /api/blue/sources/health` (la vue de la console sera faite par Claude, chantier C6).
+- **Tests** : coupure de 24 h simulée puis reprise, rotation de journal, doublons, évènement mal formé.
+- **Fichiers réservés** : `ghost/internal/blue/connect/`, `ghost/internal/blue/metrics/`, `ghost/internal/blue/monitor/`. Les opérations ctl nouvelles s'ajoutent dans un fichier à part, `ghost/internal/ctl/blue_health.go`.
+
+### A5 — Registre des capacités et documentation à jour
+
+- **À faire** :
+  - `docs/ghost/CAPACITES.md` : une ligne par capacité, avec les colonnes état (fait et testé en réel / testé en simulation / partiel / expérimental / absent), composant, commande ou écran, rôle requis, mode réel ou simulé, preuve (test ou rapport), limites ;
+  - partir des documents existants et des rapports du 28 novembre ;
+  - corriger les documents qui contredisent l'état actuel (par exemple ceux qui disent que l'authentification distante n'existe pas) ;
+  - distinguer clairement `ghostd web` (lecture locale) et `ghost-console` (console unifiée).
+- **Fichiers réservés** : `docs/ghost/` (sauf les sections citées par les autres chantiers).
+
+### A6 — RGPD : rétention et données personnelles
+
+- **À faire** :
+  - durée de conservation configurable par type d'évènement Blue et par type de preuve, avec purge journalisée (le registre d'audit lui-même n'est jamais effacé : on y note la purge) ;
+  - masquage des données personnelles (adresses mél, noms, adresses IP de personnes) dans les rapports PDF destinés à la direction, avec option ;
+  - `docs/ghost/RGPD.md` : registre des traitements de GHOST, base légale à valider par un juriste, sous-traitance.
+- **Fichiers réservés** : `ghost/internal/blue/store/` (rétention), `ghost/internal/report/` et `ghost/internal/pdf/` (masquage).
+
+### A7 — Installation en une commande et démonstration intégrée
+
+- **À faire** :
+  - `deploy/install.sh` pour Debian 12 et Ubuntu 24.04 : compte de service, systemd, certificat, initialisation de la console, premier administrateur, pare-feu de l'hôte, sauvegarde quotidienne ;
+  - idempotent, avec une option `--dry-run` qui affiche tout sans rien changer ;
+  - `ghost-console demo` : un espace de démonstration rempli (inventaire, constats, alertes, réponses simulées) clairement marqué « DÉMONSTRATION » dans l'interface, jamais mélangé aux données réelles.
+- **Fichiers réservés** : `ghost/deploy/`, nouveau `ghost/internal/console/demo.go`, `docs/ghost/GUIDE-DEPLOIEMENT.md` (section Installation rapide).
+
+### A8 — Fiche de confiance vérifiable par actif (à commencer après A1 à A4)
+
+- **À faire** :
+  - pour un actif, une fiche qui relie ce que GHOST sait déjà : identité et propriétaire, logiciels observés, vulnérabilités, certificats et expiration, exposition, sources qui l'observent et leur fraîcheur (A4), évènements et réponses, SBOM et intégrité quand c'est un composant GHOST ;
+  - chaque ligne donne sa source, sa date et sa confiance, et les trous de preuve sont listés ;
+  - export JSON signé avec la clé du registre, vérifiable hors ligne avec `ghost-verify`.
+- **Fichiers réservés** : nouveau paquet `ghost/internal/trustcard/`, et la commande `ghostd trustcard`. L'écran de la console sera fait par Claude.
+
+---
+
+## 4. Chantiers de Claude
+
+| # | Chantier | Pourquoi Claude |
+|---|---|---|
+| C1 | **Labo permanent dans la CI** : un job qui démarre un vrai Nginx, Keycloak, relais SMTP avec STARTTLS et des sites cibles, puis rejoue au navigateur les parcours de la console derrière Apicu (Red L2 à L5, Blue alerte → réponse → levée, agent Apicu, connexion par l'annuaire) | demande un Linux avec droits ; quatre bugs du 28 novembre n'étaient visibles que comme ça |
+| C2 | **Point de décision : débit obligatoire** — refuser (ou plafonner, avec avertissement journalisé) une demande qui ne déclare pas son débit, au lieu de réserver tout le budget du mandat | touche `internal/policy`, cœur sensible |
+| C3 | **Pilote nftables** dans `ghost-enforce` (ensemble nommé dédié, levée à l'échéance, vérification après action), testé en réel | ce conteneur a un vrai nftables |
+| C4 | **Approbation en un clic avec une clé d'accès** : une approbation L4 ou L5 signée par une clé WebAuthn ou une YubiKey depuis la console ou un téléphone, à la place de `ghostd approval sign` ; vérifiée par ghostd | cryptographie et point de décision ; à faire avec la YubiKey de Samuel |
+| C5 | **Relecture, essai réel et fusion** de chaque branche de Codex | garde la cohérence de `main` |
+| C6 | **Écrans de la console** pour A4 (santé des sources), A8 (fiche de confiance) et le registre A5 | la console a été refaite par Claude |
+| C7 | **Alertes réelles** : Signal, SMS, appel pour le critique, testés en réel quand les comptes existent | dépend des comptes |
+| C8 | **Coût par client** : mesure CPU, mémoire, disque et volume de journaux sur un parc simulé, d'où un tableau « VPS conseillé et coût mensuel » par taille de parc | demande le labo |
+
+---
+
+## 5. Jalons
+
+| Jalon | Contenu | Condition de sortie |
+|---|---|---|
+| **M0 Fiabilité** | S1, A1, A2, C1, C2, A5 | CI verte sur `main`, agent sans perte silencieuse, ordres vraiment signés, registre des capacités publié |
+| **M1 Réponse réelle** | A3, C3, A4, C6 (santé) | au moins 2 pilotes de pare-feu essayés en réel, sources silencieuses détectées |
+| **M2 Utilisable par une PME** | A7, C4, C7, A6 | installation en une commande essayée sur un VPS neuf, approbation au téléphone, RGPD documenté |
+| **M3 Différenciation** | A8, C6 (fiche), C8 | fiche de confiance vérifiable hors ligne, tableau des coûts |
+
+Les fonctions déjà faites hors de cette liste (E12, E15 et la feuille de route Red) attendent M1.
+
+---
+
+## 6. Suivi
+
+| Chantier | Responsable | Branche | État | Rapport |
+|---|---|---|---|---|
+| S1 | Samuel | — | à faire | — |
+| A1 | Codex | `codex/A1-agent-journal` | à faire | — |
+| A2 | Codex | `codex/A2-ordres-signes` | à faire | — |
+| A3 | Codex | `codex/A3-pilotes-parefeu` | à faire | — |
+| A4 | Codex | `codex/A4-sante-sources` | à faire | — |
+| A5 | Codex | `codex/A5-capacites` | à faire | — |
+| A6 | Codex | `codex/A6-rgpd` | à faire | — |
+| A7 | Codex | `codex/A7-installation` | à faire | — |
+| A8 | Codex | `codex/A8-fiche-confiance` | à faire | — |
+| C1 | Claude | `claude/C1-labo-ci` | à faire | — |
+| C2 | Claude | `claude/C2-debit` | à faire | — |
+| C3 | Claude | `claude/C3-nftables` | à faire | — |
+| C4 | Claude | `claude/C4-approbation-cle` | à faire | — |
+| C6 | Claude | `claude/C6-ecrans` | à faire | — |
+| C7 | Claude | `claude/C7-alertes` | à faire | — |
+| C8 | Claude | `claude/C8-cout` | à faire | — |
+
+Chaque IA met à jour sa ligne dans sa propre branche (colonne État : à faire / en cours / à relire / fusionné). Claude tient la version de `main`.
+
+---
+
+## 7. Annexe : débloquer GitHub Actions (S1)
+
+Symptôme : chaque tâche de `GHOST CI` (vet, test, fuzz, govulncheck, staticcheck) se termine en échec en 2 secondes, sans étape ni journal, depuis le 27 novembre. Cela arrive quand GitHub refuse d'attribuer une machine.
+
+1. Ouvrir une exécution en échec (onglet *Actions*, puis « GHOST CI »). En haut de la page, l'encadré *Annotations* donne le motif exact.
+2. Causes habituelles, et leur correction :
+   - **« The job was not started because recent account payments have failed or your spending limit needs to be increased »** : *Settings* (de ton compte) → *Billing and plans* → régler le moyen de paiement ou relever la limite de dépense des Actions. Un dépôt privé a un quota gratuit de minutes par mois (2 000 avec GitHub Free) ; le fuzzing en 4 parties et `-race` en consomment beaucoup.
+   - **Quota de minutes épuisé** : attendre le renouvellement mensuel, passer le dépôt en public (minutes gratuites illimitées, mais le code devient visible), ou relever la limite de dépense.
+   - **Actions désactivées ou restreintes** : dépôt → *Settings* → *Actions* → *General* → « Allow all actions and reusable workflows ».
+3. Relancer : *Actions* → « GHOST CI » → *Run workflow* sur `main`.
+
+Pour consommer moins de minutes, Claude pourra ensuite réduire le fuzzing aux poussées sur `main` et aux demandes de fusion, et le déplacer en exécution nocturne.
