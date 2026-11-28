@@ -125,7 +125,9 @@ func parseRecord(raw []byte, ecosystem string, wanted map[string]bool) ([]Adviso
 			adv.Priority = strings.ToLower(u)
 		}
 		for _, rg := range a.Ranges {
-			if rg.Type == "ECOSYSTEM" {
+			// SEMVER: the language ecosystems (npm, Go, crates…), read by
+			// the code audit (E24); distributions only use ECOSYSTEM.
+			if rg.Type == "ECOSYSTEM" || rg.Type == "SEMVER" {
 				adv.Events = append(adv.Events, rg.Events...)
 			}
 		}

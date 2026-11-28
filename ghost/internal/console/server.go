@@ -95,6 +95,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/upload", s.need(RoleAnalyst, s.upload))
 	s.assistantRoutes()
 	s.gatewayRoutes()
+	s.codeRoutes()
 	s.mux.HandleFunc("POST /api/hosts/retire", s.need(RoleAdmin, s.hostRetire))
 	s.mux.HandleFunc("POST /api/domain", s.need(RoleAnalyst, s.domain))
 	s.mux.HandleFunc("POST /api/report", s.need(RoleAnalyst, s.report))
