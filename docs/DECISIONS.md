@@ -710,7 +710,7 @@ Ces points sont suivis comme des prérequis de mise en production, pas comme du 
 | P5 | Synchronisation hors ligne des plans familiaux | CRDT (par exemple Automerge) | [SENTINEL §7.4](sentinel/ARCHITECTURE.md#74-prepare) |
 | P6 | Groupes hors connexion | ajouts/retraits de membres réservés à un administrateur | [SENTINEL §3.4](sentinel/ARCHITECTURE.md#34-groupes-hors-connexion) |
 | P7 | GHOST E4 : séries temporelles et portée des adresses | séries en mémoire, bornées, reconstruites depuis l'entrepôt d'événements au démarrage (pas de base de séries externe) ; « interne » = RFC 1918, RFC 6598, ULA, bouclage, lien local, sans liste de réseaux déclarés par client pour l'instant ; pas d'alerte par nouvelle adresse Internet (trop bruyant), mais par nouveau port sortant et par réputation | [BLUE-SURVEILLANCE.md](ghost/BLUE-SURVEILLANCE.md) |
-| P8 | GHOST E18 : bibliothèques d'authentification | intégrer dans `vendor` `coreos/go-oidc/v3` (+ `go-jose/v4`, `x/oauth2`), `crewjam/saml` (+ `etree`, `goxmldsig`) et `go-webauthn/webauthn` (licences Apache-2.0, BSD, MIT) ; sans elles, OIDC, SAML et WebAuthn restent bloqués (pas d'implémentation maison) | [SSO-CLES.md](ghost/SSO-CLES.md) |
+| P8 | GHOST E18 : bibliothèques d'authentification | **décidé et fait (2026-11-28, accord du propriétaire)** : `coreos/go-oidc/v3` (+ `go-jose/v4`, `x/oauth2`), `crewjam/saml` (+ `etree`, `goxmldsig`) et `go-webauthn/webauthn` (+ `fxamacker/cbor`, `golang-jwt/jwt/v5`, `google/go-tpm`…) intégrés dans `vendor` ; licences Apache-2.0, BSD et MIT, listées dans LICENCES-TIERCES.md | [SSO-CLES.md](ghost/SSO-CLES.md) |
 
 ---
 

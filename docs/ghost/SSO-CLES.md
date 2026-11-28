@@ -1,40 +1,69 @@
 # GHOST — connexion par l'annuaire et clés physiques (évolution E18)
 
-**État : en partie fait, en partie BLOQUÉ.** E18 exige des bibliothèques **auditées intégrées dans `vendor`** pour OpenID Connect, SAML 2.0 et WebAuthn, et **jamais une implémentation maison**. Aucune n'est dans `vendor/` aujourd'hui. Leur ajout est une décision de chaîne d'approvisionnement : il a été refusé dans cette session sans l'accord du propriétaire, et la règle « pas de cryptographie maison » interdit d'écrire ces protocoles soi-même. Rien n'a donc été contourné.
+**État : fait et testé hors ligne.** Les protocoles viennent de bibliothèques auditées intégrées dans `vendor` (décision P8, accord du propriétaire du 2026-11-28), jamais d'une implémentation maison :
 
-## 1. Ce qui est fait
-
-- **Correspondance groupes de l'annuaire → rôles GHOST** (`ghost/internal/sso`) :
-  - une liste vérifiée (groupe → `lecteur`, `analyste` ou `admin`, 200 au plus, sans doublon) ;
-  - le rôle le plus élevé l'emporte ;
-  - **sans groupe reconnu, aucun accès** : un compte de l'annuaire n'est pas, de lui-même, un compte GHOST.
-- **Administrateur = facteur fort obligatoire** : `Authorize` refuse le rôle `admin` si le fournisseur n'atteste pas une authentification résistante à l'hameçonnage (clé physique ou clé d'accès WebAuthn, attribut `amr` en OIDC ou contexte d'authentification en SAML).
-- **Contrat `Provider`** : `Begin` (redirection vers l'annuaire) et `Finish` (vérification de la signature, de l'émetteur, de l'audience, de l'expiration et du nonce). L'implémentation par la bibliothèque auditée s'y branchera.
-- **Compte de secours local** :
-  - `ghost-console break-glass -name secours` marque un compte local, avec son mot de passe et son TOTP, comme compte de secours pour le cas où l'annuaire est indisponible ;
-  - le marquage est journalisé (`account.breakglass`) ;
-  - **chaque connexion** avec ce compte est journalisée à part (`console.login.breakglass`) et **signalée immédiatement** sur les canaux E9 (gravité élevée).
-
-## 2. Ce qui est bloqué, et ce qu'il faut pour le débloquer
-
-| Besoin | Bibliothèque proposée | Licence |
+| Besoin | Bibliothèque | Licence |
 |---|---|---|
-| OpenID Connect (Entra ID, Google, Keycloak) | `github.com/coreos/go-oidc/v3`, avec `github.com/go-jose/go-jose/v4` et `golang.org/x/oauth2` | Apache-2.0, Apache-2.0, BSD-3 |
-| SAML 2.0 | `github.com/crewjam/saml`, avec `github.com/beevik/etree` et `github.com/russellhaering/goxmldsig` | BSD-2, BSD-2, Apache-2.0 |
-| WebAuthn et clés d'accès | `github.com/go-webauthn/webauthn`, avec ses dépendances (`fxamacker/cbor`, `golang-jwt/jwt/v5`, `google/go-tpm`…) | BSD-3, MIT, MIT, Apache-2.0 |
+| OpenID Connect (Entra ID, Google, Keycloak) | `github.com/coreos/go-oidc/v3`, avec `go-jose/go-jose/v4` et `golang.org/x/oauth2` | Apache-2.0, Apache-2.0, BSD-3 |
+| SAML 2.0 (ADFS, Entra ID, Keycloak) | `github.com/crewjam/saml`, avec `beevik/etree` et `russellhaering/goxmldsig` | BSD-2, BSD-2, Apache-2.0 |
+| Clés physiques et clés d'accès (WebAuthn, FIDO2) | `github.com/go-webauthn/webauthn`, avec `fxamacker/cbor`, `golang-jwt/jwt/v5`, `google/go-tpm`… | BSD-3, MIT, MIT, Apache-2.0 |
 
-Toutes sont compatibles avec un code fermé. La proposition **P8** de `docs/DECISIONS.md` demande l'accord du propriétaire pour les intégrer. Une fois l'accord donné :
-- `go get` des versions retenues, puis `go mod vendor` ;
-- mise à jour de `LICENCES-TIERCES.md` ;
-- implémentation de `Provider` par go-oidc et crewjam/saml ;
-- enregistrement et vérification WebAuthn dans la console, en plus du TOTP ou à sa place, **obligatoire pour les administrateurs** ;
-- tests contre un Keycloak de laboratoire et un authentificateur WebAuthn virtuel.
+La liste complète des dépendances et de leurs licences est dans `LICENCES-TIERCES.md`.
 
-## 3. Vérifications
+## 1. Connexion par l'annuaire
 
-Tests :
-- correspondance des groupes : rôle le plus élevé, groupe inconnu sans accès, administrateur refusé sans facteur fort, listes invalides refusées ;
-- connexion avec le compte de secours : journalisée à part et signalée ;
-- compte inconnu refusé au marquage.
+- **OpenID Connect** (`internal/sso/oidc.go`) :
+  - flux par code avec **PKCE S256**, `state` et `nonce` ;
+  - jeton d'identité vérifié par go-oidc : signature avec les clés publiées par le fournisseur, émetteur, audience, expiration ;
+  - nonce comparé (un jeton rejoué est refusé).
+- **SAML 2.0** (`internal/sso/saml.go`) :
+  - demande initiée par GHOST (HTTP-Redirect), réponse en HTTP-POST vérifiée par crewjam/saml : signature, audience, destinataire, validité ;
+  - la réponse doit répondre à **cette** demande : pas d'assertion non sollicitée, pas de rejeu ;
+  - les métadonnées de GHOST sont servies sous `/api/sso/saml/metadata`.
+- **Rôle donné par les groupes** de l'annuaire (`-sso-map`, liste `{group, role}`). Le rôle le plus élevé l'emporte, et **sans groupe reconnu, aucun accès**.
+- **Administrateur = facteur résistant à l'hameçonnage attesté par le fournisseur** :
+  - en OIDC, `amr` contient `hwk`, `swk` ou `fido`, ou `acr` fait partie des valeurs déclarées ;
+  - en SAML, le contexte d'authentification est déclaré fort (X509, `multipleauthn`, ou une classe FIDO2 configurée).
+- Chaque connexion, refus ou échec est journalisé avant l'ouverture de la session (`login.sso`, `login.sso.refused`, `login.sso.failed`). Le cookie de déroulement est à usage unique, valable 10 minutes et limité à `/api/sso/`.
 
-**Non fait** : OIDC, SAML et WebAuthn eux-mêmes (voir §2). Le critère de fin d'E18 (« connexion par OpenID Connect avec un Keycloak de laboratoire, et connexion par clé physique WebAuthn ») n'est donc **pas atteint**.
+```
+ghost-console serve … -public-url https://ghost.labo:8770 -sso-map groupes.json \
+  -oidc-issuer https://keycloak.labo/realms/labo -oidc-client ghost-console -oidc-secret-file /etc/ghost/oidc.secret
+# ou : -saml-idp-metadata idp.xml -saml-key sp.key -saml-cert sp.crt
+```
+
+Le secret client vient du coffre, dans un fichier hors de Git.
+
+## 2. Clés physiques et clés d'accès (WebAuthn)
+
+- **Enregistrement** par l'utilisateur connecté : `POST /api/keys/register/begin`, puis `/finish`. Il est journalisé (`key.register`), et une clé déjà enregistrée est exclue.
+- **Connexion** : quand un compte a une clé, le mot de passe et le TOTP ne suffisent plus. La console répond `{"next": "key"}` et la clé doit signer le défi (`/api/login/key/begin`, puis `/finish`). La vérification couvre :
+  - l'origine, ce qui fait échouer un site d'hameçonnage ;
+  - la signature ;
+  - le compteur : une clé copiée est refusée et journalisée (`login.key.clone-warning`).
+
+  Il y a un seul essai par étape.
+- **`-require-admin-key`** : un administrateur sans clé est refusé. Seul le **compte de secours** passe, et il est journalisé et signalé. Il faut enregistrer les clés des administrateurs avant d'activer l'option.
+- Une configuration des clés invalide refuse les connexions qui en auraient besoin, au lieu de les laisser passer (fail closed).
+
+```
+ghost-console serve … -webauthn-rpid ghost.labo -webauthn-origins https://ghost.labo:8770 -require-admin-key
+```
+
+## 3. Compte de secours local
+
+`ghost-console break-glass -name secours` marque un compte local, avec son mot de passe et son TOTP, comme compte de secours pour le cas où l'annuaire est indisponible. Chaque connexion avec ce compte est journalisée à part (`console.login.breakglass`) et **signalée immédiatement** sur les canaux E9.
+
+## 4. Vérifications
+
+| Test | Ce qu'il vérifie |
+|---|---|
+| `TestOIDCLogin` | Fournisseur OIDC de laboratoire qui signe ses jetons avec go-jose : connexion avec rôle et facteur fort ; administrateur sans clé refusé ; nonce rejoué, mauvais état et signature forgée refusés ; émetteur en HTTP refusé |
+| `TestSAMLLogin` | Échange réel avec le fournisseur d'identité de crewjam/saml : assertion signée avec groupes et contexte d'authentification acceptée ; réponse à une autre demande et réponse altérée refusées |
+| `TestPhysicalKeyLogin` | Authentificateur WebAuthn virtuel (ES256) : enregistrement, puis connexion en deux étapes ; assertion rejouée, clé inconnue, origine d'un autre site et administrateur sans clé (si exigée) refusés |
+| `TestDirectoryLogin` | Parcours de la console : session ouverte pour un analyste ; administrateur sans facteur fort, groupe inconnu, état forgé et cookie réutilisé refusés |
+
+## 5. Ce qui reste (laboratoire)
+
+- Le critère de fin d'E18 sur le labo : connexion OpenID Connect avec un vrai Keycloak, et connexion avec une vraie clé physique (YubiKey, clé d'accès d'un téléphone) dans un navigateur. Les tests utilisent un fournisseur et un authentificateur simulés, par les mêmes bibliothèques.
+- Les boutons « Se connecter avec l'annuaire » et « Enregistrer une clé » dans l'interface web : `internal/console/web` est en cours ailleurs. Les API sont prêtes.

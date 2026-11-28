@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -50,6 +51,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ransomready"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/remediation"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/selfguard"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/sso"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -86,6 +88,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 	signKey := fs.String("sign-key", "", "release signing key (manifest)")
 	version := fs.String("version", "", "version (manifest)")
 	out := fs.String("out", "", "output file (manifest)")
+	waRPID := fs.String("webauthn-rpid", "", "physical keys and passkeys (E18): the console's host name, e.g. ghost.labo")
+	waOrigins := fs.String("webauthn-origins", "", "allowed origins, comma-separated, e.g. https://ghost.labo:8770")
+	requireKey := fs.Bool("require-admin-key", false, "administrators must log in with a physical key (break-glass account excepted)")
+	ssoMap := fs.String("sso-map", "", "directory groups to roles: JSON list of {group, role}")
+	oidcIssuer := fs.String("oidc-issuer", "", "OpenID Connect issuer (https)")
+	oidcClient := fs.String("oidc-client", "", "OpenID Connect client ID")
+	oidcSecret := fs.String("oidc-secret-file", "", "file holding the OIDC client secret (from the vault, never in Git)")
+	oidcName := fs.String("oidc-name", "Annuaire", "name shown for the OIDC provider")
+	samlMeta := fs.String("saml-idp-metadata", "", "SAML identity provider metadata (XML file)")
+	samlKey := fs.String("saml-key", "", "SAML service provider key (PEM)")
+	samlCert := fs.String("saml-cert", "", "SAML service provider certificate (PEM)")
+	publicURL := fs.String("public-url", "", "console URL seen by the browsers, e.g. https://ghost.labo:8770 (SSO callbacks)")
 	if fs.Parse(args[1:]) != nil {
 		return 2
 	}
@@ -195,7 +209,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		main := console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Watch: watch, BehindApicu: *useApicu, Assistant: assistant(*bin, *ghostdData), Channels: chans, Backups: backups})
+		// E18: directory login and physical keys.
+		ssoc, err := ssoConfig(*ssoMap, *publicURL, *oidcName, *oidcIssuer, *oidcClient, *oidcSecret, *samlMeta, *samlKey, *samlCert)
+		if err != nil {
+			return fail(err)
+		}
+		main := console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Watch: watch, BehindApicu: *useApicu, Assistant: assistant(*bin, *ghostdData), Channels: chans, Backups: backups,
+			Keys: console.KeysConfig{RPID: *waRPID, Origins: splitComma(*waOrigins), RequireAdminKey: *requireKey}, SSO: ssoc})
 		var front http.Handler = main
 		if *useApicu {
 			px, err := apicuFront(main, watch, lg)
@@ -546,4 +566,75 @@ func remediationPolicy(getenv func(string) string) (remediation.Policy, error) {
 		*f.dst = n
 	}
 	return p, p.Check()
+}
+
+func splitComma(s string) []string {
+	var out []string
+	for _, x := range strings.Split(s, ",") {
+		if x = strings.TrimSpace(x); x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// ssoConfig builds the directory login from the options (E18).
+func ssoConfig(mapPath, public, oidcName, issuer, client, secretFile, samlMeta, samlKey, samlCert string) (console.SSOConfig, error) {
+	var c console.SSOConfig
+	if issuer == "" && samlMeta == "" {
+		return c, nil
+	}
+	if mapPath == "" || !strings.HasPrefix(public, "https://") {
+		return c, errors.New("connexion par l'annuaire : -sso-map et -public-url (https) requis")
+	}
+	raw, err := os.ReadFile(mapPath) // #nosec G304 -- operator-given file
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(raw, &c.Mappings); err != nil {
+		return c, fmt.Errorf("-sso-map : %w", err)
+	}
+	if err := c.Mappings.Check(); err != nil {
+		return c, err
+	}
+	public = strings.TrimRight(public, "/")
+	if issuer != "" {
+		secret := ""
+		if secretFile != "" {
+			b, err := os.ReadFile(secretFile) // #nosec G304 -- secret file from the vault
+			if err != nil {
+				return c, err
+			}
+			secret = strings.TrimSpace(string(b))
+		}
+		p, err := sso.NewOIDC(context.Background(), sso.OIDCConfig{Name: oidcName, Issuer: issuer, ClientID: client, ClientSecret: secret, RedirectURL: public + "/api/sso/callback"})
+		if err != nil {
+			return c, err
+		}
+		c.Providers = append(c.Providers, p)
+	}
+	if samlMeta != "" {
+		md, err := os.ReadFile(samlMeta) // #nosec G304 -- operator-given file
+		if err != nil {
+			return c, err
+		}
+		kp, err := tls.LoadX509KeyPair(samlCert, samlKey)
+		if err != nil {
+			return c, fmt.Errorf("SAML : clé et certificat : %w", err)
+		}
+		cert, err := x509.ParseCertificate(kp.Certificate[0])
+		if err != nil {
+			return c, err
+		}
+		signer, ok := kp.PrivateKey.(crypto.Signer)
+		if !ok {
+			return c, errors.New("SAML : clé non utilisable pour signer")
+		}
+		p, err := sso.NewSAML(sso.SAMLConfig{Name: "SAML", EntityID: public + "/api/sso/saml/metadata", ACSURL: public + "/api/sso/saml/acs", IDPMetadata: md, Key: signer, Certificate: cert})
+		if err != nil {
+			return c, err
+		}
+		c.Providers = append(c.Providers, p)
+	}
+	return c, nil
 }

@@ -49,6 +49,10 @@ type Config struct {
 	Surface *surface.Config
 	// Channels receive the alerts the console raises itself (E9).
 	Channels map[string]notify.Channel
+	// Keys enables physical keys and passkeys (WebAuthn, E18).
+	Keys KeysConfig
+	// SSO is the directory login (OIDC, SAML, E18).
+	SSO SSOConfig
 	// Backups are the backup solutions read for the ransomware readiness
 	// (E14, ransomready.DriversFromEnv).
 	Backups []ransomready.Driver
@@ -61,6 +65,8 @@ type Server struct {
 	w        *Workspace
 	sessions Sessions
 	jobs     jobs
+	keys     *keys
+	flows    ssoFlows
 	mux      *http.ServeMux
 	busy     sync.Mutex // one heavy action at a time (report, domain check)
 	surf     surfaceState
@@ -72,6 +78,15 @@ func New(cfg Config) *Server {
 		cfg.Now = time.Now
 	}
 	s := &Server{cfg: cfg, w: cfg.Workspace, mux: http.NewServeMux()}
+	if k, err := newKeys(cfg.Workspace, cfg.Keys); err != nil {
+		// A bad key configuration refuses the logins that would need a key
+		// rather than letting them through without one (fail closed).
+		s.keys = &keys{cfg: cfg.Keys, broken: err}
+	} else {
+		s.keys = k
+	}
+	s.keyRoutes()
+	s.ssoRoutes()
 	sub, _ := fs.Sub(webFS, "web")
 	s.mux.Handle("GET /", http.FileServerFS(sub))
 	s.mux.HandleFunc("POST /api/login", s.login)
@@ -223,8 +238,34 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	need, err := s.keys.secondStep(u)
+	if err != nil {
+		_ = s.w.Journal(u.Name, "login.key.missing", nil)
+		fail(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if need {
+		tok := token()
+		s.keys.mu.Lock()
+		for k, p := range s.keys.pending {
+			if s.cfg.Now().Sub(p.at) > 2*time.Minute {
+				delete(s.keys.pending, k)
+			}
+		}
+		s.keys.pending[tok] = pendingLogin{user: u, at: s.cfg.Now()}
+		s.keys.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]string{"next": "key", "pending": tok})
+		return
+	}
+	s.openSession(w, r, u, "login")
+}
+
+// openSession tells the instance self-watch (E7), journals the login (E18:
+// the emergency account is journaled and alerted), then opens the session.
+// Every way in goes through it: password+TOTP, physical key, directory.
+func (s *Server) openSession(w http.ResponseWriter, r *http.Request, u User, kind string) {
+	ip := remoteIP(r, s.cfg.BehindApicu)
 	s.cfg.Watch.Login(u.Name, ip, "principale", true)
-	kind := "login"
 	if u.BreakGlass {
 		kind = "login.breakglass" // E18: the emergency account, journaled and alerted
 	}
@@ -233,7 +274,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u.BreakGlass {
-		s.breakGlassAlert(r.Context(), u.Name)
+		s.breakGlassAlert(context.Background(), u.Name)
 	}
 	id, ss := s.sessions.New(u, s.cfg.Now())
 	http.SetCookie(w, &http.Cookie{Name: "ghost_session", Value: id, Path: "/", HttpOnly: true, Secure: s.cfg.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 8 * 3600})

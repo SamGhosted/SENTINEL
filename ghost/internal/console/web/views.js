@@ -818,6 +818,7 @@ V.preferences = async () => {
     row("Actualisation automatique", "Des vues en direct (synthèse, alertes, campagnes…).", segP("refresh", [["0", "Jamais"], ["15", "15 s"], ["30", "30 s"], ["60", "1 min"]])),
     row("Menu latéral", "Replié : icônes seulement.", segP("fold", [["0", "Déplié"], ["1", "Replié"]])),
     row("Accueil", "Choisir et ordonner les panneaux de la synthèse.", el("button", { class: "btn ghost small", type: "button", onclick: customizeHome }, "Personnaliser")),
+    row("Clé physique", "Clé de sécurité (YubiKey…) ou clé d'accès du téléphone : demandée ensuite à chaque connexion, résiste à l'hameçonnage.", el("button", { class: "btn ghost small", type: "button", onclick: registerKey }, "Enregistrer une clé")),
     row("Réinitialiser", "Revenir aux réglages par défaut.", el("button", { class: "btn ghost small", type: "button", onclick: () => { P = Object.assign({}, PREF_DEFAULTS); savePrefs(); drawNav(); render(false); } }, "Réinitialiser")))));
   g.append(panel("Raccourcis", "c12", dl([["Ctrl + K ou /", "Palette : aller à une vue, lancer une action, chercher un équipement"], ["Échap", "Fermer un menu ou la palette"],
     ["Vue 3D", "Glisser pour tourner, molette ou pincer pour zoomer, flèches et + / − au clavier, N / P pour passer d'un équipement à l'autre, Entrée pour ouvrir"]])));

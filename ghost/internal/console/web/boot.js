@@ -10,6 +10,7 @@ $("login-form").addEventListener("submit", async (ev) => {
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || "connexion refusée");
     $("l-pass").value = ""; $("l-code").value = "";
+    if (d.next === "key") { keyStep(d.pending); return; }
     await boot();
   } catch (e) { $("l-err").textContent = e.message; }
   finally { $("l-go").disabled = false; }
@@ -37,5 +38,65 @@ async function boot() {
   if (me.daemon) refreshRedBadges();
 }
 
+// ---------- Clés physiques et clés d'accès (WebAuthn, E18) ----------
+// Les options du serveur arrivent en base64url ; le navigateur veut des octets.
+const b64u = {
+  dec: (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0)),
+  enc: (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
+};
+function credJSON(c) {
+  const r = c.response, out = { id: c.id, rawId: b64u.enc(c.rawId), type: c.type, response: { clientDataJSON: b64u.enc(r.clientDataJSON) } };
+  if (r.attestationObject) out.response.attestationObject = b64u.enc(r.attestationObject);
+  if (r.authenticatorData) out.response.authenticatorData = b64u.enc(r.authenticatorData);
+  if (r.signature) out.response.signature = b64u.enc(r.signature);
+  if (r.userHandle) out.response.userHandle = b64u.enc(r.userHandle);
+  return out;
+}
+function keyStep(pending) {
+  $("login-form").hidden = true; $("l-sso").hidden = true; $("l-key").hidden = false;
+  const go = async () => {
+    $("l-err").textContent = "";
+    try {
+      const opts = await (await fetch("/api/login/key/begin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ Pending: pending }) })).json();
+      if (!opts.publicKey) throw new Error(opts.error || "clé indisponible");
+      const pk = opts.publicKey;
+      pk.challenge = b64u.dec(pk.challenge);
+      (pk.allowCredentials || []).forEach((c) => (c.id = b64u.dec(c.id)));
+      const cred = await navigator.credentials.get({ publicKey: pk });
+      const r = await fetch("/api/login/key/finish?pending=" + encodeURIComponent(pending), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(credJSON(cred)) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "clé refusée");
+      $("l-key").hidden = true; $("login-form").hidden = false;
+      await boot();
+    } catch (e) {
+      $("l-key").hidden = true; $("login-form").hidden = false; loadSSO();
+      $("l-err").textContent = (e.name === "NotAllowedError" ? "Clé non utilisée ou délai dépassé" : e.message) + " : recommencez la connexion.";
+    }
+  };
+  $("l-key-go").onclick = go;
+  go();
+}
+async function registerKey() {
+  if (!window.PublicKeyCredential) { toast("Ce navigateur ne gère pas les clés physiques", true); return; }
+  try {
+    const opts = await api("/api/keys/register/begin", { method: "POST" });
+    const pk = opts.publicKey;
+    pk.challenge = b64u.dec(pk.challenge); pk.user.id = b64u.dec(pk.user.id);
+    (pk.excludeCredentials || []).forEach((c) => (c.id = b64u.dec(c.id)));
+    const cred = await navigator.credentials.create({ publicKey: pk });
+    await api("/api/keys/register/finish", { method: "POST", body: JSON.stringify(credJSON(cred)), headers: { "Content-Type": "application/json" } });
+    toast("Clé enregistrée : elle sera demandée à chaque connexion");
+  } catch (e) { toast(e.name === "NotAllowedError" ? "Enregistrement annulé" : e.message, true); }
+}
+// Connexion par l'annuaire : un bouton par fournisseur configuré.
+async function loadSSO() {
+  try {
+    const d = await (await fetch("/api/sso")).json();
+    const ps = d.providers || [];
+    $("l-sso").replaceChildren(...ps.map((n) => el("a", { class: "btn ghost", href: "/api/sso/begin?provider=" + encodeURIComponent(n) }, "Se connecter avec " + n)));
+    $("l-sso").hidden = !ps.length;
+  } catch (_) { $("l-sso").hidden = true; }
+}
+
 loadPrefs();
-boot().catch(() => showLogin());
+boot().catch(() => { showLogin(); loadSSO(); });
