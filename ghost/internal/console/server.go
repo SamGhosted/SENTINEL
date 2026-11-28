@@ -34,6 +34,8 @@ type Config struct {
 	TSA        string // RFC 3161 time-stamping authority: sealed reports are also time-stamped (optional)
 	CTBase     string // Certificate Transparency search service (default crt.sh)
 	Now        func() time.Time
+	// Assistant runs the console actions (E1).
+	Assistant AssistantConfig
 }
 
 // Server is the console's HTTP handler.
@@ -41,6 +43,7 @@ type Server struct {
 	cfg      Config
 	w        *Workspace
 	sessions Sessions
+	jobs     jobs
 	mux      *http.ServeMux
 	busy     sync.Mutex // one heavy action at a time (report, domain check)
 }
@@ -71,6 +74,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/apicu/policy", s.need(RoleAdmin, s.apicuPolicy))
 	s.mux.HandleFunc("POST /api/apicu/token", s.need(RoleAnalyst, s.apicuToken))
 	s.mux.HandleFunc("POST /api/upload", s.need(RoleAnalyst, s.upload))
+	s.assistantRoutes()
 	s.mux.HandleFunc("POST /api/hosts/retire", s.need(RoleAdmin, s.hostRetire))
 	s.mux.HandleFunc("POST /api/domain", s.need(RoleAnalyst, s.domain))
 	s.mux.HandleFunc("POST /api/report", s.need(RoleAnalyst, s.report))

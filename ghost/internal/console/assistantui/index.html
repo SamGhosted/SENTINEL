@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GHOST — assistants</title>
+<link rel="stylesheet" href="assistant.css">
+</head>
+<body>
+<header><h1>GHOST — assistants</h1><a href="/">Retour à la console</a></header>
+<main>
+<p id="err" role="alert"></p>
+<section><h2>Assistants</h2><div id="assistants"></div></section>
+<section id="networks"><h2>Réseaux de l'organisation</h2>
+  <p id="netstate"></p>
+  <form id="netform">
+    <label>Réseaux (un par ligne, ex. 10.66.0.0/24)<textarea name="ranges" rows="3" required></textarea></label>
+    <label class="check"><input type="checkbox" name="confirm" required> <span id="statement"></span></label>
+    <button>Confirmer</button>
+  </form>
+</section>
+<section><h2>Actions</h2><div id="actions"></div></section>
+<section><h2>Exécutions</h2><ul id="jobs"></ul></section>
+</main>
+<script src="assistant.js"></script>
+</body>
+</html>

@@ -1,0 +1,307 @@
+package console
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Console actions (evolution E1, docs/ghost/ASSISTANT-CONSOLE.md): every
+// command used during the lab becomes an action of the console. An action
+// runs a FIXED program with arguments built by GHOST from validated
+// parameters, never a command line typed by the user. It is journaled
+// before it runs (fail closed); the programs keep their own controls: the
+// daemon's decision point and ledger, the ownership statement of an
+// assessment, the approvals of a level-3 check.
+
+// Param is one parameter of an action.
+type Param struct {
+	Name    string `json:"name"`
+	Label   string `json:"label"` // French
+	Kind    string `json:"kind"`  // text, network, file (uploaded content), bool
+	Pattern string `json:"-"`
+	Help    string `json:"help,omitempty"`
+	re      *regexp.Regexp
+}
+
+// Action is one console action.
+type Action struct {
+	ID      string  `json:"id"`
+	Title   string  `json:"title"`
+	Explain string  `json:"explain"`
+	Role    string  `json:"role"`
+	Network bool    `json:"network"` // needs Internet (bases)
+	Params  []Param `json:"params"`
+	// build returns the program and its arguments; internal actions set run.
+	build func(a ActionEnv, p map[string]string) (string, []string, error)
+	run   func(s *Server, r *http.Request, a ActionEnv, p map[string]string) (any, error)
+}
+
+// ActionEnv is what an action may use.
+type ActionEnv struct {
+	Data   string // ghostd's data directory
+	Sock   string // ghostd's socket
+	JobDir string // this run's directory (inputs written, outputs read)
+	User   string
+}
+
+// Runner runs a program (exec in production, a fake in tests).
+type Runner interface {
+	Run(ctx context.Context, prog string, args []string, dir string) (stdout, stderr []byte, code int, err error)
+}
+
+// ExecRunner runs the GHOST programs from a fixed directory.
+type ExecRunner struct {
+	Bin     string // directory of the GHOST programs, e.g. /usr/local/bin
+	Timeout time.Duration
+}
+
+var allowedPrograms = map[string]bool{"ghostd": true, "ghost-trust": true, "ghost-updater": true, "ghost-apicu-hub": true}
+
+func (e ExecRunner) Run(ctx context.Context, prog string, args []string, dir string) ([]byte, []byte, int, error) {
+	if !allowedPrograms[prog] {
+		return nil, nil, -1, fmt.Errorf("programme non autorisé : %s", prog)
+	}
+	path := filepath.Join(e.Bin, prog)
+	if _, err := os.Stat(path); err != nil {
+		return nil, nil, -1, fmt.Errorf("%s n'est pas installé (%s)", prog, path)
+	}
+	t := e.Timeout
+	if t <= 0 {
+		t = 30 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, t)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- fixed program, arguments built from validated parameters
+	cmd.Dir = dir
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &limited{b: &out}, &limited{b: &errb}
+	err := cmd.Run()
+	code := 0
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		code, err = ee.ExitCode(), nil
+	}
+	return out.Bytes(), errb.Bytes(), code, err
+}
+
+type limited struct{ b *bytes.Buffer }
+
+func (l *limited) Write(p []byte) (int, error) {
+	if l.b.Len() < 4<<20 {
+		l.b.Write(p[:min(len(p), 4<<20-l.b.Len())])
+	}
+	return len(p), nil
+}
+
+var (
+	reName     = `^[A-Za-z0-9][A-Za-z0-9 ._@'-]{0,79}$`
+	reID       = `^[A-Za-z0-9][A-Za-z0-9._@-]{0,79}$`
+	reDomains  = `^[a-z0-9][a-z0-9.-]*(,[a-z0-9][a-z0-9.-]*)*$`
+	reNetworks = `^[0-9a-f][0-9a-f.:/]*(,[0-9a-f][0-9a-f.:/]*)*$`
+	reNames    = `^[A-Za-z0-9][A-Za-z0-9.:-]*(,[A-Za-z0-9][A-Za-z0-9.:-]*)*$`
+	rePorts    = `^(infra|web|[0-9]{1,5}(-[0-9]{1,5})?(,[0-9]{1,5}(-[0-9]{1,5})?)*)$`
+	rePackages = `^[A-Za-z0-9][A-Za-z0-9.:+_-]*(,[A-Za-z0-9][A-Za-z0-9.:+_-]*)*$`
+	reYes      = `^(oui|non)$`
+	reFiles    = `^[A-Za-z0-9][A-Za-z0-9._-]*(,[A-Za-z0-9][A-Za-z0-9._-]*)*$`
+)
+
+func pm(name, label, kind, pattern, help string) Param {
+	return Param{Name: name, Label: label, Kind: kind, Pattern: pattern, Help: help, re: regexp.MustCompile(pattern)}
+}
+
+func base(args ...string) []string { return args }
+
+// Actions is the catalogue.
+var Actions = []Action{
+	{ID: "trust.ca.init", Title: "Créer l'autorité interne", Role: RoleAdmin,
+		Explain: "Crée l'autorité de certification interne de GHOST, limitée aux domaines et aux réseaux donnés (contrainte de noms) : elle signera le certificat de la console et ceux des agents.",
+		Params:  []Param{pm("org", "Organisation", "text", reName, ""), pm("domains", "Domaines internes", "text", reDomains, "ex. ghost.labo"), pm("ranges", "Réseaux couverts", "network", reNetworks, "ex. 192.168.48.0/24")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			return "ghost-trust", base("ca", "init", "-dir", filepath.Join(a.Data, "ca"), "-org", p["org"], "-domains", p["domains"], "-ranges", p["ranges"]), nil
+		}},
+	{ID: "trust.ca.issue", Title: "Émettre le certificat de la console", Role: RoleAdmin,
+		Explain: "Émet, par l'autorité interne, un certificat de 90 jours pour les noms et adresses de la console. Redémarrer la console avec -cert et -key pour l'utiliser.",
+		Params:  []Param{pm("names", "Noms et adresses", "text", reNames, "ex. ghost.labo,192.168.48.129")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			return "ghost-trust", base("ca", "issue", "-dir", filepath.Join(a.Data, "ca"), "-names", p["names"], "-days", "90", "-out", filepath.Join(a.Data, "console-tls")), nil
+		}},
+	{ID: "bases.update", Title: "Mettre à jour les bases (OSV, KEV, EPSS, NVD, CSAF)", Role: RoleAdmin, Network: true,
+		Explain: "Télécharge et vérifie les bases de vulnérabilités et de veille, avec retour arrière automatique en cas de base invalide (programme ghost-updater). Demande un accès à Internet.",
+		build: func(a ActionEnv, _ map[string]string) (string, []string, error) {
+			return "ghost-updater", base("once", "-data", a.Data), nil
+		}},
+	{ID: "bases.cve", Title: "Interroger OSV pour des paquets", Role: RoleAnalyst, Network: true,
+		Explain: "Construit le jeu de données CVE (ghost.cvedata.v1) que l'évaluation réseau utilise, pour une liste de paquets.",
+		Params:  []Param{pm("packages", "Paquets (écosystème:nom)", "text", rePackages, "ex. Debian:openssl,PyPI:django")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			return "ghostd", base("cve", "update", "-out", filepath.Join(a.Data, "cvedata.json"), "-packages", p["packages"]), nil
+		}},
+	{ID: "assess", Title: "Évaluer le réseau", Role: RoleAnalyst,
+		Explain: "Découverte des machines, de leurs services et de leurs versions (niveau 2, lecture seule), sur des réseaux confirmés dans l'assistant de premier lancement. Le résultat est versé dans la console.",
+		Params: []Param{pm("range", "Réseau", "network", reNetworks, "dans les réseaux confirmés"), pm("ports", "Ports", "text", rePorts, "infra (57 ports), web, ou une liste"),
+			pm("confirm", "Je confirme que ce réseau m'appartient ou que j'ai l'autorisation de l'évaluer", "bool", reYes, "")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			if p["confirm"] != "oui" {
+				return "", nil, errors.New("l'évaluation demande la confirmation de l'autorisation")
+			}
+			args := base("assess", "-i-own-this-network", "-operator", a.User, "-range", p["range"], "-data", filepath.Join(a.Data, "assess"), "-format", "json", "-out", filepath.Join(a.JobDir, "assess.json"))
+			if p["ports"] != "" {
+				args = append(args, "-ports", p["ports"])
+			}
+			if _, err := os.Stat(filepath.Join(a.Data, "cvedata.json")); err == nil {
+				args = append(args, "-cve", filepath.Join(a.Data, "cvedata.json"))
+			}
+			return "ghostd", args, nil
+		}},
+	{ID: "mandate.sign", Title: "Signer un mandat", Role: RoleAdmin,
+		Explain: "Signe le mandat déposé (fichier JSON) par l'officier de mandat, avec sa clé.",
+		Params:  []Param{pm("mandate", "Mandat (JSON)", "file", `^.+$`, ""), pm("signer", "Signataire", "text", reID, "ex. officer"), pm("keyid", "Identifiant de clé", "text", reID, "ex. k1")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			return "ghostd", base("mandate", "sign", "-data", a.Data, "-in", filepath.Join(a.JobDir, "mandate"), "-signer", p["signer"], "-key-id", p["keyid"], "-out", filepath.Join(a.Data, "mandates", "signed-"+time.Now().UTC().Format("20060102T150405")+".json")), nil
+		}},
+	{ID: "mandate.publish", Title: "Publier un mandat signé", Role: RoleAdmin,
+		Explain: "Publie le mandat signé auprès du démon GHOST : le point de décision vérifie sa signature et son périmètre.",
+		Params:  []Param{pm("mandate", "Mandat signé (JSON)", "file", `^.+$`, ""), pm("as", "Publié par", "text", reID, "ex. officer")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			return "ghostd", base("mandate", "publish", "-data", a.Data, "-sock", a.Sock, "-in", filepath.Join(a.JobDir, "mandate"), "-as", p["as"]), nil
+		}},
+	{ID: "autorun.prepare", Title: "Préparer les contrôles web (niveau 3)", Role: RoleAnalyst,
+		Explain: "Prépare, sous le mandat publié, les demandes de contrôles qui exigent une approbation. Rien n'est lancé tant que les approbateurs n'ont pas approuvé.",
+		Params: []Param{pm("mandate", "Mandat", "text", reID, "ex. m-labo"), pm("campaign", "Campagne", "text", reID, "ex. c-labo"), pm("targets", "Cibles", "text", reNames, "ex. 10.66.0.20"),
+			pm("host", "Nom du site", "text", reNames, "ex. web.labo")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			return "ghostd", base("autorun", "-data", a.Data, "-sock", a.Sock, "-mandate", p["mandate"], "-campaign", p["campaign"], "-targets", p["targets"], "-host", p["host"], "-as", a.User, "-prepare"), nil
+		}},
+	{ID: "approval.present", Title: "Voir une demande d'approbation", Role: RoleReader,
+		Explain: "Affiche ce qui sera fait exactement si la demande est approuvée.",
+		Params:  []Param{pm("request", "Demande (fichier d'attente)", "text", reFiles, "autorun-attente-….json")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			return "ghostd", base("approval", "present", "-data", a.Data, "-in", filepath.Join(a.Data, filepath.Base(p["request"]))), nil
+		}},
+	{ID: "approval.approve", Title: "Approuver une demande", Role: RoleAnalyst,
+		Explain: "Approuve la demande au nom de l'utilisateur connecté (chaque approbateur approuve avec son propre compte). GHOST n'approuve jamais à la place d'un approbateur.",
+		Params:  []Param{pm("request", "Demande (fichier d'attente)", "text", reFiles, ""), pm("reason", "Motif", "text", reName, "")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			return "ghostd", base("approval", "approve", "-data", a.Data, "-in", filepath.Join(a.Data, filepath.Base(p["request"])), "-as", a.User, "-reason", p["reason"]), nil
+		}},
+	{ID: "autorun.resume", Title: "Lancer les contrôles approuvés", Role: RoleAnalyst,
+		Explain: "Soumet au démon les demandes approuvées, telles quelles. Le point de décision revérifie mandat, campagne et approbations.",
+		Params:  []Param{pm("requests", "Demandes approuvées", "text", reFiles, "séparées par des virgules")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			var files []string
+			for _, f := range strings.Split(p["requests"], ",") {
+				files = append(files, filepath.Join(a.Data, filepath.Base(f)))
+			}
+			return "ghostd", base("autorun", "-data", a.Data, "-sock", a.Sock, "-as", a.User, "-resume", strings.Join(files, ","), "-out", filepath.Join(a.JobDir, "autorun.md")), nil
+		}},
+	{ID: "agent.install", Title: "Créer et installer un agent Apicu", Role: RoleAdmin,
+		Explain: "Enregistre un agent, publie sa politique de protection initiale et génère la commande d'installation avec son jeton (affiché une seule fois, à copier).",
+		Params:  []Param{pm("id", "Nom de l'agent", "text", `^[a-z0-9][a-z0-9-]{1,40}$`, "ex. web-labo"), pm("upstream", "Service protégé", "text", `^https?://[A-Za-z0-9.:-]+(/.*)?$`, "ex. http://127.0.0.1:8080"), pm("hub", "Adresse du hub", "text", `^https://[A-Za-z0-9.:-]+$`, "ex. https://192.168.48.129:8443")},
+		run: func(s *Server, _ *http.Request, _ ActionEnv, p map[string]string) (any, error) {
+			tok, err := s.w.Hub().NewAgentToken(p["id"])
+			if err != nil {
+				return nil, err
+			}
+			cfg := map[string]any{"agent": p["id"], "saas": p["hub"], "token_file": "/etc/ghost-apicu/token", "trusted_keys": "/etc/ghost-apicu/apicu.pub.pem",
+				"state_dir": "/var/lib/ghost-apicu", "upstream": p["upstream"], "listen_http": ":80"}
+			cj, _ := json.MarshalIndent(cfg, "", "  ")
+			cmd := "sudo install -d -m 0750 /etc/ghost-apicu /var/lib/ghost-apicu\n" +
+				"printf '%s' '" + tok + "' | sudo tee /etc/ghost-apicu/token >/dev/null && sudo chmod 0600 /etc/ghost-apicu/token\n" +
+				"sudo tee /etc/ghost-apicu/agent.json >/dev/null <<'EOF'\n" + string(cj) + "\nEOF\n" +
+				"# copier aussi la clé publique Apicu de la console (keys/apicu.pub.pem) dans /etc/ghost-apicu/apicu.pub.pem\n" +
+				"sudo ghost-apicu -config /etc/ghost-apicu/agent.json"
+			return map[string]string{"token": tok, "install": cmd, "note": "jeton affiché une seule fois : le copier maintenant"}, nil
+		}},
+}
+
+func actionByID(id string) (Action, bool) {
+	for _, a := range Actions {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return Action{}, false
+}
+
+// Job is one run of an action.
+type Job struct {
+	ID       string            `json:"id"`
+	Action   string            `json:"action"`
+	User     string            `json:"user"`
+	Params   map[string]string `json:"params"`
+	Started  string            `json:"started"`
+	Ended    string            `json:"ended,omitempty"`
+	State    string            `json:"state"` // en cours, réussi, échec
+	Code     int               `json:"code"`
+	Output   string            `json:"output,omitempty"`
+	Errors   string            `json:"errors,omitempty"`
+	Result   any               `json:"result,omitempty"`
+	Imported string            `json:"imported,omitempty"`
+}
+
+type jobs struct {
+	mu sync.Mutex
+	m  map[string]*Job
+}
+
+func (j *jobs) list() []Job {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	var out []Job
+	for _, x := range j.m {
+		out = append(out, *x)
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].Started > out[b].Started })
+	return out
+}
+
+// validate checks every parameter of an action against its pattern.
+func (a Action) validate(p map[string]string) error {
+	for k := range p {
+		ok := false
+		for _, x := range a.Params {
+			ok = ok || x.Name == k
+		}
+		if !ok {
+			return fmt.Errorf("paramètre inconnu : %s", k)
+		}
+	}
+	for _, x := range a.Params {
+		v := p[x.Name]
+		if x.Kind == "file" {
+			if v == "" || len(v) > 4<<20 {
+				return fmt.Errorf("%s : fichier requis (4 Mo au plus)", x.Label)
+			}
+			continue
+		}
+		if v == "" && x.Name == "ports" {
+			continue
+		}
+		if !x.re.MatchString(v) {
+			return fmt.Errorf("%s : valeur refusée", x.Label)
+		}
+		if x.Kind == "network" {
+			for _, n := range strings.Split(v, ",") {
+				if _, err := netip.ParsePrefix(n); err != nil {
+					if _, err := netip.ParseAddr(n); err != nil {
+						return fmt.Errorf("%s : %q n'est pas un réseau", x.Label, n)
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
