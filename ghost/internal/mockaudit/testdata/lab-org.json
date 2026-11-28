@@ -1,0 +1,637 @@
+{
+  "format": "ghost.mockaudit.v1",
+  "organisation": "Laboratoire Exemple SAS",
+  "scope": "siège et SI de production",
+  "date": "2026-11-28",
+  "auditors": [
+    "alice"
+  ],
+  "documents": [
+    {
+      "id": "DOC-6-6.1",
+      "title": "Procédures RH sécurité (6.1 à 6.6)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "6.1",
+        "6.2",
+        "6.3",
+        "6.4",
+        "6.5",
+        "6.6"
+      ]
+    },
+    {
+      "id": "DOC-6-6.7",
+      "title": "Procédures RH sécurité (6.7 à 6.8)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "6.7",
+        "6.8"
+      ]
+    },
+    {
+      "id": "DOC-7-7.1",
+      "title": "Règlement de sécurité physique (7.1 à 7.6)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "7.1",
+        "7.2",
+        "7.3",
+        "7.4",
+        "7.5",
+        "7.6"
+      ]
+    },
+    {
+      "id": "DOC-7-7.7",
+      "title": "Règlement de sécurité physique (7.7 à 7.12)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "7.7",
+        "7.8",
+        "7.9",
+        "7.10",
+        "7.11",
+        "7.12"
+      ]
+    },
+    {
+      "id": "DOC-7-7.13",
+      "title": "Règlement de sécurité physique (7.13 à 7.14)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "7.13",
+        "7.14"
+      ]
+    },
+    {
+      "id": "DOC-8-8.1",
+      "title": "Référentiel technique de sécurité (8.1 à 8.6)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "8.1",
+        "8.2",
+        "8.3",
+        "8.4",
+        "8.5",
+        "8.6"
+      ]
+    },
+    {
+      "id": "DOC-8-8.7",
+      "title": "Référentiel technique de sécurité (8.7 à 8.12)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "8.7",
+        "8.8",
+        "8.9",
+        "8.10",
+        "8.11",
+        "8.12"
+      ]
+    },
+    {
+      "id": "DOC-8-8.13",
+      "title": "Référentiel technique de sécurité (8.13 à 8.18)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "8.13",
+        "8.14",
+        "8.15",
+        "8.16",
+        "8.17",
+        "8.18"
+      ]
+    },
+    {
+      "id": "DOC-8-8.19",
+      "title": "Référentiel technique de sécurité (8.19 à 8.24)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "8.19",
+        "8.20",
+        "8.21",
+        "8.22",
+        "8.23",
+        "8.24"
+      ]
+    },
+    {
+      "id": "DOC-8-8.25",
+      "title": "Référentiel technique de sécurité (8.25 à 8.30)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "8.25",
+        "8.26",
+        "8.27",
+        "8.28",
+        "8.29",
+        "8.30"
+      ]
+    },
+    {
+      "id": "DOC-8-8.31",
+      "title": "Référentiel technique de sécurité (8.31 à 8.34)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "8.31",
+        "8.32",
+        "8.33",
+        "8.34"
+      ]
+    },
+    {
+      "id": "DOC-5-5.1",
+      "title": "Politique et procédures organisationnelles (5.1 à 5.6)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "5.1",
+        "5.2",
+        "5.3",
+        "5.4",
+        "5.5",
+        "5.6"
+      ]
+    },
+    {
+      "id": "DOC-5-5.7",
+      "title": "Politique et procédures organisationnelles (5.7 à 5.12)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "5.7",
+        "5.8",
+        "5.9",
+        "5.10",
+        "5.11",
+        "5.12"
+      ]
+    },
+    {
+      "id": "DOC-5-5.13",
+      "title": "Politique et procédures organisationnelles (5.13 à 5.18)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "5.13",
+        "5.14",
+        "5.15",
+        "5.16",
+        "5.17",
+        "5.18"
+      ]
+    },
+    {
+      "id": "DOC-5-5.19",
+      "title": "Politique et procédures organisationnelles (5.19 à 5.24)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "5.19",
+        "5.20",
+        "5.21",
+        "5.22",
+        "5.23",
+        "5.24"
+      ]
+    },
+    {
+      "id": "DOC-5-5.25",
+      "title": "Politique et procédures organisationnelles (5.25 à 5.30)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "5.25",
+        "5.26",
+        "5.27",
+        "5.28",
+        "5.29",
+        "5.30"
+      ]
+    },
+    {
+      "id": "DOC-5-5.31",
+      "title": "Politique et procédures organisationnelles (5.31 à 5.36)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "5.31",
+        "5.32",
+        "5.33",
+        "5.34",
+        "5.35",
+        "5.36"
+      ]
+    },
+    {
+      "id": "DOC-5-5.37",
+      "title": "Politique et procédures organisationnelles (5.37 à 5.37)",
+      "version": "1.0",
+      "owner": "rssi",
+      "valid_until": "2027-06-30",
+      "review_every_days": 365,
+      "last_review": "2026-01-15",
+      "controls": [
+        "5.37"
+      ]
+    },
+    {
+      "id": "DOC-OLD",
+      "title": "Ancienne charte",
+      "version": "0.9",
+      "owner": "rh",
+      "valid_until": "2025-12-31",
+      "controls": [
+        "5.10"
+      ]
+    }
+  ],
+  "interviews": [
+    {
+      "role": "direction",
+      "interviewee": "responsable direction",
+      "date": "2026-11-20",
+      "auditor": "alice",
+      "answers": [
+        {
+          "question": "DIR-01",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "DIR-02",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "DIR-03",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "DIR-04",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "DIR-05",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "DIR-06",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "DIR-07",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "DIR-08",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "DIR-09",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "DIR-10",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        }
+      ]
+    },
+    {
+      "role": "informatique",
+      "interviewee": "responsable informatique",
+      "date": "2026-11-20",
+      "auditor": "alice",
+      "answers": [
+        {
+          "question": "IT-01",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-02",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-03",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-04",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-05",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-06",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-07",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-08",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-09",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-10",
+          "answer": "non",
+          "comment": "restauration jamais testée"
+        },
+        {
+          "question": "IT-11",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-12",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-13",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-14",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-15",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-16",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-17",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "IT-18",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        }
+      ]
+    },
+    {
+      "role": "rh",
+      "interviewee": "responsable rh",
+      "date": "2026-11-20",
+      "auditor": "alice",
+      "answers": [
+        {
+          "question": "RH-01",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "RH-02",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "RH-03",
+          "answer": "partiel",
+          "comment": "comptes retirés sous 8 jours"
+        },
+        {
+          "question": "RH-04",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        }
+      ]
+    },
+    {
+      "role": "achats",
+      "interviewee": "responsable achats",
+      "date": "2026-11-20",
+      "auditor": "alice",
+      "answers": [
+        {
+          "question": "ACH-01",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        }
+      ]
+    },
+    {
+      "role": "services-generaux",
+      "interviewee": "responsable services-generaux",
+      "date": "2026-11-20",
+      "auditor": "alice",
+      "answers": [
+        {
+          "question": "SG-01",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "SG-02",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "SG-03",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        },
+        {
+          "question": "SG-04",
+          "answer": "oui",
+          "evidence": [
+            "DOC-6-6.1"
+          ]
+        }
+      ]
+    }
+  ],
+  "visits": [
+    {
+      "site": "siège",
+      "date": "2026-11-21",
+      "auditor": "alice",
+      "notes": [
+        {
+          "text": "badges et registre des visiteurs en place",
+          "controls": [
+            "7.2"
+          ],
+          "positive": true
+        },
+        {
+          "text": "porte de la salle serveur ouverte",
+          "controls": [
+            "7.3"
+          ],
+          "positive": false
+        }
+      ]
+    }
+  ],
+  "assessments": {},
+  "exclusions": {
+    "8.30": "aucun développement externalisé (code produit en interne uniquement)"
+  },
+  "actions": null
+}

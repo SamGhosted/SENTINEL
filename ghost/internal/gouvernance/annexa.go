@@ -117,3 +117,7 @@ var confDomains = map[string][]string{
 	"data":      {"8.24", "8.13"},
 	"patching":  {"8.8"},
 }
+
+// ConfControls returns the Annex A controls a configuration review domain
+// supports (used by the mock audit, E26).
+func ConfControls(domain string) []string { return append([]string(nil), confDomains[domain]...) }
