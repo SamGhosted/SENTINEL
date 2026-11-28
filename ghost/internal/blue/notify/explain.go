@@ -54,6 +54,18 @@ var explanations = map[string]Plain{
 		Action:      "Demander qui a fait cette opération ; si personne ne la reconnaît, isoler la machine et faire appel à un spécialiste.",
 		Urgency:     "immédiatement",
 	},
+	"agent.malware.detected": {
+		What:        "L'agent GHOST a trouvé sur une machine un fichier reconnu comme malveillant (règle de contenu ou empreinte connue).",
+		Consequence: "Si ce fichier est exécuté, la machine peut être prise en main ou ses données chiffrées.",
+		Action:      "Approuver la mise en quarantaine du fichier proposée dans la console (réversible) et, si d'autres signes existent, l'isolement réseau de la machine ; chercher d'où vient le fichier.",
+		Urgency:     "immédiatement",
+	},
+	"agent.fim.changed": {
+		What:        "Un fichier surveillé (configuration, programme, tâche planifiée) a été modifié, ajouté ou supprimé.",
+		Consequence: "Si personne ne l'a changé volontairement, c'est peut-être une persistance installée par un attaquant.",
+		Action:      "Vérifier avec l'équipe informatique si la modification était prévue ; sinon comparer avec la sauvegarde et ouvrir un dossier d'incident.",
+		Urgency:     "dans la journée",
+	},
 	"account.privileged-group-add": {
 		What:        "Un compte a été ajouté à un groupe qui donne des droits d'administration.",
 		Consequence: "Si cet ajout n'était pas prévu, quelqu'un s'est peut-être donné les pleins pouvoirs.",

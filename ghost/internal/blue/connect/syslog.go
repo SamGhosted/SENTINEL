@@ -114,6 +114,16 @@ func adaptSyslog(raw []byte, c Context) ([]byte, bool) {
 	case app == "sudo" && sudoFailure.MatchString(m.msg):
 		s := sudoFailure.FindStringSubmatch(m.msg)
 		e.Kind, e.Action, e.Outcome, e.User = "auth", "privilege.use", "failure", field(s[1])
+	case app == "ghost-av" && (strings.HasPrefix(m.msg, "malware.detected ") || strings.HasPrefix(m.msg, "fim.changed ")):
+		// GHOST agent (E8): "<action> key=value ...".
+		act, rest, _ := strings.Cut(m.msg, " ")
+		e.Kind, e.Action = "file", act
+		for k, v := range avFields(rest) {
+			switch k {
+			case "rule", "kind", "path", "sha256", "size", "what":
+				e.Attrs[k] = field(v)
+			}
+		}
 	default:
 		e.Kind, e.Action = "system", "syslog.message"
 		if app != "" {
@@ -126,4 +136,30 @@ func adaptSyslog(raw []byte, c Context) ([]byte, bool) {
 		}
 	}
 	return e.marshal()
+}
+
+// avFields reads key=value pairs (values may be quoted).
+func avFields(s string) map[string]string {
+	out := map[string]string{}
+	for len(s) > 0 {
+		s = strings.TrimLeft(s, " ")
+		k, rest, ok := strings.Cut(s, "=")
+		if !ok || k == "" {
+			break
+		}
+		var v string
+		if strings.HasPrefix(rest, "\"") {
+			if u, err := strconv.QuotedPrefix(rest); err == nil {
+				v, _ = strconv.Unquote(u)
+				rest = rest[len(u):]
+			} else {
+				break
+			}
+		} else {
+			v, rest, _ = strings.Cut(rest, " ")
+		}
+		out[k] = v
+		s = rest
+	}
+	return out
 }

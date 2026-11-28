@@ -256,3 +256,15 @@ func TestHelpers(t *testing.T) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// TestSyslogGhostAgent: the GHOST agent's alerts (E8) become file events.
+func TestSyslogGhostAgent(t *testing.T) {
+	ev := decoded(t, adaptSyslog, `<130>1 2026-11-05T09:59:00Z lnx ghost-av - - - malware.detected rule=EICAR_Test_File kind=rule path="/tmp/a b/eicar.com" sha256=275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f size=68`, Context{})
+	if ev.Kind != "file" || ev.Action != "malware.detected" || ev.Attrs["path"] != "/tmp/a b/eicar.com" || ev.Attrs["rule"] != "EICAR_Test_File" || ev.Host != "lnx" {
+		t.Fatalf("%+v", ev)
+	}
+	ev = decoded(t, adaptSyslog, `<132>1 2026-11-05T09:59:00Z lnx ghost-av - - - fim.changed what=modified path=/etc/crontab`, Context{})
+	if ev.Action != "fim.changed" || ev.Attrs["what"] != "modified" {
+		t.Fatalf("%+v", ev)
+	}
+}
