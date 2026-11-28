@@ -19,6 +19,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/domaincheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/ransomready"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/surface"
 )
 
@@ -47,6 +48,10 @@ type Config struct {
 	Surface *surface.Config
 	// Channels receive the alerts the console raises itself (E9).
 	Channels map[string]notify.Channel
+	// Backups are the backup solutions read for the ransomware readiness
+	// (E14, ransomready.DriversFromEnv).
+	Backups []ransomready.Driver
+	Now     func() time.Time
 }
 
 // Server is the console's HTTP handler.
@@ -108,6 +113,9 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/report/pdf", s.need(RoleAnalyst, s.reportPDF))
 	s.mux.HandleFunc("GET /api/report/pdf/{name}", s.need(RoleReader, s.reportPDFGet))
 	s.mux.HandleFunc("GET /api/surface", s.need(RoleReader, s.surfaceGet))
+	s.mux.HandleFunc("GET /api/ransomware", s.need(RoleReader, s.ransomGet))
+	s.mux.HandleFunc("GET /api/ransomware/plan", s.need(RoleReader, s.ransomPlan))
+	s.mux.HandleFunc("POST /api/restore-tests", s.need(RoleAnalyst, s.restoreTestPost))
 	return s
 }
 

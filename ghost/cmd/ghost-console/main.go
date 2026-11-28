@@ -47,6 +47,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/console"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/ransomready"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/remediation"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/selfguard"
 )
@@ -189,6 +190,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			lg.Print("Apicu devant la console : politique de protection intégrée en vigueur")
 		}
 		srv := apicu.HardenedServer(*addr, front, lg)
+		// E14: the backup solutions read for the ransomware readiness.
+		backups, err := ransomready.DriversFromEnv(os.Getenv)
+		if err != nil {
+			return fail(err)
+		}
+		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Backups: backups}), lg)
 		srv.TLSConfig = tc
 		srv.ConnState = watch.ConnState("principale")
 		if *agents != "" {
