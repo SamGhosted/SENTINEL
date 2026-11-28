@@ -675,6 +675,28 @@ Lève, dans des bornes strictes, l'interdiction d'exploitation qui plafonnait GH
 
 **Mise en œuvre :** une marque `preproduction` sur l'actif (`model.Asset`), vérifiée par le point de décision à l'émission du jeton L5 ; les moteurs de validation produisent la preuve démonstrative puis nettoient ; la convention d'audit (modèle `CONVENTION-AUDIT-MODELE.md`) ajoute une clause « validation active en préproduction » que le client signe. Une revue juridique de cette clause reste à faire par le porteur de projet avant tout usage sur un vrai réseau client.
 
+### D58 – GHOST : sécurité de la plateforme elle-même (E20) et part réservée à l'auditeur indépendant
+
+*27 novembre 2026 – Décidé (porteur de projet).*
+
+GHOST est une cible de choix : qui le compromet atteint tous ses clients. Au-delà du point de décision, du journal infalsifiable et de l'isolation des moteurs (déjà en place), la sécurité de l'instance repose sur ces éléments, automatisables et donc tenus par le code :
+
+- **Empreinte d'intégrité (`internal/integrity`)** : le binaire, le monde de politique (`world.json`) et les fichiers déclarés sont empreintés (SHA-256) à l'installation (`ghostd integrity record`). `ghostd selfcheck` vérifie l'empreinte à chaque démarrage : un fichier modifié est traité comme une compromission possible et **empêche le démarrage** (fail closed). Absence d'empreinte = avertissement, l'enregistrement est volontaire.
+- **Inventaire des composants (SBOM, CycloneDX 1.5)** : `ghostd sbom` liste le module principal et chaque dépendance avec sa version, à numéro de série déterministe (construction reproductible), pour retrouver après coup un composant vulnérable d'une version.
+- **Tests de sécurité continus** : analyseurs d'entrées non fiables soumis au fuzzing (politiques, flux réseau, exports, et désormais les documents d'API E28) ; `govulncheck` et l'analyse statique dans l'intégration continue.
+- **Sauvegarde vérifiée et test de restauration** : `deploy/ghost-backup.sh` archive et **vérifie le journal dans l'archive** avant toute rotation ; `deploy/ghost-restore-test.sh` **restaure** une sauvegarde dans un espace jetable, re-vérifie le journal, contrôle l'empreinte d'intégrité et compare l'arbre restauré à l'instance vivante — une sauvegarde jamais restaurée n'est pas une sauvegarde.
+- **Chiffrement au repos** : le coffre (E2) est déjà chiffré ; les archives le sont par `age` (clé par client).
+
+**Ce qui n'est pas automatisable et reste explicitement à la charge d'un auditeur indépendant, avant tout usage sur un vrai réseau client :**
+
+1. **Revue externe du code et de la conception** : cryptographie (D13), point de décision Cedar, isolation, chaîne d'approvisionnement. L'auto-analyse de GHOST par lui-même ne remplace pas un regard extérieur.
+2. **Revue de l'infrastructure de déploiement** : séparation réseau effective (console, hub des agents, collecte sur interfaces distinctes), pare-feu d'hôte, moindre privilège des comptes de service, gestion et **rotation des clés** par client.
+3. **Génération des clés de signature de version** par le propriétaire (le manifeste existe ; les clés restent à créer et à conserver hors ligne).
+4. **Revue juridique** de la clause « validation active en préproduction » (D57) et de la convention d'audit.
+5. **Test d'intrusion de la plateforme elle-même** (console, hub des agents) par un tiers, et programme de divulgation coordonnée (`SECURITY.md`) rodé avec une procédure de correction d'urgence.
+
+Ces points sont suivis comme des prérequis de mise en production, pas comme du code à écrire.
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/integrity"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
 )
 
@@ -120,6 +121,25 @@ func selfcheck(data, key string, isoAvailable func() bool, now func() time.Time)
 		add("system clock", true, fmt.Errorf("year %d: the clock is wrong (mandates and proofs would be misjudged)", y))
 	} else {
 		add("system clock", true, nil)
+	}
+
+	// Instance integrity (E20): if a fingerprint manifest was recorded at
+	// install time, every recorded file must still match. A changed binary or
+	// policy world is a possible compromise and stops the start. Absent is
+	// fine: integrity recording is opt-in ("ghostd integrity record").
+	mp := filepath.Join(data, integrity.ManifestFile)
+	if _, err := os.Stat(mp); errors.Is(err, os.ErrNotExist) {
+		add("instance integrity", false, errors.New("no fingerprint recorded: run \"ghostd integrity record\" after install to detect later tampering"))
+	} else if m, err := integrity.Load(mp); err != nil {
+		add("instance integrity", true, err)
+	} else if ch := m.Verify(); len(ch) > 0 {
+		msg := fmt.Sprintf("%d file(s) differ from the recorded fingerprint:", len(ch))
+		for _, c := range ch {
+			msg += " " + c.String() + ";"
+		}
+		add("instance integrity", true, errors.New(msg))
+	} else {
+		add("instance integrity", true, nil)
 	}
 	return out
 }
