@@ -596,3 +596,176 @@ views.trust = async () => {
 
 // ---------- Démarrage ----------
 boot().catch(() => showLogin());
+
+// ---------- Vues des évolutions E1, E9, E10, E11, E13, E14, E21, E24 ----------
+// Chaque fonction a son API côté serveur ; ces vues la rendent accessible
+// depuis la console (E1 : tout depuis l'interface).
+const sevFR2 = Object.assign({ critical: "critique" }, sevFR);
+const sevPill = (s) => pill(sevFR2[s] || s || "—", s === "critical" ? "high" : s);
+const unavailable = (what, e) => panel(what, "c12", el("p", "note c-amber", e.message));
+
+// E11 — vue de direction, tendances et rapports PDF
+views.direction = async () => {
+  const g = el("div", "grid");
+  let d;
+  try { d = await api("/api/direction"); } catch (e) { g.append(unavailable("Vue de direction", e)); return g; }
+  g.append(panel("Niveau de sécurité", "c4", ring(d.score, { sub: "/ 100" }), el("p", "note", "Risque : " + (d.risk || "—"))));
+  const pts = (d.evolution && d.evolution.points) || [];
+  const labels = (d.evolution && d.evolution.labels) || [];
+  g.append(panel("Évolution sur 12 mois", "c8", pts.some((p) => p !== null)
+    ? bars(labels.map((l, i) => ({ label: l, value: pts[i] === null ? 0 : Math.round(pts[i]) })), { max: 100 })
+    : el("p", "note", "Pas encore assez d'historique : un point est enregistré chaque heure.")));
+  g.append(panel("Les 5 risques principaux", "c8", table(["Gravité", "Risque", "Cible", "En clair"], d.top_risks || [],
+    (r) => [sevPill(r.severity), el("b", null, r.title), el("span", "mono", r.target || "—"), r.plain || "—"])));
+  const p = d.progress || {};
+  g.append(panel("Progrès sur 30 jours", "c4", kpi(String((p.fixed || []).length), "corrigés", "c-green"),
+    kpi(String((p.new || []).length), "nouveaux", "c-amber"), kpi(String((p.persistent || []).length), "persistants")));
+  g.append(panel("NIS2", "c4", ring(d.nis2_percent || 0, { sub: "% couvert" })));
+  const out = el("div");
+  const kinds = { direction: "Direction", audit: "Audit", nis2: "NIS2", governance: "Gouvernance" };
+  const row = el("div", "toolbar");
+  for (const [k, lab] of Object.entries(kinds)) {
+    row.append(el("button", { class: "btn", type: "button", onclick: async () => {
+      try { const r = await api("/api/report/pdf", { method: "POST", json: { Kind: k } });
+        out.replaceChildren(el("p", "note", `${r.name} · ${r.bytes} octets` + (r.timestamp ? " · horodaté " + r.timestamp : "")),
+          el("a", { class: "btn ghost", href: "/api/report/pdf/" + encodeURIComponent(r.name) }, "Télécharger le PDF"));
+      } catch (e) { toast(e.message, true); }
+    } }, "PDF " + lab));
+  }
+  g.append(panel("Rapports PDF scellés", "c8", el("p", "note", "Le rapport mensuel de direction est aussi produit automatiquement et annoncé sur les canaux d'alerte."), row, out));
+  return g;
+};
+
+// E10 — suivi des corrections
+views.corrections = async () => {
+  const g = el("div", "grid");
+  let d;
+  try { d = await api("/api/remediation"); } catch (e) { g.append(unavailable("Suivi des corrections", e)); return g; }
+  const i = d.indicators || {};
+  g.append(panel("Indicateurs", "c12", el("div", "kpis",
+    kpi(String(i.open || 0), "ouvertes"), kpi(String(i.overdue || 0), "en retard", i.overdue ? "c-red" : ""),
+    kpi(String(i.declared_not_verified || 0), "déclarées, à prouver", "c-amber"), kpi(String(i.fixed || 0), "corrigées et prouvées", "c-green"),
+    kpi(String(i.accepted || 0), "risques acceptés"), kpi((i.mean_days_to_fix || 0).toFixed(1) + " j", "délai moyen de correction"))));
+  const stFR = { todo: "à faire", in_progress: "en cours", declared_fixed: "déclarée corrigée", fixed: "corrigée (prouvée)", accepted: "risque accepté" };
+  const acts = (d.actions || []).slice().sort((a, b) => (a.status === "fixed") - (b.status === "fixed") || new Date(a.due) - new Date(b.due));
+  g.append(panel("Actions", "c12", el("p", "note", "Une correction n'est considérée comme faite que lorsqu'une nouvelle évaluation ne retrouve plus le constat."),
+    table(["Gravité", "Constat", "Cible", "Responsable", "Échéance", "État", ""], acts, (a) => {
+      const late = a.status !== "fixed" && a.status !== "accepted" && new Date(a.due) < new Date();
+      const sel = el("select", { "aria-label": "État" });
+      for (const s of ["todo", "in_progress", "declared_fixed", "accepted"]) { const o = el("option", { value: s }, stFR[s]); if (a.status === s) o.selected = true; sel.append(o); }
+      const owner = el("input", { value: a.owner || "", placeholder: "responsable", size: "12" });
+      const save = el("button", { class: "btn small", type: "button", onclick: async () => {
+        const body = { owner: owner.value, status: sel.value };
+        if (sel.value === "accepted") { const j = prompt("Justification de l'acceptation du risque :"); if (!j) return; body.justification = j; }
+        try { await api("/api/remediation/" + encodeURIComponent(a.id), { method: "POST", json: body }); toast("Action mise à jour"); go("corrections"); }
+        catch (e) { toast(e.message, true); }
+      } }, "Enregistrer");
+      return [sevPill(a.severity), el("b", null, a.title), el("span", "mono", a.target || "—"),
+        a.status === "fixed" ? (a.owner || "—") : owner, el("span", late ? "c-red" : "", fmtDate(a.due)),
+        a.status === "fixed" ? pill(stFR.fixed, "done") : sel, a.status === "fixed" ? "" : save];
+    })));
+  return g;
+};
+
+// E9 — astreinte
+views.astreinte = async () => {
+  const g = el("div", "grid");
+  let d;
+  try { d = await api("/api/oncall"); } catch (e) { g.append(unavailable("Astreinte", e)); return g; }
+  g.append(panel("De garde maintenant", "c4", el("p", null, el("b", null, (d.now || []).join(" → ") || "personne")),
+    el("p", "note", "Dans l'ordre d'escalade : sans accusé de réception, la personne suivante est prévenue.")));
+  const pages = d.pages || [];
+  g.append(panel("Alertes envoyées", "c8", table(["Ouverte", "Gravité", "Alerte", "Chaîne", "État", ""], pages, (p) => [
+    fmtDate(p.opened), sevPill(p.severity), el("b", null, p.title),
+    (p.chain || []).map((c, k) => (k === p.step ? "▶ " : "") + c).join(" → "),
+    p.acked ? pill("prise en charge par " + (p.ack_by || "?"), "done") : p.exhausted ? pill("personne n'a répondu", "late") : pill("en attente", "waiting"),
+    p.acked ? "" : el("button", { class: "btn small", type: "button", onclick: async () => {
+      try { await api("/api/oncall/ack", { method: "POST", json: { alert: p.alert } }); toast("Alerte prise en charge"); go("astreinte"); } catch (e) { toast(e.message, true); }
+    } }, "Je prends"),
+  ])));
+  return g;
+};
+
+// E13 — surface exposée sur Internet
+views.surface = async () => {
+  const g = el("div", "grid");
+  let d;
+  try { d = await api("/api/surface"); } catch (e) { g.append(unavailable("Surface exposée", e)); return g; }
+  const ports = Object.entries(d.ports || {});
+  g.append(panel("Synthèse", "c12", el("div", "kpis", kpi(String((d.subdomains || []).length), "sous-domaines"),
+    kpi(String(ports.length), "adresses exposées"), kpi(String((d.lookalikes || []).length), "domaines sosies", (d.lookalikes || []).length ? "c-amber" : ""),
+    kpi(String(d.leaked_accounts || 0), "comptes dans des fuites", d.leaked_accounts ? "c-red" : "")),
+    el("p", "note", "Uniquement pour les actifs dont la propriété est prouvée ; relevé toutes les 6 heures.")));
+  g.append(panel("Ports ouverts vus d'Internet", "c6", table(["Adresse", "Ports"], ports, ([a, p]) => [el("span", "mono", a), p.join(", ")])));
+  g.append(panel("Sous-domaines", "c6", (d.subdomains || []).length ? el("div", "note mono", d.subdomains.join(", ")) : el("div", "empty", "Aucun")));
+  g.append(panel("Domaines sosies enregistrés", "c12", (d.lookalikes || []).length ? el("div", "note mono", d.lookalikes.join(", ")) : el("div", "empty", "Aucun")));
+  return g;
+};
+
+// E14 — préparation aux rançongiciels
+views.ransom = async () => {
+  const g = el("div", "grid");
+  let d;
+  try { d = await api("/api/ransomware"); } catch (e) { g.append(unavailable("Préparation aux rançongiciels", e)); return g; }
+  const r = d.readiness || {}, b = d.backups || {};
+  g.append(panel("Niveau de préparation", "c4", ring(r.score || 0, { sub: "/ 100" }),
+    el("p", "note", [b.any_isolated ? "copie isolée : oui" : "copie isolée : NON", b.all_recent ? "sauvegardes récentes" : "sauvegardes anciennes", b.all_encrypted ? "chiffrées" : "pas toutes chiffrées"].join(" · "))));
+  g.append(panel("Actions prioritaires", "c8", table(["Priorité", "Action"], (r.actions || []).slice().sort((x, y) => x.priority - y.priority), (a) => ["P" + a.priority, a.text])));
+  g.append(panel("Sauvegardes vérifiées", "c12", table(["Outil", "Tâche", "Dernier succès", "Récente", "Chiffrée", "Isolée", "Écarts"], b.checks || [], (c) => [
+    c.source, el("b", null, c.name), fmtDate(c.last_success), c.recent ? "oui" : el("span", "c-red", "non"), String(c.encrypted), String(c.isolated), (c.gaps || []).join(" ; ") || "—"])));
+  if ((b.errors || []).length) g.append(panel("Outils illisibles", "c12", el("p", "note c-amber", b.errors.join(" ; "))));
+  const scope = el("input", { placeholder: "périmètre (ex. serveur de fichiers)" }), when = el("input", { type: "date" });
+  g.append(panel("Tests de restauration (preuves NIS2)", "c12",
+    table(["Prévu", "Périmètre", "Réalisé", "Résultat", ""], d.restore_tests || [], (t) => [fmtDate(t.planned), t.scope, fmtDate(t.done),
+      t.success === undefined || t.success === null ? "—" : t.success ? pill("réussi", "done") : pill("échec", "late"),
+      t.done && new Date(t.done).getFullYear() > 2000 ? "" : el("button", { class: "btn small", type: "button", onclick: async () => {
+        const ok = confirm("La restauration a-t-elle réussi ? (OK = oui, Annuler = non)"); const min = parseInt(prompt("Durée en minutes :", "60") || "0", 10);
+        try { await api("/api/restore-tests", { method: "POST", json: { op: "record", id: t.id, success: ok, duration_minutes: min } }); go("ransom"); } catch (e) { toast(e.message, true); }
+      } }, "Enregistrer le résultat")]),
+    el("div", "toolbar", scope, when, el("button", { class: "btn", type: "button", onclick: async () => {
+      if (!scope.value || !when.value) { toast("Périmètre et date requis", true); return; }
+      try { await api("/api/restore-tests", { method: "POST", json: { op: "plan", scope: scope.value, planned: new Date(when.value).toISOString() } }); go("ransom"); } catch (e) { toast(e.message, true); }
+    } }, "Planifier un test")),
+    el("button", { class: "btn ghost", type: "button", onclick: async () => {
+      try { const p = await api("/api/ransomware/plan"); const a = el("a", { href: URL.createObjectURL(new Blob([p.markdown], { type: "text/markdown" })), download: "plan-reprise.md" }); a.click(); } catch (e) { toast(e.message, true); }
+    } }, "Télécharger le modèle de plan de reprise")));
+  return g;
+};
+
+// E24 — audit de code source
+views.code = async () => {
+  const g = el("div", "grid");
+  let d;
+  try { d = await api("/api/code"); } catch (e) { g.append(unavailable("Audit de code source", e)); return g; }
+  const reps = d.reports || [];
+  if (!reps.length) { g.append(panel("Audit de code source", "c12", el("p", "note", "Aucun rapport. Produire un rapport avec « ghostd codeaudit -dir SOURCES -format json » puis le déposer ici (le code n'est jamais compilé ni exécuté)."))); }
+  for (const r of reps) {
+    g.append(panel("Code : " + r.target + " · " + (r.at || ""), "c12",
+      el("p", "note", `${r.files} fichier(s) · ${Object.entries(r.counts || {}).map(([k, v]) => (sevFR2[k] || k) + " " + v).join(" · ")}`),
+      table(["Gravité", "Faiblesse", "Fichier", "Correction", "État"], r.issues || [], (i) => [sevPill(i.severity), el("b", null, i.title),
+        el("span", "mono", i.file + ":" + i.line), i.fix, i.status || "—"])));
+  }
+  return g;
+};
+
+// E1 et E21 — pages dédiées (assistant, bases)
+const pageView = (title, text, href, label) => async () => {
+  const g = el("div", "grid");
+  g.append(panel(title, "c12", el("p", "note", text), el("a", { class: "btn", href }, label)));
+  return g;
+};
+views.assistant = pageView("Assistant", "Lancer les actions de GHOST (évaluation, collecte, rapports) sans ligne de commande, étape par étape.", "/assistant/", "Ouvrir l'assistant");
+views.bases = pageView("Bases et mises à jour", "État des bases de vulnérabilités et de détection (date, version, source, prochaine mise à jour) et mise à jour immédiate.", "/bases", "Ouvrir les bases");
+
+Object.assign(titles, { direction: "Direction · niveau de sécurité et tendances", corrections: "Suivi des corrections", astreinte: "Astreinte et alertes",
+  surface: "Surface exposée sur Internet", ransom: "Préparation aux rançongiciels", code: "Audit de code source", assistant: "Assistant", bases: "Bases et mises à jour" });
+
+// E19 — langue de l'utilisateur
+(function langPicker() {
+  const sel = el("select", { id: "lang", "aria-label": "Langue", class: "chip" });
+  for (const [k, l] of Object.entries({ fr: "FR", en: "EN", de: "DE", es: "ES", it: "IT" })) sel.append(el("option", { value: k }, l));
+  sel.addEventListener("change", async () => { try { await api("/api/me/lang", { method: "POST", json: { Lang: sel.value } }); toast("Langue enregistrée"); } catch (e) { toast(e.message, true); } });
+  const who = $("who"); if (who) who.after(sel);
+  const sync = () => { if (me && me.lang) sel.value = me.lang; };
+  setInterval(sync, 2000);
+})();
