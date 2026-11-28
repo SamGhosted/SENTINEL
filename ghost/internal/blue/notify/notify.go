@@ -584,3 +584,16 @@ func truncate(s string) string {
 	}
 	return s
 }
+
+// Broadcast queues a message for every channel of the notifier, whatever
+// the routes (E17: an analyst's escalation to the client). It never
+// blocks; a full queue drops and counts.
+func (n *Notifier) Broadcast(m Message) {
+	for _, w := range n.workers {
+		select {
+		case w.q <- delivery{m: m}:
+		default:
+			w.drop.Add(1)
+		}
+	}
+}

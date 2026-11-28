@@ -80,8 +80,12 @@ func (s *Server) buildNotifier(cfg *WorldBlue, warn func(string)) (*notify.Notif
 	return n, nil
 }
 
-// loadAnalysts reads the identities' organizations (multi-client).
+// loadAnalysts reads the identities' organizations (multi-client), and
+// the experts' time-limited grants (E17).
 func (s *Server) loadAnalysts(cfg *WorldBlue) error {
+	if err := s.loadGrants(); err != nil {
+		return err
+	}
 	if len(cfg.Analysts) == 0 {
 		s.analysts = nil
 		return nil
@@ -113,7 +117,7 @@ func (s *Server) mayRead(ctx context.Context, who, org string) error {
 		return nil
 	}
 	n, ok := policy.NormalizeSubject(who)
-	if ok && (s.blueAdmins[n] || s.analysts[n][org]) {
+	if ok && (s.blueAdmins[n] || s.analysts[n][org] || s.grantedOrgs(who, s.clock.Now())[org]) {
 		return nil
 	}
 	jerr := s.journal(ctx, JournalAccessRefused, "", "", who, map[string]string{"org": org})
@@ -132,6 +136,9 @@ func (s *Server) readableOrgs(who string) map[string]bool {
 	out := map[string]bool{}
 	for o := range s.analysts[n] {
 		out[o] = true
+	}
+	for o := range s.grantedOrgs(who, s.clock.Now()) {
+		out[o] = true // E17: a valid, time-limited grant from the client
 	}
 	return out
 }

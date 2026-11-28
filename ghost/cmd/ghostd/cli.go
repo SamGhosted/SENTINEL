@@ -84,6 +84,9 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd blue series -as NAME -list [-org ORG]          time series of the network view (E4)
   ghostd blue ack -alert ID -as NAME                    take an alert in charge: stops the on-call escalation (E9)
   ghostd blue oncall [-as NAME] [-set rota.json]        the on-call rota, who is on call, the open pages
+  ghostd blue queue|claim|escalate|time|queue-report -as NAME [-alert ID] [-note T] [-minutes N]   analysts' queue (E17)
+  ghostd blue grant|revoke|grants -as ADMIN [-subject EXPERT -orgs O -days N -reason R] [-id G]  time-limited expert access
+  ghostd msp -clients clients.json -as EXPERT            provider board: every client, separately (E17)
   ghostd blue coverage [-json]                         MITRE ATT&CK coverage of the rules in use
   ghostd blue intel reload -as ADMIN                    read the indicator lists again (journaled first)
   ghostd blue investigate -alert ID -as NAME            case of an alert: evidence, related events, responses
@@ -115,7 +118,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
-	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true,
+	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -173,6 +176,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdKill(ctx, rest, stdout, stderr)
 	case "checkpoint":
 		return cmdCheckpoint(ctx, rest, stdout, stderr)
+	case "msp":
+		return cmdMSP(ctx, args[1:], stdout, stderr)
 	case "blue":
 		return cmdBlue(ctx, rest, stdin, stdout, stderr)
 	case "selfcheck":
