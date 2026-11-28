@@ -19,6 +19,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -51,6 +52,12 @@ type config struct {
 	MaxBody        int64             `json:"max_body"`
 	HostFirewall   bool              `json:"host_firewall"` // apply the policy's kernel rules (needs CAP_NET_ADMIN)
 	SyncSeconds    int               `json:"sync_seconds"`
+	// Gateway mode (E6): apply the policy's zone filter (needs
+	// CAP_NET_ADMIN on the gateway machine); DNS filter for the zones.
+	Gateway      bool   `json:"gateway"`
+	DNSListen    string `json:"dns_listen"`    // e.g. 10.0.1.1:53
+	DNSUpstream  string `json:"dns_upstream"`  // e.g. 9.9.9.9:53
+	DNSBlocklist string `json:"dns_blocklist"` // domain list file, updated out of band
 }
 
 func main() {
@@ -149,6 +156,29 @@ func run(path string, lg *log.Logger) error {
 			// Kept only if the agent can still reach the SaaS within 2 minutes.
 			return apicu.ApplyWithRollback(h, 2*time.Minute, apicu.HostFirewall.Apply, apicu.RemoveHostFirewall)
 		}
+	}
+	if c.Gateway {
+		ag.ApplyGateway = func(g apicu.Gateway) (*apicu.Pending, error) {
+			// Kept only if the agent can still reach the SaaS within 2 minutes.
+			return apicu.ApplyGatewayWithRollback(g, 2*time.Minute, apicu.Gateway.Apply, apicu.RemoveGateway)
+		}
+	}
+	if c.DNSListen != "" {
+		var blocked map[string]bool
+		if c.DNSBlocklist != "" {
+			raw, err := os.ReadFile(c.DNSBlocklist)
+			if err != nil {
+				return err
+			}
+			blocked = apicu.ParseBlocklist(string(raw))
+		}
+		pc, err := net.ListenPacket("udp", c.DNSListen)
+		if err != nil {
+			return err
+		}
+		px := &apicu.DNSProxy{Filter: &apicu.DNSFilter{Blocked: blocked}, Upstream: c.DNSUpstream, Sink: q}
+		go func() { lg.Print(px.Serve(context.Background(), pc)) }()
+		lg.Printf("filtre DNS : %s → %s (%d domaines bloqués)", c.DNSListen, c.DNSUpstream, len(blocked))
 	}
 	if !ag.LoadCached() {
 		b, err := apicu.Build(apicu.DefaultPolicy(c.Agent, c.Cert != "" || c.ACME != nil), bans)

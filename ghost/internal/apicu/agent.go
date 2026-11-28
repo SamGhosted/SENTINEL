@@ -65,6 +65,8 @@ type Agent struct {
 	// ApplyFirewall applies the host firewall with rollback (nil: the agent
 	// has no CAP_NET_ADMIN and leaves the kernel alone, reporting it).
 	ApplyFirewall func(HostFirewall) (*Pending, error)
+	// ApplyGateway applies the gateway plan with rollback (gateway mode, E6).
+	ApplyGateway func(Gateway) (*Pending, error)
 	// ServesTLS says whether the agent has an HTTPS listener, to warn when a
 	// policy requires TLS that it cannot offer.
 	ServesTLS bool
@@ -72,6 +74,7 @@ type Agent struct {
 	mu      sync.Mutex
 	version int64
 	pending *Pending
+	gwPend  *Pending
 	stale   bool
 }
 
@@ -117,6 +120,16 @@ func (a *Agent) install(p Policy, raw []byte) error {
 		} else {
 			a.mu.Lock()
 			a.pending = pend
+			a.mu.Unlock()
+		}
+	}
+	if p.Gateway != nil && a.ApplyGateway != nil {
+		pend, err := a.ApplyGateway(*p.Gateway)
+		if err != nil {
+			a.logf("gateway not applied: %v", err)
+		} else {
+			a.mu.Lock()
+			a.gwPend = pend
 			a.mu.Unlock()
 		}
 	}
@@ -166,6 +179,13 @@ func (a *Agent) Sync(ctx context.Context) error {
 			a.logf("host firewall confirmed")
 		}
 		a.pending = nil
+	}
+	if a.gwPend != nil {
+		// The SaaS is still reachable through the gateway: keep it.
+		if a.gwPend.Confirm() {
+			a.logf("gateway confirmed")
+		}
+		a.gwPend = nil
 	}
 	a.mu.Unlock()
 	switch resp.StatusCode {
