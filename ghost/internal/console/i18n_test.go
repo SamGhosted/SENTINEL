@@ -89,7 +89,7 @@ func TestLanguageChoice(t *testing.T) {
 	if w := c.do("POST", "/api/me/lang", map[string]string{"Lang": "de"}); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if w := c.do("POST", "/api/upload?kind=nope", []byte("{}")); !strings.Contains(w.Body.String(), "Typ: export, answers oder set") {
+	if w := c.do("POST", "/api/upload?kind=nope", []byte("{}")); !strings.Contains(w.Body.String(), "Typ: export, answers, set oder netmap") {
 		t.Fatalf("%s", w.Body)
 	}
 	if w := c.do("POST", "/api/me/lang", map[string]string{"Lang": "klingon"}); w.Code == 200 {
