@@ -48,6 +48,8 @@ type Policy struct {
 		ClientCerts bool     `json:"client_certs"`
 	} `json:"identity"`
 	HostFirewall *HostFirewall `json:"host_firewall,omitempty"`
+	// Gateway is the zone filter of an agent in gateway mode (E6).
+	Gateway *Gateway `json:"gateway,omitempty"`
 }
 
 // Envelope is a signed policy.
@@ -147,6 +149,11 @@ type Built struct {
 // Build compiles a policy. Any error refuses the whole policy (the agent
 // keeps the previous one): a half-applied policy is never possible.
 func Build(p Policy, bans *Bans) (Built, error) {
+	if p.Gateway != nil {
+		if err := p.Gateway.Check(); err != nil {
+			return Built{}, err
+		}
+	}
 	conf := map[int]LayerConfig{}
 	for k, v := range p.Layers {
 		n, err := strconv.Atoi(k)
