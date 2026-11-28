@@ -19,7 +19,7 @@ Généré à partir de `go list -m` et des fichiers de licence de `vendor/`. Cha
 | github.com/go-json-experiment/json | v0.0.0-20260820222146-c27c302e5fc3 | BSD |
 | github.com/go-viper/mapstructure/v2 | v2.5.0 | MIT |
 | github.com/go-webauthn/webauthn | v0.18.2 | BSD-3-Clause |
-| github.com/go-webauthn/x | v0.3.1 | BSD-3-Clause |
+| github.com/go-webauthn/x | v0.3.1 | BSD-3-Clause (sous-paquet crypto/secp256k1 : ISC, développeurs btcsuite et Decred) |
 | github.com/goccy/go-json | v0.10.5 | MIT |
 | github.com/goccy/go-yaml | v1.19.2 | MIT |
 | github.com/golang-jwt/jwt/v5 | v5.3.1 | MIT |
