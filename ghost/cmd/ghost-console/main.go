@@ -36,6 +36,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,6 +48,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/console"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/selfguard"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/remediation"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -230,11 +232,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 			lg.Printf("console d'instance : https://%s (adresses autorisées : %s)", *instAddr, *instAllow)
 		}
 		// E9: reminders before each NIS2 deadline of the register.
+		// E10: corrections proven by the latest evaluations, reminders of
+		// the due dates, ticket tool synchronised both ways.
+		pol, err := remediationPolicy(os.Getenv)
+		if err != nil {
+			return fail(err)
+		}
+		w.RemediationPolicy = pol
+		tickets, err := remediation.TicketsFromEnv(os.Getenv, time.Now)
+		if err != nil {
+			return fail(err)
+		}
 		chans, err := notify.ChannelsFromEnv(os.Getenv, time.Now)
 		if err != nil {
 			return fail(err)
 		}
 		go w.WatchNIS2(context.Background(), chans, time.Now, func(err error) { lg.Printf("rappels NIS2 : %v", err) })
+		go w.WatchRemediation(context.Background(), chans, tickets, time.Now, func(err error) { lg.Printf("corrections : %v", err) })
 		lg.Printf("console : https://%s", *addr)
 		return fail(srv.ListenAndServeTLS("", ""))
 	}
@@ -484,4 +498,24 @@ func assistant(bin, data string) console.AssistantConfig {
 		c.Runner = console.ExecRunner{Bin: bin}
 	}
 	return c
+// remediationPolicy reads the due delays of the corrections (E10) from the
+// environment: GHOST_REMEDIATION_HIGH_DAYS, _MEDIUM_DAYS, _LOW_DAYS,
+// _REMIND_DAYS (empty: 7, 30, 90 and 3).
+func remediationPolicy(getenv func(string) string) (remediation.Policy, error) {
+	var p remediation.Policy
+	for _, f := range []struct {
+		name string
+		dst  *int
+	}{{"HIGH", &p.HighDays}, {"MEDIUM", &p.MediumDays}, {"LOW", &p.LowDays}, {"REMIND", &p.RemindDays}} {
+		v := getenv("GHOST_REMEDIATION_" + f.name + "_DAYS")
+		if v == "" {
+			continue
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return p, fmt.Errorf("GHOST_REMEDIATION_%s_DAYS: a number of days", f.name)
+		}
+		*f.dst = n
+	}
+	return p, p.Check()
 }

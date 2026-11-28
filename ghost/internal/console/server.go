@@ -94,6 +94,8 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/oncall", s.need(RoleReader, s.onCallGet))
 	s.mux.HandleFunc("POST /api/oncall/ack", s.need(RoleAnalyst, s.onCallAck))
 	s.mux.HandleFunc("POST /api/oncall", s.need(RoleAdmin, s.onCallSet))
+	s.mux.HandleFunc("GET /api/remediation", s.need(RoleReader, s.remediationGet))
+	s.mux.HandleFunc("POST /api/remediation/{id}", s.need(RoleAnalyst, s.remediationPost))
 	return s
 }
 
