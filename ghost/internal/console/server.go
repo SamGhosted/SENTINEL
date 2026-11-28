@@ -51,7 +51,6 @@ type Config struct {
 	// Backups are the backup solutions read for the ransomware readiness
 	// (E14, ransomready.DriversFromEnv).
 	Backups []ransomready.Driver
-	Now     func() time.Time
 }
 
 // Server is the console's HTTP handler.

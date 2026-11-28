@@ -179,7 +179,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		main := console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Watch: watch, BehindApicu: *useApicu, Assistant: assistant(*bin, *ghostdData), Channels: chans})
+		// E14: the backup solutions read for the ransomware readiness.
+		backups, err := ransomready.DriversFromEnv(os.Getenv)
+		if err != nil {
+			return fail(err)
+		}
+		main := console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Watch: watch, BehindApicu: *useApicu, Assistant: assistant(*bin, *ghostdData), Channels: chans, Backups: backups})
 		var front http.Handler = main
 		if *useApicu {
 			px, err := apicuFront(main, watch, lg)
@@ -190,12 +195,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 			lg.Print("Apicu devant la console : politique de protection intégrée en vigueur")
 		}
 		srv := apicu.HardenedServer(*addr, front, lg)
-		// E14: the backup solutions read for the ransomware readiness.
-		backups, err := ransomready.DriversFromEnv(os.Getenv)
-		if err != nil {
-			return fail(err)
-		}
-		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Backups: backups}), lg)
 		srv.TLSConfig = tc
 		srv.ConnState = watch.ConnState("principale")
 		if *agents != "" {
