@@ -12,7 +12,7 @@ import (
 
 type fakeBackups []ransomready.Job
 
-func (fakeBackups) Name() string                                         { return "fake" }
+func (fakeBackups) Name() string                                      { return "fake" }
 func (f fakeBackups) Jobs(context.Context) ([]ransomready.Job, error) { return f, nil }
 
 // E14: readiness from the backups and the restore tests, journaled tests,

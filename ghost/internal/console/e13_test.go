@@ -16,7 +16,7 @@ import (
 
 type stubNames []string
 
-func (stubNames) Name() string                                          { return "stub" }
+func (stubNames) Name() string                                           { return "stub" }
 func (n stubNames) Subdomains(context.Context, string) ([]string, error) { return n, nil }
 
 // E13: the console watches the proven assets only, alerts on a new port of
