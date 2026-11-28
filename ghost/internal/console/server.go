@@ -19,6 +19,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/domaincheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/i18n"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ransomready"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/surface"
 )
@@ -116,6 +117,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/ransomware", s.need(RoleReader, s.ransomGet))
 	s.mux.HandleFunc("GET /api/ransomware/plan", s.need(RoleReader, s.ransomPlan))
 	s.mux.HandleFunc("POST /api/restore-tests", s.need(RoleAnalyst, s.restoreTestPost))
+	s.mux.HandleFunc("POST /api/me/lang", s.need(RoleReader, s.setLang))
 	return s
 }
 
@@ -133,7 +135,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		h.Set("Cache-Control", "no-store")
 	}
-	s.mux.ServeHTTP(w, r)
+	// E19: the messages follow the browser's language until the session
+	// gives the user's own choice.
+	s.mux.ServeHTTP(&langWriter{ResponseWriter: w, lang: i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))}, r)
+}
+
+// langWriter carries the language of the answer to fail.
+type langWriter struct {
+	http.ResponseWriter
+	lang string
+}
+
+// tr translates a French text into the answer's language.
+func tr(w http.ResponseWriter, fr string) string {
+	if lw, ok := w.(*langWriter); ok {
+		return i18n.T(lw.lang, fr)
+	}
+	return fr
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -143,7 +161,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func fail(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]string{"error": msg})
+	writeJSON(w, code, map[string]string{"error": tr(w, msg)})
 }
 
 type ctxKey struct{}
@@ -169,8 +187,11 @@ func (s *Server) need(role string, h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if !can(ss.Role, role) {
-			fail(w, http.StatusForbidden, "rôle insuffisant : "+role+" requis")
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": tr(w, "rôle insuffisant : ") + role + tr(w, " requis")})
 			return
+		}
+		if lw, ok := w.(*langWriter); ok && ss.Lang != "" {
+			lw.lang = ss.Lang
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, ss)))
 	}
@@ -223,7 +244,12 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	ss := sessionOf(r)
-	writeJSON(w, http.StatusOK, map[string]any{"user": ss.User, "role": ss.Role, "csrf": ss.CSRF, "org": s.w.Org, "daemon": s.cfg.DaemonSock != ""})
+	lang := ss.Lang
+	if lang == "" {
+		lang = i18n.Default
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": ss.User, "role": ss.Role, "csrf": ss.CSRF, "org": s.w.Org, "daemon": s.cfg.DaemonSock != "",
+		"lang": lang, "languages": i18n.Languages, "country": s.w.Authorities()})
 }
 
 // act journals then runs a change; a journal failure refuses it.

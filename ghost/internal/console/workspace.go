@@ -51,6 +51,9 @@ type Workspace struct {
 	// fields keep the defaults (7, 30, 90 days).
 	RemediationPolicy remediation.Policy
 	rem               *remediation.Book
+	// Country (ISO 3166-1 alpha-2) names the authorities of the NIS2 and
+	// GDPR texts (E19); empty: GHOST_COUNTRY, else FR.
+	Country string
 }
 
 // OpenWorkspace opens (and creates) a workspace.
@@ -489,7 +492,8 @@ func (w *Workspace) SaveDomain(r domaincheck.Report) error {
 func (w *Workspace) Register() (nis2.Register, error) {
 	raw, err := os.ReadFile(w.path("nis2.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return nis2.New(w.Org, "ANSSI (CERT-FR)", "CNIL"), nil
+		a := w.Authorities()
+		return nis2.New(w.Org, a.NIS2+" ("+a.CSIRT+")", a.DPA), nil
 	}
 	if err != nil {
 		return nis2.Register{}, err

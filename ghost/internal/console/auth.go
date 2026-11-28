@@ -47,6 +47,8 @@ type User struct {
 	// BreakGlass marks a local emergency account (E18): usable when the
 	// directory is down, every login journaled and alerted.
 	BreakGlass bool `json:"break_glass,omitempty"`
+	// Lang is the user's language (E19; empty: French).
+	Lang string `json:"lang,omitempty"`
 }
 
 var userRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,40}$`)
@@ -160,6 +162,7 @@ func (a *Accounts) Check(name, password, code string, now time.Time) (User, erro
 type Session struct {
 	User    string
 	Role    string
+	Lang    string
 	CSRF    string
 	Created time.Time
 	Seen    time.Time
@@ -185,7 +188,7 @@ func (s *Sessions) New(u User, now time.Time) (string, *Session) {
 		s.m = map[string]*Session{}
 	}
 	id := token()
-	ss := &Session{User: u.Name, Role: u.Role, CSRF: token(), Created: now, Seen: now}
+	ss := &Session{User: u.Name, Role: u.Role, Lang: u.Lang, CSRF: token(), Created: now, Seen: now}
 	s.m[id] = ss
 	return id, ss
 }
