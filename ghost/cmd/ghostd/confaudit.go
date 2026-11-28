@@ -26,7 +26,7 @@ func cmdConfaudit(args []string, stdout, stderr io.Writer) int {
 	format := fs.String("format", "text", "text (plain French), json or findings")
 	out := fs.String("out", "", "write to this `file`")
 	list := fs.Bool("list", false, "list the checks instead of auditing")
-	platform := fs.String("platform", "", "with -list: linux, ad, windows, aws or azure")
+	platform := fs.String("platform", "", "with -list: linux, ad, windows, aws, azure, mikrotik, pfsense, cisco-ios, fortigate, nginx or postgresql")
 	if fs.Parse(args) != nil || (*in == "" && !*list) {
 		fs.Usage()
 		return exitUsage

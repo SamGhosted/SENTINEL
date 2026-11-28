@@ -1,0 +1,8 @@
+hostname R1
+enable password cisco
+username admin password 7 0822455D0A16
+ip http server
+snmp-server community public RO
+line vty 0 4
+ exec-timeout 0 0
+ transport input all

@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<pfsense>
+ <system>
+  <webgui><protocol>http</protocol></webgui>
+  <ssh><enable>enabled</enable></ssh>
+  <user><name>admin</name><md5-hash>abc</md5-hash></user>
+  <nodnsrebindcheck/>
+  <nohttpreferercheck/>
+ </system>
+ <interfaces><wan><if>em0</if></wan></interfaces>
+ <snmpd><rocommunity>public</rocommunity></snmpd>
+ <filter>
+  <rule><type>pass</type><interface>wan</interface><source><any/></source><destination><network>(self)</network></destination></rule>
+  <rule><type>pass</type><interface>lan</interface><source><any/></source><destination><any/></destination></rule>
+ </filter>
+ <syslog><nologdefaultblock/></syslog>
+ <upnp><enable/></upnp>
+</pfsense>
