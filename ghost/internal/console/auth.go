@@ -44,6 +44,9 @@ type User struct {
 	Hash     string `json:"hash"`
 	TOTP     string `json:"totp"` // secret (base32)
 	Disabled bool   `json:"disabled"`
+	// BreakGlass marks a local emergency account (E18): usable when the
+	// directory is down, every login journaled and alerted.
+	BreakGlass bool `json:"break_glass,omitempty"`
 }
 
 var userRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,40}$`)
