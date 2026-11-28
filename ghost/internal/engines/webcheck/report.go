@@ -2,6 +2,7 @@ package webcheck
 
 import (
 	"encoding/json"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/webtech"
 	"time"
 )
 
@@ -23,7 +24,10 @@ type PageResult struct {
 	// order (never null).
 	MissingHeaders   []string `json:"missing_headers"`
 	DirectoryListing bool     `json:"directory_listing"`
-	Error            string   `json:"error,omitempty"`
+	// Tech: technologies identified from the response (fixed labels and
+	// strictly formed versions only, E5).
+	Tech  []webtech.Tech `json:"tech,omitempty"`
+	Error string         `json:"error,omitempty"`
 }
 
 // RedirectResult is the open-redirect check of one declared parameter. The

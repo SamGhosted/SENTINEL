@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/webtech"
 	"io"
 	"net"
 	"net/http"
@@ -110,6 +111,7 @@ func (p *prober) sweep(ctx context.Context, addrs []netip.Addr, ports []int, cs 
 				pr := PageResult{Path: path, Reachable: r.reachable, Status: r.status, Error: r.err, MissingHeaders: []string{}}
 				if r.reachable {
 					pr.ContentType = oneLine(r.header.Get("Content-Type"))
+					pr.Tech = webtech.Identify(path, r.status, r.header, r.body)
 					if r.status >= 200 && r.status < 300 {
 						pr.MissingHeaders = missingHeaders(r.header, p.scheme == schemeHTTPS)
 						pr.DirectoryListing = dirListing(r.body)

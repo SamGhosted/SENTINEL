@@ -52,8 +52,15 @@ var remediationLibrary = map[string]string{
 	"NETMAP-CLEARTEXT-WEB": "Servir le site en HTTPS uniquement : rediriger HTTP vers HTTPS (301) et activer HSTS ; un certificat gratuit s'obtient par ACME.",
 	"NETMAP-VERSION-DISCLOSED": "Masquer la version annoncée (Nginx : server_tokens off ; Apache : ServerTokens Prod et ServerSignature Off ; " +
 		"SSH : DebianBanner no) et, surtout, tenir le logiciel à jour.",
-	"NETMAP-CERTIFICATE":     "Renouveler le certificat et automatiser son renouvellement (ACME) avec une alerte avant l'échéance.",
-	"NETMAP-OLD-TLS":         "N'accepter que TLS 1.2 et 1.3 (Nginx : ssl_protocols TLSv1.2 TLSv1.3 ; Apache : SSLProtocol -all +TLSv1.2 +TLSv1.3).",
+	"NETMAP-CERTIFICATE": "Renouveler le certificat et automatiser son renouvellement (ACME) avec une alerte avant l'échéance.",
+	"NETMAP-OLD-TLS":     "N'accepter que TLS 1.2 et 1.3 (Nginx : ssl_protocols TLSv1.2 TLSv1.3 ; Apache : SSLProtocol -all +TLSv1.2 +TLSv1.3).",
+	// Vendor and national advisories, lifecycles (E5): the precise target
+	// version and the advisory link are in the finding and its evidence.
+	"ADVISORY-VENDOR": "Appliquer la mise à jour de l'éditeur indiquée par l'avis (version cible dans le constat, lien dans la preuve) ; " +
+		"à défaut, appliquer le contournement publié et restreindre l'accès à l'interface concernée en attendant.",
+	"ADVISORY-KEV": "Urgent : la faiblesse est exploitée activement (catalogue KEV de la CISA). Appliquer la version cible indiquée sans attendre, " +
+		"isoler l'interface d'administration d'Internet et rechercher des traces de compromission sur l'équipement.",
+	"ADVISORY-END-OF-LIFE":   "Planifier la migration vers la version supportée indiquée dans le constat : une version hors support ne reçoit plus de correctifs de sécurité.",
 	"NETMAP-EXPOSED-SERVICE": "Vérifier que ce service doit être joignable depuis le réseau ; sinon le fermer ou le filtrer au pare-feu.",
 }
 

@@ -1,0 +1,13 @@
+{
+ "document": {"category": "csaf_security_advisory", "csaf_version": "2.0", "title": "Cisco IOS XE Software Web UI Privilege Escalation Vulnerability",
+  "publisher": {"category": "vendor", "name": "Cisco", "namespace": "https://www.cisco.com"},
+  "tracking": {"id": "cisco-sa-iosxe-webui-privesc-j22SaA4z", "initial_release_date": "2023-10-16T15:00:00+00:00", "current_release_date": "2023-11-01T00:00:00+00:00", "status": "final", "version": "2"},
+  "references": [{"category": "self", "summary": "advisory", "url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-iosxe-webui-privesc-j22SaA4z"}]},
+ "product_tree": {"branches": [{"category": "vendor", "name": "Cisco", "branches": [{"category": "product_name", "name": "Cisco IOS XE Software", "branches": [
+   {"category": "product_version_range", "name": "vers:generic/>=17.9|<17.9.4", "product": {"name": "Cisco IOS XE Software 17.9 before 17.9.4", "product_id": "CSAFPID-1"}},
+   {"category": "product_version", "name": "17.9.4", "product": {"name": "Cisco IOS XE Software 17.9.4", "product_id": "CSAFPID-2"}}
+ ]}]}]},
+ "vulnerabilities": [{"cve": "CVE-2023-20198", "product_status": {"known_affected": ["CSAFPID-1"], "fixed": ["CSAFPID-2"]},
+  "scores": [{"cvss_v3": {"baseScore": 10.0, "version": "3.1", "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"}, "products": ["CSAFPID-1"]}],
+  "remediations": [{"category": "vendor_fix", "details": "Cisco has released software updates that address this vulnerability.", "url": "https://software.cisco.com/download", "product_ids": ["CSAFPID-1"]}]}]
+}
