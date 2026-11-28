@@ -59,6 +59,7 @@
  "type de rapport : direction, audit, nis2 ou governance": "tipo de informe: direction, audit, nis2 o governance",
  "un refus doit être motivé": "un rechazo debe estar motivado",
  "une analyse est déjà en cours": "ya hay un análisis en curso",
+ "une approbation L4 ou L5 doit être signée hors ligne (clé et signature)": "una aprobación L4 o L5 debe firmarse sin conexión (clave y firma)",
  "une génération est déjà en cours": "ya hay una generación en curso",
  "état des bases illisible": "estado de las bases ilegible"
 }

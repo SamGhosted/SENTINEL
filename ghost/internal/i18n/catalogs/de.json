@@ -59,6 +59,7 @@
  "type de rapport : direction, audit, nis2 ou governance": "Berichtstyp: direction, audit, nis2 oder governance",
  "un refus doit être motivé": "eine Ablehnung muss begründet werden",
  "une analyse est déjà en cours": "eine Analyse läuft bereits",
+ "une approbation L4 ou L5 doit être signée hors ligne (clé et signature)": "eine L4- oder L5-Genehmigung muss offline signiert werden (Schlüssel und Signatur)",
  "une génération est déjà en cours": "eine Erstellung läuft bereits",
  "état des bases illisible": "Zustand der Datenbanken nicht lesbar"
 }

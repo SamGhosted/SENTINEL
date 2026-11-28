@@ -246,6 +246,15 @@ func (s *Server) redApproval(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "demande inconnue")
 		return
 	}
+	// Through the console, an approval at L4 and above must carry the
+	// approver's offline signature, whatever world.json says: console
+	// account names are ghostd identities, so without a signature a console
+	// administrator could create an account named after the client's
+	// approver and stand in for them (double approval defeated).
+	if in.Action == "approve" && int(rec.Request.Level) >= 4 && (strings.TrimSpace(in.KeyID) == "" || strings.TrimSpace(in.Signature) == "") {
+		fail(w, http.StatusBadRequest, "une approbation L4 ou L5 doit être signée hors ligne (clé et signature)")
+		return
+	}
 	if in.Action == "refuse" && strings.TrimSpace(in.Reason) == "" {
 		fail(w, http.StatusBadRequest, "un refus doit être motivé")
 		return

@@ -147,6 +147,7 @@ func TestRedRelaysUnderTheUserIdentity(t *testing.T) {
 	if w := sam.do("POST", "/api/red/approval", map[string]string{"id": "REQ-1", "action": "refuse"}); w.Code != 400 {
 		t.Fatalf("an unexplained refusal must be rejected: %d", w.Code)
 	}
+	// L3 request in this test: approved by name. An L4+ one needs a signature (below).
 	if w := sam.do("POST", "/api/red/approval", map[string]string{"id": "REQ-1", "action": "approve"}); w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"approved"`) {
 		t.Fatalf("approve: %d %s", w.Code, w.Body)
 	}
@@ -179,5 +180,28 @@ func TestRedWithoutDaemon(t *testing.T) {
 	}
 	if w := sam.do("GET", "/api/red/requests", nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"requests":[]`) {
 		t.Fatalf("empty requests: %d %s", w.Code, w.Body)
+	}
+}
+
+// An L4+ approval through the console must carry an offline signature, even
+// when ghostd itself would accept a name-only approval.
+func TestRedHighLevelApprovalNeedsSignature(t *testing.T) {
+	sock, fd := startFakeDaemon(t)
+	_, h, users := redSetup(t, sock)
+	sam := login(t, h, "sam", users["sam"])
+	req := map[string]any{"mandate": "MND-1", "engine": "webcheck", "technique": "sqltime", "targets": []string{"a-pre"},
+		"level": "L5", "justification": "preuve en préproduction"}
+	if w := sam.do("POST", "/api/red/submit", req); w.Code != 200 {
+		t.Fatalf("submit: %d %s", w.Code, w.Body)
+	}
+	before := len(fd.calls())
+	if w := sam.do("POST", "/api/red/approval", map[string]string{"id": "REQ-1", "action": "approve"}); w.Code != 400 || !strings.Contains(w.Body.String(), "signée") {
+		t.Fatalf("unsigned L5 approval accepted: %d %s", w.Code, w.Body)
+	}
+	if len(fd.calls()) != before {
+		t.Fatal("an unsigned L5 approval reached ghostd")
+	}
+	if w := sam.do("POST", "/api/red/approval", map[string]string{"id": "REQ-1", "action": "approve", "key_id": "k1", "signature": "c2ln"}); w.Code != 200 {
+		t.Fatalf("signed approval: %d %s", w.Code, w.Body)
 	}
 }

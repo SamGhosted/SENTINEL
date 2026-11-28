@@ -59,6 +59,7 @@
  "type de rapport : direction, audit, nis2 ou governance": "report type: direction, audit, nis2 or governance",
  "un refus doit être motivé": "a refusal must give a reason",
  "une analyse est déjà en cours": "an analysis is already running",
+ "une approbation L4 ou L5 doit être signée hors ligne (clé et signature)": "an L4 or L5 approval must be signed offline (key and signature)",
  "une génération est déjà en cours": "a generation is already running",
  "état des bases illisible": "the state of the databases cannot be read"
 }
