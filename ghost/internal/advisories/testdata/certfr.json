@@ -1,0 +1,7 @@
+{"reference": "CERTFR-2025-AVI-0999", "title": "Multiples vulnérabilités dans FortiOS", "summary": "De multiples vulnérabilités ont été découvertes dans FortiOS.",
+ "solution": "Se référer au bulletin de sécurité de l'éditeur pour l'obtention des correctifs (cf. section Documentation).",
+ "affected_systems": [{"description": "FortiOS versions 7.2.x antérieures à 7.2.11", "product": {"name": "FortiOS", "vendor": {"name": "Fortinet"}}},
+  {"description": "FortiOS versions 7.4.x antérieures à 7.4.8", "product": {"name": "FortiOS", "vendor": {"name": "Fortinet"}}}],
+ "cves": [{"name": "CVE-2025-24472", "url": "https://www.cve.org/CVERecord?id=CVE-2025-24472"}],
+ "revisions": [{"revision_date": "2025-11-12T00:00:00.000000", "description": "Version initiale"}],
+ "links": [{"title": "Bulletin Fortinet", "url": "https://fortiguard.fortinet.com/psirt/FG-IR-24-535"}]}
