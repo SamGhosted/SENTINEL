@@ -58,6 +58,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd cve update -out CVEDATA.json [-packages ECO:NAME,..] [-from HOSTAUDIT.json]   refresh the offline CVE data set from OSV (network; the engine stays offline)
   ghostd web      [-sock FILE] [-addr 127.0.0.1:PORT] [-as NAME] [-report FINDINGS.json] [-netmap MAP.json]   local read-only console (loopback only)
   ghostd approval present|status|approve|refuse|revoke -in REQUEST.json -as NAME [-reason TEXT] [-key-id ID -signing-key FILE | -signature B64]
+  ghostd approval sign -in REQUEST.json -as NAME -key-id ID -signing-key FILE     offline: print the approval signature to paste in the console
   ghostd kill     -scope mandate|organisation|instance [-id ID] -as NAME
   ghostd checkpoint [-anchors FILE]
   ghostd verify                                        checks the ledger like ghost-verify
@@ -513,9 +514,14 @@ func cmdApproval(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	ops := map[string]string{
 		"present": ctl.OpApprovalShow, "status": ctl.OpApprovalStatus, "approve": ctl.OpApprove,
 		"refuse": ctl.OpRefuse, "revoke": ctl.OpRevoke,
+		"sign": "", // offline: prints the signature, contacts nobody
 	}
-	if len(args) == 0 || ops[args[0]] == "" {
-		fmt.Fprintln(stderr, "usage: ghostd approval present|status|approve|refuse|revoke -in REQUEST.json -as NAME")
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "usage: ghostd approval present|status|approve|refuse|revoke|sign -in REQUEST.json -as NAME")
+		return exitUsage
+	}
+	if _, ok := ops[args[0]]; !ok {
+		fmt.Fprintln(stderr, "usage: ghostd approval present|status|approve|refuse|revoke|sign -in REQUEST.json -as NAME")
 		return exitUsage
 	}
 	fs := newFlags("approval "+args[0], stderr)
@@ -541,8 +547,11 @@ func cmdApproval(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	if err != nil {
 		return fail(stderr, err)
 	}
-	if (*signingKey != "" || *signature != "") && args[0] != "approve" {
-		return fail(stderr, errors.New("-signing-key and -signature are only valid with approval approve"))
+	if (*signingKey != "" || *signature != "") && args[0] != "approve" && args[0] != "sign" {
+		return fail(stderr, errors.New("-signing-key and -signature are only valid with approval approve or sign"))
+	}
+	if args[0] == "sign" && (*signingKey == "" || *keyID == "") {
+		return fail(stderr, errors.New("approval sign needs -as, -key-id and -signing-key"))
 	}
 	if *signingKey != "" {
 		if *signature != "" {
@@ -566,6 +575,13 @@ func cmdApproval(ctx context.Context, args []string, stdin io.Reader, stdout, st
 		action := req.Action(time.Now(), func() string { return req.ID })
 		sig := ed25519.Sign(ed25519.PrivateKey(private), approval.ApprovalSigningMessage(who, *keyID, action.Digest()))
 		*signature = base64.StdEncoding.EncodeToString(sig)
+		if args[0] == "sign" {
+			// Offline signing (an approver's machine without access to the
+			// instance): only the signature is printed, to be pasted in the
+			// console or given to approval approve -signature.
+			fmt.Fprintln(stdout, *signature)
+			return exitOK
+		}
 	}
 	if *signature != "" {
 		if _, err := base64.StdEncoding.DecodeString(*signature); err != nil {

@@ -407,10 +407,13 @@ func parseChecks(params map[string]string) (checks, error) {
 	if c.errs, err = parseTargets(ParamErrorParams, params[ParamErrorParams]); err != nil {
 		return c, err
 	}
+	if c.sqltimes, err = parseTargets(ParamSQLTimeParams, params[ParamSQLTimeParams]); err != nil {
+		return c, err
+	}
 	switch n := c.count(); {
 	case n == 0:
 		return c, errors.New("webcheck: nothing declared: set " + ParamPaths + ", " + ParamRedirectParams + ", " +
-			ParamReflectParams + " or " + ParamErrorParams)
+			ParamReflectParams + ", " + ParamErrorParams + " or " + ParamSQLTimeParams)
 	case n > hardMaxChecks:
 		return c, fmt.Errorf("webcheck: more than %d declared checks in one request; split it", hardMaxChecks)
 	}

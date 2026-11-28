@@ -207,3 +207,21 @@ func TestSQLConfirmed(t *testing.T) {
 		}
 	}
 }
+
+// A request that declares only the time-based SQL proof (E27) is valid,
+// and the proof is really part of the checks that will run: before this
+// fix, sqltime_params was never parsed and the proof silently never ran.
+func TestSQLTimeOnlyDeclaration(t *testing.T) {
+	c, err := parseChecks(map[string]string{ParamSQLTimeParams: "/recherche:q"})
+	if err != nil {
+		t.Fatalf("sqltime-only request refused: %v", err)
+	}
+	if len(c.sqltimes) != 1 || c.count() != 1 {
+		t.Fatalf("sqltime declaration lost: %+v", c)
+	}
+	p := map[string]string{}
+	c.canonicalInto(p)
+	if p[ParamSQLTimeParams] == "" {
+		t.Fatal("sqltime declaration missing from the canonical request an approver reviews")
+	}
+}
