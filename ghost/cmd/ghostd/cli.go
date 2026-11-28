@@ -79,6 +79,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd blue scenario save -id ID -case C -artifact A -expect RULES -as NAME | scenario list
   ghostd blue regress -as NAME                          replay the regression scenarios on the rules in use
   ghostd blue report -org ORG [-from T] [-to T] [-json] -as NAME   periodic report (reads the ledger, journaled)
+  ghostd archaudit [-model m.json | -drawio d.xml] [-netmap map.json] -out rapport.md -svg schema.svg   architecture audit (E22), offline
   ghostd blue health                                    ok (exit 0) or degraded (exit 1), for a supervisor
   ghostd blue series -as NAME -org ORG -entity IP [-metric bytes_internet] [-resolution hour] [-since 24h]
   ghostd blue series -as NAME -list [-org ORG]          time series of the network view (E4)
@@ -118,7 +119,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
-	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true,
+	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true, "archaudit": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -178,6 +179,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdCheckpoint(ctx, rest, stdout, stderr)
 	case "msp":
 		return cmdMSP(ctx, args[1:], stdout, stderr)
+	case "archaudit":
+		return cmdArchAudit(ctx, rest, stdout, stderr)
 	case "blue":
 		return cmdBlue(ctx, rest, stdin, stdout, stderr)
 	case "selfcheck":
