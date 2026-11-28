@@ -66,6 +66,11 @@ type World struct {
 	// read from the kernel) to GHOST subjects. When set, -as must match the
 	// caller's account. Linux only; needs SocketGroupID.
 	LocalUsers []WorldLocalUser `json:"local_users,omitempty"`
+	// ConsoleDelegates declares the Linux account of the GHOST web console
+	// and the exact subjects it may act for: people it authenticated itself
+	// (password and TOTP). A connection from that account must name one of
+	// those subjects; any other identity is refused. Requires local_users.
+	ConsoleDelegates []WorldConsoleDelegate `json:"console_delegates,omitempty"`
 	// ApprovalKeys registers the approvers' Ed25519 public keys: with them,
 	// approvals are signed and verified, and L4/L5 become available.
 	ApprovalKeys []WorldApprovalKey `json:"approval_keys,omitempty"`
@@ -476,6 +481,31 @@ func (w World) check() error {
 	} else if w.SocketGroupID != nil {
 		return errors.New("world: socket_group_id requires local_users authentication")
 	}
+	if len(w.ConsoleDelegates) > 0 && len(w.LocalUsers) == 0 {
+		return errors.New("world: console_delegates requires local_users authentication (without it every identity is only declared)")
+	}
+	localUIDs := map[uint32]bool{}
+	for _, u := range w.LocalUsers {
+		localUIDs[u.UID] = true
+	}
+	seenDelegates := map[uint32]bool{}
+	for _, d := range w.ConsoleDelegates {
+		if localUIDs[d.UID] || seenDelegates[d.UID] {
+			return fmt.Errorf("world: console delegate uid %d is also a local user or listed twice", d.UID)
+		}
+		seenDelegates[d.UID] = true
+		if len(d.Subjects) == 0 {
+			return fmt.Errorf("world: console delegate uid %d lists no subject", d.UID)
+		}
+		seen := map[string]bool{}
+		for _, sub := range d.Subjects {
+			n, ok := policy.NormalizeSubject(sub)
+			if !ok || seen[n] {
+				return fmt.Errorf("world: console delegate uid %d: invalid or repeated subject %q", d.UID, sub)
+			}
+			seen[n] = true
+		}
+	}
 	seenApprovalKeys := map[string]bool{}
 	for _, k := range w.ApprovalKeys {
 		if !validSubject(k.Subject) || !ValidID(k.KeyID) {
@@ -819,6 +849,12 @@ func writeFileExclusive(path string, data []byte, perm os.FileMode) error {
 }
 
 // WorldLocalUser binds one Linux account to a GHOST subject.
+// WorldConsoleDelegate is one console allowed to act for listed subjects.
+type WorldConsoleDelegate struct {
+	UID      uint32   `json:"uid"`
+	Subjects []string `json:"subjects"`
+}
+
 type WorldLocalUser struct {
 	UID     uint32 `json:"uid"`
 	Subject string `json:"subject"`

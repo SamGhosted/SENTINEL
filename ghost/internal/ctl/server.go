@@ -110,6 +110,9 @@ type Server struct {
 	// subjects (world.json local_users). Empty: -as is declared, not
 	// authenticated. socketGroupID opens the socket to that group (0660).
 	localSubjects map[uint32]string
+	// delegates: Linux UID of a GHOST console -> subjects it may act for
+	// (world.json console_delegates).
+	delegates     map[uint32]map[string]bool
 	socketGroupID *uint32
 	app           *app.App
 	keys          *SignerStore
@@ -192,6 +195,15 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	for _, u := range world.LocalUsers {
 		subject, _ := policy.NormalizeSubject(u.Subject) // validated by world.check
 		localSubjects[u.UID] = subject
+	}
+	delegates := make(map[uint32]map[string]bool, len(world.ConsoleDelegates))
+	for _, d := range world.ConsoleDelegates {
+		set := map[string]bool{}
+		for _, sub := range d.Subjects {
+			n, _ := policy.NormalizeSubject(sub) // validated by world.check
+			set[n] = true
+		}
+		delegates[d.UID] = set
 	}
 	keys, err := OpenSigners(filepath.Join(cfg.DataDir, SignersFile))
 	if err != nil {
@@ -286,7 +298,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		}
 	}
 
-	s := &Server{cfg: cfg, localSubjects: localSubjects, socketGroupID: world.SocketGroupID, keys: keys, clock: clock, stopped: map[string]bool{}, engines: []EngineJSON{},
+	s := &Server{cfg: cfg, localSubjects: localSubjects, delegates: delegates, socketGroupID: world.SocketGroupID, keys: keys, clock: clock, stopped: map[string]bool{}, engines: []EngineJSON{},
 		mods: mods, registry: registry, modState: modState, adapters: adapters, guard: guard, simulated: simulated, respSet: respSettings, apiExecutor: apiCfg != nil,
 		assessments: investigate.NewAssessments(0)}
 	guard.SetJournal(s.blueJournal)
@@ -682,6 +694,23 @@ func (s *Server) authenticatedSubject(c net.Conn, declared string) (string, erro
 	uid, err := peerUID(c)
 	if err != nil {
 		return "", fmt.Errorf("authenticate local peer: %w", err)
+	}
+	return s.subjectFor(uid, declared)
+}
+
+// subjectFor decides the subject of a request from the caller's kernel UID
+// and the declared identity: a local user is always itself; a declared
+// console delegate may name one of its listed subjects, and only those.
+func (s *Server) subjectFor(uid uint32, declared string) (string, error) {
+	if set, ok := s.delegates[uid]; ok {
+		normalized, valid := policy.NormalizeSubject(declared)
+		if declared == "" || !valid {
+			return "", errors.New("the console must name the person it acts for")
+		}
+		if !set[normalized] {
+			return "", errors.New("this console is not allowed to act for this identity (world.json console_delegates)")
+		}
+		return normalized, nil
 	}
 	subject, ok := s.localSubjects[uid]
 	if !ok {
