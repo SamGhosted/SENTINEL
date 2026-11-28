@@ -196,10 +196,10 @@ func TestSQLConfirmed(t *testing.T) {
 		base, delayed, pause time.Duration
 		want                 bool
 	}{
-		{80 * time.Millisecond, 3100 * time.Millisecond, 3 * s, true}, // clear injection
-		{80 * time.Millisecond, 120 * time.Millisecond, 3 * s, false}, // no delay
+		{80 * time.Millisecond, 3100 * time.Millisecond, 3 * s, true},    // clear injection
+		{80 * time.Millisecond, 120 * time.Millisecond, 3 * s, false},    // no delay
 		{2500 * time.Millisecond, 5600 * time.Millisecond, 3 * s, false}, // slow server, baseline too high
-		{80 * time.Millisecond, 2000 * time.Millisecond, 3 * s, false}, // delay below the pause
+		{80 * time.Millisecond, 2000 * time.Millisecond, 3 * s, false},   // delay below the pause
 	}
 	for i, c := range cases {
 		if got := sqlConfirmed(c.base, c.delayed, c.pause); got != c.want {

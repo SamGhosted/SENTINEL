@@ -82,6 +82,8 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd blue health                                    ok (exit 0) or degraded (exit 1), for a supervisor
   ghostd blue series -as NAME -org ORG -entity IP [-metric bytes_internet] [-resolution hour] [-since 24h]
   ghostd blue series -as NAME -list [-org ORG]          time series of the network view (E4)
+  ghostd blue ack -alert ID -as NAME                    take an alert in charge: stops the on-call escalation (E9)
+  ghostd blue oncall [-as NAME] [-set rota.json]        the on-call rota, who is on call, the open pages
   ghostd blue coverage [-json]                         MITRE ATT&CK coverage of the rules in use
   ghostd blue intel reload -as ADMIN                    read the indicator lists again (journaled first)
   ghostd blue investigate -alert ID -as NAME            case of an alert: evidence, related events, responses

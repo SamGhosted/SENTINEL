@@ -44,6 +44,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/apicu"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/console"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/selfguard"
 )
@@ -228,6 +229,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			go func() { lg.Print(isrv.ListenAndServeTLS("", "")) }()
 			lg.Printf("console d'instance : https://%s (adresses autorisées : %s)", *instAddr, *instAllow)
 		}
+		// E9: reminders before each NIS2 deadline of the register.
+		chans, err := notify.ChannelsFromEnv(os.Getenv, time.Now)
+		if err != nil {
+			return fail(err)
+		}
+		go w.WatchNIS2(context.Background(), chans, time.Now, func(err error) { lg.Printf("rappels NIS2 : %v", err) })
 		lg.Printf("console : https://%s", *addr)
 		return fail(srv.ListenAndServeTLS("", ""))
 	}

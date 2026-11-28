@@ -41,6 +41,23 @@ func (s *Server) buildNotifier(cfg *WorldBlue, warn func(string)) (*notify.Notif
 	if err != nil {
 		return nil, fmt.Errorf("ctl: blue notifications: %w", err)
 	}
+	journal := func(ctx context.Context, kind, mandateID, who string, data map[string]string) error {
+		s.op.RLock()
+		defer s.op.RUnlock()
+		return s.blueJournal(ctx, kind, mandateID, who, data)
+	}
+	loc := time.UTC
+	if cfg.Notify != nil && cfg.Notify.Timezone != "" {
+		l, err := notify.LoadZone(cfg.Notify.Timezone)
+		if err != nil {
+			return nil, fmt.Errorf("ctl: blue notifications: %w", err)
+		}
+		loc = l
+	}
+	consoleURL := getenv(notify.EnvConsoleURL)
+	if err := s.buildEscalator(cfg, chans, journal, loc, consoleURL); err != nil {
+		return nil, err
+	}
 	var routes []notify.Route
 	if cfg.Notify != nil {
 		routes = cfg.Notify.Routes
@@ -51,13 +68,8 @@ func (s *Server) buildNotifier(cfg *WorldBlue, warn func(string)) (*notify.Notif
 		}
 		return nil, nil
 	}
-	journal := func(ctx context.Context, kind, mandateID, who string, data map[string]string) error {
-		s.op.RLock()
-		defer s.op.RUnlock()
-		return s.blueJournal(ctx, kind, mandateID, who, data)
-	}
 	ncfg := notify.Config{Routes: routes, Channels: chans, Journal: journal, Clock: func() time.Time { return s.clock.Now() },
-		QueueDir: filepath.Join(s.cfg.DataDir, "blue-notify")}
+		QueueDir: filepath.Join(s.cfg.DataDir, "blue-notify"), Location: loc, ConsoleURL: consoleURL}
 	if hb != nil {
 		ncfg.Heartbeat, ncfg.HeartbeatEvery = hb, every
 	}

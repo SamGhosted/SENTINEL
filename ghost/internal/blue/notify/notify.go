@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -51,6 +52,16 @@ type Message struct {
 	// HeldBefore counts the alerts of the same rule and organization held
 	// back by the route's quiet window since the previous message.
 	HeldBefore int `json:"held_before,omitempty"`
+	// Link opens the alert in the console (E9), when it is configured.
+	Link string `json:"link,omitempty"`
+}
+
+// link is the console address of an alert ("" without a console URL).
+func (n *Notifier) link(alert string) string {
+	if n.cfg.ConsoleURL == "" || alert == "" {
+		return ""
+	}
+	return n.cfg.ConsoleURL + "/#/alertes/" + url.PathEscape(alert)
 }
 
 // Body is the multi-line, plain-language text of an e-mail or chat
@@ -70,6 +81,9 @@ func (m Message) Body() string {
 		m.FirstSeen.UTC().Format("2006-01-02 15:04"), m.LastSeen.UTC().Format("2006-01-02 15:04"))
 	if m.HeldBefore > 0 {
 		fmt.Fprintf(&b, "Alertes semblables regroupées depuis le message précédent : %d\n\n", m.HeldBefore)
+	}
+	if m.Link != "" {
+		fmt.Fprintf(&b, "Voir dans la console : %s\n\n", m.Link)
 	}
 	fmt.Fprintf(&b, "Pour les spécialistes : %s", m.Text())
 	return b.String()
@@ -107,6 +121,8 @@ type Route struct {
 	// this window on this route (0: every alert); the others are counted
 	// and reported in the next message (anti-flood, 0 to 1440).
 	QuietMinutes int `json:"quiet_minutes,omitempty"`
+	// Windows restrict the route to weekly time ranges (E9); empty: always.
+	Windows []Window `json:"windows,omitempty"`
 }
 
 var (
@@ -128,6 +144,7 @@ type route struct {
 	min  detect.Severity
 	orgs map[string]bool
 	rule map[string]bool
+	wins []window
 	// quiet: last message time and alerts held back, per rule and org.
 	mu        sync.Mutex
 	lastSent  map[string]time.Time
@@ -152,8 +169,8 @@ func (r *route) hold(a detect.Alert, now time.Time) (bool, int) {
 	return false, n
 }
 
-func (r *route) matches(a detect.Alert) bool {
-	return a.Severity >= r.min && (len(r.orgs) == 0 || r.orgs[a.Org]) && (len(r.rule) == 0 || r.rule[a.Rule])
+func (r *route) matches(a detect.Alert, now time.Time) bool {
+	return a.Severity >= r.min && (len(r.orgs) == 0 || r.orgs[a.Org]) && (len(r.rule) == 0 || r.rule[a.Rule]) && inside(r.wins, now)
 }
 
 // Config configures a Notifier.
@@ -174,6 +191,11 @@ type Config struct {
 	Timeout time.Duration
 	// Clock for the quiet windows (default time.Now).
 	Clock func() time.Time
+	// Location is the time zone of the route windows (default UTC).
+	Location *time.Location
+	// ConsoleURL, when set (https), adds to every message a link to the
+	// alert in the console: a summary goes out, the details stay inside.
+	ConsoleURL string
 	// QueueDir, when set, keeps the messages not yet delivered on disk
 	// (SpoolFile): after a restart they are sent again. Empty: memory only.
 	QueueDir string
@@ -251,6 +273,16 @@ func New(cfg Config) (*Notifier, error) {
 	if cfg.Clock == nil {
 		cfg.Clock = time.Now
 	}
+	if cfg.Location == nil {
+		cfg.Location = time.UTC
+	}
+	if cfg.ConsoleURL != "" {
+		u, err := checkURL(cfg.ConsoleURL)
+		if err != nil || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+			return nil, fmt.Errorf("%w: console URL: https, without query or credentials", ErrConfig)
+		}
+		cfg.ConsoleURL = strings.TrimRight(cfg.ConsoleURL, "/")
+	}
 	n := &Notifier{cfg: cfg, workers: map[string]*worker{}, sleep: sleepCtx}
 	for i, r := range cfg.Routes {
 		_, ok := cfg.Channels[r.Channel]
@@ -277,6 +309,11 @@ func New(cfg Config) (*Notifier, error) {
 			}
 			rt.min = sev
 		}
+		wins, err := parseWindows(r.Windows)
+		if err != nil {
+			return nil, fmt.Errorf("%w: route %d: %v", ErrConfig, i+1, err)
+		}
+		rt.wins = wins
 		for _, o := range r.Orgs {
 			if !orgRE.MatchString(o) {
 				return nil, fmt.Errorf("%w: route %d: invalid organization %q", ErrConfig, i+1, o)
@@ -372,13 +409,14 @@ func New(cfg Config) (*Notifier, error) {
 // all the same).
 func (n *Notifier) Emit(_ context.Context, a detect.Alert) error {
 	var dropped []string
+	now := n.cfg.Clock().In(n.cfg.Location)
 	for _, r := range n.routes {
-		if !r.matches(a) {
+		if !r.matches(a, now) {
 			continue
 		}
 		m := Message{Alert: a.ID, Rule: a.Rule, Title: a.Title, Severity: a.Severity.String(), Org: a.Org,
 			Attack: append([]string(nil), a.Attack...), Count: a.Count, FirstSeen: a.FirstSeen, LastSeen: a.LastSeen,
-			Explain: Explain(a.Rule)}
+			Explain: Explain(a.Rule), Link: n.link(a.ID)}
 		if r.IncludeEntity {
 			e := a.Entity
 			m.Entity = &e
