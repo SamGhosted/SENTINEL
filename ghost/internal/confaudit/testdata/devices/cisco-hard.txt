@@ -1,0 +1,19 @@
+service timestamps log datetime msec localtime show-timezone
+service password-encryption
+no service pad
+hostname R1
+aaa new-model
+enable algorithm-type scrypt secret 9 $9$abc
+username netops privilege 15 algorithm-type scrypt secret 9 $9$def
+no ip source-route
+ip ssh version 2
+login block-for 120 attempts 5 within 60
+no ip http server
+logging host 10.0.99.10
+ntp server 10.0.99.1
+banner login ^Accès réservé aux personnes autorisées.^
+access-list 10 permit 10.0.99.0 0.0.0.255
+line vty 0 15
+ access-class 10 in
+ exec-timeout 10 0
+ transport input ssh

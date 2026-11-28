@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<pfsense>
+ <system>
+  <timeservers>pool.ntp.org</timeservers>
+  <webgui><protocol>https</protocol></webgui>
+  <ssh><enable>enabled</enable><sshdkeyonly>enabled</sshdkeyonly></ssh>
+  <user><name>admin</name><disabled/><bcrypt-hash>$2y$x</bcrypt-hash></user>
+  <user><name>netops</name><bcrypt-hash>$2y$y</bcrypt-hash></user>
+ </system>
+ <interfaces><wan><if>em0</if><blockpriv/><blockbogons/></wan></interfaces>
+ <filter>
+  <rule><type>pass</type><interface>lan</interface><source><network>lan</network></source><destination><any/></destination></rule>
+ </filter>
+ <syslog><remoteserver>10.0.99.10:514</remoteserver></syslog>
+</pfsense>
