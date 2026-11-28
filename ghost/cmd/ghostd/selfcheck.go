@@ -32,10 +32,15 @@ func cmdSelfcheck(_ context.Context, args []string, stdout, stderr io.Writer) in
 	fs := newFlags("selfcheck", stderr)
 	data := fs.String("data", envOr("GHOST_DATA_DIR", ".ghost-dev"), "data directory")
 	key := fs.String("key", os.Getenv("GHOST_SIGNING_KEY_FILE"), "signing key `file` (default DATA/dev-signing.key)")
+	unit := fs.String("unit", "", "systemd unit file to check for hardening (E7), e.g. /etc/systemd/system/ghost@.service")
+	cert := fs.String("cert", "", "console TLS certificate (PEM) to check for expiry")
+	manifest := fs.String("manifest", "", "signed release manifest: the installed programs are compared to it")
+	manifestKey := fs.String("manifest-key", "", "release public key (PEM) of the manifest")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	items := selfcheck(*data, *key, isolation.Available, time.Now)
+	items = append(items, hardeningChecks(*unit, *cert, *manifest, *manifestKey, time.Now())...)
 	failed := false
 	for _, it := range items {
 		switch {

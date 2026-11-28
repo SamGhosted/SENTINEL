@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GHOST — console d'instance</title>
+<link rel="stylesheet" href="instance.css">
+</head>
+<body>
+<header><h1>GHOST — console d'instance</h1><span id="who"></span></header>
+<main>
+<section id="login">
+  <h2>Connexion de l'administrateur d'instance</h2>
+  <form id="f">
+    <label>Compte <input name="user" autocomplete="username" required></label>
+    <label>Mot de passe <input name="password" type="password" autocomplete="current-password" required></label>
+    <label>Code à 6 chiffres <input name="code" inputmode="numeric" pattern="[0-9]{6}" required></label>
+    <button>Se connecter</button>
+    <p id="err" role="alert"></p>
+  </form>
+</section>
+<section id="app" hidden>
+  <p class="bar"><span id="clock"></span> <button id="check">Vérifier maintenant</button> <button id="out">Se déconnecter</button></p>
+  <div class="grid">
+    <article><h2>Alertes</h2><ul id="alerts"></ul></article>
+    <article><h2>Connexions en cours</h2><ul id="conns"></ul></article>
+    <article><h2>Tentatives de connexion</h2><p id="fails"></p><ul id="attempts"></ul></article>
+    <article><h2>Sessions et comptes</h2><ul id="sessions"></ul><ul id="accounts"></ul></article>
+    <article><h2>Intégrité des programmes</h2><ul id="programs"></ul></article>
+    <article><h2>Registre d'audit</h2><ul id="ledgers"></ul></article>
+    <article><h2>Ressources</h2><ul id="res"></ul></article>
+    <article><h2>Apicu devant la console</h2><ul id="apicu"></ul></article>
+  </div>
+</section>
+</main>
+<script src="instance.js"></script>
+</body>
+</html>

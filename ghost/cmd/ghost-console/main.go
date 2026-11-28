@@ -11,12 +11,17 @@
 package main
 
 import (
+	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"flag"
@@ -27,6 +32,8 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,8 +42,10 @@ import (
 	"github.com/pquerna/otp"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/apicu"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/console"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/selfguard"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -62,11 +71,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 	tsa := fs.String("tsa", "", "RFC 3161 time-stamping authority URL: reports are time-stamped (e.g. a qualified eIDAS authority)")
 	bin := fs.String("bin", "/usr/local/bin", "directory of the GHOST programs the console actions run (E1); empty: actions disabled")
 	ghostdData := fs.String("ghostd-data", "/var/lib/ghost", "ghostd's data directory, used by the console actions")
+	useApicu := fs.Bool("apicu", true, "serve the console through Apicu (firewall and WAF in front of it, E7); -apicu=false to serve it directly")
+	instAddr := fs.String("instance-addr", "", "instance administration console address (E7), e.g. 127.0.0.1:8771; empty: closed")
+	instAllow := fs.String("instance-allow", "127.0.0.1/32,::1/128", "addresses allowed on the instance console, comma-separated networks")
+	manifest := fs.String("manifest", "", "signed release manifest (ghost.manifest.v1) to check the programs against")
+	manifestKey := fs.String("manifest-key", "", "release public key (PEM) of the manifest")
+	ghostdLedger := fs.String("ghostd-ledger", "", "ghostd's ledger directory, verified continuously by the instance console")
+	ghostdKey := fs.String("ghostd-key", "", "ghostd's ledger public key (PEM)")
+	hours := fs.String("work-hours", "", "usual working hours, e.g. 8-19: a console login outside them raises an alert")
+	signKey := fs.String("sign-key", "", "release signing key (manifest)")
+	version := fs.String("version", "", "version (manifest)")
+	out := fs.String("out", "", "output file (manifest)")
 	if fs.Parse(args[1:]) != nil {
 		return 2
 	}
 	fail := func(err error) int { fmt.Fprintln(stderr, "erreur :", err); return 1 }
-	if *org == "" && args[0] != "user-add" {
+	if args[0] == "manifest" {
+		return manifestCmd(*signKey, *version, *out, fs.Args(), stdout, fail)
+	}
+	if *org == "" && args[0] != "user-add" && args[0] != "instance-user-add" {
 		return fail(errors.New("-org requis"))
 	}
 	w, err := console.OpenWorkspace(*ws, *org)
@@ -74,6 +97,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return fail(err)
 	}
 	defer w.Close()
+	var accounts = w.Accounts
 	newUser := func(n, r string) int {
 		if *qr != "" {
 			// Checked before the account exists: a refused QR file must not
@@ -85,7 +109,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err := w.Journal("console", "user.add", map[string]string{"user": n, "role": r}); err != nil {
 			return fail(err)
 		}
-		pw, uri, err := w.Accounts.Create(n, r)
+		pw, uri, err := accounts.Create(n, r)
 		if err != nil {
 			return fail(err)
 		}
@@ -119,26 +143,200 @@ func run(args []string, stdout, stderr io.Writer) int {
 			*ws, filepath.Join(*ws, "keys", "apicu.pub.pem"), apicu.KeyID(pub))
 		return newUser(*admin, console.RoleAdmin)
 	case "user-add":
+		if *role == console.RoleInstance {
+			return fail(errors.New("un administrateur d'instance se crée avec instance-user-add"))
+		}
 		return newUser(*name, *role)
+	case "instance-user-add":
+		in, err := console.NewInstance(console.InstanceConfig{Workspace: w, Main: console.New(console.Config{Workspace: w})})
+		if err != nil {
+			return fail(err)
+		}
+		accounts = in.Accounts()
+		return newUser(*name, console.RoleInstance)
 	case "serve":
-		tc, err := tlsConfig(*ws, *cert, *key, *addr, *agents)
+		tc, err := tlsConfig(*ws, *cert, *key, *addr, *agents, *instAddr)
 		if err != nil {
 			return fail(err)
 		}
 		lg := log.New(stderr, "ghost-console: ", log.LstdFlags)
-		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Assistant: assistant(*bin, *ghostdData)}), lg)
+		watch := console.NewSelfWatch()
+		watch.Alert = func(a console.SelfAlert) {
+			_ = w.Journal("ghost", "self.alert", map[string]string{"kind": a.Kind, "ip": a.Address, "user": a.User, "what": a.What})
+			lg.Printf("alerte : %s", a.What)
+		}
+		if *hours != "" {
+			if _, err := fmt.Sscanf(*hours, "%d-%d", &watch.From, &watch.To); err != nil || watch.From < 0 || watch.To > 24 || watch.From >= watch.To {
+				return fail(errors.New("-work-hours : de la forme 8-19"))
+			}
+		}
+		main := console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Watch: watch, BehindApicu: *useApicu, Assistant: assistant(*bin, *ghostdData)})
+		var front http.Handler = main
+		if *useApicu {
+			px, err := apicuFront(main, watch, lg)
+			if err != nil {
+				return fail(err)
+			}
+			front = px
+			lg.Print("Apicu devant la console : politique de protection intégrée en vigueur")
+		}
+		srv := apicu.HardenedServer(*addr, front, lg)
 		srv.TLSConfig = tc
+		srv.ConnState = watch.ConnState("principale")
 		if *agents != "" {
 			hub := apicu.HardenedServer(*agents, w.Hub(), lg)
 			hub.TLSConfig = tc.Clone()
 			go func() { lg.Print(hub.ListenAndServeTLS("", "")) }()
 			lg.Printf("hub Apicu pour les agents : https://%s", *agents)
 		}
+		if *instAddr != "" {
+			ic := console.InstanceConfig{Workspace: w, Main: main, Watch: watch, Secure: true, Manifest: *manifest}
+			for _, p := range strings.Split(*instAllow, ",") {
+				pr, err := netip.ParsePrefix(strings.TrimSpace(p))
+				if err != nil {
+					return fail(fmt.Errorf("-instance-allow : %w", err))
+				}
+				ic.Allow = append(ic.Allow, pr)
+			}
+			if *manifest != "" {
+				k, err := readPub(*manifestKey)
+				if err != nil {
+					return fail(fmt.Errorf("-manifest-key : %w", err))
+				}
+				ic.ManifestKey = k
+			}
+			cpub, err := readPub(filepath.Join(*ws, "keys", "console.pub.pem"))
+			if err != nil {
+				return fail(err)
+			}
+			ic.Ledgers = append(ic.Ledgers, console.LedgerCheck{Name: "console", Dir: filepath.Join(*ws, "ledger"), Keys: []ed25519.PublicKey{cpub}})
+			if *ghostdLedger != "" {
+				gk, err := readPub(*ghostdKey)
+				if err != nil {
+					return fail(fmt.Errorf("-ghostd-key : %w", err))
+				}
+				ic.Ledgers = append(ic.Ledgers, console.LedgerCheck{Name: "ghostd", Dir: *ghostdLedger, Keys: []ed25519.PublicKey{gk}})
+			}
+			in, err := console.NewInstance(ic)
+			if err != nil {
+				return fail(err)
+			}
+			go in.Run(context.Background())
+			isrv := apicu.HardenedServer(*instAddr, in, lg)
+			isrv.TLSConfig = tc.Clone()
+			isrv.ConnState = watch.ConnState("d'instance")
+			go func() { lg.Print(isrv.ListenAndServeTLS("", "")) }()
+			lg.Printf("console d'instance : https://%s (adresses autorisées : %s)", *instAddr, *instAllow)
+		}
 		lg.Printf("console : https://%s", *addr)
 		return fail(srv.ListenAndServeTLS("", ""))
 	}
-	fmt.Fprintln(stderr, "usage: ghost-console init|user-add|serve ...")
+	fmt.Fprintln(stderr, "usage: ghost-console init|user-add|instance-user-add|serve|manifest ...")
 	return 2
+}
+
+// apicuFront puts Apicu in front of the console (E7): the console listens
+// on a private loopback port and Apicu's eight layers, with the built-in
+// protective policy, filter every request before it.
+func apicuFront(main http.Handler, watch *console.SelfWatch, lg *log.Logger) (http.Handler, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	// Only requests that went through Apicu reach the console: the front
+	// adds a per-process random token that the private listener requires
+	// (a local account connecting to the loopback port directly would
+	// otherwise bypass every layer and choose its X-Forwarded-For).
+	var tb [32]byte
+	if _, err := rand.Read(tb[:]); err != nil {
+		return nil, err
+	}
+	frontToken := hex.EncodeToString(tb[:])
+	guarded := frontGuard(main, frontToken)
+	inner := &http.Server{Handler: guarded, ReadHeaderTimeout: 10 * time.Second, ErrorLog: lg}
+	go func() { lg.Print(inner.Serve(ln)) }()
+	bans := apicu.NewBans(100000)
+	chain := apicu.NewChain(nil, nil, watch)
+	chain.Escalate = &apicu.Escalation{Threshold: 20, Window: 10 * time.Minute, BanFor: time.Hour, Bans: bans}
+	pol := apicu.DefaultPolicy("console", true)
+	// The deposit of collector exports and findings sets carries security
+	// content (configurations, commands) that the CRS reads as attacks:
+	// its body is not inspected by the WAF; the endpoint stays behind the
+	// session, the CSRF token and the analyst role, every other layer
+	// still applies, and the body is parsed strictly by the console.
+	pol.WAF.Exclusions = []string{`SecRule REQUEST_URI "@beginsWith /api/upload" "id:1001,phase:1,pass,nolog,ctl:requestBodyAccess=Off"`}
+	b, err := apicu.Build(pol, bans)
+	if err != nil {
+		return nil, err
+	}
+	chain.Swap(b.Layers, b.Conf)
+	up, _ := url.Parse("http://" + ln.Addr().String())
+	px, err := apicu.NewProxy(apicu.ProxyConfig{Upstream: up, MaxBody: 64 << 20, ErrorLog: lg}, chain)
+	if err != nil {
+		return nil, err
+	}
+	return frontWith(px, frontToken), nil
+}
+
+// frontGuard lets through only the requests carrying the front token.
+func frontGuard(main http.Handler, token string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get(frontHeader)), []byte(token)) != 1 {
+			http.Error(w, "accès direct refusé : passer par Apicu", http.StatusForbidden)
+			return
+		}
+		r.Header.Del(frontHeader)
+		main.ServeHTTP(w, r)
+	})
+}
+
+// frontHeader carries the front token from Apicu to the private console.
+const frontHeader = "X-Ghost-Front"
+
+// frontWith drops any client-supplied front header, then sets the token.
+func frontWith(next http.Handler, token string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Del(frontHeader)
+		r.Header.Set(frontHeader, token)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func readPub(p string) (ed25519.PublicKey, error) {
+	raw, err := os.ReadFile(p) // #nosec G304 -- operator-given key file
+	if err != nil {
+		return nil, err
+	}
+	ks, err := audit.ParsePublicKeysPEM(raw)
+	if err != nil || len(ks) == 0 {
+		return nil, errors.New("clé publique PEM attendue")
+	}
+	return ks[0], nil
+}
+
+// manifestCmd signs the release manifest of the programs given.
+func manifestCmd(keyPath, version, out string, files []string, stdout io.Writer, fail func(error) int) int {
+	if keyPath == "" || version == "" || out == "" || len(files) == 0 {
+		return fail(errors.New("usage : ghost-console manifest -sign-key CLÉ -version V -out manifest.json PROGRAMME..."))
+	}
+	priv, _, err := app.LoadOrCreateKey(keyPath)
+	if err != nil {
+		return fail(err)
+	}
+	m, err := selfguard.Build(version, files, priv, time.Now())
+	if err != nil {
+		return fail(err)
+	}
+	b, _ := json.MarshalIndent(m, "", "  ")
+	if err := os.WriteFile(out, b, 0o644); err != nil { // #nosec G306 -- public manifest
+		return fail(err)
+	}
+	pem, _ := audit.MarshalPublicKeyPEM(priv.Public().(ed25519.PublicKey))
+	if err := os.WriteFile(out+".pub.pem", pem, 0o644); err != nil { // #nosec G306 -- public key
+		return fail(err)
+	}
+	fmt.Fprintf(stdout, "manifeste %s signé (%d programmes) ; clé publique : %s.pub.pem\n", version, len(m.Files), out)
+	return 0
 }
 
 // tlsConfig loads the given certificate, or creates a self-signed one in

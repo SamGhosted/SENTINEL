@@ -36,6 +36,11 @@ type Config struct {
 	Now        func() time.Time
 	// Assistant runs the console actions (E1).
 	Assistant AssistantConfig
+	// Watch is GHOST's watch over its own console (E7); may be nil.
+	Watch *SelfWatch
+	// BehindApicu: the console is served through Apicu on the loopback,
+	// which gives the client address in X-Forwarded-For.
+	BehindApicu bool
 }
 
 // Server is the console's HTTP handler.
@@ -158,13 +163,16 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "requête invalide")
 		return
 	}
+	ip := remoteIP(r, s.cfg.BehindApicu)
 	u, err := s.w.Accounts.Check(strings.ToLower(strings.TrimSpace(in.User)), in.Password, strings.TrimSpace(in.Code), s.cfg.Now())
 	if err != nil {
-		_ = s.w.Journal(in.User, "login.failed", nil)
+		_ = s.w.Journal(in.User, "login.failed", map[string]string{"ip": ip})
+		s.cfg.Watch.Login(in.User, ip, "principale", false)
 		fail(w, http.StatusUnauthorized, err.Error())
 		return
 	}
-	if err := s.w.Journal(u.Name, "login", map[string]string{"role": u.Role}); err != nil {
+	s.cfg.Watch.Login(u.Name, ip, "principale", true)
+	if err := s.w.Journal(u.Name, "login", map[string]string{"role": u.Role, "ip": ip}); err != nil {
 		fail(w, http.StatusServiceUnavailable, "journal indisponible : connexion refusée")
 		return
 	}
@@ -275,3 +283,7 @@ func (s *Server) domain(w http.ResponseWriter, r *http.Request) {
 		return rep, s.w.SaveDomain(rep)
 	})
 }
+
+// Sessions lists the live sessions of the main console (for the instance
+// console, E7).
+func (s *Server) Sessions() []Session { return s.sessions.List(s.cfg.Now()) }
