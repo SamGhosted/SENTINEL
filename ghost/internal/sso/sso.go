@@ -1,11 +1,11 @@
 // Package sso maps a directory identity to a GHOST role (evolution E18).
 //
-// The protocols themselves (OpenID Connect, SAML 2.0, WebAuthn) must come
-// from audited libraries vendored in the module (E18: go-oidc, a SAML
-// library, go-webauthn), never from an implementation of GHOST's own: they
-// are not in vendor/ yet, and adding them needs the owner's approval. This
-// package holds what does not depend on them: the mapping from directory
-// groups to roles, checked, and the Provider contract they will fulfil.
+// The protocols themselves (OpenID Connect, SAML 2.0) come from audited
+// libraries vendored in the module (decision P8: coreos/go-oidc with
+// go-jose and x/oauth2, crewjam/saml with goxmldsig), never from an
+// implementation of GHOST's own. This package maps a proven directory
+// identity to a GHOST role and requires a phishing-resistant factor for
+// administrators.
 package sso
 
 import (
@@ -72,8 +72,8 @@ func (ms Mappings) RoleFor(groups []string) string {
 
 // Identity is what a provider proves about a person.
 type Identity struct {
-	Subject string   // stable identifier at the provider
-	Name    string   // display or login name
+	Subject string // stable identifier at the provider
+	Name    string // display or login name
 	Email   string
 	Groups  []string
 	// StrongFactor: the provider vouches for a phishing-resistant factor
@@ -83,14 +83,22 @@ type Identity struct {
 }
 
 // Provider is a directory login (OIDC or SAML), implemented with an
-// audited library.
+// audited library (go-oidc, crewjam/saml).
 type Provider interface {
 	Name() string
-	// Begin returns the address the browser is sent to.
-	Begin(state, nonce string) (string, error)
+	// Begin returns the address the browser is sent to (SAML fills st.RequestID); the state, nonce
+	// and PKCE verifier are kept by the console for Finish.
+	Begin(st *State) (string, error)
 	// Finish checks the provider's answer (signature, issuer, audience,
 	// expiry, nonce) and returns the identity.
-	Finish(ctx context.Context, answer map[string]string, nonce string) (Identity, error)
+	Finish(ctx context.Context, answer map[string]string, st State) (Identity, error)
+}
+
+// State is what the console keeps between Begin and Finish (in memory,
+// bound to the browser by a cookie, a few minutes at most).
+type State struct {
+	State, Nonce, Verifier string
+	RequestID              string // SAML AuthnRequest ID
 }
 
 // ErrNoStrongFactor refuses an administrator without a phishing-resistant
