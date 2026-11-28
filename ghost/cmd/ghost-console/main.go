@@ -243,12 +243,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		// E9: reminders before each NIS2 deadline of the register.
+		// E11: one snapshot an hour for the trends, and the monthly
+		// management report (GHOST_MONTHLY_REPORT=off disables it).
 		chans, err := notify.ChannelsFromEnv(os.Getenv, time.Now)
 		if err != nil {
 			return fail(err)
 		}
 		go w.WatchNIS2(context.Background(), chans, time.Now, func(err error) { lg.Printf("rappels NIS2 : %v", err) })
 		go w.WatchRemediation(context.Background(), chans, tickets, time.Now, func(err error) { lg.Printf("corrections : %v", err) })
+		go w.WatchReports(context.Background(), chans, os.Getenv("GHOST_MONTHLY_REPORT") != "off", time.Now, func(err error) { lg.Printf("rapports : %v", err) })
 		lg.Printf("console : https://%s", *addr)
 		return fail(srv.ListenAndServeTLS("", ""))
 	}
