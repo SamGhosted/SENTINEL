@@ -1,7 +1,7 @@
 "use strict";
 // GHOST — graphiques SVG faits main (aucune bibliothèque, aucun innerHTML).
 const SVGNS = "http://www.w3.org/2000/svg";
-const C = { cyan: "#3ee8ff", amber: "#ffb020", red: "#ff3d6e", green: "#33f2a0", violet: "#9b7bff", dim: "rgba(62,232,255,.12)", fg2: "#8fb6c8" };
+const C = { cyan: "#3ee8ff", amber: "#ffb020", red: "#ff3d6e", green: "#33f2a0", violet: "#9b7bff", dim: "rgba(62,232,255,.12)", fg2: "#8fb6c8", fg: "#e3f6ff", bg: "#0b1a30", onAccent: "#02101c" };
 
 function sv(tag, attrs, kids) {
   const e = document.createElementNS(SVGNS, tag);
@@ -36,15 +36,15 @@ function ring(value, opts) {
   for (let i = 0; i <= 40; i++) {
     const a = a0 + (span * i) / 40, r1 = 92, r2 = i % 5 === 0 ? 86 : 89;
     ticks.push(sv("line", { x1: cx + r1 * Math.cos(a), y1: cy + r1 * Math.sin(a), x2: cx + r2 * Math.cos(a), y2: cy + r2 * Math.sin(a),
-      stroke: i / 40 <= v ? color : "rgba(62,232,255,.22)", "stroke-width": i % 5 === 0 ? 2 : 1 }));
+      stroke: i / 40 <= v ? color : C.dim, "stroke-width": i % 5 === 0 ? 2 : 1 }));
   }
   const svg = sv("svg", { viewBox: `0 0 ${s} ${s}`, role: "img", "aria-label": `${o.label} : ${known ? value : "non évalué"}` }, [
     sv("defs", {}, [glowFilter(id, color)]),
     ...ticks,
     sv("path", { d: arcPath(cx, cy, r, a0, a0 + span), fill: "none", stroke: C.dim, "stroke-width": 12, "stroke-linecap": "round" }),
     v > 0 ? sv("path", { d: arcPath(cx, cy, r, a0, a0 + span * Math.max(v, 0.002)), fill: "none", stroke: color, "stroke-width": 12, "stroke-linecap": "round", filter: `url(#${id})` }) : null,
-    sv("circle", { cx, cy, r: 56, fill: "rgba(2,12,24,.6)", stroke: "rgba(62,232,255,.15)" }),
-    stext(cx, cy + 12, known ? String(value) + o.unit : "—", { "text-anchor": "middle", "font-size": 40, "font-weight": 700, fill: "#e9fdff" }),
+    sv("circle", { cx, cy, r: 56, fill: C.bg, stroke: C.dim }),
+    stext(cx, cy + 12, known ? String(value) + o.unit : "—", { "text-anchor": "middle", "font-size": 40, "font-weight": 700, fill: C.fg }),
     stext(cx, cy + 34, known ? "/ " + o.max : "non évalué", { "text-anchor": "middle", "font-size": 12 }),
   ]);
   const wrap = document.createElement("div");
@@ -68,7 +68,7 @@ function donut(segs, opts) {
     kids.push(sv("path", { d: arcPath(cx, cy, r, a, a + Math.max(da - 0.03, 0.01)), fill: "none", stroke: s.color, "stroke-width": 22 }));
     a += da;
   }
-  kids.push(stext(cx, cy + 8, o.center !== "" ? String(o.center) : String(total), { "text-anchor": "middle", "font-size": 34, "font-weight": 700, fill: "#e9fdff" }));
+  kids.push(stext(cx, cy + 8, o.center !== "" ? String(o.center) : String(total), { "text-anchor": "middle", "font-size": 34, "font-weight": 700, fill: C.fg }));
   kids.push(stext(cx, cy + 28, o.sub, { "text-anchor": "middle", "font-size": 11 }));
   const svg = sv("svg", { viewBox: "0 0 200 200", class: "chart", role: "img", "aria-label": o.sub }, kids);
   const box = document.createElement("div");
@@ -101,11 +101,11 @@ function area(series, opts) {
     glowFilter(id + "f", o.color)])];
   for (let k = 0; k <= 4; k++) {
     const yy = 18 + (k * (H - 40)) / 4;
-    kids.push(sv("line", { x1: pad, x2: W - pad, y1: yy, y2: yy, stroke: "rgba(62,232,255,.08)" }));
+    kids.push(sv("line", { x1: pad, x2: W - pad, y1: yy, y2: yy, stroke: C.dim }));
   }
   kids.push(sv("path", { d: `${d} L${x(n - 1)} ${H - 22} L${x(0)} ${H - 22} Z`, fill: `url(#${id})` }));
   kids.push(sv("path", { d, fill: "none", stroke: o.color, "stroke-width": 2.4, filter: `url(#${id}f)` }));
-  series.forEach((v, i) => { if (v === max && v > 0) kids.push(sv("circle", { cx: x(i), cy: y(v), r: 4, fill: "#fff", stroke: o.color, "stroke-width": 2 })); });
+  series.forEach((v, i) => { if (v === max && v > 0) kids.push(sv("circle", { cx: x(i), cy: y(v), r: 4, fill: C.bg, stroke: o.color, "stroke-width": 2 })); });
   if (o.labels) o.labels.forEach((l, i) => { if (l) kids.push(stext(x(i), H - 4, l, { "text-anchor": "middle", "font-size": 10 })); });
   kids.push(stext(W - pad, 12, "max " + max, { "text-anchor": "end", "font-size": 10 }));
   return sv("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "activité" }, kids);
@@ -145,7 +145,7 @@ function shield(counts, modes, names) {
   }
   kids.push(...labels); // drawn last: never hidden by the glowing arcs
   kids.push(sv("circle", { cx, cy, r: 24, fill: `url(#${id}c)` }));
-  kids.push(stext(cx, cy + 5, String(counts.reduce((a, b) => a + b, 0)), { "text-anchor": "middle", "font-size": 15, "font-weight": 700, fill: "#02060d" }));
+  kids.push(stext(cx, cy + 5, String(counts.reduce((a, b) => a + b, 0)), { "text-anchor": "middle", "font-size": 15, "font-weight": 700, fill: C.onAccent }));
   const svg = sv("svg", { viewBox: "0 0 320 320", class: "chart", role: "img", "aria-label": "bouclier à 8 couches" }, kids);
   const box = document.createElement("div");
   box.append(svg);
@@ -229,7 +229,7 @@ function networkMap(devices) {
   const nodeLayer = sv("g", {});
 
   // Hub.
-  edges.append(sv("circle", { cx, cy, r: 28, fill: "#0c2330", stroke: C.cyan, "stroke-width": 2 }));
+  edges.append(sv("circle", { cx, cy, r: 28, fill: C.bg, stroke: C.cyan, "stroke-width": 2 }));
   edges.append(stext(cx, cy + 5, "réseau", { "text-anchor": "middle", fill: C.cyan, "font-size": 12 }));
 
   let placed = 0;
@@ -239,7 +239,7 @@ function networkMap(devices) {
     const a = (-Math.PI / 2) + (2 * Math.PI * si) / subnets.length;
     const sx = cx + R1 * Math.cos(a), sy = cy + R1 * Math.sin(a);
     edges.append(sv("line", { x1: cx, y1: cy, x2: sx, y2: sy, stroke: C.dim, "stroke-width": 1.5 }));
-    nodeLayer.append(sv("circle", { cx: sx, cy: sy, r: 15, fill: "#0a1b26", stroke: C.cyan, "stroke-width": 1.5 }));
+    nodeLayer.append(sv("circle", { cx: sx, cy: sy, r: 15, fill: C.bg, stroke: C.cyan, "stroke-width": 1.5 }));
     const subLabel = stext(sx, sy - 20, sub, { "text-anchor": "middle", fill: C.fg2, "font-size": 11 });
     nodeLayer.append(subLabel);
     nodeLayer.append(stext(sx, sy + 4, String(devs.length), { "text-anchor": "middle", fill: C.cyan, "font-size": 11 }));
@@ -256,7 +256,7 @@ function networkMap(devices) {
       edges.append(sv("line", { x1: sx, y1: sy, x2: dx, y2: dy, stroke: C.dim, "stroke-width": 1 }));
       const t = tval(d), col = typeColor[t] || C.fg2;
       const g = sv("g", {});
-      g.append(sv("circle", { cx: dx, cy: dy, r: 8, fill: d.present === false ? "#0a1b26" : col, stroke: col, "stroke-width": 1.5, opacity: d.present === false ? 0.5 : 1 }));
+      g.append(sv("circle", { cx: dx, cy: dy, r: 8, fill: d.present === false ? C.bg : col, stroke: col, "stroke-width": 1.5, opacity: d.present === false ? 0.5 : 1 }));
       const ti = sv("title", {});
       ti.textContent = `${name(d)} — ${typeFR[t] || t}${d.present === false ? " (absent)" : ""}`;
       g.append(ti);

@@ -1,0 +1,494 @@
+"use strict";
+// GHOST — socle de la console : outils DOM, API, préférences, navigation,
+// palette de commandes, dialogues. Tout le contenu est inséré en texte
+// (textContent / createElement), jamais en HTML. Aucun style en ligne : la
+// CSP l'interdit ; les rares valeurs calculées passent par le CSSOM
+// (element.style.x), qui reste permis.
+
+const $ = (id) => document.getElementById(id);
+let me = null;
+
+// ---------- DOM ----------
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  if (typeof props === "string") e.className = props;
+  else if (props) for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else if (k === "style") { if (typeof v === "string") e.style.cssText = v; else Object.assign(e.style, v); } // CSSOM, pas d'attribut
+    else if (k.startsWith("on") && typeof v === "function") e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false && k !== "") e.append(typeof k === "object" ? k : document.createTextNode(String(k)));
+  return e;
+}
+const SVGNS_UI = "http://www.w3.org/2000/svg";
+// Icônes : tracés au trait (24×24).
+const ICONS = {
+  home: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+  target: "M12 3v3M21 12h-3M12 21v-3M3 12h3M12 7a5 5 0 1 0 .01 0M12 11a1 1 0 1 0 .01 0",
+  results: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+  shield: "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z M9 12l2 2 4-4",
+  check: "M4 12l5 5L20 6",
+  doc: "M6 3h9l4 4v14H6z M9 13h6M9 17h4",
+  gear: "M12 9a3 3 0 1 0 .01 0 M19 12l2-1-1-3-2 .2-1.5-1.5L16.7 4l-3-1-1 2h-1.4l-1-2-3 1 .2 2.7L6 8.2 4 8l-1 3 2 1v1.4L3 15l1 3 2-.2L7.5 19l-.2 2 3 1 1-2h1.4l1 2 3-1-.2-2 1.5-1.5 2 .2 1-3-2-1z",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  search: "M11 5a6 6 0 1 0 .01 0 M20 20l-4.5-4.5",
+  stop: "M6 6h12v12H6z",
+  sun: "M12 8a4 4 0 1 0 .01 0 M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  logout: "M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10",
+  user: "M12 12a4 4 0 1 0 .01 0 M4 21c1-4 4-6 8-6s7 2 8 6",
+  upload: "M12 16V4 M7 9l5-5 5 5 M4 20h16",
+  play: "M7 4l13 8-13 8z",
+  cube: "M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7",
+  map: "M9 4l6 2 6-2v16l-6 2-6-2-6 2V6z M9 4v16 M15 6v16",
+};
+function icon(name) {
+  const s = document.createElementNS(SVGNS_UI, "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS(SVGNS_UI, "path"); p.setAttribute("d", ICONS[name] || ICONS.more);
+  s.append(p); return s;
+}
+
+// ---------- API ----------
+async function api(path, opts) {
+  const o = Object.assign({ method: "GET", headers: {} }, opts || {});
+  if (o.method !== "GET" && me) o.headers["X-Ghost-CSRF"] = me.csrf;
+  if (o.json !== undefined) { o.body = JSON.stringify(o.json); o.headers["Content-Type"] = "application/json"; delete o.json; }
+  const r = await fetch(path, o);
+  if (r.status === 401) { showLogin(); throw new Error("session expirée"); }
+  const ct = r.headers.get("Content-Type") || "";
+  const data = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) { const e = new Error((data && data.error) || r.statusText); e.status = r.status; throw e; }
+  return data;
+}
+
+// ---------- Petits composants ----------
+const FR = { blocked: "bloqué", learned: "appris", error: "erreur", due: "à faire", late: "en retard", done: "fait", waiting: "en attente",
+  exempt: "exempté", enforce: "blocage", learn: "apprentissage", off: "arrêt", executed: "exécutée", denied: "refusée par la politique",
+  awaiting_approval: "en attente d'approbation", approved: "approuvée", refused: "refusée", revoked: "révoquée" };
+const sevFR = { critical: "critique", high: "élevée", medium: "moyenne", low: "faible", info: "info" };
+const confFR = { confirmed: "certaine", probable: "probable", theoretical: "hypothèse" };
+const engineFR = { confaudit: "configuration", orgaudit: "organisation", pkgvuln: "paquets", netmap: "réseau", trust: "certificats", webcheck: "web" };
+const yesno = (b) => (b === true || b === "yes" || b === "oui" ? "oui" : b === false || b === "no" || b === "non" ? "non" : b === undefined || b === null || b === "" || b === "unknown" ? "inconnu" : String(b));
+const pill = (t, cls) => el("span", { class: "pill " + (cls || t) }, FR[t] || t);
+const sevPill = (s) => el("span", { class: "pill sev " + (s || "info") }, sevFR[s] || s || "—");
+const fmtDate = (s) => { if (!s) return "—"; const d = new Date(s); return isNaN(d) || d.getFullYear() < 2000 ? "—" : d.toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }); };
+const plural = (n, one, many) => n + " " + (n > 1 ? many || one + "s" : one);
+
+function toast(msg, bad) {
+  const t = el("div", { class: "toast" + (bad ? " bad" : ""), role: bad ? "alert" : "status" }, msg);
+  $("toasts").append(t);
+  setTimeout(() => t.remove(), bad ? 7000 : 4500);
+}
+
+function panel(title, cls, ...kids) {
+  return el("section", { class: "panel " + (cls || "c12") }, title ? el("header", null, el("h2", null, title), el("span", "sp")) : null, ...kids);
+}
+// panelT : un panneau avec des outils dans l'en-tête.
+function panelT(title, cls, tools, ...kids) {
+  const p = panel(title, cls, ...kids);
+  if (tools && tools.length) p.querySelector("header").append(el("div", "tools", ...tools));
+  return p;
+}
+function kpi(v, l, cls, target) {
+  const k = el("div", { class: "kpi" + (target ? " link" : ""), role: target ? "link" : null, tabindex: target ? "0" : null },
+    el("div", { class: "v " + (cls || "") }, v === null || v === undefined ? "—" : String(v)), el("div", "l", l));
+  if (target) { const f = () => go(target); k.addEventListener("click", f); k.addEventListener("keydown", (e) => { if (e.key === "Enter") f(); }); }
+  return k;
+}
+function emptyState(o) {
+  return el("div", "emptystate", icon(o.icon || "doc"), el("b", null, o.title), o.text ? el("p", null, o.text) : null,
+    (o.actions || []).length ? el("div", "acts", ...o.actions.map((a) => el("button", { class: "btn " + (a.primary ? "" : "ghost ") + "small", type: "button",
+      onclick: a.go ? () => go(a.go) : a.onclick }, a.label))) : null);
+}
+function alertBox(kind, ...kids) { return el("div", { class: "alert " + kind, role: kind === "bad" ? "alert" : null }, ...kids); }
+function dl(pairs) { return el("dl", "kv", ...pairs.filter((p) => p[1] !== undefined && p[1] !== null && p[1] !== "").flatMap(([k, v]) => [el("dt", null, k), el("dd", null, v)])); }
+
+// Tableau : en-têtes triables, recherche facultative, et étiquettes
+// (data-label) qui permettent l'affichage en cartes sur petit écran.
+function table(cols, rows, render, opts) {
+  const o = Object.assign({ search: rows.length > 12, empty: "Aucune donnée", onRow: null, max: 500 }, opts);
+  if (!rows.length) return el("div", "empty", o.empty);
+  const box = el("div");
+  let sortCol = -1, dir = 1, filter = "";
+  const rendered = rows.map((r) => ({ r, cells: render(r) }));
+  const text = (c) => (c === null || c === undefined ? "" : typeof c === "object" ? c.textContent || "" : String(c));
+  const t = el("table", "tbl"), head = el("tr"), tb = el("tbody");
+  cols.forEach((c, i) => {
+    const th = el("th", { class: c ? "sortable" : "", scope: "col", "aria-sort": "none" }, c);
+    if (c) th.addEventListener("click", () => { dir = sortCol === i ? -dir : 1; sortCol = i; draw(); });
+    head.append(th);
+  });
+  t.append(el("thead", null, head), tb);
+  const count = el("span", "count");
+  const draw = () => {
+    let list = rendered;
+    if (filter) list = list.filter((x) => x.cells.some((c) => text(c).toLowerCase().includes(filter)));
+    if (sortCol >= 0) list = list.slice().sort((a, b) => dir * text(a.cells[sortCol]).localeCompare(text(b.cells[sortCol]), "fr", { numeric: true }));
+    head.querySelectorAll("th").forEach((th, i) => th.setAttribute("aria-sort", i === sortCol ? (dir > 0 ? "ascending" : "descending") : "none"));
+    tb.replaceChildren(...list.slice(0, o.max).map(({ r, cells }) => {
+      const tr = el("tr", o.onRow ? { class: "clickable", tabindex: "0" } : null);
+      cells.forEach((c, i) => tr.append(el("td", { "data-label": cols[i] || "" }, c)));
+      if (o.onRow) { tr.addEventListener("click", () => o.onRow(r)); tr.addEventListener("keydown", (e) => { if (e.key === "Enter") o.onRow(r); }); }
+      return tr;
+    }));
+    count.textContent = list.length === rows.length ? plural(rows.length, "ligne") : list.length + " / " + rows.length;
+  };
+  if (o.search) {
+    const s = el("input", { type: "search", placeholder: "Filtrer…", "aria-label": "Filtrer le tableau" });
+    s.addEventListener("input", () => { filter = s.value.trim().toLowerCase(); draw(); });
+    box.append(el("div", "tblbar", s, count));
+  }
+  draw();
+  box.append(el("div", "scroll", t));
+  return box;
+}
+
+function dropZone(label, hint, onFile, accept) {
+  const inp = el("input", { type: "file", accept: accept || ".json", hidden: true });
+  const d = el("div", { class: "drop", role: "button", tabindex: "0" }, el("b", null, label), el("div", "note", hint), inp);
+  const pick = () => inp.click();
+  d.addEventListener("click", pick);
+  d.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+  inp.addEventListener("change", () => inp.files[0] && onFile(inp.files[0]));
+  d.addEventListener("dragover", (e) => { e.preventDefault(); d.classList.add("over"); });
+  d.addEventListener("dragleave", () => d.classList.remove("over"));
+  d.addEventListener("drop", (e) => { e.preventDefault(); d.classList.remove("over"); if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]); });
+  return d;
+}
+
+// ---------- Dialogues (remplacent prompt/confirm) ----------
+// ask({title, text, fields:[{name,label,type,options,required,value,help}], ok, danger}) → valeurs ou null.
+function ask(o) {
+  return new Promise((resolve) => {
+    const d = el("dialog", { class: "dlg" + (o.danger ? " danger" : ""), "aria-labelledby": "dlg-t" });
+    const f = el("form", { method: "dialog" });
+    f.append(el("h2", { id: "dlg-t" }, o.title));
+    if (o.text) f.append(typeof o.text === "string" ? el("p", "note", o.text) : o.text);
+    for (const fd of o.fields || []) {
+      let input;
+      if (fd.type === "choice") {
+        input = el("div", "choice", ...fd.options.map(([v, l], i) => el("label", null, el("input", { type: "radio", name: fd.name, value: v, checked: (fd.value ?? fd.options[0][0]) === v ? true : null }), l)));
+      } else if (fd.type === "select") {
+        input = el("select", { name: fd.name }, ...fd.options.map(([v, l]) => el("option", { value: v, selected: fd.value === v ? true : null }, l)));
+      } else if (fd.type === "textarea") {
+        input = el("textarea", { name: fd.name, required: fd.required ? true : null, placeholder: fd.placeholder || "" }, fd.value || "");
+      } else {
+        input = el("input", { name: fd.name, type: fd.type || "text", required: fd.required ? true : null, value: fd.value ?? "", placeholder: fd.placeholder || "", min: fd.min, max: fd.max });
+      }
+      f.append(fd.type === "choice" ? el("div", null, el("div", "note", fd.label), input) : el("label", "field", el("span", null, fd.label), input, fd.help ? el("div", "note", fd.help) : null));
+    }
+    const cancel = el("button", { class: "btn ghost", type: "button", value: "cancel" }, o.cancel || "Annuler");
+    const ok = el("button", { class: "btn" + (o.danger ? " danger" : ""), type: "submit", value: "ok" }, o.ok || "Valider");
+    f.append(el("div", "acts", cancel, ok));
+    d.append(f);
+    document.body.append(d);
+    let result = null;
+    cancel.addEventListener("click", () => d.close());
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!f.reportValidity()) return;
+      result = {};
+      for (const fd of o.fields || []) {
+        const x = f.elements[fd.name];
+        result[fd.name] = x ? x.value : "";
+      }
+      d.close();
+    });
+    d.addEventListener("close", () => { d.remove(); resolve(result); });
+    d.showModal();
+    const first = f.querySelector("input:not([type=radio]),select,textarea"); if (first) first.focus();
+  });
+}
+const confirmDlg = (title, text, ok, danger) => ask({ title, text, ok, danger }).then((r) => r !== null);
+
+// Menu flottant ancré sur un élément (devient une feuille sur mobile).
+function popover(anchor, items) {
+  closeMenus();
+  const scrim = el("div", "scrim", null);
+  const p = el("div", { class: "popover" + (matchMedia("(max-width: 900px)").matches ? " sheet" : ""), role: "menu" });
+  for (const it of items) {
+    if (it === "-") { p.append(el("div", "sep")); continue; }
+    if (it.head) { p.append(it.head instanceof Node ? it.head : el("div", "head", it.head)); continue; }
+    p.append(el("button", { class: "mi", type: "button", role: "menuitem", onclick: () => { closeMenus(); it.onclick(); } }, it.icon ? icon(it.icon) : null, it.label));
+  }
+  scrim.addEventListener("click", closeMenus);
+  $("menus").append(scrim, p);
+  const r = anchor.getBoundingClientRect();
+  if (!p.classList.contains("sheet")) {
+    p.style.top = Math.min(r.bottom + 6, innerHeight - p.offsetHeight - 10) + "px";
+    p.style.left = Math.max(10, Math.min(r.right - p.offsetWidth, innerWidth - p.offsetWidth - 10)) + "px";
+  }
+  const first = p.querySelector(".mi"); if (first) first.focus();
+}
+function closeMenus() { $("menus").replaceChildren(); }
+
+// ---------- Préférences (par navigateur) ----------
+const PREF_DEFAULTS = { theme: "auto", fs: 1, density: "comfortable", mode: "analyste", motion: "auto", hero: "on", refresh: 30, fold: 0, homeHidden: [], homeOrder: [], parcColor: "type" };
+let P = Object.assign({}, PREF_DEFAULTS);
+function loadPrefs() {
+  try { Object.assign(P, JSON.parse(localStorage.getItem("ghost.prefs") || "{}")); } catch (_) { /* navigation privée */ }
+  applyPrefs();
+}
+function savePrefs() { try { localStorage.setItem("ghost.prefs", JSON.stringify(P)); } catch (_) { /* rien */ } applyPrefs(); }
+const mqDark = matchMedia("(prefers-color-scheme: dark)"), mqReduced = matchMedia("(prefers-reduced-motion: reduce)");
+function applyPrefs() {
+  const h = document.documentElement;
+  h.dataset.theme = P.theme === "auto" ? (mqDark.matches ? "dark" : "light") : P.theme;
+  h.dataset.density = P.density; h.dataset.mode = P.mode; h.dataset.hero = P.hero;
+  h.dataset.motion = P.motion === "auto" ? (mqReduced.matches ? "reduced" : "full") : P.motion;
+  h.dataset.fold = P.fold ? "1" : "0";
+  h.style.setProperty("--fs", String(P.fs));
+  refreshChartColors();
+  if (typeof Hero !== "undefined") Hero.update();
+}
+mqDark.addEventListener("change", applyPrefs); mqReduced.addEventListener("change", applyPrefs);
+const reducedMotion = () => document.documentElement.dataset.motion === "reduced";
+// Les graphiques SVG lisent leurs couleurs dans le thème courant.
+function refreshChartColors() {
+  if (typeof C === "undefined") return;
+  const cs = getComputedStyle(document.documentElement), v = (n) => cs.getPropertyValue(n).trim();
+  Object.assign(C, { cyan: v("--accent") || C.cyan, amber: v("--amber") || C.amber, red: v("--red") || C.red, green: v("--green") || C.green,
+    violet: v("--violet") || C.violet, fg2: v("--fg2") || C.fg2, dim: v("--line") || C.dim,
+    fg: v("--fg") || C.fg, bg: v("--surface-solid") || C.bg, onAccent: v("--on-accent") || C.onAccent });
+}
+
+// ---------- Espaces et onglets ----------
+// role : rôle minimal ; mode "analyste" : masqué en mode Direction.
+const SPACES = [
+  { id: "accueil", label: "Accueil", icon: "home", tabs: [
+    { id: "synthese", label: "Synthèse", view: "synthese", live: true },
+    { id: "direction", label: "Direction", view: "direction" },
+    { id: "assistant", label: "Assistant", view: "assistant" }] },
+  { id: "evaluer", label: "Évaluer", sub: "Red · évaluation autorisée", icon: "target", mode: "analyste", tabs: [
+    { id: "campagnes", label: "Campagnes", view: "campagnes", live: true },
+    { id: "approbations", label: "Approbations", view: "approbations", live: true },
+    { id: "mandats", label: "Mandats", view: "mandats" }] },
+  { id: "resultats", label: "Résultats", icon: "results", tabs: [
+    { id: "constats", label: "Constats", view: "constats" },
+    { id: "parc", label: "Parc", view: "parc" },
+    { id: "vulns", label: "Vulnérabilités", view: "vulns" },
+    { id: "surface", label: "Surface exposée", view: "surface" },
+    { id: "certificats", label: "Certificats", view: "certificats" },
+    { id: "code", label: "Code source", view: "code", mode: "analyste" }] },
+  { id: "surveiller", label: "Surveiller", sub: "Blue · défense", icon: "shield", mode: "analyste", tabs: [
+    { id: "alertes", label: "Alertes", view: "alertes", live: true },
+    { id: "recherche", label: "Recherche", view: "recherche" },
+    { id: "supervision", label: "Supervision", view: "supervision", live: true },
+    { id: "astreinte", label: "Astreinte", view: "astreinte", live: true }] },
+  { id: "agir", label: "Agir", icon: "check", tabs: [
+    { id: "corrections", label: "Corrections", view: "corrections" },
+    { id: "sauvegardes", label: "Sauvegardes", view: "sauvegardes" },
+    { id: "incidents", label: "Incidents NIS2", view: "incidents" }] },
+  { id: "conformite", label: "Conformité", icon: "doc", tabs: [
+    { id: "referentiels", label: "Référentiels", view: "referentiels" },
+    { id: "gouvernance", label: "Gouvernance", view: "gouvernance" },
+    { id: "rapports", label: "Rapports", view: "rapports" }] },
+  { id: "admin", label: "Administration", icon: "gear", tabs: [
+    { id: "import", label: "Import", view: "import", role: "analyste" },
+    { id: "apicu", label: "Protection Apicu", view: "apicu", role: "analyste" },
+    { id: "bases", label: "Bases", view: "bases" },
+    { id: "journal", label: "Journal", view: "journal" },
+    { id: "preferences", label: "Préférences", view: "preferences" }] },
+];
+const RANK = { lecteur: 1, analyste: 2, admin: 3 };
+const can = (need) => !need || (me && RANK[me.role] >= RANK[need]);
+const visibleTab = (t) => can(t.role) && !(t.mode === "analyste" && P.mode === "direction");
+const visibleSpace = (s) => can(s.role) && !(s.mode === "analyste" && P.mode === "direction") && s.tabs.some(visibleTab);
+const V = {};            // vues : V[nom] = async (ctx) => Node
+const badges = {};       // compteurs affichés sur les espaces (approbations, alertes…)
+let cur = { space: "accueil", tab: "synthese" }, timer = null, renderSeq = 0;
+
+function parseHash() {
+  const [s, t] = location.hash.replace(/^#/, "").split("/");
+  return { space: s, tab: t };
+}
+function resolve(space, tab) {
+  let s = SPACES.find((x) => x.id === space && visibleSpace(x));
+  if (!s) {
+    // Compatibilité avec les anciens liens (#parc, #soc…).
+    for (const x of SPACES) for (const t of x.tabs) if ((t.id === space || t.view === space) && visibleSpace(x) && visibleTab(t)) return { space: x.id, tab: t.id };
+    s = SPACES.find(visibleSpace) || SPACES[0];
+  }
+  const t = s.tabs.find((x) => x.id === tab && visibleTab(x)) || s.tabs.find(visibleTab);
+  return { space: s.id, tab: t.id };
+}
+function go(space, tab) {
+  if (space && space.includes("/")) [space, tab] = space.split("/");
+  cur = resolve(space, tab);
+  const h = "#" + cur.space + "/" + cur.tab;
+  if (location.hash !== h) history.pushState(null, "", h);
+  drawNav();
+  render(true);
+}
+window.addEventListener("popstate", () => { const h = parseHash(); cur = resolve(h.space, h.tab); drawNav(); render(true); });
+
+function drawNav() {
+  const spaces = SPACES.filter(visibleSpace);
+  $("spaces").replaceChildren(...spaces.map((s) => {
+    const b = el("button", { class: "nav-item" + (s.id === cur.space ? " on" : ""), type: "button", title: s.label, "aria-current": s.id === cur.space ? "page" : null },
+      icon(s.icon), el("span", "txt", el("span", null, s.label), s.sub ? el("small", null, s.sub) : null), badges[s.id] ? el("span", "badge lbl", String(badges[s.id])) : null);
+    b.addEventListener("click", () => go(s.id));
+    return b;
+  }));
+  // Barre inférieure (mobile) : 4 espaces + « Plus ».
+  const primary = spaces.slice(0, 4), rest = spaces.slice(4);
+  const bb = primary.map((s) => {
+    const b = el("button", { type: "button", class: s.id === cur.space ? "on" : "" }, icon(s.icon), s.label, badges[s.id] ? el("span", "badge", String(badges[s.id])) : null);
+    b.addEventListener("click", () => go(s.id));
+    return b;
+  });
+  if (rest.length) {
+    const more = el("button", { type: "button", class: rest.some((s) => s.id === cur.space) ? "on" : "" }, icon("more"), "Plus");
+    more.addEventListener("click", () => popover(more, rest.map((s) => ({ label: s.label, icon: s.icon, onclick: () => go(s.id) }))));
+    bb.push(more);
+  }
+  $("bottom").replaceChildren(...bb);
+  const s = SPACES.find((x) => x.id === cur.space), tabs = s.tabs.filter(visibleTab);
+  $("subtabs").replaceChildren(...(tabs.length > 1 ? tabs.map((t) => {
+    const b = el("button", { class: "tabbtn" + (t.id === cur.tab ? " on" : ""), type: "button", role: "tab", "aria-selected": t.id === cur.tab ? "true" : "false" }, t.label,
+      badges[s.id + "/" + t.id] ? el("span", "badge", String(badges[s.id + "/" + t.id])) : null);
+    b.addEventListener("click", () => go(s.id, t.id));
+    return b;
+  }) : []));
+  const t = s.tabs.find((x) => x.id === cur.tab);
+  $("crumb").textContent = s.label + (s.sub ? " · " + s.sub : "");
+  $("title").textContent = t.label;
+  document.title = t.label + " — GHOST";
+  const on = $("subtabs").querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+function skeleton() { return el("div", "skel", el("div", "w12"), el("div"), el("div", "w8"), el("div", "w8"), el("div")); }
+
+// render : affiche la vue courante ; `fresh` montre le squelette et remonte en haut.
+async function render(fresh) {
+  const seq = ++renderSeq, view = $("view");
+  const s = SPACES.find((x) => x.id === cur.space), t = s.tabs.find((x) => x.id === cur.tab);
+  clearTimeout(timer);
+  if (fresh) { view.replaceChildren(skeleton()); window.scrollTo(0, 0); }
+  try {
+    if (!V[t.view]) throw new Error("vue indisponible : " + t.view);
+    const node = await V[t.view]({ space: s, tab: t, refresh: () => render(false) });
+    if (seq !== renderSeq) return;
+    const y = window.scrollY;
+    view.replaceChildren(node);
+    if (fresh) { view.classList.remove("enter"); void view.offsetWidth; view.classList.add("enter"); view.focus({ preventScroll: true }); }
+    else window.scrollTo(0, y);
+    $("live").className = "dot";
+  } catch (e) {
+    if (seq !== renderSeq || e.message === "session expirée") return;
+    $("live").className = "dot bad";
+    view.replaceChildren(el("div", "grid", panel(null, "c12", emptyState({ icon: "doc", title: "Cette vue n'a pas pu se charger", text: e.message,
+      actions: [{ label: "Réessayer", primary: true, onclick: () => render(true) }] }))));
+  }
+  if (t.live && P.refresh > 0 && !document.hidden) timer = setTimeout(() => { if (!document.querySelector("dialog[open], .palette")) render(false); else timer = setTimeout(() => render(false), 5000); }, P.refresh * 1000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && me) render(false); });
+
+// ---------- Palette de commandes (Ctrl+K) ----------
+let paletteExtra = []; // entrées ajoutées par les vues (équipements…)
+function commands() {
+  const out = [];
+  for (const s of SPACES.filter(visibleSpace)) for (const t of s.tabs.filter(visibleTab))
+    out.push({ grp: "Aller à", label: s.label + " › " + t.label, run: () => go(s.id, t.id), k: "" });
+  out.push({ grp: "Actions", label: "Changer de thème (sombre / clair / contraste)", run: () => { P.theme = { dark: "light", light: "contrast", contrast: "dark", auto: "light" }[P.theme]; savePrefs(); toast("Thème : " + P.theme); } });
+  out.push({ grp: "Actions", label: P.mode === "direction" ? "Passer en mode Analyste" : "Passer en mode Direction (simplifié)", run: () => { P.mode = P.mode === "direction" ? "analyste" : "direction"; savePrefs(); go(cur.space, cur.tab); } });
+  out.push({ grp: "Actions", label: "Agrandir le texte", run: () => { P.fs = Math.min(1.25, Math.round((P.fs + 0.05) * 100) / 100); savePrefs(); } });
+  out.push({ grp: "Actions", label: "Réduire le texte", run: () => { P.fs = Math.max(0.9, Math.round((P.fs - 0.05) * 100) / 100); savePrefs(); } });
+  if (can("analyste")) out.push({ grp: "Actions", label: "Arrêt d'urgence des évaluations", run: killDialog });
+  out.push({ grp: "Actions", label: "Se déconnecter", run: logout });
+  return out.concat(paletteExtra);
+}
+function openPalette() {
+  if (document.querySelector(".palette")) return;
+  closeMenus();
+  const scrim = el("div", "scrim"), box = el("div", { class: "palette", role: "dialog", "aria-label": "Palette de commandes" });
+  const input = el("input", { type: "text", placeholder: "Aller à une vue, lancer une action, chercher un équipement…", "aria-label": "Commande", autocomplete: "off" });
+  const list = el("ul", { role: "listbox" });
+  let items = [], sel = 0;
+  const close = () => { scrim.remove(); box.remove(); };
+  const draw = () => {
+    const q = input.value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+    const norm = (s) => s.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+    items = commands().filter((c) => !q || q.split(/\s+/).every((w) => norm(c.label + " " + (c.k || "")).includes(w))).slice(0, 60);
+    sel = Math.min(sel, Math.max(0, items.length - 1));
+    const nodes = []; let grp = "";
+    items.forEach((c, i) => {
+      if (c.grp !== grp) { grp = c.grp; nodes.push(el("div", "grp", grp)); }
+      const li = el("li", { class: i === sel ? "on" : "", role: "option", "aria-selected": i === sel ? "true" : "false" }, c.label, c.k ? el("span", "k", c.k) : null);
+      li.addEventListener("click", () => { close(); c.run(); });
+      li.addEventListener("mousemove", () => { if (sel !== i) { sel = i; draw(); } });
+      nodes.push(li);
+    });
+    if (!items.length) nodes.push(el("div", "grp", "Aucun résultat"));
+    list.replaceChildren(...nodes);
+    const on = list.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest" });
+  };
+  input.addEventListener("input", () => { sel = 0; draw(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { sel = Math.min(items.length - 1, sel + 1); draw(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); }
+    else if (e.key === "Enter" && items[sel]) { const c = items[sel]; close(); c.run(); }
+    else if (e.key === "Escape") close();
+  });
+  scrim.addEventListener("click", close);
+  box.append(input, list, el("div", "foot", el("span", null, el("kbd", null, "↑↓"), " choisir"), el("span", null, el("kbd", null, "Entrée"), " ouvrir"), el("span", null, el("kbd", null, "Échap"), " fermer")));
+  document.body.append(scrim, box);
+  draw(); input.focus();
+  // Les équipements du parc deviennent cherchables, même sans avoir ouvert l'onglet Parc.
+  if (!paletteExtra.length) api("/api/inventory").then((inv) => {
+    const devs = Object.values(inv.devices || {});
+    const name = (d) => (d.hostname && d.hostname.value) || (d.addresses || [])[0] || d.id;
+    paletteExtra = devs.slice(0, 400).map((d) => ({ grp: "Équipements", label: name(d), k: (d.addresses || [])[0] || "", run: () => go("resultats", "parc") }));
+    if (document.body.contains(box)) draw();
+  }).catch(() => {});
+}
+document.addEventListener("keydown", (e) => {
+  if (!me) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
+  else if (e.key === "Escape") closeMenus();
+  else if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); openPalette(); }
+});
+
+// ---------- Arrêt d'urgence (Red) ----------
+async function killDialog() {
+  const r = await ask({
+    title: "Arrêt d'urgence des évaluations", danger: true, ok: "Arrêter maintenant",
+    text: "Coupe immédiatement les évaluations en cours dans la portée choisie. L'arrêt est journalisé ; seul un administrateur pourra le lever.",
+    fields: [
+      { name: "scope", label: "Portée", type: "choice", options: [["mandate", "Un mandat"], ["organisation", "Une organisation"], ["instance", "Toute l'instance"]], value: "mandate" },
+      { name: "id", label: "Identifiant du mandat ou de l'organisation (vide pour toute l'instance)", placeholder: "MND-2026-001" },
+    ],
+  });
+  if (!r) return;
+  try { await api("/api/red/kill", { method: "POST", json: { scope: r.scope, id: r.id.trim() } }); toast("Arrêt d'urgence engagé (" + r.scope + ")"); render(false); }
+  catch (e) { toast("Arrêt refusé : " + e.message, true); }
+}
+
+// ---------- Session ----------
+function showLogin() {
+  clearTimeout(timer); me = null;
+  $("app").hidden = true; $("login").hidden = false;
+  closeMenus();
+  $("l-user").focus();
+}
+async function logout() {
+  try { await fetch("/api/logout", { method: "POST", headers: me ? { "X-Ghost-CSRF": me.csrf } : {} }); } catch (_) { /* hors ligne */ }
+  showLogin();
+}
+function userMenu(anchor) {
+  const langs = { fr: "Français", en: "English", de: "Deutsch", es: "Español", it: "Italiano" };
+  popover(anchor, [
+    { head: el("div", "head", el("b", null, me.user), " · " + me.role + (me.org ? " · " + me.org : "")) },
+    { label: "Préférences d'affichage", icon: "gear", onclick: () => go("admin", "preferences") },
+    { label: "Thème : " + ({ auto: "automatique", dark: "sombre", light: "clair", contrast: "contraste élevé" }[P.theme]), icon: "sun", onclick: () => { P.theme = { auto: "dark", dark: "light", light: "contrast", contrast: "auto" }[P.theme]; savePrefs(); } },
+    { label: "Langue : " + (langs[me.lang] || langs.fr), icon: "doc", onclick: async () => {
+      const r = await ask({ title: "Langue de l'interface et des messages", fields: [{ name: "lang", label: "Langue", type: "select", options: Object.entries(langs), value: me.lang || "fr" }] });
+      if (!r) return;
+      try { await api("/api/me/lang", { method: "POST", json: { Lang: r.lang } }); me.lang = r.lang; toast("Langue enregistrée"); } catch (e) { toast(e.message, true); }
+    } },
+    "-",
+    { label: "Se déconnecter", icon: "logout", onclick: logout },
+  ]);
+}
