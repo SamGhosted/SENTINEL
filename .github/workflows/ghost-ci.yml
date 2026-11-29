@@ -76,6 +76,11 @@ jobs:
       - name: go build
         working-directory: ghost
         run: go build ./...
+      # Windows and macOS builds, tests included (agents, demonstration
+      # console): Linux-only code stays behind build tags (roadmap C9).
+      - name: cross-platform build
+        working-directory: ghost
+        run: make cross
       - name: go test -race
         working-directory: ghost
         run: go test -race -count=1 ./...
