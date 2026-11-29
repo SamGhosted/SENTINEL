@@ -51,7 +51,8 @@ func TestDefaultPortsFromCatalogue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tok.Ports) != 2 || tok.Ports[0] != 80 || tok.Ports[1] != 443 || tok.MaxRate != 10 {
+	// No rate declared: capped (roadmap C2), not the whole budget of 10.
+	if len(tok.Ports) != 2 || tok.Ports[0] != 80 || tok.Ports[1] != 443 || tok.MaxRate != DefaultUndeclaredRate {
 		t.Fatalf("token = %+v", tok)
 	}
 }
@@ -265,5 +266,69 @@ func TestTokenIssuanceLedgerFailureFailsClosed(t *testing.T) {
 	tok, err := f.engine.IssueToken(context.Background(), r, d)
 	if err == nil || len(tok.Signature) != 0 {
 		t.Fatalf("token released although the ledger is down: %+v %v", tok, err)
+	}
+}
+
+// TestUndeclaredRateIsCapped (roadmap C2): a request without rate_rps no
+// longer reserves the whole mandate budget; the cap is journaled before the
+// token, and other requests on the mandate still get theirs.
+func TestUndeclaredRateIsCapped(t *testing.T) {
+	f := newFixture(t) // budget 10 rps
+	r := f.req()
+	r.Params = nil
+	tok, err := f.issue(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok.MaxRate != DefaultUndeclaredRate {
+		t.Fatalf("undeclared rate: token at %d rps", tok.MaxRate)
+	}
+	kinds := f.ledger.kinds()
+	if len(kinds) < 2 || kinds[len(kinds)-2] != "token.rate.undeclared" || kinds[len(kinds)-1] != "token.issued" {
+		t.Fatalf("cap not journaled before the token: %v", kinds)
+	}
+	// The rest of the budget stays available.
+	r2 := f.req()
+	r2.ID = "r-declared"
+	r2.Params = map[string]string{"rate_rps": "9"}
+	if tok2, err := f.issue(r2); err != nil || tok2.MaxRate != 9 {
+		t.Fatalf("budget frozen by an undeclared request: %v %+v", err, tok2)
+	}
+}
+
+func TestUndeclaredRateCapConfigurable(t *testing.T) {
+	f := newFixture(t)
+	f.engine.cfg.UndeclaredRate = 3
+	r := f.req()
+	r.Params = nil
+	if tok, err := f.issue(r); err != nil || tok.MaxRate != 3 {
+		t.Fatalf("%v %+v", err, tok)
+	}
+	// A cap above the budget never raises the token beyond it.
+	f2 := newFixture(t)
+	f2.engine.cfg.UndeclaredRate = 50
+	r = f2.req()
+	r.Params = nil
+	if tok, err := f2.issue(r); err != nil || tok.MaxRate != 10 {
+		t.Fatalf("%v %+v", err, tok)
+	}
+}
+
+// A cap that cannot be journaled gives no token and reserves nothing.
+func TestUndeclaredRateCapFailsClosed(t *testing.T) {
+	f := newFixture(t)
+	r := f.req()
+	r.Params = nil
+	d := f.decide(r)
+	f.ledger.fail = true
+	if _, err := f.engine.IssueToken(context.Background(), r, d); err == nil {
+		t.Fatal("token issued although the cap could not be journaled")
+	}
+	f.ledger.fail = false
+	r2 := f.req()
+	r2.ID = "r-full"
+	r2.Params = map[string]string{"rate_rps": "10"}
+	if _, err := f.issue(r2); err != nil {
+		t.Fatalf("budget reserved by a refused token: %v", err)
 	}
 }

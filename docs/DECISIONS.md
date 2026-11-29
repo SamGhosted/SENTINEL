@@ -482,6 +482,19 @@ closed, lecture seule), documentée ici comme demandé :
   (déclarations par port) : plus proche de ce qu'une lecture de préambule
   SSH, sans authentification, a réellement besoin de faire.
 
+### D59 – GHOST : débit obligatoire ou plafonné au point de décision
+
+*29 novembre 2026 – Décidé (feuille de route 2027, chantier C2).*
+
+Une demande qui ne déclarait pas son débit (`rate_rps`) recevait un jeton au débit maximal du mandat et **réservait tout le budget** jusqu'à son expiration : toute autre demande sur ce mandat était refusée (« mandate rate budget exhausted »). Le cas s'est produit au labo le 28 novembre avec la levée d'un blocage Blue.
+
+Désormais :
+- une demande sans débit déclaré reçoit un jeton **plafonné** à 1 requête par seconde (`Config.UndeclaredRate`, réglable, jamais au-dessus du budget du mandat) ;
+- le plafonnement est **journalisé avant la réservation** (`token.rate.undeclared`). Si le journal le refuse, aucun jeton n'est émis et rien n'est réservé (fail closed) ;
+- `token.issued` indique si le débit était déclaré (`rate_declared`).
+
+Le refus pur et simple des demandes sans débit a été écarté : il aurait cassé les demandes manuelles existantes (`ghostd submit`, console) sans gain de sécurité, puisque le plafond libère le budget de la même façon. Les moteurs planifiés et la console déclarent déjà leur débit.
+
 ---
 
 ### D45 – SENTINEL : application Android native au-dessus du cœur Rust
