@@ -30,6 +30,7 @@ Variables (fichier d'environnement en `0600`, jamais dans Git) : voir l'en-tête
 | Cible | Configuration |
 |---|---|
 | Cloudflare | `GHOST_ENFORCE_BACKEND=cloudflare`, `GHOST_ENFORCE_CF_ZONE` (identifiant de zone), `GHOST_ENFORCE_CF_TOKEN` (jeton API limité à *Zone → Firewall Services → Edit* sur cette zone) |
+| nftables (pare-feu du noyau Linux de la machine du pont) | `GHOST_ENFORCE_BACKEND=nftables`, `GHOST_ENFORCE_NFT_TABLE` (facultatif, `ghost_enforce` par défaut) ; droit `CAP_NET_ADMIN`. GHOST n'écrit que dans sa propre table (deux ensembles par intervalles, IPv4 et IPv6, et une règle de refus en entrée et en transit) ; chaque blocage et chaque levée sont relus dans le noyau avant d'être confirmés (C3) |
 | Nginx | `GHOST_ENFORCE_BACKEND=nginx`, `GHOST_ENFORCE_DENYLIST=/etc/nginx/ghost-deny.conf`, `GHOST_ENFORCE_RELOAD="/usr/sbin/nginx -s reload"` ; dans le bloc `server` : `include /etc/nginx/ghost-deny.conf;` |
 | ModSecurity / Coraza | `GHOST_ENFORCE_BACKEND=plain`, `GHOST_ENFORCE_DENYLIST=/etc/modsecurity/ghost-deny.txt` ; règle : `SecRule REMOTE_ADDR "@ipMatchFromFile /etc/modsecurity/ghost-deny.txt" "id:900100,phase:1,deny,status:403,log,msg:'GHOST'"` ; rechargement selon votre serveur |
 

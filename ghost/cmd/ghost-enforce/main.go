@@ -12,8 +12,10 @@
 //	                          GHOST_BLUE_ENFORCE_TOKEN_ADDRESS_BLOCK), ≥ 32 chars
 //	GHOST_ENFORCE_STATE       state file (orders in force), e.g. /var/lib/ghost-enforce/state.json
 //	GHOST_ENFORCE_PROTECTED   addresses or ranges never blocked, comma-separated
-//	GHOST_ENFORCE_BACKEND     cloudflare | nginx | plain
+//	GHOST_ENFORCE_BACKEND     cloudflare | nftables | nginx | plain
 //	  cloudflare: GHOST_ENFORCE_CF_ZONE, GHOST_ENFORCE_CF_TOKEN
+//	  nftables: GHOST_ENFORCE_NFT_TABLE (optional, default ghost_enforce;
+//	            Linux, CAP_NET_ADMIN)
 //	  nginx|plain: GHOST_ENFORCE_DENYLIST (file), GHOST_ENFORCE_RELOAD
 //	               (optional command, words separated by spaces, no shell)
 package main
@@ -46,6 +48,10 @@ func backend() (enforce.Backend, error) {
 	switch b := os.Getenv("GHOST_ENFORCE_BACKEND"); b {
 	case "cloudflare":
 		return enforce.NewCloudflare(os.Getenv("GHOST_ENFORCE_CF_ZONE"), os.Getenv("GHOST_ENFORCE_CF_TOKEN"))
+	case "nftables":
+		// The kernel firewall of this machine, in GHOST's own table (Linux,
+		// CAP_NET_ADMIN); every block and lift is read back from the kernel.
+		return enforce.NewNFTables(os.Getenv("GHOST_ENFORCE_NFT_TABLE"))
 	case "nginx", "plain":
 		var reload []string
 		if r := strings.TrimSpace(os.Getenv("GHOST_ENFORCE_RELOAD")); r != "" {
@@ -53,7 +59,7 @@ func backend() (enforce.Backend, error) {
 		}
 		return enforce.NewDenyList(os.Getenv("GHOST_ENFORCE_DENYLIST"), b, reload)
 	default:
-		return nil, fmt.Errorf("GHOST_ENFORCE_BACKEND must be cloudflare, nginx or plain (got %q)", b)
+		return nil, fmt.Errorf("GHOST_ENFORCE_BACKEND must be cloudflare, nftables, nginx or plain (got %q)", b)
 	}
 }
 
