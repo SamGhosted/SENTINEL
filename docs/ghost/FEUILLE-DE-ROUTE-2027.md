@@ -2,8 +2,9 @@
 
 *Établie le 28 novembre 2026, à partir de l'audit externe et du plan directeur du même jour ([audits/2026-11-28-audit-externe.md](audits/2026-11-28-audit-externe.md), [audits/2026-11-28-plan-directeur.md](audits/2026-11-28-plan-directeur.md)) et des essais de laboratoire réels du 28 novembre (Nginx, Keycloak, relais de messagerie, agent Apicu).*
 
-Deux IA travaillent en parallèle :
-- **Claude** (session cloud, Linux avec droits réseau, labo réel) ;
+Trois IA travaillent en parallèle :
+- **Claude-A** : la session cloud qui a écrit cette feuille de route (Linux avec droits réseau, labo réel). Elle est **indisponible jusqu'au mercredi 2 décembre, 4 h** (heure de Paris).
+- **Claude-B** : la seconde session Claude (cloud, mêmes moyens), qui a fait C2, C3, C9 et C1 partie 1 ; elle **mène le travail Claude jusqu'à mercredi**.
 - **Codex** (poste Windows du propriétaire, dossier `Documents\Codex\…\SENTINEL`).
 
 Le propriétaire (Samuel) arbitre, et seul lui peut agir sur le compte GitHub.
@@ -182,6 +183,19 @@ Le serveur GHOST (ghostd, console, collecteur Blue) reste sur Linux. Les postes 
 
 ## 4. Chantiers de Claude
 
+**Répartition du 30 novembre 2026.**
+- **Claude-B** a la plus grande part : C1 (partie 2), C10, C11, C12, C6, C8, C7, et la relecture et la fusion des branches de Codex (C5) jusqu'à mercredi.
+- **Claude-A** reprend mercredi : C4 (approbation par clé physique, avec la YubiKey de Samuel), C5 à partir de mercredi, et la relecture de ce qui a été fusionné en son absence.
+- Avant de commencer un chantier, chaque IA passe sa ligne à « en cours » sur `main`, pour qu'aucune autre ne le prenne.
+
+Nouveaux chantiers, issus des essais de Samuel au labo le 28 novembre :
+
+| # | Chantier | Détail |
+|---|---|---|
+| C10 | **Formulaire Red de la console : plus d'échec après l'approbation** | (1) la ligne « Étape suivante » d'une carte de demande est en anglais et cite `ghostd approval approve…` : la remplacer par la marche à suivre dans la console, en français (« Un approbateur autre que X approuve dans Évaluer › Approbations, puis Exécuter maintenant ») ; (2) le formulaire laisse envoyer une demande sans les paramètres obligatoires du moteur (`ports` pour un jeton TCP, `paths` pour `active` et `webcheck`), qui échoue après l'approbation (« no port for a tcp or udp token », « active: paths is required ») : la console affiche les paramètres requis par moteur, propose des valeurs par défaut (ports 80,443) et refuse avant l'envoi ; ghostd refuse aussi dès la soumission, pour que la règle ne dépende pas de la console. |
+| C11 | **Ports : plages et balayage complet** | accepter les plages (`1-1024`, `1-65535`) dans `ports` (point de décision et moteurs) ; un « balayage complet » qui découpe les ports en lots respectant les limites (512 connexions, débit, durée du jeton) et les enchaîne sous la même autorisation, en L2 ; listes prêtes dans le formulaire (« ports courants », « 1 000 ports », « tous »). |
+| C12 | **Petits défauts relevés** | objet des courriels d'alerte sans titre (« [GHOST ÉLEVÉ]  (Labo …) ») dans `internal/blue/notify` ; piège Nginx (`return` court-circuite `deny`) à documenter dans `BLUE-WAF.md` en accord avec A3 ; tout défaut du rapport de labo de Samuel (`docs/ghost/labo/RESULTATS-LABO.md`, branche `labo/resultats-2026-11`) quand il arrive. |
+
 | # | Chantier | Pourquoi Claude |
 |---|---|---|
 | C1 | **Labo permanent dans la CI** : un job qui démarre un vrai Nginx, Keycloak, relais SMTP avec STARTTLS et des sites cibles, puis rejoue au navigateur les parcours de la console derrière Apicu (Red L2 à L5, Blue alerte → réponse → levée, agent Apicu, connexion par l'annuaire) | demande un Linux avec droits ; quatre bugs du 28 novembre n'étaient visibles que comme ça |
@@ -223,16 +237,20 @@ Les fonctions déjà faites hors de cette liste (E12, E15 et la feuille de route
 | A6 | Codex | `codex/A6-rgpd` | à faire | — |
 | A7 | Codex | `codex/A7-installation` | à faire | — |
 | A8 | Codex | `codex/A8-fiche-confiance` | à faire | — |
-| C1 | Claude | `claude/C1-labo-ci` | à faire | — |
-| C2 | Claude | `claude/C2-debit` | fusionné | [C2](rapports/C2.md) |
-| C3 | Claude | `claude/C3-nftables` | fusionné | [C3](rapports/C3.md) |
-| C4 | Claude | `claude/C4-approbation-cle` | à faire | — |
-| C6 | Claude | `claude/C6-ecrans` | à faire | — |
-| C7 | Claude | `claude/C7-alertes` | à faire | — |
-| C8 | Claude | `claude/C8-cout` | à faire | — |
-| C9 | Claude | `claude/C9-windows` | fusionné | [C9](rapports/C9.md) |
+| C1 | Claude-B | `claude/C1-labo-ci` | partie 1 à relire | [C1](rapports/C1.md) |
+| C2 | Claude-B | `claude/C2-debit` | fusionné | [C2](rapports/C2.md) |
+| C3 | Claude-B | `claude/C3-nftables` | fusionné | [C3](rapports/C3.md) |
+| C4 | Claude-A (mercredi) | `claude/C4-approbation-cle` | à faire | — |
+| C6 | Claude-B | `claude/C6-ecrans` | à faire | — |
+| C7 | Claude-B | `claude/C7-alertes` | à faire | — |
+| C8 | Claude-B | `claude/C8-cout` | à faire | — |
+| C9 | Claude-B | `claude/C9-windows` | fusionné | [C9](rapports/C9.md) |
+| C10 | Claude-B | `claude/C10-formulaire-red` | à faire | — |
+| C11 | Claude-B | `claude/C11-ports` | à faire | — |
+| C12 | Claude-B | `claude/C12-petits-defauts` | à faire | — |
+| C5 | Claude-B puis Claude-A | branches `codex/*` | en attente de Codex | — |
 
-Chaque IA met à jour sa ligne dans sa propre branche (colonne État : à faire / en cours / à relire / fusionné). Claude tient la version de `main`.
+Chaque IA met à jour sa ligne (colonne État : à faire / en cours / à relire / fusionné). Claude-B, puis Claude-A à partir de mercredi, tient la version de `main`.
 
 ---
 

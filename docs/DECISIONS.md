@@ -482,7 +482,7 @@ closed, lecture seule), documentée ici comme demandé :
   (déclarations par port) : plus proche de ce qu'une lecture de préambule
   SSH, sans authentification, a réellement besoin de faire.
 
-### D59 – GHOST : débit obligatoire ou plafonné au point de décision
+### D60 – GHOST : débit obligatoire ou plafonné au point de décision
 
 *29 novembre 2026 – Décidé (feuille de route 2027, chantier C2).*
 
