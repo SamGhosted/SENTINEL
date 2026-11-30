@@ -2,8 +2,15 @@ package webactive
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
@@ -16,25 +23,58 @@ const (
 	// Name is the engine name, as declared to the orchestrator and the
 	// technique catalogue.
 	Name = "webactive"
-	// Version is the engine version. 0.0.x marks the socle: the contract
-	// and plumbing exist, but no technique is registered yet, so the engine
-	// is deliberately not wired into the live red module.
-	Version = "0.0.1"
+	// Version is the engine version.
+	Version = "0.1.0"
 
-	// Hard ceilings for one planned request, whatever the mandate allows:
-	// this engine stays benign by construction (D57, §13).
-	hardMaxTargets = 32
-	maxHostBytes   = 255
+	// TechniqueBOLA is the first technique (palier 1): a benign,
+	// unauthenticated confirmation that an object the client expects to be
+	// private is served without any credential. It compares the witness
+	// object (created by the operator for the test) against a sibling
+	// identifier that does not exist, to tell a real object reference apart
+	// from an application that answers every identifier the same way. It
+	// never sends credentials and never touches another party's object
+	// (decision D57). The authenticated cross-account variant waits for a
+	// safe secret-reference mechanism and is not implemented here.
+	TechniqueBOLA = "bola-witness-check"
+
+	// ParamScheme selects "http" or "https" (default "https").
+	ParamScheme = "scheme"
+	// ParamHost overrides the Host header / TLS server name (default: the
+	// target as given to Plan).
+	ParamHost = "host"
+	// ParamObjectPath is the URL path of the witness object expected to be
+	// private, e.g. "/api/invoices/1001" (required).
+	ParamObjectPath = "object_path"
+	// ParamBaselinePath is a sibling path with an identifier that does not
+	// exist, of the same shape, e.g. "/api/invoices/999999999" (required).
+	// Its answer is the baseline a real object reference is told apart from.
+	ParamBaselinePath = "baseline_path"
+	// ParamRunID makes planned request identifiers unique per run (tests).
+	ParamRunID = "run_id"
+	// ParamRate overrides the planned connection rate per second.
+	ParamRate = "rate_rps"
 
 	schemeHTTP  = "http"
 	schemeHTTPS = "https"
-)
 
-// ErrNoTechnique is returned by Plan while the socle carries no technique
-// handler yet (palier 0). It is a clear, typed refusal rather than a planned
-// request the engine could not execute: the engine never advertises more
-// than it can do.
-var ErrNoTechnique = errors.New("webactive: no technique implemented yet (socle)")
+	// DefaultRate: a benign confirmation has no reason to hurry (§13).
+	DefaultRate = 2
+
+	defaultConnectTimeout  = 3 * time.Second
+	defaultResponseTimeout = 3 * time.Second
+	defaultMaxConnections  = 64
+	defaultMaxAddresses    = 8
+	defaultMaxRate         = 5
+	hardMaxRate            = 10
+
+	hardMaxConnections = 512
+	hardMaxAddresses   = 32
+	hardMaxTargets     = 32
+	maxPathBytes       = 200
+	maxHostBytes       = 255
+
+	deadlineMargin = 2 * time.Second
+)
 
 // Clock is the time source (injected for reproducible tests).
 type Clock interface{ Now() time.Time }
@@ -43,11 +83,15 @@ type sysClock struct{}
 
 func (sysClock) Now() time.Time { return time.Now().UTC() }
 
-// Config configures the engine. Egress is the only path to the network; the
-// engine never dials by itself. Factory sets it from the controller.
+// Config configures the engine. Egress is the only path to the network.
 type Config struct {
-	Egress egress.Opener
-	Clock  Clock
+	Egress          egress.Opener
+	Clock           Clock
+	ConnectTimeout  time.Duration
+	ResponseTimeout time.Duration
+	MaxConnections  int
+	MaxAddresses    int
+	MaxRate         int
 }
 
 // Engine implements orchestrator.Engine.
@@ -55,10 +99,34 @@ type Engine struct{ cfg Config }
 
 var _ orchestrator.Engine = (*Engine)(nil)
 
-// New builds the engine.
+// New builds the engine, filling defaults and clamping to the hard ceilings.
 func New(cfg Config) *Engine {
 	if cfg.Clock == nil {
 		cfg.Clock = sysClock{}
+	}
+	if cfg.ConnectTimeout <= 0 {
+		cfg.ConnectTimeout = defaultConnectTimeout
+	}
+	if cfg.ResponseTimeout <= 0 {
+		cfg.ResponseTimeout = defaultResponseTimeout
+	}
+	if cfg.MaxConnections <= 0 {
+		cfg.MaxConnections = defaultMaxConnections
+	}
+	if cfg.MaxConnections > hardMaxConnections {
+		cfg.MaxConnections = hardMaxConnections
+	}
+	if cfg.MaxAddresses <= 0 {
+		cfg.MaxAddresses = defaultMaxAddresses
+	}
+	if cfg.MaxAddresses > hardMaxAddresses {
+		cfg.MaxAddresses = hardMaxAddresses
+	}
+	if cfg.MaxRate <= 0 {
+		cfg.MaxRate = defaultMaxRate
+	}
+	if cfg.MaxRate > hardMaxRate {
+		cfg.MaxRate = hardMaxRate
 	}
 	return &Engine{cfg: cfg}
 }
@@ -75,12 +143,12 @@ func Factory(cfg Config) func(*egress.Controller) orchestrator.Engine {
 
 // Catalog is what the decision point must know about the engine's
 // techniques (§8). Every webactive technique is L3, not safe for fragile
-// assets (§12.2), and ActiveValidation (D57, bound to preproduction at L5).
-// The socle registers none yet: a technique appears here only once its
-// handler and end-to-end tests are green, so the catalogue never overstates
-// what the engine can do.
+// assets (§12.2), and ActiveValidation (D57): bound to preproduction at L5,
+// and production can never reach L5.
 func Catalog() map[string]policy.TechniqueInfo {
-	return map[string]policy.TechniqueInfo{}
+	return map[string]policy.TechniqueInfo{
+		TechniqueBOLA: {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
+	}
 }
 
 // Register records Catalog in a technique store such as policy.MemStore.
@@ -93,23 +161,19 @@ func Register(s interface {
 }
 
 // Describe implements orchestrator.Engine. It lists exactly the techniques
-// in Catalog, in the same shape active uses, so the decision point's catalogue
-// cross-check holds.
+// in Catalog, so the decision point's catalogue cross-check holds.
 func (e *Engine) Describe() orchestrator.Description {
-	cat := Catalog()
-	techs := make([]orchestrator.Technique, 0, len(cat))
-	for name, info := range cat {
-		techs = append(techs, orchestrator.Technique{
-			Name:     name,
-			MinLevel: info.MinLevel,
-			Impact:   "benign L3 confirmation (D57): no real data read, no body kept, nothing written",
-		})
-	}
-	return orchestrator.Description{Name: Name, Version: Version, Techniques: techs}
+	return orchestrator.Description{Name: Name, Version: Version, Techniques: []orchestrator.Technique{
+		{Name: TechniqueBOLA, MinLevel: model.L3,
+			Impact: "two minimal HTTP GET requests per address and port — one to a witness object expected to be private, one to a sibling identifier that cannot exist — status line and headers only (body never read, no credential sent, nothing written); " +
+				"confirms whether an object answers without authentication; not for fragile assets"},
+	}}
 }
 
-// Plan implements orchestrator.Engine. The socle plans nothing yet; it
-// still validates the objective so palier 1 inherits the checks.
+// Plan implements orchestrator.Engine: one L3 request per target, so a
+// refusal on one target never hides the others. object_path and
+// baseline_path are required and canonicalized before they become part of
+// the request an approver reviews: what is approved is exactly what runs.
 func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.ActionRequest, error) {
 	if len(obj.Targets) == 0 {
 		return nil, errors.New("webactive: no target")
@@ -117,15 +181,54 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 	if len(obj.Targets) > hardMaxTargets {
 		return nil, fmt.Errorf("webactive: too many targets (%d > %d)", len(obj.Targets), hardMaxTargets)
 	}
-	return nil, ErrNoTechnique
+	objectPath, err := validatePath(ParamObjectPath, obj.Params[ParamObjectPath])
+	if err != nil {
+		return nil, err
+	}
+	baselinePath, err := validatePath(ParamBaselinePath, obj.Params[ParamBaselinePath])
+	if err != nil {
+		return nil, err
+	}
+	if objectPath == baselinePath {
+		return nil, fmt.Errorf("webactive: %s and %s must differ (the baseline is a non-existent sibling identifier)", ParamObjectPath, ParamBaselinePath)
+	}
+	scheme, err := normalizeScheme(obj.Params[ParamScheme])
+	if err != nil {
+		return nil, err
+	}
+	if h, ok := obj.Params[ParamHost]; ok && !validHost(h) {
+		return nil, fmt.Errorf("webactive: invalid %s parameter", ParamHost)
+	}
+	now := e.cfg.Clock.Now()
+	var out []model.ActionRequest
+	for _, t := range obj.Targets {
+		if strings.TrimSpace(t) == "" {
+			return nil, errors.New("webactive: empty target")
+		}
+		sum := sha256.Sum256([]byte(strings.Join([]string{obj.MandateID, TechniqueBOLA, t, obj.Params[ParamRunID]}, "\x00")))
+		params := map[string]string{}
+		for k, v := range obj.Params {
+			params[k] = v
+		}
+		params[ParamObjectPath] = objectPath
+		params[ParamBaselinePath] = baselinePath
+		params[ParamScheme] = scheme
+		if _, ok := params[ParamRate]; !ok {
+			params[ParamRate] = strconv.Itoa(DefaultRate)
+		}
+		out = append(out, model.ActionRequest{
+			ID: "wa-" + hex.EncodeToString(sum[:6]), MandateID: obj.MandateID, Engine: Name, Technique: TechniqueBOLA,
+			RequestedBy: obj.RequestedBy, Targets: []string{t}, Params: params, Level: model.L3,
+			Justification: "benign confirmation that a witness object expected to be private is not served without authentication",
+			CreatedAt:     now,
+		})
+	}
+	return out, nil
 }
 
-// Execute implements orchestrator.Engine. The socle has no technique
-// handler, but it already enforces the invariants every technique shares:
-// the request must name this engine, be at least L3, carry exactly one
-// target, be bound to the very token issued for it, and have an egress
-// controller. These checks fail closed before any handler could run.
-func (e *Engine) Execute(_ context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
+// Execute implements orchestrator.Engine. It enforces the invariants every
+// technique shares, then dispatches to the technique handler.
+func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
 	if req.Engine != Name {
 		return orchestrator.Result{}, fmt.Errorf("webactive: request for engine %q", req.Engine)
 	}
@@ -142,5 +245,250 @@ func (e *Engine) Execute(_ context.Context, tok model.ExecutionToken, req model.
 	if e.cfg.Egress == nil {
 		return orchestrator.Result{}, errors.New("webactive: no egress controller: execution refused")
 	}
-	return orchestrator.Result{}, fmt.Errorf("webactive: technique %q has no handler yet", req.Technique)
+	switch req.Technique {
+	case TechniqueBOLA:
+		return e.runBOLA(ctx, tok, req)
+	default:
+		return orchestrator.Result{}, fmt.Errorf("webactive: unknown technique %q", req.Technique)
+	}
+}
+
+func (e *Engine) runBOLA(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
+	objectPath, err := validatePath(ParamObjectPath, req.Params[ParamObjectPath])
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	baselinePath, err := validatePath(ParamBaselinePath, req.Params[ParamBaselinePath])
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	scheme, err := normalizeScheme(req.Params[ParamScheme])
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	host := req.Params[ParamHost]
+	if host == "" {
+		host = defaultHost(req.Targets[0])
+	}
+	if !validHost(host) {
+		return orchestrator.Result{}, fmt.Errorf("webactive: invalid %s (a target that is a range needs an explicit %s)", ParamHost, ParamHost)
+	}
+	ports, err := portList(tok.Ports)
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	tcp := false
+	for _, p := range tok.Protocols {
+		tcp = tcp || p == "tcp"
+	}
+	if !tcp {
+		return orchestrator.Result{}, errors.New("webactive: token does not allow tcp")
+	}
+	addrs, err := expand(tok.Addresses, e.cfg.MaxAddresses)
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	// Two connections per address and port (baseline then object); the
+	// worst case must fit the budget before anything opens (fail closed).
+	n := len(addrs) * len(ports) * 2
+	if n > e.cfg.MaxConnections {
+		return orchestrator.Result{}, fmt.Errorf("webactive: %d address(es) x %d port(s) x 2 = %d connections exceed the budget of %d; narrow the request",
+			len(addrs), len(ports), n, e.cfg.MaxConnections)
+	}
+	rate := min(max(tok.MaxRate, 1), e.cfg.MaxRate)
+	var deadline time.Time
+	if !tok.ExpiresAt.IsZero() {
+		deadline = tok.ExpiresAt.Add(-deadlineMargin)
+		need := time.Duration(n) * paceInterval(rate)
+		if left := deadline.Sub(e.cfg.Clock.Now()); need > left {
+			return orchestrator.Result{}, fmt.Errorf("webactive: %d connections at %d per second need at least %v, the token leaves %v; narrow the request",
+				n, rate, need.Round(time.Second), max(left, 0).Round(time.Second))
+		}
+	}
+
+	sess, err := e.cfg.Egress.OpenDialer(ctx, tok)
+	if err != nil {
+		return orchestrator.Result{}, fmt.Errorf("webactive: egress: %w", err)
+	}
+	defer sess.Close()
+
+	p := &prober{
+		d: sess, connectTimeout: e.cfg.ConnectTimeout, responseTimeout: e.cfg.ResponseTimeout,
+		budget: e.cfg.MaxConnections, pace: pacer(rate), now: e.cfg.Clock.Now, deadline: deadline,
+		scheme: scheme, host: host,
+	}
+	results, stats, err := p.sweepBOLA(ctx, addrs, ports, objectPath, baselinePath)
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	rep := buildReport(e.cfg.Clock.Now().UTC(), req.Targets[0], scheme, host, objectPath, baselinePath, ports, rate, results, stats)
+	data, err := rep.Marshal()
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	sum := sha256.Sum256(data)
+	return orchestrator.Result{
+		Summary: fmt.Sprintf("webactive L3 bola-witness-check: %d address(es), %d confirmed accessible without authentication, evidence sha256:%s",
+			stats.Addresses, stats.Exposed, hex.EncodeToString(sum[:])),
+		Evidence: data,
+	}, nil
+}
+
+// --- helpers (mirrors of the active engine's validated helpers) ---
+
+func validatePath(param, raw string) (string, error) {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return "", fmt.Errorf("webactive: %s is required", param)
+	}
+	if !validPath(p) {
+		return "", fmt.Errorf("webactive: invalid %s %q (must start with \"/\", printable ASCII letters, digits, \"/._~-\" only, at most %d bytes, no \"..\")", param, clip(p), maxPathBytes)
+	}
+	return p, nil
+}
+
+// validPath accepts "/", one or more segments of unreserved characters
+// (RFC 3986) only, no "..": the path is written into a raw HTTP request line
+// exactly as given, so the allowed set alone rules out request-line or
+// header injection.
+func validPath(p string) bool {
+	if p == "" || len(p) > maxPathBytes || p[0] != '/' {
+		return false
+	}
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case c == '/' || c == '.' || c == '_' || c == '-' || c == '~':
+		default:
+			return false
+		}
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func validHost(h string) bool {
+	if h == "" || len(h) > maxHostBytes {
+		return false
+	}
+	for i := 0; i < len(h); i++ {
+		c := h[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case c == '.' || c == '-' || c == ':' || c == '[' || c == ']' || c == '_':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func defaultHost(target string) string {
+	if p, err := netip.ParsePrefix(target); err == nil {
+		if (p.Addr().Is4() && p.Bits() == 32) || (p.Addr().Is6() && p.Bits() == 128) {
+			return p.Addr().String()
+		}
+	}
+	return target
+}
+
+func normalizeScheme(raw string) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		s = schemeHTTPS
+	}
+	if s != schemeHTTP && s != schemeHTTPS {
+		return "", fmt.Errorf("webactive: %s must be %q or %q", ParamScheme, schemeHTTP, schemeHTTPS)
+	}
+	return s, nil
+}
+
+func clip(s string) string {
+	if len(s) > 40 {
+		return s[:40] + "…"
+	}
+	return s
+}
+
+func expand(tokenAddrs []string, maxAddr int) ([]netip.Addr, error) {
+	if maxAddr <= 0 {
+		return nil, errors.New("webactive: no address allowed")
+	}
+	seen := map[netip.Addr]bool{}
+	for _, a := range tokenAddrs {
+		ip, err := netip.ParseAddr(a)
+		if err != nil || ip.Zone() != "" {
+			return nil, fmt.Errorf("webactive: unparsable token address %q", a)
+		}
+		seen[ip.Unmap()] = true
+	}
+	if len(seen) == 0 {
+		return nil, errors.New("webactive: the token holds no address")
+	}
+	if len(seen) > maxAddr {
+		return nil, fmt.Errorf("webactive: more than %d addresses; split the request", maxAddr)
+	}
+	out := make([]netip.Addr, 0, len(seen))
+	for ip := range seen {
+		out = append(out, ip)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Less(out[j]) })
+	return out, nil
+}
+
+func portList(tokenPorts []int) ([]int, error) {
+	if len(tokenPorts) == 0 {
+		return nil, errors.New("webactive: the token allows no port")
+	}
+	seen := map[int]bool{}
+	out := make([]int, 0, len(tokenPorts))
+	for _, p := range tokenPorts {
+		if p < 1 || p > 65535 {
+			return nil, fmt.Errorf("webactive: invalid port %d in the token", p)
+		}
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	sort.Ints(out)
+	return out, nil
+}
+
+func paceInterval(rate int) time.Duration {
+	rate = min(max(rate, 1), hardMaxRate)
+	return time.Second * 11 / time.Duration(rate*10)
+}
+
+func pacer(rate int) func(context.Context) error {
+	interval := paceInterval(rate)
+	var (
+		mu   sync.Mutex
+		next time.Time
+	)
+	return func(ctx context.Context) error {
+		mu.Lock()
+		now := time.Now()
+		at := next
+		if at.Before(now) {
+			at = now
+		}
+		next = at.Add(interval)
+		mu.Unlock()
+		if wait := time.Until(at); wait > 0 {
+			t := time.NewTimer(wait)
+			defer t.Stop()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-t.C:
+			}
+		}
+		return ctx.Err()
+	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/smbaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/snmpaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/sshaudit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webactive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
@@ -39,7 +40,7 @@ func (Module) Name() modules.Name { return modules.Red }
 
 // Engines are the engine names owned by the module.
 func (Module) Engines() []string {
-	return []string{passive.Name, cbom.Name, discovery.Name, fingerprint.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name, sshaudit.Name, ldapaudit.Name, smbaudit.Name, dbaudit.Name, snmpaudit.Name, webcheck.Name}
+	return []string{passive.Name, cbom.Name, discovery.Name, fingerprint.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name, sshaudit.Name, ldapaudit.Name, smbaudit.Name, dbaudit.Name, snmpaudit.Name, webcheck.Name, webactive.Name}
 }
 
 func (Module) Activate() error { return nil }
@@ -60,6 +61,7 @@ func (Module) Register(stores *policy.MemStore) {
 	dbaudit.Register(stores)
 	snmpaudit.Register(stores)
 	webcheck.Register(stores)
+	webactive.Register(stores)
 }
 
 // Factories builds the red engines, in a fixed order.
@@ -72,6 +74,7 @@ func (m Module) Factories() []app.EngineFactory {
 		sshaudit.Factory(sshaudit.Config{}), ldapaudit.Factory(ldapaudit.Config{}),
 		smbaudit.Factory(smbaudit.Config{}), dbaudit.Factory(dbaudit.Config{}), snmpaudit.Factory(snmpaudit.Config{}),
 		webcheck.Factory(webcheck.Config{}),
+		webactive.Factory(webactive.Config{}),
 	}
 	if m.Isolation != nil {
 		opts := make([]json.RawMessage, len(fs)) // per engine, in the order above
@@ -101,5 +104,6 @@ func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
 		dbaudit.Name:     dbaudit.Findings,
 		snmpaudit.Name:   snmpaudit.Findings,
 		webcheck.Name:    webcheck.Findings,
+		webactive.Name:   webactive.Findings,
 	}
 }

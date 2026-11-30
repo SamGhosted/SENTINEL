@@ -1,0 +1,230 @@
+package webactive
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
+)
+
+// dialer is the part of *egress.Session the probe uses. Every address:port
+// pair comes from the token (never from the engine's own resolution), and
+// every connection is opened through it.
+type dialer interface {
+	DialContext(ctx context.Context, network, address string) (net.Conn, error)
+}
+
+// errFatal marks errors that must stop the whole execution: the egress
+// controller refused or ended the session, the budget is spent, or the
+// context ended. Anything else (connection refused, timeout, no HTTP
+// response) is an observation about the service, not a reason to stop.
+var errFatal = errors.New("webactive: execution stopped")
+
+func fatal(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, egress.ErrDenied) || errors.Is(err, egress.ErrSessionEnded) ||
+		errors.Is(err, egress.ErrRateExceeded) || errors.Is(err, egress.ErrTokenReused) ||
+		errors.Is(err, egress.ErrTokenInvalid) || errors.Is(err, net.ErrClosed)
+}
+
+// userAgent identifies the engine. It carries no mandate or campaign
+// identifier (deconfliction relies on the campaign notification, §12.1).
+const userAgent = "ghost-webactive-audit/0.1 (authorized security assessment engine)"
+
+// maxHeaderField bounds a response header value copied into the evidence: it
+// comes from the target, which the engine never trusts.
+const maxHeaderField = 120
+
+type prober struct {
+	d                               dialer
+	pace                            func(context.Context) error
+	connectTimeout, responseTimeout time.Duration
+	budget                          int
+	now                             func() time.Time
+	deadline                        time.Time
+	scheme, host                    string
+}
+
+// sweepBOLA confirms, for each address and port, whether the witness object
+// answers without authentication. The baseline (a sibling identifier that
+// cannot exist) is fetched first: a 2xx object answer with the same headers
+// as the baseline proves nothing (an application that answers every
+// identifier the same way). The first fatal error stops the whole run and no
+// partial evidence is produced (fail closed).
+func (p *prober) sweepBOLA(ctx context.Context, addrs []netip.Addr, ports []int, objectPath, baselinePath string) ([]AddressObject, Stats, error) {
+	var st Stats
+	st.Addresses = len(addrs)
+	out := []AddressObject{}
+	for _, a := range addrs {
+		addr := a.String()
+		for _, port := range ports {
+			baseline, err := p.fetch(ctx, addr, port, baselinePath)
+			if err != nil {
+				return nil, Stats{}, err
+			}
+			st.Attempts++
+			object, err := p.fetch(ctx, addr, port, objectPath)
+			if err != nil {
+				return nil, Stats{}, err
+			}
+			st.Attempts++
+			if object.Reachable {
+				st.Responded++
+			}
+			ao := AddressObject{Address: addr, Port: port, Object: object, Baseline: baseline}
+			is2xx := object.Status >= 200 && object.Status < 300
+			ao.Inconclusive = is2xx && sameResponse(object, baseline)
+			ao.Exposed = is2xx && !ao.Inconclusive
+			if ao.Exposed {
+				st.Exposed++
+			}
+			out = append(out, ao)
+		}
+	}
+	return out, st, nil
+}
+
+// fetch confirms one path: one TCP connection (TLS-wrapped for "https"), one
+// minimal GET request, and the status line and headers of the response. The
+// response body is never read, no credential is ever sent, no redirect is
+// followed. The connection closes as soon as the headers are parsed.
+func (p *prober) fetch(ctx context.Context, addr string, port int, path string) (ObjectResult, error) {
+	res := ObjectResult{}
+	if p.budget <= 0 {
+		return res, fmt.Errorf("%w: connection budget exhausted", errFatal)
+	}
+	p.budget--
+	if err := p.pace(ctx); err != nil {
+		return res, fmt.Errorf("%w: %v", errFatal, err)
+	}
+	if !p.deadline.IsZero() && !p.now().Before(p.deadline) {
+		return res, fmt.Errorf("%w: token deadline reached", errFatal)
+	}
+
+	dctx, cancel := context.WithTimeout(ctx, p.connectTimeout)
+	defer cancel()
+	conn, err := p.d.DialContext(dctx, "tcp", net.JoinHostPort(addr, strconv.Itoa(port)))
+	if err != nil {
+		if fatal(ctx, err) {
+			return res, fmt.Errorf("%w: %v", errFatal, err)
+		}
+		res.Error = oneLine(err.Error())
+		return res, nil
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(p.connectTimeout + p.responseTimeout))
+
+	var rw io.ReadWriter = conn
+	if p.scheme == schemeHTTPS {
+		tc := tls.Client(conn, &tls.Config{
+			ServerName: sniName(p.host),
+			// #nosec G402 -- confirming whether the object answers is the
+			// point, whatever the certificate's trust; nothing sensitive is
+			// sent, and the finding claims nothing about the certificate.
+			InsecureSkipVerify: true,
+		})
+		if err := tc.HandshakeContext(ctx); err != nil {
+			if fatal(ctx, err) {
+				return res, fmt.Errorf("%w: %v", errFatal, err)
+			}
+			res.Error = oneLine(err.Error())
+			return res, nil
+		}
+		rw = tc
+	}
+
+	reqLine := "GET " + path + " HTTP/1.1\r\n" +
+		"Host: " + p.host + "\r\n" +
+		"User-Agent: " + userAgent + "\r\n" +
+		"Accept: */*\r\n" +
+		"Connection: close\r\n\r\n"
+	if _, err := rw.Write([]byte(reqLine)); err != nil {
+		if fatal(ctx, err) {
+			return res, fmt.Errorf("%w: %v", errFatal, err)
+		}
+		res.Error = oneLine(err.Error())
+		return res, nil
+	}
+
+	br := bufio.NewReaderSize(rw, 8<<10)
+	httpResp, err := http.ReadResponse(br, nil)
+	if err != nil {
+		if fatal(ctx, err) {
+			return res, fmt.Errorf("%w: %v", errFatal, err)
+		}
+		res.Error = oneLine(err.Error())
+		return res, nil
+	}
+	_ = httpResp.Body.Close() // body intentionally never read
+	res.Reachable = true
+	res.Status = httpResp.StatusCode
+	res.ContentType = oneLine(httpResp.Header.Get("Content-Type"))
+	res.ContentLength = oneLine(httpResp.Header.Get("Content-Length"))
+	res.ETag = oneLine(httpResp.Header.Get("ETag"))
+	return res, nil
+}
+
+func sniName(host string) string {
+	if strings.HasPrefix(host, "[") {
+		if i := strings.Index(host, "]"); i >= 0 {
+			return host[1:i]
+		}
+		return host
+	}
+	if i := strings.LastIndex(host, ":"); i >= 0 {
+		if _, err := strconv.Atoi(host[i+1:]); err == nil {
+			return host[:i]
+		}
+	}
+	return host
+}
+
+// oneLine bounds and sanitizes a value the target put in a response header:
+// control characters (including "\r" and "\n") become a space, the result is
+// valid UTF-8, and it is cut to maxHeaderField bytes on a rune boundary.
+func oneLine(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\r' || r == '\n' || r == '\t':
+			return ' '
+		case r < 0x20 || r == 0x7f:
+			return -1
+		default:
+			return r
+		}
+	}, s)
+	s = strings.ToValidUTF8(s, "")
+	s = strings.TrimSpace(s)
+	if len(s) <= maxHeaderField {
+		return s
+	}
+	cut := maxHeaderField
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
+// sameResponse reports whether a 2xx object answer looks like the baseline's
+// own answer: same content type and the same length or ETag. Bodies are
+// never read, so headers are the comparison.
+func sameResponse(obj, baseline ObjectResult) bool {
+	ok2xx := func(x ObjectResult) bool { return x.Status >= 200 && x.Status < 300 }
+	if !ok2xx(obj) || !ok2xx(baseline) || obj.ContentType != baseline.ContentType {
+		return false
+	}
+	if obj.ETag != "" && obj.ETag == baseline.ETag {
+		return true
+	}
+	return obj.ContentLength != "" && obj.ContentLength == baseline.ContentLength
+}

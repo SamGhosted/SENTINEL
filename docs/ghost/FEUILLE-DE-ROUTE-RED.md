@@ -146,16 +146,21 @@ réécrite en Go, pas branchée telle quelle (une fiche = de la prose, pas du co
 Découpage en paliers (chacun *fail closed*, vocabulaire neutre, niveau déclaré au
 point de décision, preuves §13) :
 
-- ⬜ **Palier 0 — socle `webactive`.** Squelette de moteur (contrat
-  `décrire/planifier/exécuter`), couche de sonde HTTP active via l'egress et le
-  jeton, garde de hors-périmètre à l'exécution, intégration au journal et au
-  modèle `Finding`, **règle Cedar** « L3 exige mandat signé + fenêtre + cadre §12
-  + approbation ». C'est le travail structurant. **[LOCAL]** conception +
-  invariants ; **[REVUE]** dédiée sur la règle Cedar.
-- ⬜ **Palier 1 — tranche verticale IDOR/BOLA.** Une classe de bout en bout sous
-  le degré L3 de D57 (accès à un **objet témoin**, jamais à l'objet d'un tiers) :
-  logique, tests unitaires + e2e contre une cible locale jetable, re-test, constat
-  masqué. **Sert de patron validé** et donne la mesure du temps par classe.
+- ✅ **Palier 0 — socle `webactive`.** Paquet `internal/engines/webactive`
+  (contrat `Describe/Plan/Execute`, `Config`/`Factory`/`Catalog`/`Register`,
+  invariants partagés de `Execute` : moteur, niveau ≥ L3, cible unique, jeton lié,
+  egress présent). La politique Cedar est générique et déjà pilotée par le niveau
+  déclaré : déclarer la technique en `MinLevel L3` suffit, `authorize.cedar`
+  impose le reste du cadre L3 (mandat, fenêtre, §12, approbation).
+- ✅ **Palier 1 — tranche verticale IDOR/BOLA.** Technique `bola-witness-check`
+  (variante **sans identifiants** : un objet témoin déclaré par l'opérateur répond
+  sans authentification, comparé à un identifiant frère inexistant ; jamais l'objet
+  d'un tiers, D57). Sonde HTTP via l'egress (en-têtes seuls, corps jamais lu),
+  rapport déterministe, adaptateur de constats (medium/confirmé ; info/théorique si
+  non concluant), tests unitaires + e2e (exposé / non exposé / non concluant, et le
+  corps de réponse ne fuit jamais). Moteur **branché dans le module red** (hôte et
+  processus isolé). La variante authentifiée inter-comptes attend un mécanisme sûr
+  de référence de secret (palier ultérieur).
 - ⬜ **Palier 2 — classes web (≈40).** Par lots de quelques fiches. Les familles
   d'injection de R4 (SQLi en mesure de temps bornée, XSS à marqueur inoffensif,
   SSRF vers domaine témoin) suivent strictement les preuves bénignes de D57.

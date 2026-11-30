@@ -23,6 +23,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/smbaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/snmpaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/sshaudit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webactive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
@@ -87,6 +88,9 @@ func ChildRegistry() isolation.Registry {
 		},
 		webcheck.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return webcheck.New(webcheck.Config{Egress: o}), nil
+		},
+		webactive.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			return webactive.New(webactive.Config{Egress: o}), nil
 		},
 	}
 }
