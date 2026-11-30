@@ -346,3 +346,43 @@ func TestNewValidation(t *testing.T) {
 		t.Error("nameless engine accepted")
 	}
 }
+
+// checkingEngine refuses every request's parameters.
+type checkingEngine struct {
+	EchoEngine
+	checked int
+}
+
+var errMissingPaths = errors.New("echo: paths is required")
+
+func (e *checkingEngine) CheckRequest(model.ActionRequest) error {
+	e.checked++
+	return errMissingPaths
+}
+
+// TestParamsRefusedBeforeDecision: an engine's refusal of a request's
+// parameters stops it after the receipt and before the decision, journaled,
+// so that nobody is asked to approve a request that cannot run (C10).
+func TestParamsRefusedBeforeDecision(t *testing.T) {
+	led := &fakeLedger{}
+	notDecided := errors.New("decide must not be called")
+	pdp := &fakePDP{outcome: model.Allow, ttl: time.Minute, decideErr: notDecided}
+	eng := &checkingEngine{EchoEngine: EchoEngine{Name: "echo"}}
+	o, err := New(Config{
+		PDP: pdp, Ledger: led, Clock: fixedClock{},
+		Mandate: fakeMandates{activeMandate()}, Kill: fakeKill{}, TokenKey: testPub,
+	}, eng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = o.Submit(context.Background(), testRequest())
+	if !errors.Is(err, ErrInvalidParams) || !errors.Is(err, errMissingPaths) || errors.Is(err, notDecided) {
+		t.Fatalf("err = %v", err)
+	}
+	if eng.checked != 1 || pdp.issued != 0 {
+		t.Fatalf("checked %d, tokens %d", eng.checked, pdp.issued)
+	}
+	if k := led.kinds(); len(k) != 2 || k[0] != "request.received" || k[1] != "request.stopped" {
+		t.Fatalf("journal = %v", k)
+	}
+}

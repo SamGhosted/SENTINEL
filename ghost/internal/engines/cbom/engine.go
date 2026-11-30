@@ -139,7 +139,8 @@ func Register(s interface {
 // Describe implements orchestrator.Engine.
 func (e *Engine) Describe() orchestrator.Description {
 	return orchestrator.Description{Name: Name, Version: Version, Techniques: []orchestrator.Technique{
-		{Name: TechniquePublished, MinLevel: model.L1, Impact: "none: analyzes a certificate chain already public or held, no connection"},
+		{Name: TechniquePublished, MinLevel: model.L1, Impact: "none: analyzes a certificate chain already public or held, no connection",
+			Params: []orchestrator.Param{{Name: ParamCertificatePEM, Required: true, Example: "-----BEGIN CERTIFICATE-----"}}},
 		{Name: TechniqueActive, MinLevel: model.L2, Impact: "about 30 short TLS handshakes per port (no application data), paced by the token's rate"},
 	}}
 }
@@ -289,12 +290,37 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	}, nil
 }
 
-func (e *Engine) published(req model.ActionRequest, now time.Time) (Endpoint, error) {
-	pemData, ok := req.Params[ParamCertificatePEM]
+// publishedChain reads the chain a published inventory examines.
+func publishedChain(params map[string]string) ([]*x509.Certificate, error) {
+	pemData, ok := params[ParamCertificatePEM]
 	if !ok {
-		return Endpoint{}, fmt.Errorf("cbom: %s is required for %s", ParamCertificatePEM, TechniquePublished)
+		return nil, fmt.Errorf("cbom: %s is required for %s", ParamCertificatePEM, TechniquePublished)
 	}
-	chain, err := ParseChainPEM(pemData)
+	return ParseChainPEM(pemData)
+}
+
+// CheckRequest implements orchestrator.RequestChecker: the parameters
+// Execute needs, checked before the decision with the same code (C10).
+func (e *Engine) CheckRequest(req model.ActionRequest) error {
+	if len(req.Targets) != 1 {
+		return errors.New("cbom: exactly one target per request")
+	}
+	if _, err := serverName(req.Targets[0], req.Params); err != nil {
+		return err
+	}
+	if _, err := e.basis(req.Params); err != nil {
+		return err
+	}
+	if req.Technique == TechniquePublished {
+		if _, err := publishedChain(req.Params); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) published(req model.ActionRequest, now time.Time) (Endpoint, error) {
+	chain, err := publishedChain(req.Params)
 	if err != nil {
 		return Endpoint{}, err
 	}

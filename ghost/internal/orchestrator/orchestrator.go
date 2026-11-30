@@ -47,6 +47,10 @@ const (
 // kill switch, the mandate, the token expiry or the caller's context.
 var ErrInterrupted = errors.New("orchestrator: execution interrupted")
 
+// ErrInvalidParams wraps an engine's refusal of a request's parameters
+// (RequestChecker), before the decision.
+var ErrInvalidParams = errors.New("orchestrator: invalid request parameters")
+
 // errAlreadyExecuted: the token was already used by this orchestrator.
 var errAlreadyExecuted = errors.New("orchestrator: token already used for an execution")
 
@@ -187,6 +191,11 @@ func (o *Orchestrator) Submit(ctx context.Context, in model.ActionRequest) (Outc
 	eng, ok := o.engines[req.Engine]
 	if !ok {
 		return Outcome{}, o.reject(ctx, req, fmt.Errorf("orchestrator: unknown engine %q", req.Engine))
+	}
+	if rc, ok := eng.(RequestChecker); ok {
+		if err := rc.CheckRequest(cloneRequest(req)); err != nil {
+			return Outcome{}, o.reject(ctx, req, fmt.Errorf("%w: %w", ErrInvalidParams, err))
+		}
 	}
 
 	// 2. Decision. The decision point journals its own decision.

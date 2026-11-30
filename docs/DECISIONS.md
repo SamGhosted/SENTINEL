@@ -482,6 +482,19 @@ closed, lecture seule), documentée ici comme demandé :
   (déclarations par port) : plus proche de ce qu'une lecture de préambule
   SSH, sans authentification, a réellement besoin de faire.
 
+### D61 – GHOST : une demande incomplète est refusée à la soumission, jamais après l'approbation
+
+*30 novembre 2026 – Décidé (feuille de route 2027, chantier C10).*
+
+Au labo du 28 novembre, une demande sans `ports` pour une technique sans port par défaut, ou sans `paths` pour `active`, partait en approbation puis échouait **après** l'approbation (« no port for a tcp or udp token », « active: paths is required »). L'approbateur avait validé une demande qui ne pouvait pas s'exécuter.
+
+Désormais, ghostd refuse ces demandes dès la soumission, quel que soit l'émetteur (console, `ghostd submit`, script) :
+- **paramètres du moteur** : un moteur peut implémenter `orchestrator.RequestChecker`. Son `CheckRequest` lit la demande seule (ni réseau, ni fichier), avec **le même code** que son `Execute`. L'orchestrateur l'appelle juste après la réception journalisée et **avant** la décision. Un refus est journalisé (`request.stopped`, erreur `ErrInvalidParams`) ; aucune approbation n'est ouverte. Les moteurs `active`, `webcheck`, `detectcheck`, `investigate`, `remediate` et `cbom` l'implémentent. L'isolation (§9 d'ISOLATION.md) relaie l'appel dans le processus hôte, comme `Plan` ;
+- **ports** : le point de décision calcule les ports et protocoles du futur jeton dès `Decide`. Une demande qui ne pourrait jamais obtenir de jeton (tcp sans port, port ou protocole invalide) est refusée avec le motif `ports_missing` ou `ports_invalid`. Ce contrôle vient **après** les règles Cedar, dont les motifs disent davantage sur la demande ;
+- **déclaration** : chaque technique déclare ses paramètres (`orchestrator.Param` : nom, obligatoire, groupe « au moins un de », exemple). `ghostd engines` les publie avec les ports par défaut du catalogue. La console construit son formulaire à partir de cette déclaration et refuse avant l'envoi ; la règle reste dans ghostd. Un test commun (`orchestrator/paramtest`) vérifie, moteur par moteur, que la déclaration est exactement ce que `CheckRequest` impose.
+
+Écarté : faire planifier par ghostd toute demande reçue (`Plan`). Cela aurait changé le contrat de `submit` (une demande peut devenir plusieurs) sans être nécessaire pour refuser tôt.
+
 ### D60 – GHOST : débit obligatoire ou plafonné au point de décision
 
 *29 novembre 2026 – Décidé (feuille de route 2027, chantier C2).*

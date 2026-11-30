@@ -1,0 +1,54 @@
+package webcheck
+
+import (
+	"context"
+	"testing"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator/paramtest"
+)
+
+// TestCheckRequest: a planned request passes the check made before the
+// decision; the same request without what Execute needs is refused there,
+// instead of after its approval (C10).
+func TestCheckRequest(t *testing.T) {
+	e := New(Config{})
+	var _ orchestrator.RequestChecker = e
+	reqs, err := e.Plan(context.Background(), orchestrator.Objective{
+		MandateID: "m1", RequestedBy: "alice", Targets: []string{"example.org"},
+		Params: map[string]string{ParamPaths: "/a"},
+	})
+	if err != nil || len(reqs) != 1 {
+		t.Fatal(err, len(reqs))
+	}
+	if err := e.CheckRequest(reqs[0]); err != nil {
+		t.Fatalf("planned request refused: %v", err)
+	}
+	for name, mutate := range map[string]func(*model.ActionRequest){
+		"no check": func(r *model.ActionRequest) {
+			for _, k := range []string{ParamPaths, ParamRedirectParams, ParamReflectParams, ParamErrorParams} {
+				delete(r.Params, k)
+			}
+		},
+		"two targets": func(r *model.ActionRequest) { r.Targets = append(r.Targets, "other.example") },
+		"bad scheme":  func(r *model.ActionRequest) { r.Params["scheme"] = "gopher" },
+	} {
+		r := reqs[0]
+		r.Params = map[string]string{}
+		for k, v := range reqs[0].Params {
+			r.Params[k] = v
+		}
+		r.Targets = append([]string(nil), reqs[0].Targets...)
+		mutate(&r)
+		if err := e.CheckRequest(r); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// TestDeclaredParams: what the technique declares is what CheckRequest
+// enforces.
+func TestDeclaredParams(t *testing.T) {
+	paramtest.Declared(t, New(Config{}), TechniqueWebExposure, "example.org", nil)
+}

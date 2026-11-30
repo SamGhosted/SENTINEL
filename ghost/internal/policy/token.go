@@ -304,6 +304,10 @@ func prefixString(p netip.Prefix) string {
 	return p.String()
 }
 
+// errNoPort: the request asks for tcp or udp, sets no "ports", and its
+// technique declares no default port.
+var errNoPort = errors.New("policy: no port for a tcp or udp token")
+
 // tokenPorts reads the "ports" and "protocols" parameters (defaults: the
 // technique's declared ports, and tcp). A token for tcp or udp with no port
 // is refused: an empty list must never be read as "every port".
@@ -349,7 +353,7 @@ func tokenPorts(req model.ActionRequest, info TechniqueInfo) ([]int, []string, e
 	}
 	sort.Ints(ports)
 	if len(ports) == 0 && (slices.Contains(protocols, "tcp") || slices.Contains(protocols, "udp")) {
-		return nil, nil, errors.New("policy: no port for a tcp or udp token")
+		return nil, nil, errNoPort
 	}
 	return ports, protocols, nil
 }
