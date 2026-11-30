@@ -58,7 +58,15 @@ type Config struct {
 	SigningKey ed25519.PrivateKey
 	TokenTTL   time.Duration // default DefaultTokenTTL, at most MaxTokenTTL
 	Durations  Durations     // administrator's expiry durations (D17); zero value = ceilings
+	// UndeclaredRate caps the token of a request that does not declare its
+	// rate (rate_rps): it no longer reserves the whole mandate budget
+	// (roadmap C2). Zero means DefaultUndeclaredRate.
+	UndeclaredRate int
 }
+
+// DefaultUndeclaredRate is the rate, per second, given to a request that
+// declares none.
+const DefaultUndeclaredRate = 1
 
 // Engine is the single decision point. It holds no state of its own: token
 // issuance state lives in the IssuanceStore.

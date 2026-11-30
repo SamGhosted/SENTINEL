@@ -93,8 +93,28 @@ func (e *Engine) IssueToken(ctx context.Context, req model.ActionRequest, d mode
 		expires = ev.frameUntil // never outlive the announced dates or the maintenance window
 	}
 	rate := ev.mandate.Rules.MaxRequestsPerSecond
-	if ev.rate > 0 && ev.rate < rate {
+	declared := ev.rate > 0
+	if declared && ev.rate < rate {
 		rate = ev.rate
+	}
+	if !declared {
+		// A request that declares no rate used to reserve the whole budget
+		// of its mandate until its token expired, freezing every other
+		// request on it (lab, 28 November 2026). It is now capped, and the
+		// cap is journaled before the reservation (fail closed).
+		capRate := e.cfg.UndeclaredRate
+		if capRate <= 0 {
+			capRate = DefaultUndeclaredRate
+		}
+		if capRate < rate {
+			rate = capRate
+		}
+		if err := e.journalToken(ctx, req, "token.rate.undeclared", map[string]string{
+			"capped_rate": strconv.Itoa(rate), "mandate_budget": strconv.Itoa(ev.mandate.Rules.MaxRequestsPerSecond),
+			"note": "request without rate_rps: token capped instead of reserving the whole mandate budget",
+		}); err != nil {
+			return model.ExecutionToken{}, fmt.Errorf("policy: journaling the rate cap: %w", err)
+		}
 	}
 	tok := model.ExecutionToken{
 		RequestID: req.ID, RequestDigest: ev.decision.RequestDigest, MandateID: ev.mandate.ID,
@@ -115,6 +135,7 @@ func (e *Engine) IssueToken(ctx context.Context, req model.ActionRequest, d mode
 		"ports":          strconv.Itoa(len(ports)),
 		"protocols":      strings.Join(protocols, ","),
 		"max_rate":       strconv.Itoa(rate),
+		"rate_declared":  strconv.FormatBool(declared),
 		"expires_at":     expires.UTC().Format(time.RFC3339Nano),
 		"key_id":         tok.KeyID,
 	}); err != nil {
