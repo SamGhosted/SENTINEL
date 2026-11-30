@@ -2,10 +2,11 @@
 
 *Établie le 28 novembre 2026, à partir de l'audit externe et du plan directeur du même jour ([audits/2026-11-28-audit-externe.md](audits/2026-11-28-audit-externe.md), [audits/2026-11-28-plan-directeur.md](audits/2026-11-28-plan-directeur.md)) et des essais de laboratoire réels du 28 novembre (Nginx, Keycloak, relais de messagerie, agent Apicu).*
 
-Trois IA travaillent en parallèle :
-- **Claude-A** : la session cloud qui a écrit cette feuille de route (Linux avec droits réseau, labo réel). Elle est **indisponible jusqu'au mercredi 2 décembre, 4 h** (heure de Paris).
-- **Claude-B** : la seconde session Claude (cloud, mêmes moyens), qui a fait C2, C3, C9 et C1 partie 1 ; elle **mène le travail Claude jusqu'à mercredi**.
-- **Codex** (poste Windows du propriétaire, dossier `Documents\Codex\…\SENTINEL`).
+Deux sessions **Claude** travaillent en parallèle, avec les mêmes moyens (Linux dans le cloud, droits réseau, labo réel). Il n'y a pas d'autre IA :
+- **Claude-A** : la session qui a écrit cette feuille de route. Elle est **indisponible jusqu'au mercredi 2 décembre, 4 h** (heure de Paris).
+- **Claude-B** : la seconde session, qui a fait C2, C3, C9 et la partie 1 de C1. Elle **mène tout le travail jusqu'à mercredi**.
+
+Ce qui demande un poste Windows réel (essai de l'agent Windows A9, lancement de la console sous Windows) est fait par Samuel sur son PC, en suivant la procédure du rapport du chantier.
 
 Le propriétaire (Samuel) arbitre, et seul lui peut agir sur le compte GitHub.
 
@@ -33,7 +34,7 @@ Les règles de `CLAUDE.md` et `CONTRIBUTING.md` s'appliquent aux deux IA, en par
 
 **Organisation du travail**
 
-1. **Une branche par chantier**, nommée `codex/<id>-<sujet>` (exemple : `codex/A1-agent-journal`) ou `claude/<id>-<sujet>`. **Codex ne pousse jamais sur `main`** : Claude relit, fait l'essai réel au labo, puis fusionne.
+1. **Une branche par chantier**, nommée `claude/<id>-<sujet>` (exemple : `claude/A1-agent-journal`). La session qui a fait le chantier le fusionne sur `main` une fois les vérifications du point 3 passées et l'essai réel fait quand c'est possible. L'autre session relit ensuite ce qui a été fusionné (C5) et corrige si besoin.
 2. **Fichiers réservés** : chaque chantier liste les dossiers qu'il possède. Ne pas modifier ceux d'un autre chantier en cours. Si c'est nécessaire, le noter dans le rapport et faire le plus petit changement possible.
 3. **Avant chaque poussée :**
    ```sh
@@ -60,7 +61,7 @@ Les règles de `CLAUDE.md` et `CONTRIBUTING.md` s'appliquent aux deux IA, en par
 
 ---
 
-## 3. Chantiers confiés à Codex (la majeure partie)
+## 3. Chantiers A : fiabilisation, Windows, données
 
 Ordre conseillé : A1 → A2 → **A9** → A3 → A4, puis A5 à A8 selon l'avancement. A1 et A2 sont les constats P1 de l'audit.
 
@@ -184,8 +185,9 @@ Le serveur GHOST (ghostd, console, collecteur Blue) reste sur Linux. Les postes 
 ## 4. Chantiers de Claude
 
 **Répartition du 30 novembre 2026.**
-- **Claude-B** a la plus grande part : C1 (partie 2), C10, C11, C12, C6, C8, C7, et la relecture et la fusion des branches de Codex (C5) jusqu'à mercredi.
-- **Claude-A** reprend mercredi : C4 (approbation par clé physique, avec la YubiKey de Samuel), C5 à partir de mercredi, et la relecture de ce qui a été fusionné en son absence.
+- **Claude-B**, dès maintenant, dans cet ordre : C10, C11 (corrections trouvées par Samuel au labo), A1, A2 (constats P1 de l'audit), C1 partie 2, A9 (agent Windows), A3, A4, C12.
+- **Claude-A**, à partir de mercredi : relecture de tout ce qui a été fusionné (C5), puis C4 (approbation par clé physique, avec la YubiKey de Samuel), A5, A6, A7, A8, C6, C8, C7.
+- Une session qui a fini sa liste prend le chantier suivant encore « à faire » dans l'autre liste, après l'avoir passé à « en cours ».
 - Avant de commencer un chantier, chaque IA passe sa ligne à « en cours » sur `main`, pour qu'aucune autre ne le prenne.
 
 Nouveaux chantiers, issus des essais de Samuel au labo le 28 novembre :
@@ -202,7 +204,7 @@ Nouveaux chantiers, issus des essais de Samuel au labo le 28 novembre :
 | C2 | **Point de décision : débit obligatoire** — refuser (ou plafonner, avec avertissement journalisé) une demande qui ne déclare pas son débit, au lieu de réserver tout le budget du mandat | touche `internal/policy`, cœur sensible |
 | C3 | **Pilote nftables** dans `ghost-enforce` (ensemble nommé dédié, levée à l'échéance, vérification après action), testé en réel | ce conteneur a un vrai nftables |
 | C4 | **Approbation en un clic avec une clé d'accès** : une approbation L4 ou L5 signée par une clé WebAuthn ou une YubiKey depuis la console ou un téléphone, à la place de `ghostd approval sign` ; vérifiée par ghostd | cryptographie et point de décision ; à faire avec la YubiKey de Samuel |
-| C5 | **Relecture, essai réel et fusion** de chaque branche de Codex | garde la cohérence de `main` |
+| C5 | **Relecture croisée** : chaque session relit ce que l'autre a fusionné (tests, essai réel au labo) et corrige ou signale | garde la cohérence de `main` |
 | C6 | **Écrans de la console** pour A4 (santé des sources), A8 (fiche de confiance) et le registre A5 | la console a été refaite par Claude |
 | C7 | **Alertes réelles** : Signal, SMS, appel pour le critique, testés en réel quand les comptes existent | dépend des comptes |
 | C9 | **Console et ghost-apicu compilables sous Windows** : aujourd'hui, la console et ghost-apicu ne se compilent pas pour Windows, à cause de nftables (propre à Linux). Isoler ce code derrière des balises de compilation, pour qu'on puisse au moins lancer une console de démonstration sur un poste Windows | demande de vérifier que rien ne change sous Linux |
@@ -228,27 +230,27 @@ Les fonctions déjà faites hors de cette liste (E12, E15 et la feuille de route
 | Chantier | Responsable | Branche | État | Rapport |
 |---|---|---|---|---|
 | S1 | Samuel | — | à faire | — |
-| A1 | Codex | `codex/A1-agent-journal` | à faire | — |
-| A2 | Codex | `codex/A2-ordres-signes` | à faire | — |
-| A9 | Codex | `codex/A9-agent-windows` | à faire | — |
-| A3 | Codex | `codex/A3-pilotes-parefeu` | à faire | — |
-| A4 | Codex | `codex/A4-sante-sources` | à faire | — |
-| A5 | Codex | `codex/A5-capacites` | à faire | — |
-| A6 | Codex | `codex/A6-rgpd` | à faire | — |
-| A7 | Codex | `codex/A7-installation` | à faire | — |
-| A8 | Codex | `codex/A8-fiche-confiance` | à faire | — |
+| A1 | Claude-B | `claude/A1-agent-journal` | à faire | — |
+| A2 | Claude-B | `claude/A2-ordres-signes` | à faire | — |
+| A9 | Claude-B | `claude/A9-agent-windows` | à faire | — |
+| A3 | Claude-B | `claude/A3-pilotes-parefeu` | à faire | — |
+| A4 | Claude-B | `claude/A4-sante-sources` | à faire | — |
+| A5 | Claude-A | `claude/A5-capacites` | à faire | — |
+| A6 | Claude-A | `claude/A6-rgpd` | à faire | — |
+| A7 | Claude-A | `claude/A7-installation` | à faire | — |
+| A8 | Claude-A | `claude/A8-fiche-confiance` | à faire | — |
 | C1 | Claude-B | `claude/C1-labo-ci` | partie 1 à relire | [C1](rapports/C1.md) |
 | C2 | Claude-B | `claude/C2-debit` | fusionné | [C2](rapports/C2.md) |
 | C3 | Claude-B | `claude/C3-nftables` | fusionné | [C3](rapports/C3.md) |
 | C4 | Claude-A (mercredi) | `claude/C4-approbation-cle` | à faire | — |
-| C6 | Claude-B | `claude/C6-ecrans` | à faire | — |
-| C7 | Claude-B | `claude/C7-alertes` | à faire | — |
-| C8 | Claude-B | `claude/C8-cout` | à faire | — |
+| C6 | Claude-A | `claude/C6-ecrans` | à faire | — |
+| C7 | Claude-A | `claude/C7-alertes` | à faire | — |
+| C8 | Claude-A | `claude/C8-cout` | à faire | — |
 | C9 | Claude-B | `claude/C9-windows` | fusionné | [C9](rapports/C9.md) |
 | C10 | Claude-B | `claude/C10-formulaire-red` | à faire | — |
 | C11 | Claude-B | `claude/C11-ports` | à faire | — |
 | C12 | Claude-B | `claude/C12-petits-defauts` | à faire | — |
-| C5 | Claude-B puis Claude-A | branches `codex/*` | en attente de Codex | — |
+| C5 | Claude-A (mercredi) | — | à faire | — |
 
 Chaque IA met à jour sa ligne (colonne État : à faire / en cours / à relire / fusionné). Claude-B, puis Claude-A à partir de mercredi, tient la version de `main`.
 
