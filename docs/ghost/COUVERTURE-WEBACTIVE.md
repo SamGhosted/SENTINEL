@@ -38,6 +38,7 @@ Statuts : ✅ couvert · 🟢 ajouté par `webactive` · 🟡 intégrable en L3 
 |---|---|---|
 | idor / bola (accès direct non authentifié à un objet) | `bola-witness-check` | 🟢 fait (palier 1) |
 | cors mal configuré (origine arbitraire renvoyée) | `cors-witness-check` | 🟢 fait (palier 2) |
+| host-header (réflexion dans une redirection, empoisonnement de réinitialisation) | `host-header-check` | 🟢 fait (palier 2) |
 
 ## C. Intégrables en confirmation bénigne L3 — à faire
 
@@ -46,8 +47,7 @@ ou réponse bornée :
 
 | Classe | Confirmation bénigne envisagée | Statut |
 |---|---|---|
-| host-header (réflexion) | en-tête `Host`/`X-Forwarded-Host` témoin renvoyé dans un `Location` ou le corps borné | 🟡 |
-| graphql (introspection ouverte) | une requête d'introspection standard ; l'exposition du schéma est le constat | 🟡 |
+| graphql (introspection ouverte) | une requête d'introspection standard ; l'exposition du schéma est le constat. Réserve : l'introspection passe en général par un corps POST, ce que la sonde ne fait pas (invariant « aucun corps envoyé ») ; à trancher (GET `?query=` seulement, ou lever l'invariant pour une requête de lecture standard) | 🟡 |
 | grpc (réflexion de service activée) | un appel de réflexion ; la liste des services est le constat | 🟡 |
 | shadow-api / spa-api (surface non documentée) | énumération déclarée d'points, lecture seule ; recoupe `fingerprint` | 🟡 |
 | source-map (.js.map) | un GET sur la carte déclarée ; sa présence est le constat (proche `active`) | 🟡 |
@@ -84,8 +84,10 @@ k8s/cicd (hors applicatif web). 🟥
 1. **Couverture réelle** : A (déjà fait) + B (ajouté) couvrent déjà les classes web les plus
    fréquentes en bug bounty. La carte de couverture R2 (`internal/catalog`) doit refléter
    cela plutôt que des cases vides.
-2. **Reste franchement intégrable en L3** : les ~5 classes de C. C'est le vrai « à faire »
-   bénin du palier 2, par petits lots, chacune une revue de sûreté.
+2. **Reste franchement intégrable en L3** : les classes de C encore ouvertes (introspection
+   GraphQL/gRPC, surface d'API, source-map). host-header est désormais fait (B). Chacune
+   une revue de sûreté ; la plupart portent une petite réserve (corps de requête pour
+   GraphQL, protocole pour gRPC, recoupement avec `fingerprint` pour la surface d'API).
 3. **Deux décisions porteur de projet** avant d'aller plus loin :
    - **D (hors-bande)** : doter GHOST d'un collecteur hors-bande par instance ? Débloque
      ssrf, xxe, oauth/saml, websocket.

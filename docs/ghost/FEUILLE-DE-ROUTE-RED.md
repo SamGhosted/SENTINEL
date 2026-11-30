@@ -167,9 +167,9 @@ point de décision, preuves §13) :
   `webcheck` (en-têtes, open-redirect, encodage de sortie/XSS réfléchi, divulgation
   d'erreur, SQLi temporelle, listing), `active` (exposition de ressource), `cbom`/
   `passive` (TLS), `fingerprint`/`discovery` (surface). `webactive` a ajouté
-  **idor/bola** et **cors**. Reste :
-  - ~5 classes réellement intégrables en L3 bénin (host-header, introspection
-    GraphQL/gRPC, surface d'API, source-map) — le vrai « à faire » bénin, par lots ;
+  **idor/bola**, **cors** et **host-header**. Reste :
+  - quelques classes encore intégrables en L3 bénin (introspection GraphQL/gRPC,
+    surface d'API, source-map), chacune avec une petite réserve technique ;
   - les classes à **rappel hors-bande** (SSRF aveugle, XXE, OAuth/SAML, WebSocket) :
     **décision porteur de projet** sur un collecteur hors-bande par instance ;
   - les classes qui **sortent du L3 sans dommage** de D57 (RCE, désérialisation,

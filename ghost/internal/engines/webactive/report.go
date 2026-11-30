@@ -19,9 +19,12 @@ type ObjectResult struct {
 	// ACAO and ACAC are the Access-Control-Allow-Origin and
 	// Access-Control-Allow-Credentials response headers, captured only when
 	// the probe sent an Origin (the cors-witness-check technique).
-	ACAO  string `json:"acao,omitempty"`
-	ACAC  string `json:"acac,omitempty"`
-	Error string `json:"error,omitempty"`
+	ACAO string `json:"acao,omitempty"`
+	ACAC string `json:"acac,omitempty"`
+	// Location is the redirect Location header, captured only when the probe
+	// sent an X-Forwarded-Host (the host-header-check technique).
+	Location string `json:"location,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // AddressObject is the witness object and the baseline on one address and

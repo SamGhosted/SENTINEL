@@ -27,6 +27,11 @@ const (
 	// (any site could read authenticated responses), medium otherwise; low
 	// for a bare wildcard (credentials cannot be combined with it).
 	RuleCORSReflected = "WEBACTIVE-CORS-REFLECTED"
+
+	// RuleHostHeaderReflected: an arbitrary X-Forwarded-Host was reflected
+	// into a redirect Location (the host-header-injection vector behind
+	// password-reset poisoning). Medium confirmed.
+	RuleHostHeaderReflected = "WEBACTIVE-HOST-HEADER-REFLECTED"
 )
 
 // Findings is the adapter to the common representation (§13). It reads the
@@ -46,6 +51,8 @@ func Findings(evidence []byte) (finding.Batch, error) {
 		return findingsBOLA(evidence)
 	case CORSReportFormat:
 		return findingsCORS(evidence)
+	case HHReportFormat:
+		return findingsHostHeader(evidence)
 	default:
 		return finding.Batch{}, errors.New("webactive: not a webactive report")
 	}
@@ -90,6 +97,51 @@ func findingsBOLA(evidence []byte) (finding.Batch, error) {
 			// Identity is the target (address, port, scheme, object path):
 			// the same object reference keeps the same finding across runs.
 			Key: "",
+			EvidenceOf: finding.Evidence{
+				Ref:    finding.Ref(repSHA, fmt.Sprintf("/results/%d", i)),
+				SHA256: finding.Digest(string(excerpt)),
+			},
+			ObservedAt: rep.GeneratedAt,
+		})
+		if err != nil {
+			return finding.Batch{}, err
+		}
+		out = append(out, fd)
+	}
+	finding.Sort(out)
+	return finding.Batch{Findings: out, Complete: rep.Complete}, nil
+}
+
+// findingsHostHeader converts a host-header-check report. A reflected witness
+// host in the redirect Location is a confirmed medium finding.
+func findingsHostHeader(evidence []byte) (finding.Batch, error) {
+	var rep HHReport
+	dec := json.NewDecoder(bytes.NewReader(evidence))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rep); err != nil {
+		return finding.Batch{}, fmt.Errorf("webactive: not a webactive host-header report: %w", err)
+	}
+	if rep.Format != HHReportFormat {
+		return finding.Batch{}, errors.New("webactive: not a webactive host-header report")
+	}
+	sum := sha256.Sum256(evidence)
+	repSHA := hex.EncodeToString(sum[:])
+	out := []finding.Finding{}
+	for i, r := range rep.Results {
+		if !r.Reflected {
+			continue
+		}
+		excerpt, err := json.Marshal(r)
+		if err != nil {
+			return finding.Batch{}, err
+		}
+		target := fmt.Sprintf("%s://%s:%d%s", rep.Scheme, r.Address, r.Port, rep.Path)
+		fd, err := finding.New(finding.Draft{
+			Engine: Name, Technique: TechniqueHostHeader, Target: target, Rule: RuleHostHeaderReflected,
+			Title:      fmt.Sprintf("Injection d'en-tête Host reflétée dans la redirection de %s", rep.Path),
+			Severity:   finding.Medium,
+			Confidence: finding.Confirmed,
+			Key:        "",
 			EvidenceOf: finding.Evidence{
 				Ref:    finding.Ref(repSHA, fmt.Sprintf("/results/%d", i)),
 				SHA256: finding.Digest(string(excerpt)),

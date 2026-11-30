@@ -234,6 +234,88 @@ func mustMarshalCORS(t *testing.T, rep CORSReport) []byte {
 	return b
 }
 
+// hhRun plans and executes a host-header-check against a local handler on
+// /login, returning the decoded report.
+func hhRun(t *testing.T, h http.HandlerFunc) HHReport {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	ta := srv.Listener.Addr().(*net.TCPAddr)
+
+	e := New(Config{Clock: fixed, Egress: fakeOpener{}})
+	o := orchestrator.Objective{
+		MandateID: "m-1", RequestedBy: "op", Targets: []string{ta.IP.String()},
+		Params: map[string]string{ParamScheme: "http", ParamHost: ta.IP.String(), ParamHHPath: "/login"},
+	}
+	reqs, err := e.Plan(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := reqs[0]
+	if req.Technique != TechniqueHostHeader {
+		t.Fatalf("planned technique = %q", req.Technique)
+	}
+	tok := model.ExecutionToken{
+		RequestID: req.ID, RequestDigest: req.Digest(),
+		Addresses: []string{ta.IP.String()}, Ports: []int{ta.Port}, Protocols: []string{"tcp"},
+		MaxRate: 5, ExpiresAt: time.Time(fixed).Add(time.Minute),
+	}
+	res, err := e.Execute(context.Background(), tok, req)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	var rep HHReport
+	if err := json.Unmarshal(res.Evidence, &rep); err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	return rep
+}
+
+func TestExecuteHostHeaderReflected(t *testing.T) {
+	rep := hhRun(t, func(w http.ResponseWriter, r *http.Request) {
+		// Vulnerable app builds the redirect from X-Forwarded-Host.
+		w.Header().Set("Location", "https://"+r.Header.Get("X-Forwarded-Host")+"/reset")
+		w.WriteHeader(http.StatusFound)
+	})
+	if !rep.Results[0].Reflected {
+		t.Fatalf("witness host should be reflected: %+v", rep.Results[0])
+	}
+	b, err := Findings(mustMarshalHH(t, rep))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Findings) != 1 || b.Findings[0].Rule != RuleHostHeaderReflected || b.Findings[0].Severity != finding.Medium {
+		t.Fatalf("want one medium host-header finding, got %+v", b.Findings)
+	}
+}
+
+func TestExecuteHostHeaderClean(t *testing.T) {
+	rep := hhRun(t, func(w http.ResponseWriter, r *http.Request) {
+		// Safe app redirects to its own fixed host, ignoring the header.
+		w.Header().Set("Location", "https://app.example/reset")
+		w.WriteHeader(http.StatusFound)
+	})
+	if rep.Results[0].Reflected {
+		t.Fatalf("a fixed-host redirect must not be flagged: %+v", rep.Results[0])
+	}
+	b, err := Findings(mustMarshalHH(t, rep))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Findings) != 0 {
+		t.Fatalf("no finding expected, got %+v", b.Findings)
+	}
+}
+
+func mustMarshalHH(t *testing.T, rep HHReport) []byte {
+	t.Helper()
+	b, err := rep.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 func readBody(r *http.Request) (int, error) {
 	buf := make([]byte, 1024)
 	n, _ := r.Body.Read(buf)

@@ -57,6 +57,39 @@ type prober struct {
 	// fetch capture the CORS response headers. Empty for techniques that do
 	// not probe CORS, so their evidence is unchanged.
 	origin string
+	// xForwardedHost, when set, is sent as the request X-Forwarded-Host
+	// header and makes fetch capture the response Location header. Empty for
+	// techniques that do not probe host-header reflection.
+	xForwardedHost string
+}
+
+// sweepHostHeader sends, for each address and port, one GET carrying the
+// witness X-Forwarded-Host and records whether it is reflected into the
+// redirect Location. The first fatal error stops the run (fail closed).
+func (p *prober) sweepHostHeader(ctx context.Context, addrs []netip.Addr, ports []int, path string) ([]HHResult, Stats, error) {
+	var st Stats
+	st.Addresses = len(addrs)
+	out := []HHResult{}
+	for _, a := range addrs {
+		addr := a.String()
+		for _, port := range ports {
+			res, err := p.fetch(ctx, addr, port, path)
+			if err != nil {
+				return nil, Stats{}, err
+			}
+			st.Attempts++
+			if res.Reachable {
+				st.Responded++
+			}
+			hr := HHResult{Address: addr, Port: port, Status: res.Status, Location: res.Location, Error: res.Error}
+			hr.Reflected = res.Location != "" && strings.Contains(res.Location, p.xForwardedHost)
+			if hr.Reflected {
+				st.Exposed++
+			}
+			out = append(out, hr)
+		}
+	}
+	return out, st, nil
 }
 
 // sweepCORS sends, for each address and port, one GET carrying the witness
@@ -182,15 +215,18 @@ func (p *prober) fetch(ctx context.Context, addr string, port int, path string) 
 		rw = tc
 	}
 
-	originHeader := ""
+	extra := ""
 	if p.origin != "" {
-		originHeader = "Origin: " + p.origin + "\r\n"
+		extra += "Origin: " + p.origin + "\r\n"
+	}
+	if p.xForwardedHost != "" {
+		extra += "X-Forwarded-Host: " + p.xForwardedHost + "\r\n"
 	}
 	reqLine := "GET " + path + " HTTP/1.1\r\n" +
 		"Host: " + p.host + "\r\n" +
 		"User-Agent: " + userAgent + "\r\n" +
 		"Accept: */*\r\n" +
-		originHeader +
+		extra +
 		"Connection: close\r\n\r\n"
 	if _, err := rw.Write([]byte(reqLine)); err != nil {
 		if fatal(ctx, err) {
@@ -218,6 +254,9 @@ func (p *prober) fetch(ctx context.Context, addr string, port int, path string) 
 	if p.origin != "" {
 		res.ACAO = oneLine(httpResp.Header.Get("Access-Control-Allow-Origin"))
 		res.ACAC = oneLine(httpResp.Header.Get("Access-Control-Allow-Credentials"))
+	}
+	if p.xForwardedHost != "" {
+		res.Location = oneLine(httpResp.Header.Get("Location"))
 	}
 	return res, nil
 }

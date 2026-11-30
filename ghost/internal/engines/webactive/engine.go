@@ -52,11 +52,26 @@ const (
 	// random, so the same check gives the same evidence (§13).
 	witnessOrigin = "https://ghost-temoin-cors.example"
 
+	// TechniqueHostHeader is a benign confirmation that the application
+	// reflects an attacker-controlled X-Forwarded-Host into a redirect
+	// Location (the host-header-injection vector behind password-reset
+	// poisoning). One GET carrying a fixed witness X-Forwarded-Host the
+	// instance does not own; status line and headers only; no credential, no
+	// body read, nothing written; the redirect is never followed (D57).
+	TechniqueHostHeader = "host-header-check"
+
+	// witnessHost is a fixed host the instance does not own; its appearance
+	// in a redirect Location proves the header is reflected.
+	witnessHost = "ghost-temoin-hh.example"
+
 	// ParamScheme selects "http" or "https" (default "https").
 	ParamScheme = "scheme"
 	// ParamCORSPath is the endpoint path tested for CORS reflection
 	// (required for the cors-witness-check technique), e.g. "/api/me".
 	ParamCORSPath = "cors_path"
+	// ParamHHPath is the path requested for the host-header-check technique
+	// (required), e.g. "/" or "/login".
+	ParamHHPath = "hh_path"
 	// ParamHost overrides the Host header / TLS server name (default: the
 	// target as given to Plan).
 	ParamHost = "host"
@@ -165,8 +180,9 @@ func Factory(cfg Config) func(*egress.Controller) orchestrator.Engine {
 // and production can never reach L5.
 func Catalog() map[string]policy.TechniqueInfo {
 	return map[string]policy.TechniqueInfo{
-		TechniqueBOLA: {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
-		TechniqueCORS: {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
+		TechniqueBOLA:       {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
+		TechniqueCORS:       {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
+		TechniqueHostHeader: {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
 	}
 }
 
@@ -189,6 +205,9 @@ func (e *Engine) Describe() orchestrator.Description {
 		{Name: TechniqueCORS, MinLevel: model.L3,
 			Impact: "one minimal HTTP GET per address and port carrying a fixed witness Origin header the instance does not own; status line and headers only (body never read, no credential sent, nothing written); " +
 				"confirms whether the endpoint reflects an arbitrary origin in Access-Control-Allow-Origin; not for fragile assets"},
+		{Name: TechniqueHostHeader, MinLevel: model.L3,
+			Impact: "one minimal HTTP GET per address and port carrying a fixed witness X-Forwarded-Host the instance does not own; status line and headers only (body never read, no credential sent, nothing written, redirect never followed); " +
+				"confirms whether that header is reflected into a redirect Location; not for fragile assets"},
 	}}
 }
 
@@ -234,8 +253,15 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 		}
 		out = append(out, reqs...)
 	}
+	if _, ok := obj.Params[ParamHHPath]; ok {
+		reqs, err := e.planHostHeader(obj, scheme, now)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, reqs...)
+	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("webactive: the objective carries no technique input (%s or %s)", ParamObjectPath, ParamCORSPath)
+		return nil, fmt.Errorf("webactive: the objective carries no technique input (%s, %s or %s)", ParamObjectPath, ParamCORSPath, ParamHHPath)
 	}
 	return out, nil
 }
@@ -288,6 +314,26 @@ func (e *Engine) planCORS(obj orchestrator.Objective, scheme string, now time.Ti
 	return out, nil
 }
 
+func (e *Engine) planHostHeader(obj orchestrator.Objective, scheme string, now time.Time) ([]model.ActionRequest, error) {
+	path, err := validatePath(ParamHHPath, obj.Params[ParamHHPath])
+	if err != nil {
+		return nil, err
+	}
+	var out []model.ActionRequest
+	for _, t := range obj.Targets {
+		sum := sha256.Sum256([]byte(strings.Join([]string{obj.MandateID, TechniqueHostHeader, t, obj.Params[ParamRunID]}, "\x00")))
+		params := baseParams(obj, scheme)
+		params[ParamHHPath] = path
+		out = append(out, model.ActionRequest{
+			ID: "wa-" + hex.EncodeToString(sum[:6]), MandateID: obj.MandateID, Engine: Name, Technique: TechniqueHostHeader,
+			RequestedBy: obj.RequestedBy, Targets: []string{t}, Params: params, Level: model.L3,
+			Justification: "benign confirmation whether an arbitrary X-Forwarded-Host is reflected into a redirect Location",
+			CreatedAt:     now,
+		})
+	}
+	return out, nil
+}
+
 // baseParams copies the objective params and sets the canonical scheme and a
 // default rate, shared by every technique.
 func baseParams(obj orchestrator.Objective, scheme string) map[string]string {
@@ -326,6 +372,8 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 		return e.runBOLA(ctx, tok, req)
 	case TechniqueCORS:
 		return e.runCORS(ctx, tok, req)
+	case TechniqueHostHeader:
+		return e.runHostHeader(ctx, tok, req)
 	default:
 		return orchestrator.Result{}, fmt.Errorf("webactive: unknown technique %q", req.Technique)
 	}
@@ -457,6 +505,35 @@ func (e *Engine) runCORS(ctx context.Context, tok model.ExecutionToken, req mode
 	sum := sha256.Sum256(data)
 	return orchestrator.Result{
 		Summary: fmt.Sprintf("webactive L3 cors-witness-check: %d address(es), %d reflecting an arbitrary origin, evidence sha256:%s",
+			stats.Addresses, stats.Exposed, hex.EncodeToString(sum[:])),
+		Evidence: data,
+	}, nil
+}
+
+func (e *Engine) runHostHeader(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
+	path, err := validatePath(ParamHHPath, req.Params[ParamHHPath])
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	r, err := e.setup(ctx, tok, req, 1) // one request per address and port
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	defer r.sess.Close()
+	r.p.xForwardedHost = witnessHost
+
+	results, stats, err := r.p.sweepHostHeader(ctx, r.addrs, r.ports, path)
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	rep := buildHHReport(e.cfg.Clock.Now().UTC(), req.Targets[0], r.scheme, r.host, path, r.ports, r.rate, results, stats)
+	data, err := rep.Marshal()
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	sum := sha256.Sum256(data)
+	return orchestrator.Result{
+		Summary: fmt.Sprintf("webactive L3 host-header-check: %d address(es), %d reflecting the witness host into a redirect, evidence sha256:%s",
 			stats.Addresses, stats.Exposed, hex.EncodeToString(sum[:])),
 		Evidence: data,
 	}, nil
