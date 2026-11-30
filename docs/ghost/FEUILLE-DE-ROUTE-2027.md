@@ -230,6 +230,7 @@ Les fonctions déjà faites hors de cette liste (E12, E15 et la feuille de route
 | C6 | Claude | `claude/C6-ecrans` | à faire | — |
 | C7 | Claude | `claude/C7-alertes` | à faire | — |
 | C8 | Claude | `claude/C8-cout` | à faire | — |
+| C9 | Claude | `claude/C9-windows` | à relire | [C9](rapports/C9.md) |
 
 Chaque IA met à jour sa ligne dans sa propre branche (colonne État : à faire / en cours / à relire / fusionné). Claude tient la version de `main`.
 

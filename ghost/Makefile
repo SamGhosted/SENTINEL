@@ -17,7 +17,7 @@ GHOSTD_PKG := ./cmd/ghostd
 VERIFY_PKG := ./cmd/ghost-verify
 ENFORCE_PKG := ./cmd/ghost-enforce
 
-.PHONY: all build ghostd ghost-verify ghost-enforce check vet test race staticcheck gosec vulncheck fuzz tidy install clean
+.PHONY: all build ghostd ghost-verify ghost-enforce check vet test cross race staticcheck gosec vulncheck fuzz tidy install clean
 
 all: check build
 
@@ -40,6 +40,14 @@ vet:
 
 test:
 	$(GO) test ./...
+
+# Every package, tests included, must build for the platforms of the
+# agents and of a demonstration console (roadmap C9): nftables and the
+# other Linux-only code sit behind build tags.
+cross:
+	GOOS=windows GOARCH=amd64 $(GO) vet ./...
+	GOOS=windows GOARCH=arm64 $(GO) build ./...
+	GOOS=darwin GOARCH=arm64 $(GO) build ./...
 
 race:
 	$(GO) test -race ./...
