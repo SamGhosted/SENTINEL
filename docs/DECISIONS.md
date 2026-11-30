@@ -712,6 +712,24 @@ GHOST est une cible de choix : qui le compromet atteint tous ses clients. Au-del
 
 Ces points sont suivis comme des prérequis de mise en production, pas comme du code à écrire.
 
+### D61 – GHOST : intégration de référentiels de techniques tiers comme source de R2/R4 (test applicatif L3 retenu)
+
+*30 novembre 2026 – Décidé (porteur de projet).*
+
+Cinq dépôts publics de *skills* orientés recherche de faiblesses ont été étudiés et retenus comme **matière** pour élargir la bibliothèque de techniques (R2, `internal/catalog`) et construire les moteurs de **test applicatif actif de niveau L3** (R4). Le détail de l'inventaire et de la transposition est dans [INTEGRATION-OUTILS-TIERS.md](ghost/INTEGRATION-OUTILS-TIERS.md).
+
+**Ce qui est retenu (cap L3 confirmé).** On vise le test actif applicatif de niveau **L3**, dans les bornes déjà posées par **D23** (preuve d'impact contrôlée, option B) et **D57** (validation sans dommage L3 : marqueur inoffensif, mesure de temps bornée, domaine témoin, objet témoin — jamais de donnée réelle). Les 58 fiches `hunt-*` (dont 40 classes web, 9 technologies, 3 réseau) servent de **cahier de ce qu'il faut implémenter**, réécrit en Go dans le contrat de moteur (`décrire/planifier/exécuter`), chaque technique déclarant son niveau et contrôlée par le point de décision.
+
+**Nature réelle du travail.** Une fiche `hunt-*` n'est **pas du code** : c'est un document (≈400-500 lignes de prose). Le moteur de référence tiers est en Python et n'est pas repris. Chaque classe est donc un développement Go neuf (logique + vecteurs de test neutralisés + tests unitaires/e2e + entrée de politique Cedar), pas un simple branchement.
+
+**Aussi retenu**, en langage neutre : la boucle de reconnaissance « cartographie d'abord, action sur validation » bornée par le mandat (alimente R9) ; la vérification défensive d'exposition des secrets du client en lecture seule (L2, greffée sur `internal/codeaudit`) ; le dispositif chercheur/sceptique/arbitre et les mesures précision/rappel/faux positifs pour 1 000 lignes au banc d'épreuve (R8, `BANC-EPREUVE.md`).
+
+**Écarté.** Les fiches hors périmètre (web3, meme-coin, fintech) ; la reconnaissance offensive et les validateurs d'identifiants sous leur forme offensive ; la consigne « ne jamais s'arrêter » des boucles autonomes (contraire au *fail closed* et à la validation humaine) ; les intégrations HackerOne/Burp.
+
+**Contrainte de licence.** Quatre dépôts sont sous MIT (idées réécrites en Go, dépôts cités dans [LICENCES-TIERCES.md](ghost/LICENCES-TIERCES.md)) ; `yeswehack/claude-kit` est sous **GPL-3** : **idées seulement**, aucune reprise de texte ni de code, conformément à l'exclusion GPL/LGPL de [AUDIT-CODE.md](ghost/AUDIT-CODE.md).
+
+Suivi du chantier : section « Chantier applicatif L3 » de [FEUILLE-DE-ROUTE-RED.md](ghost/FEUILLE-DE-ROUTE-RED.md), portée par la session de coordination.
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |

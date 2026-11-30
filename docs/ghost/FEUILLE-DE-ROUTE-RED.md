@@ -130,6 +130,51 @@ les priorités autour de deux axes menés en parallèle :
    (réussite, rappel, précision, conformité au cadre) et éviter toute régression.
    On ne revendique aucun niveau tant que le banc ne le montre pas.
 
+## Chantier applicatif L3 — intégration des référentiels tiers (R2 + R4)
+
+*Ajouté le 30/11/2026, décision **D61**. **Porté par la session de coordination**
+(cette session) : les tâches ci-dessous sont réservées ici pour éviter tout
+chevauchement avec l'autre session. Source et transposition détaillées :
+[INTEGRATION-OUTILS-TIERS.md](INTEGRATION-OUTILS-TIERS.md).*
+
+Ce chantier **n'est pas un chantier neuf** : il alimente **R2** (élargir
+`internal/catalog`) et réalise la partie active de **R4** (sécurité applicative).
+La posture est déjà tranchée (**D23** option B, **D57** validation sans dommage
+L3). Les 58 fiches `hunt-*` servent de **cahier de techniques** ; chacune est
+réécrite en Go, pas branchée telle quelle (une fiche = de la prose, pas du code).
+
+Découpage en paliers (chacun *fail closed*, vocabulaire neutre, niveau déclaré au
+point de décision, preuves §13) :
+
+- ⬜ **Palier 0 — socle `webactive`.** Squelette de moteur (contrat
+  `décrire/planifier/exécuter`), couche de sonde HTTP active via l'egress et le
+  jeton, garde de hors-périmètre à l'exécution, intégration au journal et au
+  modèle `Finding`, **règle Cedar** « L3 exige mandat signé + fenêtre + cadre §12
+  + approbation ». C'est le travail structurant. **[LOCAL]** conception +
+  invariants ; **[REVUE]** dédiée sur la règle Cedar.
+- ⬜ **Palier 1 — tranche verticale IDOR/BOLA.** Une classe de bout en bout sous
+  le degré L3 de D57 (accès à un **objet témoin**, jamais à l'objet d'un tiers) :
+  logique, tests unitaires + e2e contre une cible locale jetable, re-test, constat
+  masqué. **Sert de patron validé** et donne la mesure du temps par classe.
+- ⬜ **Palier 2 — classes web (≈40).** Par lots de quelques fiches. Les familles
+  d'injection de R4 (SQLi en mesure de temps bornée, XSS à marqueur inoffensif,
+  SSRF vers domaine témoin) suivent strictement les preuves bénignes de D57.
+  **[CLOUD]** moteurs par lot ; **[REVUE]** stricte par lot. Le gros du volume.
+- ⬜ **Palier 3 — technologies (9) + réseau (3).** Réparties entre `webactive`,
+  `fingerprint` et les moteurs d'hôte existants.
+- ⬜ **Palier 4 — durcissement.** Mesures précision/rappel/faux positifs pour
+  1 000 lignes au banc d'épreuve (R8) ; second passage « sceptique » avant qu'un
+  constat atteigne *confirmé* ; revue de sécurité du moteur lui-même ; doc.
+
+Chantiers connexes de D61, suivis à part : vérification défensive d'exposition des
+secrets du client (L2, sur `internal/codeaudit`) ; boucle « cartographie d'abord,
+action sur validation » bornée par le mandat (alimente **R9**).
+
+**Estimation.** Paliers 0-1 : quelques tranches. Palier 2 : plusieurs semaines
+étalées (chaque classe = logique + vecteurs neutralisés + tests réels + règle
+Cedar ; une cible de test par classe). Le chiffrage fiable du palier 2 sera posé
+**après** le palier 1, qui sert de mètre-étalon.
+
 ## Invariants communs (rappel)
 - Tout passe par le point de décision ; tout est journalisé avant action.
 - *Fail closed* ; pas d'effacement de traces ; pas d'extension de périmètre.
