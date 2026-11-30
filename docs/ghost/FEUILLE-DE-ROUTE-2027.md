@@ -205,6 +205,7 @@ Claude-A n'est pas disponible avant mercredi. **Claude-B fait donc tous les chan
 15. A8 — fiche de confiance vérifiable par actif
 16. C8 — coût par client
 17. C7 — alertes Signal, SMS et appel (préparer ; l'essai réel attend les comptes)
+18. puis les chantiers **B1 à B48** de la section 5, dans l'ordre des jalons M0 → M6, puis Red ; un chantier qui dépend de Samuel est préparé au maximum, et son essai réel attend ce qu'il doit fournir
 
 **Claude-A**, à partir de mercredi, ne garde que des tâches courtes :
 - **C5** : relire ce que Claude-B a fusionné, relancer les tests, signaler ou corriger les défauts ;
@@ -234,16 +235,109 @@ Nouveaux chantiers, issus des essais de Samuel au labo le 28 novembre :
 
 ---
 
-## 5. Jalons
+## 5. Programme complet, jalon par jalon (M0 à M6)
 
-| Jalon | Contenu | Condition de sortie |
-|---|---|---|
-| **M0 Fiabilité** | S1, A1, A2, C1, C2, A5 | CI verte sur `main`, agent sans perte silencieuse, ordres vraiment signés, registre des capacités publié |
-| **M1 Réponse réelle et Windows** | A9, A3, C3, A4, C6 (santé) | au moins 2 pilotes de pare-feu essayés en réel, sources silencieuses détectées |
-| **M2 Utilisable par une PME** | A7, C4, C7, A6 | installation en une commande essayée sur un VPS neuf, approbation au téléphone, RGPD documenté |
-| **M3 Différenciation** | A8, C6 (fiche), C8 | fiche de confiance vérifiable hors ligne, tableau des coûts |
+Cette section reprend **tout** le plan directeur (étapes 0 à 12 et axes de différenciation A à G), tous les constats de l'audit externe, les évolutions qui restaient (E12, E15) et les manques Red de `FEUILLE-DE-ROUTE-RED.md`. On avance jalon par jalon et on ne commence un jalon que lorsque le précédent est **prouvé** (règle du plan : ne pas ouvrir la réponse automatique si la collecte peut perdre des évènements sans alerte).
 
-Les fonctions déjà faites hors de cette liste (E12, E15 et la feuille de route Red) attendent M1.
+Tous ces chantiers sont confiés à **Claude-B**, à la suite de sa liste de la section 4 (chantier 18 et suivants), dans l'ordre des jalons. Claude-A relit (C5). Chaque chantier B suit les règles de la section 1 (une branche `claude/<id>-<sujet>`, tests, essai réel quand c'est possible, rapport dans `docs/ghost/rapports/`). Un chantier trop gros se découpe en parties, comme C1, avec un rapport par partie.
+
+Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire seule (un compte, un matériel, un prestataire externe, une décision).
+
+### M0 — Fiabilité (preuves et livraison)
+
+| # | Chantier | Fini quand | Dépend de Samuel |
+|---|---|---|---|
+| S1, C1, C2, A1, A2, A5 | voir sections 2 à 4 | — | S1 : débloquer GitHub Actions |
+| B1 | **Modèle de menace** par composant et flux (console, ghostd, mandats, approbations, journal, agents, hub, relais, mises à jour) et cas d'abus | `docs/ghost/MODELE-MENACE.md` relu par Claude-A ; chaque menace a sa mesure ou figure comme risque accepté | relecture par une personne indépendante (plan, action 10) |
+| B2 | **Versions signées** : binaires reproductibles, signature Ed25519 des paquets de version, SBOM CycloneDX (existe déjà, E20) et provenance SLSA publiés à chaque version ; procédure de **révocation** d'une version compromise | `ghost-verify release` vérifie signature, SBOM et provenance hors ligne | clé de signature des versions hors du dépôt (KMS ou clé matérielle) |
+| B3 | **Tests de panne de ghostd et de la console** : disque plein, journal verrouillé ou corrompu, horloge fausse, clé expirée, redémarrage pendant une écriture | chaque panne donne un refus visible et récupérable, jamais une action non journalisée | — |
+
+### M1 — Pilote instrumenté (inventaire, sources réelles, couverture honnête)
+
+**Poste de travail (EDR).** L'agent de GHOST (A1, A2, A9, B5 à B8) apporte la télémétrie, l'inventaire, l'intégrité et la réponse sur les postes. Tant qu'il n'a ni capteur noyau, ni blocage de processus, ni protection contre l'arrêt, validés de façon indépendante, GHOST **s'intègre à l'EDR du client** (B25) au lieu de prétendre le remplacer (plan directeur, étape 3 et section 12).
+
+| # | Chantier | Fini quand | Dépend de Samuel |
+|---|---|---|---|
+| A9, A3, A4, C3 | voir section 3 | — | essai de l'agent Windows sur son PC |
+| B4 | **Catalogue d'actifs unifié** : identifiant stable, alias, propriétaire, criticité, environnement, sources qui l'observent, première et dernière vue, confiance du rapprochement ; correction manuelle journalisée ; alertes « actif inconnu », « agent hors ligne », « source vieillissante » | sur le labo, taux d'actifs rapprochés, inconnus et silencieux affiché ; un changement d'adresse IP ne crée pas de faux actif | — |
+| B5 | **Agent Linux enrichi** : processus (parent et enfant, ligne de commande), connexions réseau, modules noyau, tâches planifiées (cron, timers systemd), authentifications locales (journald, auditd), avec filtrage des données personnelles | les évènements arrivent au format v1, avec la file durable d'A1 ; une matrice des distributions prises en charge est publiée | — |
+| B6 | **Identité des agents** : certificat client court (TLS mutuel), renouvellement automatique, révocation depuis la console, enrôlement par jeton à usage unique (le même pour Apicu et l'agent) | un agent révoqué est refusé à sa connexion suivante ; tests de rotation et de révocation | — |
+| B7 | **Mises à jour d'agents** signées, déploiement par vagues (canari), retour arrière automatique si le battement de cœur cesse | essai au labo : une version défectueuse est retirée seule | — |
+| B8 | **Mesures de l'agent** : CPU, mémoire, disque, retard de collecte, sur Linux et Windows | tableau publié dans `docs/ghost/AGENT-PERFORMANCES.md` | — |
+| B9 | **SDK de connecteurs** : identité, permissions minimales, pagination, point de reprise persistant, limites de débit, reprise avec backoff, état de santé (A4), version d'API déclarée, contrat de schéma | les connecteurs existants passent par le SDK ; tests de coupure de 24 h, de quota et de doublons | — |
+| B10 | **Connecteurs Microsoft** (E12, partie 1) : Entra ID (connexions, audit, risques), Microsoft 365 (audit unifié, règles de transfert de messagerie, consentements OAuth), Defender for Endpoint (alertes) ; lecture seule | essai réel sur un locataire de test | **locataire Microsoft 365 de test** |
+| B11 | **Connecteurs cloud** (E12, partie 2) : AWS (CloudTrail, GuardDuty, configuration), Azure (journal d'activité, Defender for Cloud), Kubernetes (audit de l'API, inventaire) ; GCP existe déjà (E32) | essai réel par fournisseur | comptes de test AWS, Azure ; un cluster de test (kind suffit pour Kubernetes) |
+| B12 | **Journaux réseau** : pare-feu (pfSense/OPNsense, Fortigate, MikroTik), DNS, VPN, proxy, NetFlow | analyse et détection sur des journaux réels du labo | — |
+| B13 | **OCSF validé** contre le schéma officiel publié, avec la liste des écarts et des extensions | test automatique de validation dans la CI | — |
+| B14 | **Tableau de couverture** dans la console : ce que GHOST voit et ce qu'il ne voit pas (sources absentes, agents en retard, journaux incomplets), par actif et par organisation | aucun actif sans télémétrie n'est affiché comme protégé | — |
+
+### M2 — SOC utilisable (détection mesurée, corrélation, incidents)
+
+| # | Chantier | Fini quand | Dépend de Samuel |
+|---|---|---|---|
+| B15 | **Règles versionnées et testées** : chaque règle a ses tests positifs et négatifs, sa version minimale de schéma, ses sources nécessaires, son explication, sa date de révision ; revue obligatoire | toutes les règles existantes passent par ce format | — |
+| B16 | **Corpus de rejeu** : 5 à 10 scénarios Blue du labo inspirés d'ATT&CK (force brute, mouvement latéral, persistance, exfiltration…) rejoués à chaque version | **précision, rappel, faux positifs et latence (P50/P95)** publiés par règle et par version, avec la méthode | — |
+| B17 | **Corrélation multi-domaines** : identité, poste, réseau, cloud, messagerie, application, par entité et par fenêtre de temps ; regroupement des alertes en **incidents** sans masquer les évènements d'origine ; suppression du bruit versionnée et journalisée | sur le corpus de B16, les scénarios en plusieurs étapes donnent un seul incident | — |
+| B18 | **Incidents** : résumé, priorité justifiée, chronologie unifiée, entités, étendue estimée, preuves, hypothèses, tâches, commentaires, assignation, fusion et scission, SLA, export de preuve | parcours analyste testé de bout en bout dans la console | test avec un analyste (Samuel ou un tiers) |
+| B19 | **Chasse** : requêtes sur l'historique avec limites de coût et journal d'accès, requêtes enregistrées | test de charge sur 30 jours d'évènements | — |
+| B20 | **Scores explicables** : chaque score (risque, priorité) montre ses facteurs et ses sources | plus aucun score sans détail dans la console | — |
+| B21 | **Copilote d'enquête ancré dans les preuves** (prolonge l'assistant E1) : questions en langage naturel, résumé de chronologie, proposition de requêtes ; chaque affirmation cite un évènement ou une règle ; aucune action sensible exécutée sur sa seule réponse | mesure des réponses sans preuve sur le corpus ; isolation par organisation testée | — |
+| B22 | **Intégration ITSM** : création et suivi de tickets (GLPI, Jira, ServiceNow), dans les deux sens | essai réel avec GLPI au labo | — |
+
+### M3 — Réponse supervisée et vérifiée
+
+| # | Chantier | Fini quand | Dépend de Samuel |
+|---|---|---|---|
+| C4, C7 | voir section 4 | — | YubiKey, comptes Signal/SMS |
+| B23 | **Registre d'actions et cycle de vie complet** : proposée → aperçu (dry-run par défaut) → autorisée → approuvée → envoyée → **confirmée par le système cible** → surveillée → terminée ou annulée ; échecs et délais explicites ; politique par type d'actif, criticité et environnement ; liste d'actifs protégés ; déploiement par vagues | chaque action de la console affiche ces états | — |
+| B24 | **Actions d'identité** : révoquer les sessions, désactiver un compte, retirer un privilège dans Entra ID et Active Directory, avec vérification après action et retour arrière | essai réel sur le locataire de test et le `dc` du labo | locataire Microsoft 365 de test |
+| B25 | **Actions sur les postes** : isoler un poste, arrêter un processus, mettre un fichier en quarantaine, par l'agent (A2, A9, B5) et par un EDR tiers (Defender for Endpoint en premier) | essai réel au labo, avec retour arrière | licence Defender for Endpoint de test (ou essai gratuit) |
+| B26 | **Autres actions** : bloquer un domaine (DNS), désactiver une clé d'API ou une règle de transfert de messagerie dangereuse, ouvrir un ticket | essai réel par action | selon l'action |
+| B27 | **Tests de la réponse** : délai dépassé, doublon, clé révoquée, cible modifiée, retour arrière, arrêt d'urgence, sur chaque intégration | tous rejoués dans le labo permanent (C1) | — |
+
+### M4 — Confiance logicielle et vulnérabilités
+
+| # | Chantier | Fini quand | Dépend de Samuel |
+|---|---|---|---|
+| A8 | voir section 3 | — | — |
+| B28 | **Cycle de remédiation** : constat → validation → propriétaire → échéance selon le risque → correction ou acceptation motivée → **nouveau test automatique** → clôture avec preuve ; exceptions, actifs non corrigeables, fin de support ; lien avec l'ITSM (B22) | temps de correction, taux de nouveaux tests confirmés et constats rouverts affichés | — |
+| B29 | **Certificats et PKI** : inventaire interne et externe, propriétaire, chaîne, usages, expiration, algorithmes, révocation, dépendances ; alertes avec délai d'action et preuve de renouvellement | inventaire du labo complet | — |
+| B30 | **Secrets et identités de service** : détection des secrets statiques (dépôts, configurations), identités des services et des tâches de CI, rotation | essai sur les dépôts du labo | — |
+| B31 | **Intégrité logicielle** : SBOM des applications du client, comparaison entre l'artefact approuvé et l'artefact déployé, dépendances abandonnées, identité du workflow de build | une substitution d'artefact au labo est détectée | — |
+| B32 | **Crypto-agilité** : inventaire des usages cryptographiques et des algorithmes, coût estimé d'une migration ; suivi des normes publiées, sans déployer de mécanisme non validé | rapport par actif | relecture par un cryptographe avant toute promesse |
+
+### M5 — Préparation entreprise
+
+| # | Chantier | Fini quand | Dépend de Samuel |
+|---|---|---|---|
+| A6, A7 | voir section 3 | — | — |
+| B33 | **Conformité avec preuves** : profils NIST CSF 2.0, ISO 27001, NIS2 (existe déjà en partie), DORA ; pour chaque contrôle, preuve, propriétaire, période, source, statut et lacune ; distinction entre preuve observée, déclaration, import tiers et estimation ; rapport reproductible à une date donnée | rapport NIS2 du labo avec ses lacunes | — |
+| B34 | **Sauvegarde, restauration, mise à niveau** : RPO et RTO définis, restauration vérifiée automatiquement (existe : `ghost-restore-test.sh`), migration de schéma avec retour arrière | exercice complet au labo | — |
+| B35 | **Haute disponibilité** : deux instances, bascule, réplication du journal sans perte de la chaîne de signatures | bascule testée au labo | — |
+| B36 | **Multi-clients (MSSP)** : isolation par organisation vérifiée par des tests croisés, quotas, clés séparées, export et suppression par client, accès du support journalisé | tests d'isolation croisée verts | décision : appliance par client, SaaS, hybride ou MSSP |
+| B37 | **Divulgation coordonnée** : politique, adresse de contact, processus CVE, avis de sécurité publiés avec chaque version | `SECURITY.md` complet | adresse de contact |
+| B38 | **Assurance externe** : audit cryptographique indépendant (mandats, journal, approbations), test d'intrusion de la console et de l'API | rapports des prestataires et corrections faites | **choix et contrat des prestataires** |
+
+### M6 — Différenciation
+
+| # | Chantier | Fini quand | Dépend de Samuel |
+|---|---|---|---|
+| B39 | **Graphe de confiance vivant** (axe D) : relie certificat, identité de service, code source, build, SBOM, artefact, déploiement, propriétaire, données et incidents ; alerte quand une chaîne se rompt | démonstration au labo | — |
+| B40 | **Tests continus de capacité défensive** (axe F) : scénarios bénins rejoués régulièrement sur les sources réelles, pour vérifier qu'agent, connecteur, règle et procédure répondent toujours ; régressions signalées | rapport de couverture daté, chaque semaine | — |
+| B41 | **Preuve vérifiable de bout en bout** (axe A) : export d'un incident ou d'une action avec toute sa chaîne (source, transformation, règle, décision, action, confirmation), vérifiable hors ligne par `ghost-verify` | un tiers vérifie l'export sans accès à GHOST | — |
+| B42 | **Sensibilisation** (E15) : modules courts et quiz pour les employés du client, suivi par service, et exercices de sensibilisation au hameçonnage **sous mandat signé** (L3, avec l'accord écrit du client et la liste des destinataires) | campagne d'exercice au labo, journalisée de bout en bout | relecture juridique de la clause d'exercice |
+
+### Red : couverture à étendre (audit, constat 6)
+
+| # | Chantier | Fini quand | Dépend de Samuel |
+|---|---|---|---|
+| C11 | voir section 4 | — | — |
+| B43 | **Évaluation web authentifiée** : gestion de session et de connexion (formulaire, SSO), exploration des pages en JavaScript, import d'une description OpenAPI, plusieurs rôles ; preuves reproductibles sans extraction de données | DVWA et Juice Shop du labo évalués connectés | — |
+| B44 | **Collecteurs identité et cloud en lecture seule** sous mandat : Active Directory (en direct, pas seulement par script), Entra ID, AWS, Azure | essai sur le `dc` du labo et les comptes de test | comptes de test (comme B10, B11) |
+| B45 | **Bases de données** : PostgreSQL, MySQL, SQL Server (configuration, comptes, chiffrement), en lecture seule | essai sur `msf2` et `lnx` | — |
+| B46 | **Réseau étendu** : UDP (DNS, SNMP, NTP…), grandes plages découpées automatiquement | essai au labo | — |
+| B47 | **Nouveau test après correction** : une faiblesse corrigée est revérifiée automatiquement sous le même mandat, et le résultat clôt le constat (avec B28) | parcours complet au labo | — |
+| B48 | **Couverture ATT&CK datée et versionnée**, Red et Blue, publiée avec ses limites (jamais présentée comme une note de protection) | tableau publié à chaque version | — |
 
 ---
 
@@ -273,6 +367,55 @@ Les fonctions déjà faites hors de cette liste (E12, E15 et la feuille de route
 | C11 | Claude-B | `claude/C11-ports` | à faire | — |
 | C12 | Claude-B | `claude/C12-petits-defauts` | à faire | — |
 | C5 | Claude-A (mercredi) | — | à faire | — |
+| B1 | Claude-B | `claude/B1` | à faire | — |
+| B2 | Claude-B | `claude/B2` | à faire | — |
+| B3 | Claude-B | `claude/B3` | à faire | — |
+| B4 | Claude-B | `claude/B4` | à faire | — |
+| B5 | Claude-B | `claude/B5` | à faire | — |
+| B6 | Claude-B | `claude/B6` | à faire | — |
+| B7 | Claude-B | `claude/B7` | à faire | — |
+| B8 | Claude-B | `claude/B8` | à faire | — |
+| B9 | Claude-B | `claude/B9` | à faire | — |
+| B10 | Claude-B | `claude/B10` | à faire | — |
+| B11 | Claude-B | `claude/B11` | à faire | — |
+| B12 | Claude-B | `claude/B12` | à faire | — |
+| B13 | Claude-B | `claude/B13` | à faire | — |
+| B14 | Claude-B | `claude/B14` | à faire | — |
+| B15 | Claude-B | `claude/B15` | à faire | — |
+| B16 | Claude-B | `claude/B16` | à faire | — |
+| B17 | Claude-B | `claude/B17` | à faire | — |
+| B18 | Claude-B | `claude/B18` | à faire | — |
+| B19 | Claude-B | `claude/B19` | à faire | — |
+| B20 | Claude-B | `claude/B20` | à faire | — |
+| B21 | Claude-B | `claude/B21` | à faire | — |
+| B22 | Claude-B | `claude/B22` | à faire | — |
+| B23 | Claude-B | `claude/B23` | à faire | — |
+| B24 | Claude-B | `claude/B24` | à faire | — |
+| B25 | Claude-B | `claude/B25` | à faire | — |
+| B26 | Claude-B | `claude/B26` | à faire | — |
+| B27 | Claude-B | `claude/B27` | à faire | — |
+| B28 | Claude-B | `claude/B28` | à faire | — |
+| B29 | Claude-B | `claude/B29` | à faire | — |
+| B30 | Claude-B | `claude/B30` | à faire | — |
+| B31 | Claude-B | `claude/B31` | à faire | — |
+| B32 | Claude-B | `claude/B32` | à faire | — |
+| B33 | Claude-B | `claude/B33` | à faire | — |
+| B34 | Claude-B | `claude/B34` | à faire | — |
+| B35 | Claude-B | `claude/B35` | à faire | — |
+| B36 | Claude-B | `claude/B36` | à faire | — |
+| B37 | Claude-B | `claude/B37` | à faire | — |
+| B38 | Claude-B | `claude/B38` | à faire | — |
+| B39 | Claude-B | `claude/B39` | à faire | — |
+| B40 | Claude-B | `claude/B40` | à faire | — |
+| B41 | Claude-B | `claude/B41` | à faire | — |
+| B42 | Claude-B | `claude/B42` | à faire | — |
+| B43 | Claude-B | `claude/B43` | à faire | — |
+| B44 | Claude-B | `claude/B44` | à faire | — |
+| B45 | Claude-B | `claude/B45` | à faire | — |
+| B46 | Claude-B | `claude/B46` | à faire | — |
+| B47 | Claude-B | `claude/B47` | à faire | — |
+| B48 | Claude-B | `claude/B48` | à faire | — |
+
 
 Chaque IA met à jour sa ligne (colonne État : à faire / en cours / à relire / fusionné). Claude-B, puis Claude-A à partir de mercredi, tient la version de `main`.
 
