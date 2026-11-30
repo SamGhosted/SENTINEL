@@ -363,7 +363,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | C7 | Claude-B | `claude/C7-alertes` | à faire | — |
 | C8 | Claude-B | `claude/C8-cout` | à faire | — |
 | C9 | Claude-B | `claude/C9-windows` | fusionné | [C9](rapports/C9.md) |
-| C10 | Claude-B | `claude/C10-formulaire-red` | à faire | — |
+| C10 | Claude-B | `claude/C10-formulaire-red` | en cours | — |
 | C11 | Claude-B | `claude/C11-ports` | à faire | — |
 | C12 | Claude-B | `claude/C12-petits-defauts` | à faire | — |
 | C5 | Claude-A (mercredi) | — | à faire | — |
