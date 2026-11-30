@@ -16,7 +16,12 @@ type ObjectResult struct {
 	ContentType   string `json:"content_type,omitempty"`
 	ContentLength string `json:"content_length,omitempty"`
 	ETag          string `json:"etag,omitempty"`
-	Error         string `json:"error,omitempty"`
+	// ACAO and ACAC are the Access-Control-Allow-Origin and
+	// Access-Control-Allow-Credentials response headers, captured only when
+	// the probe sent an Origin (the cors-witness-check technique).
+	ACAO  string `json:"acao,omitempty"`
+	ACAC  string `json:"acac,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 // AddressObject is the witness object and the baseline on one address and

@@ -14,17 +14,21 @@ func TestDescribeAndCatalog(t *testing.T) {
 	if d.Name != Name || d.Version != Version {
 		t.Fatalf("describe name/version = %q/%q", d.Name, d.Version)
 	}
-	if len(d.Techniques) != 1 || d.Techniques[0].Name != TechniqueBOLA || d.Techniques[0].MinLevel != model.L3 {
-		t.Fatalf("describe techniques = %+v", d.Techniques)
-	}
 	cat := Catalog()
-	info, ok := cat[TechniqueBOLA]
-	if !ok || info.MinLevel != model.L3 || info.FragileSafe || !info.ActiveValidation {
-		t.Fatalf("catalogue entry = %+v (ok=%v)", info, ok)
+	for _, name := range []string{TechniqueBOLA, TechniqueCORS} {
+		info, ok := cat[name]
+		if !ok || info.MinLevel != model.L3 || info.FragileSafe || !info.ActiveValidation {
+			t.Fatalf("catalogue entry %q = %+v (ok=%v)", name, info, ok)
+		}
 	}
 	// Describe must list exactly what Catalog declares (cross-check invariant).
 	if len(d.Techniques) != len(cat) {
 		t.Fatalf("describe lists %d techniques, catalogue has %d", len(d.Techniques), len(cat))
+	}
+	for _, tq := range d.Techniques {
+		if _, ok := cat[tq.Name]; !ok || tq.MinLevel != model.L3 {
+			t.Fatalf("describe technique %+v not in catalogue or not L3", tq)
+		}
 	}
 }
 

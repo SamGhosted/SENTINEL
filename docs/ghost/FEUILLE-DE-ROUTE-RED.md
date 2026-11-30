@@ -161,10 +161,20 @@ point de décision, preuves §13) :
   corps de réponse ne fuit jamais). Moteur **branché dans le module red** (hôte et
   processus isolé). La variante authentifiée inter-comptes attend un mécanisme sûr
   de référence de secret (palier ultérieur).
-- ⬜ **Palier 2 — classes web (≈40).** Par lots de quelques fiches. Les familles
-  d'injection de R4 (SQLi en mesure de temps bornée, XSS à marqueur inoffensif,
-  SSRF vers domaine témoin) suivent strictement les preuves bénignes de D57.
-  **[CLOUD]** moteurs par lot ; **[REVUE]** stricte par lot. Le gros du volume.
+- 🔄 **Palier 2 — classes web.** Carte de couverture faite :
+  [COUVERTURE-WEBACTIVE.md](COUVERTURE-WEBACTIVE.md). Constat : **ce n'est pas 40
+  moteurs neufs.** La plupart des classes fréquentes sont **déjà couvertes** par
+  `webcheck` (en-têtes, open-redirect, encodage de sortie/XSS réfléchi, divulgation
+  d'erreur, SQLi temporelle, listing), `active` (exposition de ressource), `cbom`/
+  `passive` (TLS), `fingerprint`/`discovery` (surface). `webactive` a ajouté
+  **idor/bola** et **cors**. Reste :
+  - ~5 classes réellement intégrables en L3 bénin (host-header, introspection
+    GraphQL/gRPC, surface d'API, source-map) — le vrai « à faire » bénin, par lots ;
+  - les classes à **rappel hors-bande** (SSRF aveugle, XXE, OAuth/SAML, WebSocket) :
+    **décision porteur de projet** sur un collecteur hors-bande par instance ;
+  - les classes qui **sortent du L3 sans dommage** de D57 (RCE, désérialisation,
+    SSTI, écritures, flux authentifiés…) : elles relèvent de **R6 / L5 préproduction**
+    sous `PREUVE-IMPACT.md`, pas du moteur L3.
 - ⬜ **Palier 3 — technologies (9) + réseau (3).** Réparties entre `webactive`,
   `fingerprint` et les moteurs d'hôte existants.
 - ⬜ **Palier 4 — durcissement.** Mesures précision/rappel/faux positifs pour

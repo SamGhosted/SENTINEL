@@ -37,8 +37,26 @@ const (
 	// safe secret-reference mechanism and is not implemented here.
 	TechniqueBOLA = "bola-witness-check"
 
+	// TechniqueCORS is a benign confirmation that an endpoint reflects an
+	// arbitrary request Origin in its Access-Control-Allow-Origin response
+	// header (optionally with Access-Control-Allow-Credentials: true), which
+	// would let any site read authenticated responses. One GET with a fixed
+	// witness Origin the instance does not own; status line and headers only;
+	// no credential sent, no body read, nothing written (D57). Not covered by
+	// webcheck (which checks headers, redirects, reflection, errors and a
+	// time-based SQL proof, not CORS).
+	TechniqueCORS = "cors-witness-check"
+
+	// witnessOrigin is a fixed Origin the instance does not own; a reflected
+	// value proves the endpoint echoes an arbitrary origin. Fixed, not
+	// random, so the same check gives the same evidence (§13).
+	witnessOrigin = "https://ghost-temoin-cors.example"
+
 	// ParamScheme selects "http" or "https" (default "https").
 	ParamScheme = "scheme"
+	// ParamCORSPath is the endpoint path tested for CORS reflection
+	// (required for the cors-witness-check technique), e.g. "/api/me".
+	ParamCORSPath = "cors_path"
 	// ParamHost overrides the Host header / TLS server name (default: the
 	// target as given to Plan).
 	ParamHost = "host"
@@ -148,6 +166,7 @@ func Factory(cfg Config) func(*egress.Controller) orchestrator.Engine {
 func Catalog() map[string]policy.TechniqueInfo {
 	return map[string]policy.TechniqueInfo{
 		TechniqueBOLA: {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
+		TechniqueCORS: {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
 	}
 }
 
@@ -167,6 +186,9 @@ func (e *Engine) Describe() orchestrator.Description {
 		{Name: TechniqueBOLA, MinLevel: model.L3,
 			Impact: "two minimal HTTP GET requests per address and port — one to a witness object expected to be private, one to a sibling identifier that cannot exist — status line and headers only (body never read, no credential sent, nothing written); " +
 				"confirms whether an object answers without authentication; not for fragile assets"},
+		{Name: TechniqueCORS, MinLevel: model.L3,
+			Impact: "one minimal HTTP GET per address and port carrying a fixed witness Origin header the instance does not own; status line and headers only (body never read, no credential sent, nothing written); " +
+				"confirms whether the endpoint reflects an arbitrary origin in Access-Control-Allow-Origin; not for fragile assets"},
 	}}
 }
 
@@ -181,6 +203,44 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 	if len(obj.Targets) > hardMaxTargets {
 		return nil, fmt.Errorf("webactive: too many targets (%d > %d)", len(obj.Targets), hardMaxTargets)
 	}
+	for _, t := range obj.Targets {
+		if strings.TrimSpace(t) == "" {
+			return nil, errors.New("webactive: empty target")
+		}
+	}
+	scheme, err := normalizeScheme(obj.Params[ParamScheme])
+	if err != nil {
+		return nil, err
+	}
+	if h, ok := obj.Params[ParamHost]; ok && !validHost(h) {
+		return nil, fmt.Errorf("webactive: invalid %s parameter", ParamHost)
+	}
+	now := e.cfg.Clock.Now()
+
+	var out []model.ActionRequest
+	// One request per technique whose inputs are present (like passive): the
+	// objective names its inputs, not its technique.
+	if _, ok := obj.Params[ParamObjectPath]; ok {
+		reqs, err := e.planBOLA(obj, scheme, now)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, reqs...)
+	}
+	if _, ok := obj.Params[ParamCORSPath]; ok {
+		reqs, err := e.planCORS(obj, scheme, now)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, reqs...)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("webactive: the objective carries no technique input (%s or %s)", ParamObjectPath, ParamCORSPath)
+	}
+	return out, nil
+}
+
+func (e *Engine) planBOLA(obj orchestrator.Objective, scheme string, now time.Time) ([]model.ActionRequest, error) {
 	objectPath, err := validatePath(ParamObjectPath, obj.Params[ParamObjectPath])
 	if err != nil {
 		return nil, err
@@ -192,30 +252,12 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 	if objectPath == baselinePath {
 		return nil, fmt.Errorf("webactive: %s and %s must differ (the baseline is a non-existent sibling identifier)", ParamObjectPath, ParamBaselinePath)
 	}
-	scheme, err := normalizeScheme(obj.Params[ParamScheme])
-	if err != nil {
-		return nil, err
-	}
-	if h, ok := obj.Params[ParamHost]; ok && !validHost(h) {
-		return nil, fmt.Errorf("webactive: invalid %s parameter", ParamHost)
-	}
-	now := e.cfg.Clock.Now()
 	var out []model.ActionRequest
 	for _, t := range obj.Targets {
-		if strings.TrimSpace(t) == "" {
-			return nil, errors.New("webactive: empty target")
-		}
 		sum := sha256.Sum256([]byte(strings.Join([]string{obj.MandateID, TechniqueBOLA, t, obj.Params[ParamRunID]}, "\x00")))
-		params := map[string]string{}
-		for k, v := range obj.Params {
-			params[k] = v
-		}
+		params := baseParams(obj, scheme)
 		params[ParamObjectPath] = objectPath
 		params[ParamBaselinePath] = baselinePath
-		params[ParamScheme] = scheme
-		if _, ok := params[ParamRate]; !ok {
-			params[ParamRate] = strconv.Itoa(DefaultRate)
-		}
 		out = append(out, model.ActionRequest{
 			ID: "wa-" + hex.EncodeToString(sum[:6]), MandateID: obj.MandateID, Engine: Name, Technique: TechniqueBOLA,
 			RequestedBy: obj.RequestedBy, Targets: []string{t}, Params: params, Level: model.L3,
@@ -224,6 +266,40 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 		})
 	}
 	return out, nil
+}
+
+func (e *Engine) planCORS(obj orchestrator.Objective, scheme string, now time.Time) ([]model.ActionRequest, error) {
+	path, err := validatePath(ParamCORSPath, obj.Params[ParamCORSPath])
+	if err != nil {
+		return nil, err
+	}
+	var out []model.ActionRequest
+	for _, t := range obj.Targets {
+		sum := sha256.Sum256([]byte(strings.Join([]string{obj.MandateID, TechniqueCORS, t, obj.Params[ParamRunID]}, "\x00")))
+		params := baseParams(obj, scheme)
+		params[ParamCORSPath] = path
+		out = append(out, model.ActionRequest{
+			ID: "wa-" + hex.EncodeToString(sum[:6]), MandateID: obj.MandateID, Engine: Name, Technique: TechniqueCORS,
+			RequestedBy: obj.RequestedBy, Targets: []string{t}, Params: params, Level: model.L3,
+			Justification: "benign confirmation whether the endpoint reflects an arbitrary origin in Access-Control-Allow-Origin",
+			CreatedAt:     now,
+		})
+	}
+	return out, nil
+}
+
+// baseParams copies the objective params and sets the canonical scheme and a
+// default rate, shared by every technique.
+func baseParams(obj orchestrator.Objective, scheme string) map[string]string {
+	params := map[string]string{}
+	for k, v := range obj.Params {
+		params[k] = v
+	}
+	params[ParamScheme] = scheme
+	if _, ok := params[ParamRate]; !ok {
+		params[ParamRate] = strconv.Itoa(DefaultRate)
+	}
+	return params
 }
 
 // Execute implements orchestrator.Engine. It enforces the invariants every
@@ -248,9 +324,81 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	switch req.Technique {
 	case TechniqueBOLA:
 		return e.runBOLA(ctx, tok, req)
+	case TechniqueCORS:
+		return e.runCORS(ctx, tok, req)
 	default:
 		return orchestrator.Result{}, fmt.Errorf("webactive: unknown technique %q", req.Technique)
 	}
+}
+
+// run holds the prepared, token-bound probe and the resolved targets of one
+// execution. The caller closes sess.
+type run struct {
+	p      *prober
+	addrs  []netip.Addr
+	ports  []int
+	rate   int
+	scheme string
+	host   string
+	sess   egress.Dialer
+}
+
+// setup validates the shared request fields, enforces the connection budget
+// for connPerCell connections per address and port (fail closed before any
+// socket opens), and opens the egress session. It never touches the network
+// beyond opening the session.
+func (e *Engine) setup(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest, connPerCell int) (*run, error) {
+	scheme, err := normalizeScheme(req.Params[ParamScheme])
+	if err != nil {
+		return nil, err
+	}
+	host := req.Params[ParamHost]
+	if host == "" {
+		host = defaultHost(req.Targets[0])
+	}
+	if !validHost(host) {
+		return nil, fmt.Errorf("webactive: invalid %s (a target that is a range needs an explicit %s)", ParamHost, ParamHost)
+	}
+	ports, err := portList(tok.Ports)
+	if err != nil {
+		return nil, err
+	}
+	tcp := false
+	for _, p := range tok.Protocols {
+		tcp = tcp || p == "tcp"
+	}
+	if !tcp {
+		return nil, errors.New("webactive: token does not allow tcp")
+	}
+	addrs, err := expand(tok.Addresses, e.cfg.MaxAddresses)
+	if err != nil {
+		return nil, err
+	}
+	n := len(addrs) * len(ports) * connPerCell
+	if n > e.cfg.MaxConnections {
+		return nil, fmt.Errorf("webactive: %d address(es) x %d port(s) x %d = %d connections exceed the budget of %d; narrow the request",
+			len(addrs), len(ports), connPerCell, n, e.cfg.MaxConnections)
+	}
+	rate := min(max(tok.MaxRate, 1), e.cfg.MaxRate)
+	var deadline time.Time
+	if !tok.ExpiresAt.IsZero() {
+		deadline = tok.ExpiresAt.Add(-deadlineMargin)
+		need := time.Duration(n) * paceInterval(rate)
+		if left := deadline.Sub(e.cfg.Clock.Now()); need > left {
+			return nil, fmt.Errorf("webactive: %d connections at %d per second need at least %v, the token leaves %v; narrow the request",
+				n, rate, need.Round(time.Second), max(left, 0).Round(time.Second))
+		}
+	}
+	sess, err := e.cfg.Egress.OpenDialer(ctx, tok)
+	if err != nil {
+		return nil, fmt.Errorf("webactive: egress: %w", err)
+	}
+	p := &prober{
+		d: sess, connectTimeout: e.cfg.ConnectTimeout, responseTimeout: e.cfg.ResponseTimeout,
+		budget: e.cfg.MaxConnections, pace: pacer(rate), now: e.cfg.Clock.Now, deadline: deadline,
+		scheme: scheme, host: host,
+	}
+	return &run{p: p, addrs: addrs, ports: ports, rate: rate, scheme: scheme, host: host, sess: sess}, nil
 }
 
 func (e *Engine) runBOLA(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
@@ -262,66 +410,17 @@ func (e *Engine) runBOLA(ctx context.Context, tok model.ExecutionToken, req mode
 	if err != nil {
 		return orchestrator.Result{}, err
 	}
-	scheme, err := normalizeScheme(req.Params[ParamScheme])
+	r, err := e.setup(ctx, tok, req, 2) // baseline then object
 	if err != nil {
 		return orchestrator.Result{}, err
 	}
-	host := req.Params[ParamHost]
-	if host == "" {
-		host = defaultHost(req.Targets[0])
-	}
-	if !validHost(host) {
-		return orchestrator.Result{}, fmt.Errorf("webactive: invalid %s (a target that is a range needs an explicit %s)", ParamHost, ParamHost)
-	}
-	ports, err := portList(tok.Ports)
-	if err != nil {
-		return orchestrator.Result{}, err
-	}
-	tcp := false
-	for _, p := range tok.Protocols {
-		tcp = tcp || p == "tcp"
-	}
-	if !tcp {
-		return orchestrator.Result{}, errors.New("webactive: token does not allow tcp")
-	}
-	addrs, err := expand(tok.Addresses, e.cfg.MaxAddresses)
-	if err != nil {
-		return orchestrator.Result{}, err
-	}
-	// Two connections per address and port (baseline then object); the
-	// worst case must fit the budget before anything opens (fail closed).
-	n := len(addrs) * len(ports) * 2
-	if n > e.cfg.MaxConnections {
-		return orchestrator.Result{}, fmt.Errorf("webactive: %d address(es) x %d port(s) x 2 = %d connections exceed the budget of %d; narrow the request",
-			len(addrs), len(ports), n, e.cfg.MaxConnections)
-	}
-	rate := min(max(tok.MaxRate, 1), e.cfg.MaxRate)
-	var deadline time.Time
-	if !tok.ExpiresAt.IsZero() {
-		deadline = tok.ExpiresAt.Add(-deadlineMargin)
-		need := time.Duration(n) * paceInterval(rate)
-		if left := deadline.Sub(e.cfg.Clock.Now()); need > left {
-			return orchestrator.Result{}, fmt.Errorf("webactive: %d connections at %d per second need at least %v, the token leaves %v; narrow the request",
-				n, rate, need.Round(time.Second), max(left, 0).Round(time.Second))
-		}
-	}
+	defer r.sess.Close()
 
-	sess, err := e.cfg.Egress.OpenDialer(ctx, tok)
-	if err != nil {
-		return orchestrator.Result{}, fmt.Errorf("webactive: egress: %w", err)
-	}
-	defer sess.Close()
-
-	p := &prober{
-		d: sess, connectTimeout: e.cfg.ConnectTimeout, responseTimeout: e.cfg.ResponseTimeout,
-		budget: e.cfg.MaxConnections, pace: pacer(rate), now: e.cfg.Clock.Now, deadline: deadline,
-		scheme: scheme, host: host,
-	}
-	results, stats, err := p.sweepBOLA(ctx, addrs, ports, objectPath, baselinePath)
+	results, stats, err := r.p.sweepBOLA(ctx, r.addrs, r.ports, objectPath, baselinePath)
 	if err != nil {
 		return orchestrator.Result{}, err
 	}
-	rep := buildReport(e.cfg.Clock.Now().UTC(), req.Targets[0], scheme, host, objectPath, baselinePath, ports, rate, results, stats)
+	rep := buildReport(e.cfg.Clock.Now().UTC(), req.Targets[0], r.scheme, r.host, objectPath, baselinePath, r.ports, r.rate, results, stats)
 	data, err := rep.Marshal()
 	if err != nil {
 		return orchestrator.Result{}, err
@@ -329,6 +428,35 @@ func (e *Engine) runBOLA(ctx context.Context, tok model.ExecutionToken, req mode
 	sum := sha256.Sum256(data)
 	return orchestrator.Result{
 		Summary: fmt.Sprintf("webactive L3 bola-witness-check: %d address(es), %d confirmed accessible without authentication, evidence sha256:%s",
+			stats.Addresses, stats.Exposed, hex.EncodeToString(sum[:])),
+		Evidence: data,
+	}, nil
+}
+
+func (e *Engine) runCORS(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
+	path, err := validatePath(ParamCORSPath, req.Params[ParamCORSPath])
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	r, err := e.setup(ctx, tok, req, 1) // one request per address and port
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	defer r.sess.Close()
+	r.p.origin = witnessOrigin
+
+	results, stats, err := r.p.sweepCORS(ctx, r.addrs, r.ports, path)
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	rep := buildCORSReport(e.cfg.Clock.Now().UTC(), req.Targets[0], r.scheme, r.host, path, r.ports, r.rate, results, stats)
+	data, err := rep.Marshal()
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	sum := sha256.Sum256(data)
+	return orchestrator.Result{
+		Summary: fmt.Sprintf("webactive L3 cors-witness-check: %d address(es), %d reflecting an arbitrary origin, evidence sha256:%s",
 			stats.Addresses, stats.Exposed, hex.EncodeToString(sum[:])),
 		Evidence: data,
 	}, nil

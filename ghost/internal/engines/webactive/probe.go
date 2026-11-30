@@ -53,6 +53,45 @@ type prober struct {
 	now                             func() time.Time
 	deadline                        time.Time
 	scheme, host                    string
+	// origin, when set, is sent as the request Origin header and makes
+	// fetch capture the CORS response headers. Empty for techniques that do
+	// not probe CORS, so their evidence is unchanged.
+	origin string
+}
+
+// sweepCORS sends, for each address and port, one GET carrying the witness
+// Origin and records whether the endpoint reflected it in
+// Access-Control-Allow-Origin. The first fatal error stops the run (fail
+// closed); no partial evidence is produced.
+func (p *prober) sweepCORS(ctx context.Context, addrs []netip.Addr, ports []int, path string) ([]CORSResult, Stats, error) {
+	var st Stats
+	st.Addresses = len(addrs)
+	out := []CORSResult{}
+	for _, a := range addrs {
+		addr := a.String()
+		for _, port := range ports {
+			res, err := p.fetch(ctx, addr, port, path)
+			if err != nil {
+				return nil, Stats{}, err
+			}
+			st.Attempts++
+			if res.Reachable {
+				st.Responded++
+			}
+			cr := CORSResult{
+				Address: addr, Port: port, Status: res.Status,
+				ACAO: res.ACAO, ACAC: res.ACAC, Error: res.Error,
+			}
+			cr.Reflected = res.ACAO != "" && res.ACAO == p.origin
+			cr.Wildcard = res.ACAO == "*"
+			cr.Credentials = strings.EqualFold(res.ACAC, "true")
+			if cr.Reflected || cr.Wildcard {
+				st.Exposed++
+			}
+			out = append(out, cr)
+		}
+	}
+	return out, st, nil
 }
 
 // sweepBOLA confirms, for each address and port, whether the witness object
@@ -143,10 +182,15 @@ func (p *prober) fetch(ctx context.Context, addr string, port int, path string) 
 		rw = tc
 	}
 
+	originHeader := ""
+	if p.origin != "" {
+		originHeader = "Origin: " + p.origin + "\r\n"
+	}
 	reqLine := "GET " + path + " HTTP/1.1\r\n" +
 		"Host: " + p.host + "\r\n" +
 		"User-Agent: " + userAgent + "\r\n" +
 		"Accept: */*\r\n" +
+		originHeader +
 		"Connection: close\r\n\r\n"
 	if _, err := rw.Write([]byte(reqLine)); err != nil {
 		if fatal(ctx, err) {
@@ -171,6 +215,10 @@ func (p *prober) fetch(ctx context.Context, addr string, port int, path string) 
 	res.ContentType = oneLine(httpResp.Header.Get("Content-Type"))
 	res.ContentLength = oneLine(httpResp.Header.Get("Content-Length"))
 	res.ETag = oneLine(httpResp.Header.Get("ETag"))
+	if p.origin != "" {
+		res.ACAO = oneLine(httpResp.Header.Get("Access-Control-Allow-Origin"))
+		res.ACAC = oneLine(httpResp.Header.Get("Access-Control-Allow-Credentials"))
+	}
 	return res, nil
 }
 
