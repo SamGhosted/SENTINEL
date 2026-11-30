@@ -198,7 +198,15 @@ func (e *Engine) Describe() orchestrator.Description {
 		{Name: TechniqueWebExposure, MinLevel: model.L3,
 			Impact: "one idempotent HTTP GET per declared endpoint or parameter (no write, no data extraction, nothing sent beyond a fixed inert value), " +
 				"a bounded part of each response examined and never stored (only booleans and signatures kept), paced by the token's rate; " +
-				"reviews hardening and exposure defects; not for fragile assets"},
+				"reviews hardening and exposure defects; not for fragile assets",
+			Params: []orchestrator.Param{
+				{Name: ParamPaths, Required: true, Group: "checks", Example: "/login,/.git/config"},
+				{Name: ParamRedirectParams, Required: true, Group: "checks", Example: "/login:next"},
+				{Name: ParamReflectParams, Required: true, Group: "checks", Example: "/search:q"},
+				{Name: ParamErrorParams, Required: true, Group: "checks", Example: "/item:id"},
+				{Name: ParamScheme, Example: "https"},
+				{Name: ParamHost, Example: "www.example.org"},
+			}},
 	}}
 }
 
@@ -248,6 +256,35 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 	return out, nil
 }
 
+// CheckRequest implements orchestrator.RequestChecker: the parameters
+// Execute needs, checked before the decision with the same code (C10).
+func (e *Engine) CheckRequest(req model.ActionRequest) error {
+	_, _, _, err := requestParams(req)
+	return err
+}
+
+// requestParams reads and validates the parameters Execute uses. It reads
+// the request only.
+func requestParams(req model.ActionRequest) (cs checks, scheme, host string, err error) {
+	if len(req.Targets) != 1 {
+		return checks{}, "", "", errors.New("webcheck: exactly one target per request")
+	}
+	if cs, err = parseChecks(req.Params); err != nil {
+		return checks{}, "", "", err
+	}
+	if scheme, err = normalizeScheme(req.Params[ParamScheme]); err != nil {
+		return checks{}, "", "", err
+	}
+	host = req.Params[ParamHost]
+	if host == "" {
+		host = defaultHost(req.Targets[0])
+	}
+	if !validHost(host) {
+		return checks{}, "", "", fmt.Errorf("webcheck: invalid %s (a target that is a range, not a single host or name, needs an explicit %s)", ParamHost, ParamHost)
+	}
+	return cs, scheme, host, nil
+}
+
 // Execute implements orchestrator.Engine. Its only outputs are the Result
 // and connections made through the egress session opened with tok.
 func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
@@ -268,20 +305,9 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	if e.cfg.Egress == nil {
 		return orchestrator.Result{}, errors.New("webcheck: no egress controller: execution refused")
 	}
-	cs, err := parseChecks(req.Params)
+	cs, scheme, host, err := requestParams(req)
 	if err != nil {
 		return orchestrator.Result{}, err
-	}
-	scheme, err := normalizeScheme(req.Params[ParamScheme])
-	if err != nil {
-		return orchestrator.Result{}, err
-	}
-	host := req.Params[ParamHost]
-	if host == "" {
-		host = defaultHost(req.Targets[0])
-	}
-	if !validHost(host) {
-		return orchestrator.Result{}, fmt.Errorf("webcheck: invalid %s (a target that is a range, not a single host or name, needs an explicit %s)", ParamHost, ParamHost)
 	}
 
 	ports, err := portList(tok.Ports)

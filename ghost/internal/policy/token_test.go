@@ -3,6 +3,7 @@ package policy
 import (
 	"context"
 	"crypto/ed25519"
+	"strings"
 	"testing"
 	"time"
 
@@ -330,5 +331,41 @@ func TestUndeclaredRateCapFailsClosed(t *testing.T) {
 	r2.Params = map[string]string{"rate_rps": "10"}
 	if _, err := f.issue(r2); err != nil {
 		t.Fatalf("budget reserved by a refused token: %v", err)
+	}
+}
+
+// TestPortlessRequestRefusedAtDecision: a request that could never get a
+// token (tcp, no "ports", technique without a default port) is refused by
+// the decision itself, journaled, before any approver is asked (C10). It
+// used to be put up for approval, then fail at the token: "no port for a
+// tcp or udp token".
+func TestPortlessRequestRefusedAtDecision(t *testing.T) {
+	f := newFixture(t)
+	f.store.PutTechnique("net", "pentest", TechniqueInfo{MinLevel: model.L3})
+	f.announce("r1", NotifySOC, "pentest")
+	r := f.req()
+	r.Technique, r.Level = "pentest", model.L3
+	d := f.decide(r)
+	if d.Outcome != model.Deny || len(d.Reasons) != 1 || !strings.HasPrefix(d.Reasons[0], "ports_missing:") {
+		t.Fatalf("portless request: %s %v", d.Outcome, d.Reasons)
+	}
+	if k := f.ledger.kinds(); len(k) == 0 || k[len(k)-1] != "decision" {
+		t.Fatalf("refusal not journaled: %v", k)
+	}
+	if _, err := f.engine.IssueToken(context.Background(), r, d); err == nil {
+		t.Fatal("token issued for a refused request")
+	}
+
+	// The same request with its ports goes on to approval.
+	r.Params = map[string]string{"ports": "80,443"}
+	if d := f.decide(r); d.Outcome != model.NeedsApproval {
+		t.Fatalf("with ports: %s %v", d.Outcome, d.Reasons)
+	}
+	// An invalid port or protocol is refused just as early.
+	for _, p := range []map[string]string{{"ports": "0"}, {"ports": "http"}, {"ports": "443", "protocols": "icmp6"}} {
+		r.Params = p
+		if d := f.decide(r); d.Outcome != model.Deny || !strings.HasPrefix(d.Reasons[0], "ports_invalid:") {
+			t.Fatalf("%v: %s %v", p, d.Outcome, d.Reasons)
+		}
 	}
 }

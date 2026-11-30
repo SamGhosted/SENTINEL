@@ -13,6 +13,21 @@ type Technique struct {
 	Name     string
 	MinLevel model.Level
 	Impact   string // human-readable expected impact, shown to approvers (§7)
+	// Params lists the parameters the technique reads, so that a form can
+	// ask for them before a request is sent (C10). It is informative: the
+	// engine's CheckRequest is what refuses a request.
+	Params []Param
+}
+
+// Param is one parameter a technique reads.
+type Param struct {
+	Name string
+	// Required: a request without it is refused. Params sharing a non-empty
+	// Group are required together as "at least one of them".
+	Required bool
+	Group    string
+	// Example is a valid value, shown as a hint.
+	Example string
 }
 
 // Description is the answer of Engine.Describe.
@@ -55,4 +70,15 @@ type Engine interface {
 	// abandoned and the interruption journaled; the egress controller still
 	// cuts its traffic (§4.3).
 	Execute(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (Result, error)
+}
+
+// RequestChecker is implemented by an engine whose requests carry parameters
+// it cannot run without (paths to confirm, checks to make...). Submit calls
+// CheckRequest after the receipt is journaled and before the decision: a
+// request missing them is refused at once, journaled, instead of being put
+// up for approval and failing once approved (C10). CheckRequest reads the
+// request only: no network, no file, no state. It must accept exactly what
+// Execute accepts as parameters.
+type RequestChecker interface {
+	CheckRequest(req model.ActionRequest) error
 }

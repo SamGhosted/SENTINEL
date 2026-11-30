@@ -244,8 +244,9 @@ En déploiement isolé, le registre est local et continue d'être chaîné et si
 Les moteurs sont des **greffons isolés** au contrat minimal :
 
 ```
-décrire()        → techniques proposées, niveau requis par technique, impact
+décrire()        → techniques proposées, niveau requis par technique, impact, paramètres lus
 planifier(obj)   → liste de DemandeAction (sans rien exécuter)
+vérifier(dem.)   → facultatif : refuse une demande à laquelle manque ce que exécuter() exige (D61)
 exécuter(jeton)  → résultats + preuves, uniquement dans les limites du jeton
 ```
 

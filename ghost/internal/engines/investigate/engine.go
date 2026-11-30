@@ -176,7 +176,13 @@ func (e *Engine) Describe() orchestrator.Description {
 	return orchestrator.Description{Name: Name, Version: Version, Techniques: []orchestrator.Technique{
 		{Name: TechniqueResourceCharacterization, MinLevel: model.L4,
 			Impact: "one minimal HTTP GET per declared path; up to 8 KiB of the body is read to test operator-declared content markers, then discarded; " +
-				"evidence keeps only the matched marker labels, a fingerprint and the response's claimed metadata (never the raw content); not for fragile assets"},
+				"evidence keeps only the matched marker labels, a fingerprint and the response's claimed metadata (never the raw content); not for fragile assets",
+			Params: []orchestrator.Param{
+				{Name: ParamPaths, Required: true, Example: "/backup.sql"},
+				{Name: ParamSignatures, Required: true, Example: "aws-secret=AKIA"},
+				{Name: ParamScheme, Example: "https"},
+				{Name: ParamHost, Example: "www.example.org"},
+			}},
 	}}
 }
 
@@ -229,6 +235,41 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 	return out, nil
 }
 
+// CheckRequest implements orchestrator.RequestChecker: the parameters
+// Execute needs, checked before the decision with the same code (C10).
+func (e *Engine) CheckRequest(req model.ActionRequest) error {
+	_, _, _, _, err := requestParams(req)
+	return err
+}
+
+// requestParams reads and validates the parameters Execute uses. It reads
+// the request only.
+func requestParams(req model.ActionRequest) (paths []string, sigs []Signature, scheme, host string, err error) {
+	if len(req.Targets) != 1 {
+		return nil, nil, "", "", errors.New("investigate: exactly one target per request")
+	}
+	if paths, err = parsePaths(req.Params[ParamPaths]); err != nil {
+		return nil, nil, "", "", err
+	}
+	if len(paths) == 0 {
+		return nil, nil, "", "", errors.New("investigate: no path to characterise")
+	}
+	if sigs, err = parseSignatures(req.Params[ParamSignatures]); err != nil {
+		return nil, nil, "", "", err
+	}
+	if scheme, err = normalizeScheme(req.Params[ParamScheme]); err != nil {
+		return nil, nil, "", "", err
+	}
+	host = req.Params[ParamHost]
+	if host == "" {
+		host = defaultHost(req.Targets[0])
+	}
+	if !validHost(host) {
+		return nil, nil, "", "", fmt.Errorf("investigate: invalid %s (a target that is a range, not a single host or name, needs an explicit %s)", ParamHost, ParamHost)
+	}
+	return paths, sigs, scheme, host, nil
+}
+
 // Execute implements orchestrator.Engine. Its only outputs are the Result and
 // connections made through the egress session opened with tok.
 func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
@@ -249,27 +290,9 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	if e.cfg.Egress == nil {
 		return orchestrator.Result{}, errors.New("investigate: no egress controller: execution refused")
 	}
-	paths, err := parsePaths(req.Params[ParamPaths])
+	paths, sigs, scheme, host, err := requestParams(req)
 	if err != nil {
 		return orchestrator.Result{}, err
-	}
-	if len(paths) == 0 {
-		return orchestrator.Result{}, errors.New("investigate: no path to characterise")
-	}
-	sigs, err := parseSignatures(req.Params[ParamSignatures])
-	if err != nil {
-		return orchestrator.Result{}, err
-	}
-	scheme, err := normalizeScheme(req.Params[ParamScheme])
-	if err != nil {
-		return orchestrator.Result{}, err
-	}
-	host := req.Params[ParamHost]
-	if host == "" {
-		host = defaultHost(req.Targets[0])
-	}
-	if !validHost(host) {
-		return orchestrator.Result{}, fmt.Errorf("investigate: invalid %s (a target that is a range, not a single host or name, needs an explicit %s)", ParamHost, ParamHost)
 	}
 
 	ports, err := portList(tok.Ports)

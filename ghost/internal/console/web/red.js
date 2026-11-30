@@ -14,6 +14,49 @@ const LEVELS = [
   ["L5", "Exploitation encadrée", "Préproduction uniquement, double approbation, retour arrière"],
 ];
 const levelNum = (l) => parseInt(String(l || "L0").replace(/\D/g, ""), 10) || 0;
+// Paramètres des moteurs (déclarés par ghostd, C10) : libellé et aide en français.
+const PARAM_FR = {
+  paths: ["Chemins", "chemins séparés par des virgules, chacun commençant par /"],
+  redirect_params: ["Paramètres de redirection", "chemin:paramètre, séparés par des virgules"],
+  reflect_params: ["Paramètres réfléchis", "chemin:paramètre, séparés par des virgules"],
+  error_params: ["Paramètres d'erreur", "chemin:paramètre, séparés par des virgules"],
+  techniques: ["Techniques ATT&CK rejouées", "identifiant=chemin, séparés par des points-virgules"],
+  signatures: ["Signatures recherchées", "libellé=marqueur, séparés par des points-virgules"],
+  endpoint: ["Point d'accès modifié", "chemin commençant par /"],
+  method: ["Méthode de la modification", "PUT, PATCH, POST ou DELETE"],
+  change_body: ["Corps de la modification", "obligatoire pour PUT, PATCH et POST"],
+  rollback_method: ["Méthode du retour arrière", "PUT, PATCH, POST ou DELETE"],
+  rollback_endpoint: ["Point d'accès du retour arrière", "chemin commençant par /"],
+  rollback_body: ["Corps du retour arrière", "obligatoire pour PUT, PATCH et POST"],
+  content_type: ["Type de contenu", "par défaut application/json"],
+  verify_path: ["Chemin de vérification", "lu avant et après la modification"],
+  certificate_pem: ["Chaîne de certificats (PEM)", "certificats publics, au format PEM"],
+  scheme: ["Protocole", "https (par défaut) ou http"],
+  host: ["Nom d'hôte", "en-tête Host et nom TLS ; obligatoire si la cible est une plage"],
+};
+const DEFAULT_PORTS = "80,443";
+// Ce qui manque à une demande pour être exécutable : refusé avant l'envoi
+// (ghostd le refuse aussi dès la soumission, la règle ne dépend pas de la console).
+function missingParams(tech, params) {
+  const has = (n) => String(params[n] || "").trim() !== "";
+  const out = [], groups = {};
+  for (const p of tech.params || []) {
+    if (!p.required) continue;
+    if (p.group) (groups[p.group] = groups[p.group] || []).push(p.name);
+    else if (!has(p.name)) out.push((PARAM_FR[p.name] || [p.name])[0]);
+  }
+  for (const names of Object.values(groups)) if (!names.some(has)) out.push("au moins un de : " + names.map((n) => (PARAM_FR[n] || [n])[0]).join(", "));
+  if (!(tech.default_ports || []).length && !has("ports")) out.push("Ports");
+  return out;
+}
+// Marche à suivre d'une demande en attente, dans la console.
+function nextStep(r) {
+  const lv = levelNum((r.request || {}).level);
+  return "Un approbateur autre que " + r.by + " approuve dans Évaluer › Approbations" +
+    (lv >= 4 ? " (deux approbations, prestataire et client, signées avec leur clé)" : "") +
+    ", puis " + r.by + " clique sur « Exécuter maintenant » sur la demande approuvée.";
+}
+
 const STATUS_FR = { executed: "exécutée", denied: "refusée par la politique", awaiting_approval: "en attente d'approbation", approved: "approuvée", refused: "refusée", revoked: "révoquée" };
 
 function daemonMissing() {
@@ -46,7 +89,7 @@ function requestCard(r, opts) {
     bar.firstChild.style.width = (need ? Math.round((100 * got) / need) : 0) + "%";
     parts.push(el("div", null, el("div", "note", `Approbations : ${got}/${need} (dont client ${a.granted_client || 0}/${a.required_client || 0})` + ((a.approved_by || []).length ? " · " + a.approved_by.join(", ") : "")), bar));
     if (a.risk || a.impact || a.rollback) parts.push(dl([["Risque", a.risk], ["Impact", a.impact], ["Retour arrière", a.rollback]]));
-    if (a.next_step && r.status === "awaiting_approval") parts.push(el("p", "note", el("b", null, "Étape suivante : "), a.next_step));
+    if (r.status === "awaiting_approval") parts.push(el("p", "note", el("b", null, "Étape suivante : "), nextStep(r)));
   }
   if (r.summary) parts.push(alertBox("ok", "Résultat : " + r.summary));
   if (opts && opts.actions) parts.push(el("div", "toolbar", ...opts.actions));
@@ -54,7 +97,7 @@ function requestCard(r, opts) {
 }
 
 // ---------- Campagnes ----------
-const draft = { mandate: "", engine: "", technique: "", targets: [], level: "L2", params: "", justification: "", campaign: "", rate: "2", rollback: "" };
+const draft = { mandate: "", engine: "", technique: "", targets: [], level: "L2", params: "", justification: "", campaign: "", rate: "2", rollback: "", fields: {}, fieldsFor: "" };
 V.campagnes = async (ctx) => {
   if (!me.daemon) return daemonMissing();
   const [mandates, engines, reqs, owned] = await Promise.all([api("/api/red/mandates"), api("/api/red/engines"), redRequests(), api("/api/red/assets").catch(() => [])]);
@@ -124,10 +167,27 @@ function campaignForm(ctx, mandates, engines, owned) {
     rate.addEventListener("input", () => (draft.rate = rate.value));
     const rollback = el("textarea", { "aria-label": "Plan de retour arrière", placeholder: "Ce qui sera retiré ou remis en état après la preuve (enregistrement témoin…)" }, draft.rollback);
     rollback.addEventListener("input", () => (draft.rollback = rollback.value));
+    // Paramètres de la technique choisie, déclarés par le moteur (C10).
+    const key = draft.engine + "/" + draft.technique;
+    if (draft.fieldsFor !== key) {
+      draft.fieldsFor = key;
+      draft.fields = { ports: (tech().default_ports || []).length ? "" : DEFAULT_PORTS };
+    }
+    const field = (name, label, help, required, placeholder) => {
+      const i = el("input", { "aria-label": label, placeholder: placeholder || "", value: draft.fields[name] || "", "data-param": name });
+      i.addEventListener("input", () => (draft.fields[name] = i.value));
+      return el("label", "field", el("span", null, label + (required ? " (obligatoire)" : " (facultatif)"), help ? el("span", "note", " · " + help) : null), i);
+    };
+    const dports = tech().default_ports || [];
+    const techFields = [
+      field("ports", "Ports", dports.length ? "par défaut : " + dports.join(",") : "cette technique n'a pas de port par défaut", !dports.length, dports.length ? dports.join(",") : DEFAULT_PORTS),
+      ...(tech().params || []).map((p) => field(p.name, (PARAM_FR[p.name] || [p.name])[0], (PARAM_FR[p.name] || [, ""])[1] + (p.group ? " (au moins un de ce groupe)" : ""), p.required && !p.group, p.example)),
+    ];
     const params = el("textarea", { "aria-label": "Paramètres", placeholder: "clé=valeur, une par ligne (facultatif)" }, draft.params);
     params.addEventListener("input", () => (draft.params = params.value));
     const submit = el("button", { class: "btn" + (lv >= 4 ? " warn" : ""), type: "button", onclick: () => submitRequest(ctx, m(), tech()) }, icon("play"), lv >= 4 ? "Demander l'approbation" : "Lancer");
-    box.replaceChildren(
+    // replaceChildren écrirait « null » pour une partie absente : on les retire.
+    box.replaceChildren(...[
       el("div", "toolbar", el("label", null, "1 · Mandat", mandSel), el("label", null, "2 · Moteur", engSel), el("label", null, "3 · Technique", techSel)),
       tech().impact ? el("p", "note", el("b", null, "Effet de la technique : "), tech().impact) : null,
       el("div", null, el("div", "note", "4 · Cibles (actifs du mandat dont la propriété est prouvée)"), (m().assets || []).length ? targets : el("p", "empty", "Ce mandat ne déclare aucun actif."),
@@ -139,8 +199,9 @@ function campaignForm(ctx, mandates, engines, owned) {
         el("label", null, "Débit maximal (requêtes par seconde)", rate)),
       el("label", "field", el("span", null, "6 · Justification (obligatoire)"), just),
       lv >= 5 ? el("label", "field", el("span", null, "7 · Plan de retour arrière (obligatoire en L5)"), rollback) : null,
+      el("div", null, el("div", "note", "Paramètres de la technique"), ...techFields),
       el("details", "fx", el("summary", null, "Paramètres avancés"), params),
-      el("div", "toolbar", submit));
+      el("div", "toolbar", submit)].filter(Boolean));
   };
   const wrap = panel("Nouvelle demande d'évaluation", "c12", el("p", "note", "Chaque demande est vérifiée par le point de décision de ghostd (mandat, périmètre, niveau, horaires) puis journalisée avant exécution."), box);
   const campaignRedraw = () => { if (!eng().techniques.some((t) => t.name === draft.technique)) draft.technique = (eng().techniques[0] || {}).name || ""; draw(); };
@@ -154,6 +215,9 @@ async function submitRequest(ctx, mandate, tech) {
   if (draft.justification.trim().length < 10) { toast("Une justification d'au moins quelques mots est obligatoire", true); return; }
   const params = {};
   for (const line of draft.params.split("\n")) { const i = line.indexOf("="); if (i > 0) params[line.slice(0, i).trim()] = line.slice(i + 1).trim(); }
+  for (const [k, v] of Object.entries(draft.fields || {})) if (String(v).trim() && !(k in params)) params[k] = String(v).trim();
+  const missing = missingParams(tech, params);
+  if (missing.length) { toast("Paramètres obligatoires manquants pour " + draft.engine + " · " + draft.technique + " : " + missing.join(" ; "), true); return; }
   const lv = levelNum(draft.level);
   if (draft.campaign.trim()) params.campaign = params.campaign || draft.campaign.trim();
   if (draft.rate) params.rate_rps = params.rate_rps || String(draft.rate);
@@ -172,7 +236,7 @@ async function submitRequest(ctx, mandate, tech) {
     if (r.status === "executed") toast("Évaluation exécutée" + (r.result && r.result.summary ? " : " + r.result.summary : ""));
     else if (r.status === "awaiting_approval") toast("Demande en attente d'approbation");
     else toast("Refusée par le point de décision : " + ((r.decision && r.decision.reasons) || []).join(" ; "), true);
-    draft.justification = ""; draft.params = ""; draft.targets = []; draft.extra = ""; draft.rollback = ""; // une demande = ses cibles, jamais celles de la précédente
+    draft.justification = ""; draft.params = ""; draft.fieldsFor = ""; draft.targets = []; draft.extra = ""; draft.rollback = ""; // une demande = ses cibles, jamais celles de la précédente
     ctx.refresh();
   } catch (e) { toast("Demande refusée : " + e.message, true); }
 }

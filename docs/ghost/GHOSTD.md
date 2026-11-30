@@ -125,6 +125,7 @@ Voir [MOTEUR-PASSIF.md](MOTEUR-PASSIF.md) et [CBOM.md](CBOM.md). Le point de dé
 - `level` : `"L1"`…`"L5"` ou `1`…`5`. `id` et `created_at` sont remplis si absents.
 - `params.rate_rps` : cadence demandée. Chaque jeton **réserve** une part du budget du mandat (`MaxRequestsPerSecond`) jusqu'à son expiration ; sans valeur, la demande peut réserver tout le budget et la suivante être refusée. Donnez une valeur modeste.
 - Un champ inconnu est refusé.
+- **Paramètres obligatoires (D61)** : une demande à laquelle manque un paramètre dont le moteur a besoin (`paths` pour `active`, `techniques` pour `detectcheck`…) est refusée **à la soumission**, avant toute décision ni approbation (`orchestrator: invalid request parameters: …`, journalisé `request.stopped`). De même, une technique sans port par défaut exige `ports` : sans eux, le point de décision refuse (`ports_missing`). `ghostd engines` liste, pour chaque technique, ses paramètres (obligatoires ou non, avec un exemple) et ses ports par défaut.
 
 La réponse JSON contient :
 

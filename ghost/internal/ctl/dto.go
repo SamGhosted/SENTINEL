@@ -172,6 +172,20 @@ type TechniqueJSON struct {
 	Name     string `json:"name"`
 	MinLevel string `json:"min_level"`
 	Impact   string `json:"impact"`
+	// Params are the parameters the technique reads (C10): a form asks for
+	// the required ones before sending.
+	Params []ParamJSON `json:"params,omitempty"`
+	// DefaultPorts are the ports a request gets without a "ports"
+	// parameter. Empty: the request must set "ports" (C10).
+	DefaultPorts []int `json:"default_ports,omitempty"`
+}
+
+// ParamJSON is one parameter of a technique (orchestrator.Param).
+type ParamJSON struct {
+	Name     string `json:"name"`
+	Required bool   `json:"required,omitempty"`
+	Group    string `json:"group,omitempty"`
+	Example  string `json:"example,omitempty"`
 }
 
 type EngineJSON struct {

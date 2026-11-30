@@ -305,7 +305,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	capture := func(f app.EngineFactory) app.EngineFactory {
 		return func(c *egress.Controller) orchestrator.Engine {
 			e := f(c)
-			s.engines = append(s.engines, engineOf(e.Describe()))
+			s.engines = append(s.engines, engineOf(e.Describe(), stores))
 			return e
 		}
 	}
@@ -493,10 +493,21 @@ func checkAttribution(engines []EngineJSON, reg modules.Registry, set modules.Se
 	return nil
 }
 
-func engineOf(d orchestrator.Description) EngineJSON {
+// engineOf describes an engine for the console. catalog gives each
+// technique's default ports (nil: none known).
+func engineOf(d orchestrator.Description, catalog policy.TechniqueCatalog) EngineJSON {
 	e := EngineJSON{Name: d.Name, Version: d.Version, Techniques: []TechniqueJSON{}}
 	for _, t := range d.Techniques {
-		e.Techniques = append(e.Techniques, TechniqueJSON{Name: t.Name, MinLevel: t.MinLevel.String(), Impact: t.Impact})
+		tj := TechniqueJSON{Name: t.Name, MinLevel: t.MinLevel.String(), Impact: t.Impact}
+		for _, p := range t.Params {
+			tj.Params = append(tj.Params, ParamJSON{Name: p.Name, Required: p.Required, Group: p.Group, Example: p.Example})
+		}
+		if catalog != nil {
+			if info, err := catalog.Technique(context.Background(), d.Name, t.Name); err == nil {
+				tj.DefaultPorts = append([]int(nil), info.DefaultPorts...)
+			}
+		}
+		e.Techniques = append(e.Techniques, tj)
 	}
 	return e
 }
