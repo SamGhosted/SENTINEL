@@ -223,7 +223,7 @@ Les fonctions déjà faites hors de cette liste (E12, E15 et la feuille de route
 | A6 | Codex | `codex/A6-rgpd` | à faire | — |
 | A7 | Codex | `codex/A7-installation` | à faire | — |
 | A8 | Codex | `codex/A8-fiche-confiance` | à faire | — |
-| C1 | Claude | `claude/C1-labo-ci` | à faire | — |
+| C1 | Claude | `claude/C1-labo-ci` | en cours (tranche 1 à relire) | [C1](rapports/C1.md) |
 | C2 | Claude | `claude/C2-debit` | fusionné | [C2](rapports/C2.md) |
 | C3 | Claude | `claude/C3-nftables` | fusionné | [C3](rapports/C3.md) |
 | C4 | Claude | `claude/C4-approbation-cle` | à faire | — |
