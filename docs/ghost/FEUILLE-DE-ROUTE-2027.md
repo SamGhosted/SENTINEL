@@ -184,11 +184,33 @@ Le serveur GHOST (ghostd, console, collecteur Blue) reste sur Linux. Les postes 
 
 ## 4. Chantiers de Claude
 
-**Répartition du 30 novembre 2026.**
-- **Claude-B**, dès maintenant, dans cet ordre : C10, C11 (corrections trouvées par Samuel au labo), A1, A2 (constats P1 de l'audit), C1 partie 2, A9 (agent Windows), A3, A4, C12.
-- **Claude-A**, à partir de mercredi : relecture de tout ce qui a été fusionné (C5), puis C4 (approbation par clé physique, avec la YubiKey de Samuel), A5, A6, A7, A8, C6, C8, C7.
-- Une session qui a fini sa liste prend le chantier suivant encore « à faire » dans l'autre liste, après l'avoir passé à « en cours ».
-- Avant de commencer un chantier, chaque IA passe sa ligne à « en cours » sur `main`, pour qu'aucune autre ne le prenne.
+**Répartition du 30 novembre 2026 (mise à jour : tout pour Claude-B).**
+
+Claude-A n'est pas disponible avant mercredi. **Claude-B fait donc tous les chantiers, dans cet ordre.** Cette liste complète prolonge et remplace la liste de neuf chantiers donnée dans son prompt :
+
+1. C10 — formulaire Red sans échec après approbation
+2. C11 — plages de ports et balayage complet
+3. A1 — agent : aucune détection sans journal, file d'envoi durable
+4. A2 — l'agent vérifie les signatures des approbateurs
+5. C1 partie 2 — parcours Red, Blue et Apicu dans le labo permanent, puis fusion de C1
+6. A9 — agent Windows installable (essai réel par Samuel, procédure dans le rapport)
+7. A3 — pilotes OPNsense, pfSense, Fortigate, MikroTik
+8. A4 — santé et fraîcheur des sources
+9. C12 — petits défauts et rapport de labo de Samuel
+10. A5 — registre des capacités et documentation à jour
+11. A7 — installation en une commande et démonstration
+12. A6 — RGPD : rétention et données personnelles
+13. C4 — approbation par clé physique : tout préparer (WebAuthn, vérification par ghostd, tests avec un authentificateur virtuel) ; l'essai réel attend la YubiKey de Samuel
+14. C6 — écrans de la console (santé des sources, registre, fiche de confiance)
+15. A8 — fiche de confiance vérifiable par actif
+16. C8 — coût par client
+17. C7 — alertes Signal, SMS et appel (préparer ; l'essai réel attend les comptes)
+
+**Claude-A**, à partir de mercredi, ne garde que des tâches courtes :
+- **C5** : relire ce que Claude-B a fusionné, relancer les tests, signaler ou corriger les défauts ;
+- reprendre le chantier suivant de la liste si Claude-B n'y est pas encore, après l'avoir passé à « en cours ».
+
+**Avant de commencer un chantier**, chaque session passe sa ligne à « en cours » sur `main`, pour qu'aucune autre ne le prenne. Si une session s'arrête, elle reprend au premier chantier « à faire » de la liste.
 
 Nouveaux chantiers, issus des essais de Samuel au labo le 28 novembre :
 
@@ -235,17 +257,17 @@ Les fonctions déjà faites hors de cette liste (E12, E15 et la feuille de route
 | A9 | Claude-B | `claude/A9-agent-windows` | à faire | — |
 | A3 | Claude-B | `claude/A3-pilotes-parefeu` | à faire | — |
 | A4 | Claude-B | `claude/A4-sante-sources` | à faire | — |
-| A5 | Claude-A | `claude/A5-capacites` | à faire | — |
-| A6 | Claude-A | `claude/A6-rgpd` | à faire | — |
-| A7 | Claude-A | `claude/A7-installation` | à faire | — |
-| A8 | Claude-A | `claude/A8-fiche-confiance` | à faire | — |
+| A5 | Claude-B | `claude/A5-capacites` | à faire | — |
+| A6 | Claude-B | `claude/A6-rgpd` | à faire | — |
+| A7 | Claude-B | `claude/A7-installation` | à faire | — |
+| A8 | Claude-B | `claude/A8-fiche-confiance` | à faire | — |
 | C1 | Claude-B | `claude/C1-labo-ci` | partie 1 à relire | [C1](rapports/C1.md) |
 | C2 | Claude-B | `claude/C2-debit` | fusionné | [C2](rapports/C2.md) |
 | C3 | Claude-B | `claude/C3-nftables` | fusionné | [C3](rapports/C3.md) |
-| C4 | Claude-A (mercredi) | `claude/C4-approbation-cle` | à faire | — |
-| C6 | Claude-A | `claude/C6-ecrans` | à faire | — |
-| C7 | Claude-A | `claude/C7-alertes` | à faire | — |
-| C8 | Claude-A | `claude/C8-cout` | à faire | — |
+| C4 | Claude-B | `claude/C4-approbation-cle` | à faire | — |
+| C6 | Claude-B | `claude/C6-ecrans` | à faire | — |
+| C7 | Claude-B | `claude/C7-alertes` | à faire | — |
+| C8 | Claude-B | `claude/C8-cout` | à faire | — |
 | C9 | Claude-B | `claude/C9-windows` | fusionné | [C9](rapports/C9.md) |
 | C10 | Claude-B | `claude/C10-formulaire-red` | à faire | — |
 | C11 | Claude-B | `claude/C11-ports` | à faire | — |
