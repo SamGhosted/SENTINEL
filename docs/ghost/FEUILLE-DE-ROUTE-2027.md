@@ -224,8 +224,8 @@ Les fonctions déjà faites hors de cette liste (E12, E15 et la feuille de route
 | A7 | Codex | `codex/A7-installation` | à faire | — |
 | A8 | Codex | `codex/A8-fiche-confiance` | à faire | — |
 | C1 | Claude | `claude/C1-labo-ci` | à faire | — |
-| C2 | Claude | `claude/C2-debit` | à relire | [C2](rapports/C2.md) |
-| C3 | Claude | `claude/C3-nftables` | à faire | — |
+| C2 | Claude | `claude/C2-debit` | fusionné | [C2](rapports/C2.md) |
+| C3 | Claude | `claude/C3-nftables` | fusionné | [C3](rapports/C3.md) |
 | C4 | Claude | `claude/C4-approbation-cle` | à faire | — |
 | C6 | Claude | `claude/C6-ecrans` | à faire | — |
 | C7 | Claude | `claude/C7-alertes` | à faire | — |
