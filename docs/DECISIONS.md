@@ -726,7 +726,7 @@ Cinq dépôts publics de *skills* orientés recherche de faiblesses ont été é
 
 **Écarté.** Les fiches hors périmètre (web3, meme-coin, fintech) ; la reconnaissance offensive et les validateurs d'identifiants sous leur forme offensive ; la consigne « ne jamais s'arrêter » des boucles autonomes (contraire au *fail closed* et à la validation humaine) ; les intégrations HackerOne/Burp.
 
-**Contrainte de licence.** Quatre dépôts sont sous MIT (idées réécrites en Go, dépôts cités dans [LICENCES-TIERCES.md](ghost/LICENCES-TIERCES.md)) ; `yeswehack/claude-kit` est sous **GPL-3** : **idées seulement**, aucune reprise de texte ni de code, conformément à l'exclusion GPL/LGPL de [AUDIT-CODE.md](ghost/AUDIT-CODE.md).
+**Licence : aucune contrainte.** Seuls les **quatre dépôts MIT** sont utilisés (idées réécrites en Go, dépôts cités dans [LICENCES-TIERCES.md](ghost/LICENCES-TIERCES.md)). `yeswehack/claude-kit` (**GPL-3**) est **écarté comme source** pour que GHOST ne porte aucune contrainte de licence, conformément à l'exclusion GPL/LGPL de [AUDIT-CODE.md](ghost/AUDIT-CODE.md) : ni son texte ni son code ne sont lus ou repris. Ce qu'on en voulait — la discipline de rédaction des constats — est soit un principe de métier non protégeable, soit déjà présent dans les skills MIT de BugHunter (`triage-validation`, `report-writing`).
 
 Suivi du chantier : section « Chantier applicatif L3 » de [FEUILLE-DE-ROUTE-RED.md](ghost/FEUILLE-DE-ROUTE-RED.md), portée par la session de coordination.
 

@@ -24,7 +24,7 @@ faire passer par ce mécanisme.
 | **elementalsouls/Claude-BugHunter** | MIT | 85 skills (dont 58 `hunt-*`), 16 commandes, un moteur Python (`engine/`) avec ~45 tests | Le plus riche. Les tests de périmètre et le moteur « cartographie d'abord » sont directement utiles ; les charges applicatives alimentent un moteur L3. |
 | **codexstar69/bug-hunter** | MIT | Pipeline chercheur / sceptique / arbitre + schémas JSON, 12 modes d'exécution, mesures (précision, rappel, F1, FP/KLOC) | Modèle d'assistant anti-faux-positifs et métriques pour `internal/bench`. |
 | **danpeg/bug-hunt** | MIT | 3 agents (chercheur, sceptique, arbitre) avec système de notation asymétrique | La version minimale et lisible du même principe. Base du notateur. |
-| **yeswehack/claude-kit** | **GPL-3** | Règles « toujours actives » + 3 skills (rédaction, triage, pièges par classe) | **Idées seulement** : la GPL interdit la reprise de texte ou de code ([voir §6](#6-contraintes-de-licence)). Renforce les niveaux de confiance. |
+| **yeswehack/claude-kit** | **GPL-3** | Règles « toujours actives » + 3 skills (rédaction, triage, pièges par classe) | **Écarté comme source** : licence GPL-3 incompatible avec GHOST ([voir §6](#6-contraintes-de-licence)). La même discipline de rédaction est reprise depuis les dépôts MIT. |
 | **elementalsouls/Claude-OSINT** | MIT | 9 skills de reconnaissance externe, quantification de risque FAIR, sécurité e-mail | Surface externe de l'organisation + vérification SPF/DMARC, utile aussi à SENTINEL. |
 
 ---
@@ -197,14 +197,17 @@ le suivi du taux de faux positifs. À intégrer au banc d'épreuve ([BANC-EPREUV
 Les schémas JSON (constats, verdicts) sont à comparer au modèle `Finding` existant, pas à
 substituer.
 
-### 5.4 Discipline de rédaction (BugHunter + claude-kit)
+### 5.4 Discipline de rédaction (BugHunter, MIT)
+
+Toute la discipline de rédaction est reprise des skills **MIT** de BugHunter ; claude-kit
+(GPL-3) n'est pas utilisé ([§6](#6-contraintes-de-licence)).
 
 - **Grille de 7 questions** et **piège de l'ordre des couches** (`triage-validation`) : par
   exemple, un 400 renvoyé par le filtre d'entrée se lit à tort comme un contournement
   d'authentification. Idées réutilisables, dépôt MIT.
-- **Règles « ne jamais inventer, ne jamais écrire d'impact théorique »** (`always-on-rules`,
-  claude-kit) : un constat n'affirme que ce qui est prouvé. **Dépôt GPL-3 : idées seulement**
-  ([§6](#6-contraintes-de-licence)).
+- **Règles « ne jamais inventer, ne jamais écrire d'impact théorique »** : un constat n'affirme
+  que ce qui est prouvé. Principe de métier déjà porté par `triage-validation` et
+  `report-writing` (MIT) ; aucune reprise de claude-kit nécessaire.
 - **Masquage des preuves** (`evidence-hygiene`) : à comparer au masquage déjà fait par GHOST.
 
 Ces règles renforcent les niveaux confirmée / probable / théorique et la représentation commune
@@ -214,10 +217,20 @@ des constats ([CONSTATS.md](CONSTATS.md)).
 
 ## 6. Contraintes de licence
 
+**Décision retenue : GHOST n'intègre aucune source GPL.** Pour que ce chantier n'impose
+**aucune contrainte de licence**, seuls les quatre dépôts MIT sont utilisés. claude-kit (GPL-3)
+est écarté ; ce qu'on en voulait (discipline de rédaction) est soit un principe de métier non
+protégeable, soit déjà présent dans les skills MIT de BugHunter. On ne copie donc jamais son
+texte ni son code, et on n'a pas besoin de le faire.
+
 | Dépôt | Licence | Ce qu'on peut faire |
 |---|---|---|
 | BugHunter, codexstar, bug-hunt, OSINT | MIT | Reprendre les idées et réécrire en Go ; citer le dépôt dans [LICENCES-TIERCES.md](LICENCES-TIERCES.md). Aucun fichier copié tel quel sans mention. |
-| claude-kit | **GPL-3** | **Idées seulement.** La doc exclut tout outil GPL/LGPL intégré (voir AUDIT-CODE.md). Ne pas copier texte ni code ; se réinspirer des principes et les réécrire. |
+| claude-kit | **GPL-3** | **Non utilisé.** Écarté pour rester sans contrainte de licence, conformément à l'exclusion GPL/LGPL de [AUDIT-CODE.md](AUDIT-CODE.md). Ni son texte ni son code ne sont lus ou repris. |
+
+Une licence ne protège que l'expression (texte, code), pas les idées ni les faits : appliquer un
+principe de métier est libre ; recopier des phrases ou du code ne l'est pas. En écartant
+claude-kit et en ne prenant que du MIT, on reste du bon côté sans effort.
 
 Dans tous les cas : aucune cryptographie maison, aucun secret dans Git, tout passe par le point de
 décision et est journalisé avant exécution.
@@ -252,4 +265,4 @@ par le point de décision qui la rend légale.
 - **D-?? (Proposé)** : second passage « sceptique » obligatoire avant qu'un constat atteigne la
   confiance *confirmé*.
 - **D-?? (Proposé)** : adoption des mesures précision / rappel / FP-KLOC au banc d'épreuve.
-- **D-?? (Décidé si validé)** : claude-kit (GPL-3) — idées seulement, aucune reprise de code.
+- **D-?? (Décidé)** : GHOST reste sans contrainte de licence sur ce chantier — claude-kit (GPL-3) écarté, sources MIT uniquement.
