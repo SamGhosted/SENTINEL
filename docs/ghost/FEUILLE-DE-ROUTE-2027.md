@@ -346,8 +346,8 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | Chantier | Responsable | Branche | État | Rapport |
 |---|---|---|---|---|
 | S1 | Samuel | — | à faire | — |
-| A1 | Claude-B | `claude/A1-agent-journal` | en cours | — |
-| A2 | Claude-B | `claude/A2-ordres-signes` | à faire | — |
+| A1 | Claude-B | `claude/A1-agent-journal` | fusionné | [A1](rapports/A1.md) |
+| A2 | Claude-B | `claude/A2-ordres-signes` | en cours | — |
 | A9 | Claude-B | `claude/A9-agent-windows` | à faire | — |
 | A3 | Claude-B | `claude/A3-pilotes-parefeu` | à faire | — |
 | A4 | Claude-B | `claude/A4-sante-sources` | à faire | — |
