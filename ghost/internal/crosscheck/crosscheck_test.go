@@ -33,9 +33,10 @@ func TestLifecycleJournalAndDigest(t *testing.T) {
 	}
 
 	// The egress session is closed before the end of the execution is
-	// journaled: no traffic follows the journaled end.
+	// journaled: no traffic follows the journaled end. The token's rate is
+	// given back only once its egress is closed (C11, D62).
 	want := []string{"request.received", "decision", "token.issued", "execution.start",
-		"egress.session.opened", "egress.connect", "egress.session.closed", "execution.finish"}
+		"egress.session.opened", "egress.connect", "egress.session.closed", "token.released", "execution.finish"}
 	var got []string
 	for _, e := range f.ledger.events("") {
 		if e.RequestID == req.ID {

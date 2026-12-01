@@ -348,3 +348,46 @@ type movingClock struct {
 
 func (c *movingClock) set(t time.Time) { c.mu.Lock(); c.t = t; c.mu.Unlock() }
 func (c *movingClock) Now() time.Time  { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+
+// releasingPDP records the tokens released (C11).
+type releasingPDP struct {
+	fakePDP
+	released []string
+}
+
+func (p *releasingPDP) ReleaseToken(_ context.Context, tok model.ExecutionToken) error {
+	p.released = append(p.released, tok.RequestID)
+	return nil
+}
+
+// TestTokenReleasedOnlyWhenEngineReturned (C11): a finished execution gives
+// its rate back, after its egress is retired; an abandoned engine (that
+// might still hold connections) does not.
+func TestTokenReleasedOnlyWhenEngineReturned(t *testing.T) {
+	pdp := &releasingPDP{fakePDP: fakePDP{outcome: model.Allow, ttl: time.Minute}}
+	o := newTestOrch(t, pdp, &fakeLedger{}, nil, &EchoEngine{Name: "echo"})
+	if _, err := o.Submit(context.Background(), testRequest()); err != nil {
+		t.Fatal(err)
+	}
+	if len(pdp.released) != 1 {
+		t.Fatalf("finished execution: released %v", pdp.released)
+	}
+
+	kill := &switchKill{}
+	release := make(chan struct{})
+	defer close(release)
+	eng := &funcEngine{EchoEngine: EchoEngine{Name: "echo"}, exec: func(context.Context, model.ExecutionToken, model.ActionRequest) (Result, error) {
+		kill.on.Store(true)
+		<-release
+		return Result{}, nil
+	}}
+	pdp2 := &releasingPDP{fakePDP: fakePDP{outcome: model.Allow, ttl: time.Minute}}
+	o2 := newTestOrch(t, pdp2, &fakeLedger{}, kill, eng)
+	o2.grace = 50 * time.Millisecond
+	if _, err := o2.Submit(context.Background(), testRequest()); !errors.Is(err, ErrInterrupted) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(pdp2.released) != 0 {
+		t.Fatalf("abandoned engine: released %v", pdp2.released)
+	}
+}

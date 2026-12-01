@@ -239,6 +239,25 @@ func (s *MemStore) Reserve(_ context.Context, r Reservation, now time.Time) erro
 	return nil
 }
 
+// Release implements IssuanceReleaser.
+func (s *MemStore) Release(_ context.Context, mandateID string, digest [32]byte, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reserved[mandateID] = withoutDigest(s.reserved[mandateID], digest)
+	return nil
+}
+
+// withoutDigest returns list without the reservation of digest.
+func withoutDigest(list []Reservation, digest [32]byte) []Reservation {
+	out := list[:0:0]
+	for _, x := range list {
+		if x.RequestDigest != digest {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 func (s *MemStore) Proofs(_ context.Context, assetID string) ([]model.OwnershipProof, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

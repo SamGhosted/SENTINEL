@@ -147,6 +147,7 @@ type Server struct {
 	grants       grantBook                  // experts' time-limited access (E17)
 	analysts     map[string]map[string]bool // identity -> readable organizations (D8); nil: no restriction
 	connWG       sync.WaitGroup
+	sweeps       sweepBook // complete port sweeps (C11)
 	assessments  *investigate.Assessments
 	investigator *investigate.Investigator
 	clock        policy.Clock
@@ -525,6 +526,7 @@ func (s *Server) SocketPath() string {
 
 // Close signs a final checkpoint and releases the ledger.
 func (s *Server) Close(ctx context.Context) error {
+	s.closeSweeps() // their batches journal into the ledger closed below
 	if s.notifier != nil {
 		s.notifier.Close()
 	}
@@ -830,6 +832,29 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 			r.As = env.As
 		}
 		return s.submit(ctx, r)
+	case OpSweepStart:
+		var r SweepRequest
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		if env.As != "" {
+			r.Request.As = env.As
+		}
+		return s.sweepStart(ctx, r)
+	case OpSweepStatus:
+		var r SweepID
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.sweepStatus(r)
+	case OpSweepStop:
+		var r SweepID
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.sweepStop(ctx, env.As, r)
 	case OpApprovalShow, OpApprovalStatus, OpApprove, OpRefuse, OpRevoke:
 		var r ApprovalRequest
 		if err := decode(env.Data, &r); err != nil {
