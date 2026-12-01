@@ -346,7 +346,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | Chantier | Responsable | Branche | État | Rapport |
 |---|---|---|---|---|
 | S1 | Samuel | — | à faire | — |
-| A1 | Claude-B | `claude/A1-agent-journal` | à faire | — |
+| A1 | Claude-B | `claude/A1-agent-journal` | en cours | — |
 | A2 | Claude-B | `claude/A2-ordres-signes` | à faire | — |
 | A9 | Claude-B | `claude/A9-agent-windows` | à faire | — |
 | A3 | Claude-B | `claude/A3-pilotes-parefeu` | à faire | — |
@@ -364,7 +364,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | C8 | Claude-B | `claude/C8-cout` | à faire | — |
 | C9 | Claude-B | `claude/C9-windows` | fusionné | [C9](rapports/C9.md) |
 | C10 | Claude-B | `claude/C10-formulaire-red` | fusionné | [C10](rapports/C10.md) |
-| C11 | Claude-B | `claude/C11-ports` | en cours | — |
+| C11 | Claude-B | `claude/C11-ports` | fusionné | [C11](rapports/C11.md) |
 | C12 | Claude-B | `claude/C12-petits-defauts` | à faire | — |
 | C5 | Claude-A (mercredi) | — | à faire | — |
 | B1 | Claude-B | `claude/B1` | à faire | — |
