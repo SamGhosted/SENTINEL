@@ -129,6 +129,15 @@ type IssuanceStore interface {
 	Reserve(ctx context.Context, r Reservation, now time.Time) error
 }
 
+// IssuanceReleaser is implemented by an IssuanceStore that can give a
+// reservation's rate back before the token expires (C11). Release keeps the
+// digest marked as issued (one request, one token, for good) and only stops
+// counting its rate in the mandate's budget. Releasing an unknown or already
+// released reservation is not an error.
+type IssuanceReleaser interface {
+	Release(ctx context.Context, mandateID string, digest [32]byte, now time.Time) error
+}
+
 // ParamRollbackPlan is the request parameter holding the rollback plan an L5
 // request must carry (§4.1). Like every parameter it is part of the request
 // digest, hence of what approvers approve.

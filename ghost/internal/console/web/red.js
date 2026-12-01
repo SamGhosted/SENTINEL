@@ -35,6 +35,30 @@ const PARAM_FR = {
   host: ["Nom d'hôte", "en-tête Host et nom TLS ; obligatoire si la cible est une plage"],
 };
 const DEFAULT_PORTS = "80,443";
+// Listes de ports prêtes (C11). Au-delà de 512 connexions, une demande
+// passe par le balayage complet par lots (L2).
+const PORT_PRESETS = [
+  ["Ports courants", "21,22,23,25,53,80,110,111,135,139,143,389,443,445,465,587,636,993,995,1433,1521,2049,3306,3389,5432,5900,5985,6379,8000,8080,8443,9200,27017"],
+  ["1 000 ports", "1-1000"],
+  ["Tous (1-65535)", "1-65535"],
+];
+const BATCH_CONNECTIONS = 512;
+// Nombre de ports d'une valeur « 22,80,8000-8100 » (0 si invalide).
+function portCount(spec) {
+  const set = new Set();
+  for (const f of String(spec || "").split(",")) {
+    const m = f.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+    if (!m) return 0;
+    const lo = +m[1], hi = m[2] ? +m[2] : lo;
+    if (lo < 1 || hi > 65535 || lo > hi) return 0;
+    for (let n = lo; n <= hi; n++) set.add(n);
+  }
+  return set.size;
+}
+// Adresses visées (une plage compte toutes ses adresses).
+function addressCount(targets) {
+  return targets.reduce((n, t) => { const m = String(t).match(/\/(\d+)$/); return n + (m && !t.includes(":") ? 2 ** (32 - +m[1]) : 1); }, 0);
+}
 // Ce qui manque à une demande pour être exécutable : refusé avant l'envoi
 // (ghostd le refuse aussi dès la soumission, la règle ne dépend pas de la console).
 function missingParams(tech, params) {
@@ -114,6 +138,8 @@ V.campagnes = async (ctx) => {
     g.append(panel(null, "c12", emptyState({ icon: "doc", title: "Aucun mandat actif", text: "Une évaluation n'est possible que dans le cadre d'un mandat signé par le client (périmètre, niveaux, dates).",
       actions: [{ label: "Voir les mandats", primary: true, go: "evaluer/mandats" }] })));
   } else if (can("analyste")) g.append(campaignForm(ctx, active, engines || [], owned || []));
+  const sw = await sweepsPanel(ctx);
+  if (sw) g.append(sw);
   g.append(panel("Demandes récentes", "c12", reqs.length ? el("div", "cards", ...reqs.slice(0, 24).map((r) => requestCard(r, { actions: executeAction(ctx, r) })))
     : el("div", "empty", "Aucune demande relayée depuis cette console.")));
   refreshRedBadges();
@@ -179,13 +205,18 @@ function campaignForm(ctx, mandates, engines, owned) {
       return el("label", "field", el("span", null, label + (required ? " (obligatoire)" : " (facultatif)"), help ? el("span", "note", " · " + help) : null), i);
     };
     const dports = tech().default_ports || [];
+    const presets = el("div", "toolbar", el("span", "note", "Listes prêtes :"), ...PORT_PRESETS.map(([label, v]) =>
+      el("button", { class: "btn ghost small", type: "button", onclick: () => { draft.fields.ports = v; draw(); } }, label)));
     const techFields = [
       field("ports", "Ports", dports.length ? "par défaut : " + dports.join(",") : "cette technique n'a pas de port par défaut", !dports.length, dports.length ? dports.join(",") : DEFAULT_PORTS),
+      presets,
       ...(tech().params || []).map((p) => field(p.name, (PARAM_FR[p.name] || [p.name])[0], (PARAM_FR[p.name] || [, ""])[1] + (p.group ? " (au moins un de ce groupe)" : ""), p.required && !p.group, p.example)),
     ];
     const params = el("textarea", { "aria-label": "Paramètres", placeholder: "clé=valeur, une par ligne (facultatif)" }, draft.params);
     params.addEventListener("input", () => (draft.params = params.value));
     const submit = el("button", { class: "btn" + (lv >= 4 ? " warn" : ""), type: "button", onclick: () => submitRequest(ctx, m(), tech()) }, icon("play"), lv >= 4 ? "Demander l'approbation" : "Lancer");
+    const sweep = lv === 2 ? el("button", { class: "btn ghost", type: "button", title: "Découpe les ports en lots de " + BATCH_CONNECTIONS + " connexions au plus, chacun soumis au point de décision",
+      onclick: () => submitRequest(ctx, m(), tech(), true) }, "Balayage complet par lots") : null;
     // replaceChildren écrirait « null » pour une partie absente : on les retire.
     box.replaceChildren(...[
       el("div", "toolbar", el("label", null, "1 · Mandat", mandSel), el("label", null, "2 · Moteur", engSel), el("label", null, "3 · Technique", techSel)),
@@ -201,7 +232,7 @@ function campaignForm(ctx, mandates, engines, owned) {
       lv >= 5 ? el("label", "field", el("span", null, "7 · Plan de retour arrière (obligatoire en L5)"), rollback) : null,
       el("div", null, el("div", "note", "Paramètres de la technique"), ...techFields),
       el("details", "fx", el("summary", null, "Paramètres avancés"), params),
-      el("div", "toolbar", submit)].filter(Boolean));
+      el("div", "toolbar", submit, sweep)].filter(Boolean));
   };
   const wrap = panel("Nouvelle demande d'évaluation", "c12", el("p", "note", "Chaque demande est vérifiée par le point de décision de ghostd (mandat, périmètre, niveau, horaires) puis journalisée avant exécution."), box);
   const campaignRedraw = () => { if (!eng().techniques.some((t) => t.name === draft.technique)) draft.technique = (eng().techniques[0] || {}).name || ""; draw(); };
@@ -209,7 +240,7 @@ function campaignForm(ctx, mandates, engines, owned) {
   return wrap;
 }
 
-async function submitRequest(ctx, mandate, tech) {
+async function submitRequest(ctx, mandate, tech, asSweep) {
   const all = [...draft.targets, ...(draft.extra || "").split(",").map((x) => x.trim()).filter(Boolean)];
   if (!all.length) { toast("Choisissez au moins une cible", true); return; }
   if (draft.justification.trim().length < 10) { toast("Une justification d'au moins quelques mots est obligatoire", true); return; }
@@ -226,6 +257,16 @@ async function submitRequest(ctx, mandate, tech) {
     params.rollback_plan = params.rollback_plan || draft.rollback.trim();
   }
   if (lv >= 3 && !params.campaign) { toast("Dès L3, indiquez la campagne annoncée au SOC du client (cadre de campagne, §12.1)", true); return; }
+  if (params.ports && !portCount(params.ports)) { toast("Ports invalides : un port de 1 à 65535 ou une plage comme 1-1024, séparés par des virgules", true); return; }
+  const conns = portCount(params.ports || (tech.default_ports || []).join(",")) * addressCount(all);
+  if (asSweep) {
+    if (!params.ports) { toast("Indiquez les ports à balayer (par exemple « Tous (1-65535) »)", true); return; }
+    return startSweep(ctx, mandate, all, params);
+  }
+  if (conns > BATCH_CONNECTIONS) {
+    toast(`${conns} connexions dépassent les ${BATCH_CONNECTIONS} d'une exécution : ` + (levelNum(draft.level) === 2 ? "utilisez « Balayage complet par lots »." : "réduisez les ports ou les cibles."), true);
+    return;
+  }
   const ok = await confirmDlg(lv >= 4 ? "Demander l'approbation ?" : "Lancer l'évaluation ?",
     el("div", null, dl([["Mandat", mandate.id], ["Moteur · technique", draft.engine + " · " + draft.technique], ["Cibles", all.join(", ")], ["Niveau", draft.level], ["Justification", draft.justification]]),
       el("p", "note", "Votre identité (" + me.user + ") est celle du demandeur, journalisée.")), lv >= 4 ? "Envoyer pour approbation" : "Lancer", lv >= 4);
@@ -239,6 +280,57 @@ async function submitRequest(ctx, mandate, tech) {
     draft.justification = ""; draft.params = ""; draft.fieldsFor = ""; draft.targets = []; draft.extra = ""; draft.rollback = ""; // une demande = ses cibles, jamais celles de la précédente
     ctx.refresh();
   } catch (e) { toast("Demande refusée : " + e.message, true); }
+}
+
+// ---------- Balayage complet par lots (C11) ----------
+async function startSweep(ctx, mandate, targets, params) {
+  const ports = params.ports; delete params.ports;
+  const n = portCount(ports);
+  const ok = await confirmDlg("Lancer le balayage complet ?",
+    el("div", null, dl([["Mandat", mandate.id], ["Moteur · technique", draft.engine + " · " + draft.technique], ["Cibles", targets.join(", ")], ["Ports", ports + " (" + n + ")"], ["Débit", (params.rate_rps || "?") + " par seconde"]]),
+      el("p", "note", "ghostd découpe les ports en lots et soumet chaque lot comme une demande L2 ordinaire : point de décision, jeton, journal. Le balayage s'arrête au premier lot refusé ou en échec ; « Arrêter le balayage » et l'arrêt d'urgence interrompent le lot en cours.")), "Lancer le balayage");
+  if (!ok) return;
+  try {
+    const v = await api("/api/red/sweep", { method: "POST", json: { ports, request: { mandate: mandate.id, engine: draft.engine, technique: draft.technique, targets, level: draft.level, params, justification: draft.justification.trim() } } });
+    toast(`Balayage lancé : ${v.batches} lot(s) de ${v.batch_size} port(s) au plus`);
+    draft.justification = ""; draft.params = ""; draft.targets = []; draft.extra = ""; draft.fieldsFor = "";
+    ctx.refresh();
+  } catch (e) { toast("Balayage refusé : " + e.message, true); }
+}
+const SWEEP_FR = { running: "en cours", finished: "terminé", stopped: "arrêté", failed: "interrompu (lot refusé ou en échec)" };
+function sweepCard(ctx, v) {
+  const bar = el("div", "progress", el("div", { class: v.state === "failed" ? "late" : v.state === "running" ? "due" : "" }));
+  bar.firstChild.style.width = (v.batches ? Math.round((100 * v.done) / v.batches) : 0) + "%";
+  return el("div", "card",
+    el("div", "t", pill(SWEEP_FR[v.state] || v.state, v.state === "finished" ? "ok" : v.state === "running" ? "waiting" : "high"), el("b", null, v.engine + " · " + v.technique), el("span", "sp"), el("span", "note mono", fmtDate(v.started))),
+    dl([["Cibles", (v.targets || []).join(", ")], ["Ports", v.ports + " (" + v.port_count + ")"], ["Lots", `${v.done}/${v.batches} exécutés, ${v.batch_size} port(s) au plus par lot`], ["Lancé par", v.by]]),
+    bar,
+    // Résultats cumulés : chaque lot a son propre résumé (le dernier ne dit rien des précédents).
+    (() => {
+      const found = (v.results || []).filter((b) => /\b[1-9]\d* open service/.test(b.summary || ""));
+      return found.length ? el("p", "note", el("b", null, "Services ouverts trouvés dans : "), found.map((b) => "ports " + b.ports + " (" + (b.summary.match(/(\d+) open service/) || [])[1] + ")").join(" ; "))
+        : v.done ? el("p", "note", "Aucun service ouvert trouvé dans les lots exécutés.") : null;
+    })(),
+    (v.results || []).length ? el("details", "fx", el("summary", null, "Détail des " + v.results.length + " lot(s)"),
+      el("ul", null, ...v.results.map((b) => el("li", "note mono", b.ports + " · " + (b.status || "") + " · " + (b.summary || b.error || ""))))) : null,
+    v.error ? alertBox("bad", "Arrêt : " + v.error) : null,
+    v.state === "running" && can("analyste") ? el("div", "toolbar", el("button", { class: "btn ghost small", type: "button", onclick: async () => {
+      try { await api("/api/red/sweep/stop", { method: "POST", json: { id: v.id } }); toast("Balayage arrêté : le lot en cours est interrompu"); ctx.refresh(); } catch (e) { toast(e.message, true); }
+    } }, "Arrêter le balayage")) : null);
+}
+async function sweepsPanel(ctx) {
+  const load = async () => { try { return (await api("/api/red/sweeps")) || []; } catch (_) { return null; } };
+  const list = await load();
+  if (!list || !list.length) return null;
+  const cards = el("div", "cards");
+  const p = panel("Balayages complets", "c12", cards);
+  // Seul ce panneau se met à jour tant qu'un balayage tourne : le formulaire n'est pas redessiné.
+  const fill = (l) => {
+    cards.replaceChildren(...l.slice(0, 8).map((v) => sweepCard(ctx, v)));
+    if (l.some((v) => v.state === "running")) setTimeout(async () => { if (document.contains(p)) { const n = await load(); if (n) fill(n); } }, 5000);
+  };
+  fill(list);
+  return p;
 }
 
 // Une demande approuvée s'exécute quand son demandeur la relance, inchangée.

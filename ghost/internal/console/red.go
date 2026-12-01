@@ -36,6 +36,9 @@ func (s *Server) redRoutes() {
 	s.mux.HandleFunc("POST /api/red/execute", s.need(RoleAnalyst, s.redExecute))
 	s.mux.HandleFunc("POST /api/red/kill", s.need(RoleAnalyst, s.redKill))
 	s.mux.HandleFunc("POST /api/red/checkpoint", s.need(RoleAnalyst, s.redCheckpoint))
+	s.mux.HandleFunc("GET /api/red/sweeps", s.need(RoleReader, s.redSweeps))
+	s.mux.HandleFunc("POST /api/red/sweep", s.need(RoleAnalyst, s.redSweep))
+	s.mux.HandleFunc("POST /api/red/sweep/stop", s.need(RoleAnalyst, s.redSweepStop))
 }
 
 // redRequest is one request relayed by the console, as kept in red/requests.jsonl.
@@ -365,5 +368,38 @@ func (s *Server) redKill(w http.ResponseWriter, r *http.Request) {
 func (s *Server) redCheckpoint(w http.ResponseWriter, r *http.Request) {
 	s.act(w, r, "red.checkpoint", nil, func() (any, error) {
 		return s.callDaemon(r.Context(), ctl.OpCheckpoint, sessionOf(r).User, nil)
+	})
+}
+
+// redSweep starts a complete port sweep (C11): ghostd cuts the ports into
+// batches and submits each one as an ordinary L2 request.
+func (s *Server) redSweep(w http.ResponseWriter, r *http.Request) {
+	var in ctl.SweepRequest
+	if err := readJSON(r, 64*1024, &in); err != nil {
+		fail(w, http.StatusBadRequest, "requête invalide : "+err.Error())
+		return
+	}
+	user := sessionOf(r).User
+	in.Request.As = user
+	in.Request.Justification = strings.TrimSpace(in.Request.Justification)
+	data := map[string]string{"mandate": in.Request.Mandate, "engine": in.Request.Engine, "technique": in.Request.Technique,
+		"targets": strings.Join(in.Request.Targets, ","), "ports": in.Ports}
+	s.act(w, r, "red.sweep", data, func() (any, error) {
+		return s.callDaemon(r.Context(), ctl.OpSweepStart, user, in)
+	})
+}
+
+func (s *Server) redSweeps(w http.ResponseWriter, r *http.Request) {
+	s.relayDaemon(w, r, ctl.OpSweepStatus, ctl.SweepID{})
+}
+
+func (s *Server) redSweepStop(w http.ResponseWriter, r *http.Request) {
+	var in ctl.SweepID
+	if err := readJSON(r, 4096, &in); err != nil || in.ID == "" {
+		fail(w, http.StatusBadRequest, "identifiant de balayage attendu")
+		return
+	}
+	s.act(w, r, "red.sweep.stop", map[string]string{"id": in.ID}, func() (any, error) {
+		return s.callDaemon(r.Context(), ctl.OpSweepStop, sessionOf(r).User, in)
 	})
 }

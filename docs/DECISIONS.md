@@ -482,6 +482,16 @@ closed, lecture seule), documentée ici comme demandé :
   (déclarations par port) : plus proche de ce qu'une lecture de préambule
   SSH, sans authentification, a réellement besoin de faire.
 
+### D62 – GHOST : plages de ports, balayage complet par lots, budget de débit rendu en fin d'exécution
+
+*1er décembre 2026 – Décidé (feuille de route 2027, chantier C11).*
+
+- **Plages** : `ports` accepte `1-1024` ou `1-65535` (point de décision, `policy.ParsePortRange`). Le jeton porte la liste des ports ; le contrôle de sortie la cherche par dichotomie.
+- **Balayage complet** (`red.sweep.*` dans ghostd, pas dans le navigateur) : la liste est découpée en lots de 512 connexions au plus, tenant dans 60 % de la durée du jeton au débit déclaré. **Chaque lot est une demande ordinaire** (point de décision, jeton, journal avant exécution, arrêt d'urgence). Il n'existe pas d'« autorisation globale » : ce que les lots partagent, c'est la déclaration de l'opérateur, journalisée au départ (`sweep.start`), et l'identifiant du balayage dans leurs paramètres. Le balayage s'arrête au premier lot qui n'est pas exécuté. Il est réservé à L2.
+- **Budget de débit** : jusqu'ici, un jeton réservait sa part du budget du mandat **jusqu'à son expiration**, même après la fin de l'exécution. Un balayage de 128 lots aurait donc attendu 5 minutes tous les quelques lots. Désormais, l'orchestrateur rend la réservation (`policy.Engine.ReleaseToken`) **après** la fermeture de la sortie réseau du jeton, et **seulement si le moteur a rendu la main**. Un moteur abandonné garde la réservation jusqu'à l'expiration. La libération est journalisée d'abord (`token.released`). Si le journal échoue, rien n'est rendu (côté sûr). Elle est aussi enregistrée dans le journal des émissions, rejoué au démarrage. Le jeton reste « émis » pour toujours : une demande n'obtient jamais un second jeton.
+
+Écarté : piloter les lots depuis le navigateur, car le balayage s'arrêterait avec l'onglet et la règle dépendrait de la console. Écarté aussi : une approbation unique pour tous les lots, qui n'a pas de sens en L2 (pas d'approbation) et serait dangereuse dès L3.
+
 ### D61 – GHOST : une demande incomplète est refusée à la soumission, jamais après l'approbation
 
 *30 novembre 2026 – Décidé (feuille de route 2027, chantier C10).*
