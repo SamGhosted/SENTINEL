@@ -40,9 +40,49 @@ Les liens ne sont pas suivis, `/proc`, `/sys`, `/dev` et `/run` sont exclus, et 
 
 Toutes les 5 minutes, chaque ajout, modification, suppression ou changement de droits est signalé.
 
+## Acheminement : rien sans trace, rien perdu sans compteur (A1)
+
+Chaque détection et chaque changement d'intégrité suit le même chemin, dans cet ordre :
+
+1. **Registre local signé d'abord.** L'évènement y reçoit un identifiant stable (`event_id`, par exemple `ga-3f…`). Si le registre refuse (disque plein, fichier verrouillé ou endommagé) :
+   - rien n'est envoyé ;
+   - l'évènement est compté perdu (`journal_failed`) ;
+   - l'agent passe en **état dégradé**, ce qui se voit dans son journal, `ghost-agent status` et son battement de cœur ;
+   - le fichier d'un dossier surveillé est réexaminé au passage suivant.
+2. **File d'envoi durable** (`STATE/outbox/outbox.jsonl`) :
+   - chaque ajout est écrit et synchronisé sur disque avant d'être tenu pour fait ;
+   - la file est bornée (`queue_max`, 10 000 évènements, et `queue_max_mib`, 32 Mio). Au-delà, l'évènement est refusé et compté (`queue_full`) ; une écriture impossible est comptée aussi (`queue_write`) ;
+   - un fragment laissé par une écriture interrompue est retiré avant l'écriture suivante ;
+   - une file illisible au démarrage est mise de côté (`outbox.jsonl.damaged-…`, conservée pour examen) et comptée (`queue_damaged`) : l'agent continue avec une file vide.
+3. **Envoi**, de préférence au **connecteur agent** de GHOST Blue :
+   - HTTPS en TLS mutuel : l'agent présente son certificat client, et l'autorité qui a émis le certificat de GHOST est épinglée ;
+   - GHOST répond seulement une fois le lot traité par le collecteur. Alors seulement l'évènement quitte la file ;
+   - sans réponse (réseau coupé, GHOST arrêté, mandat inactif), il reste en file. Les tentatives sont espacées exponentiellement, de 1 s à 5 min, avec une part aléatoire ;
+   - après un redémarrage de l'agent, la file reprend où elle en était.
+4. **Pas de doublon côté GHOST** : un évènement renvoyé, par exemple après une réponse perdue, porte le même identifiant. Le collecteur le refuse comme doublon (`duplicate`), journalisé.
+
+L'ancienne sortie **syslog** reste possible (`syslog_addr`). Elle n'a pas d'accusé de réception : un évènement est tenu pour remis dès que les octets sont écrits. Elle porte aussi l'identifiant (`id=`), donc un renvoi n'est pas compté deux fois.
+
+**Compteurs et santé.**
+- `ghost-agent status` affiche, sans rien modifier même pendant que l'agent tourne :
+  - les évènements en attente et le plus ancien d'entre eux ;
+  - les évènements envoyés ;
+  - les pertes par motif ;
+  - l'état dégradé et la dernière erreur.
+- Les compteurs survivent aux redémarrages.
+- Chaque minute, un **battement de cœur** (`agent.heartbeat`) publie ces compteurs, la version et l'heure de la dernière collecte.
+- L'état dégradé se lève de lui-même dès que les évènements sont de nouveau journalisés et mis en file ; les pertes restent comptées.
+
+**Côté GHOST** (`.env.example`) :
+- `GHOST_BLUE_AGENT_SOURCE`, `_LISTEN`, `_ALLOW` ;
+- `GHOST_BLUE_AGENT_TLS_CERT`, `_TLS_KEY`, `_TLS_CLIENT_CA` (autorité des agents) ;
+- `GHOST_BLUE_AGENTS` : identités déclarées (premier nom DNS, sinon nom commun du certificat).
+
+Un agent non déclaré est refusé. Chaque évènement est rattaché à l'agent qui l'a livré (attribut `sensor`).
+
 ## Alertes et réponse
 
-- Les détections et les changements d'intégrité partent vers l'**entrée syslog de Blue** (RFC 5424, application `ghost-av`, TCP avec comptage d'octets). Blue les lit comme des événements de fichier et lève l'alerte :
+- Les détections et les changements d'intégrité partent vers le **connecteur agent** de Blue, ou vers son entrée syslog (RFC 5424, application `ghost-av`). Voir la section précédente. Blue les lit comme des événements de fichier et lève l'alerte :
   - `agent.malware.detected` : sévérité élevée, ATT&CK T1204.002 et T1105 ;
   - `agent.fim.changed` : sévérité moyenne, T1565.001 et T1543.
 
@@ -60,9 +100,13 @@ Toutes les 5 minutes, chaque ajout, modification, suppression ou changement de d
 
 ```json
 { "id": "lnx", "trusted_keys": "/etc/ghost-agent/console.pub.pem",
-  "syslog_network": "tcp", "syslog_addr": "192.168.48.129:6514",
+  "blue_url": "https://192.168.48.129:6515/v1/agent/events",
+  "blue_ca": "/etc/ghost-agent/ghost-ca.crt",
+  "agent_cert": "/etc/ghost-agent/agent.crt", "agent_key": "/etc/ghost-agent/agent.key",
   "watch": ["/tmp", "/var/tmp", "/dev/shm", "/home"], "scan_every_hours": 24 }
 ```
+
+Sans `blue_url`, l'agent utilise `syslog_network` et `syslog_addr` (sans accusé de réception). La clé `agent_key` n'est lisible que par l'agent.
 
 ## Tests et critère de fin
 
