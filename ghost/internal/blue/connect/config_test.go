@@ -79,3 +79,35 @@ func TestFromEnvRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentConnectorFromEnv(t *testing.T) {
+	env := map[string]string{"GHOST_BLUE_AGENT_SOURCE": "agents", "GHOST_BLUE_AGENT_LISTEN": "0.0.0.0:6515", "GHOST_BLUE_AGENT_ALLOW": "10.0.0.0/8",
+		"GHOST_BLUE_AGENT_TLS_CERT": "s.crt", "GHOST_BLUE_AGENT_TLS_KEY": "s.key", "GHOST_BLUE_AGENT_TLS_CLIENT_CA": "ca.crt", "GHOST_BLUE_AGENTS": "lnx-1, win-2"}
+	specs, err := FromEnv(func(k string) string { return env[k] })
+	if err != nil || len(specs) != 1 || specs[0].Kind != KindAgent || len(specs[0].Sensors) != 2 || specs[0].Network != "https" {
+		t.Fatalf("%+v %v", specs, err)
+	}
+	for _, missing := range []string{"GHOST_BLUE_AGENT_TLS_CERT", "GHOST_BLUE_AGENT_TLS_CLIENT_CA", "GHOST_BLUE_AGENTS", "GHOST_BLUE_AGENT_ALLOW"} {
+		e := map[string]string{}
+		for k, v := range env {
+			e[k] = v
+		}
+		delete(e, missing)
+		if _, err := FromEnv(func(k string) string { return e[k] }); err == nil {
+			t.Errorf("without %s: accepted", missing)
+		}
+	}
+}
+
+// The agent's syslog lines carry its stable identifier: a resent line is a
+// duplicate for the collector (A1).
+func TestAgentSyslogLineKeepsID(t *testing.T) {
+	raw, ok := adaptSyslog([]byte("<130>1 2026-12-01T10:00:00Z lnx ghost-av - - - malware.detected id=ga-0123456789ab rule=EICAR path=/tmp/x"), Context{Now: time.Now()})
+	if !ok || !strings.Contains(string(raw), `"id":"ga-0123456789ab"`) || !strings.Contains(string(raw), `"rule":"EICAR"`) {
+		t.Fatalf("%s", raw)
+	}
+	raw, _ = adaptSyslog([]byte("<130>1 2026-12-01T10:00:00Z lnx ghost-av - - - malware.detected id=bad rule=EICAR"), Context{Now: time.Now()})
+	if strings.Contains(string(raw), `"id"`) {
+		t.Fatalf("invalid identifier kept: %s", raw)
+	}
+}

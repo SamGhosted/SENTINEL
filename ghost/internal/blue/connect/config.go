@@ -19,6 +19,9 @@ const (
 	KindFile      Kind = "file"
 	KindEDR       Kind = "edr"
 	KindSimulated Kind = "simulated"
+	// KindAgent receives GHOST agents' events over HTTPS with mutual TLS,
+	// acknowledged once the collector has handled them (A1).
+	KindAgent Kind = "agent"
 )
 
 // Spec is one connector, as read from the environment. Token is a secret:
@@ -51,6 +54,8 @@ func (s Spec) String() string {
 			return fmt.Sprintf("%s %s on tls/%s (mutual TLS, %d sensor(s))", s.Kind, s.Source, s.Addr, len(s.Sensors))
 		}
 		return fmt.Sprintf("%s %s on %s/%s", s.Kind, s.Source, s.Network, s.Addr)
+	case KindAgent:
+		return fmt.Sprintf("agent %s on https/%s (mutual TLS, %d agent(s))", s.Source, s.Addr, len(s.Sensors))
 	case KindFile:
 		return fmt.Sprintf("file %s (%s) %s", s.Source, s.Format, s.Path)
 	case KindEDR:
@@ -80,10 +85,18 @@ const (
 	EnvSyslogTLSKey      = "GHOST_BLUE_SYSLOG_TLS_KEY" // #nosec G101 -- the name of a variable holding a path
 	EnvSyslogTLSClientCA = "GHOST_BLUE_SYSLOG_TLS_CLIENT_CA"
 	EnvSyslogSensors     = "GHOST_BLUE_SYSLOG_SENSORS"
-	EnvFlowSource        = "GHOST_BLUE_NETFLOW_SOURCE"
-	EnvFlowListen        = "GHOST_BLUE_NETFLOW_LISTEN"
-	EnvFlowAllow         = "GHOST_BLUE_NETFLOW_ALLOW"
-	EnvFlowHost          = "GHOST_BLUE_NETFLOW_HOST"
+	// GHOST agents over HTTPS with mutual TLS (A1).
+	EnvAgentSource   = "GHOST_BLUE_AGENT_SOURCE"
+	EnvAgentListen   = "GHOST_BLUE_AGENT_LISTEN"
+	EnvAgentAllow    = "GHOST_BLUE_AGENT_ALLOW"
+	EnvAgentTLSCert  = "GHOST_BLUE_AGENT_TLS_CERT"
+	EnvAgentTLSKey   = "GHOST_BLUE_AGENT_TLS_KEY" // #nosec G101 -- the name of a variable holding a path
+	EnvAgentClientCA = "GHOST_BLUE_AGENT_TLS_CLIENT_CA"
+	EnvAgentNames    = "GHOST_BLUE_AGENTS"
+	EnvFlowSource    = "GHOST_BLUE_NETFLOW_SOURCE"
+	EnvFlowListen    = "GHOST_BLUE_NETFLOW_LISTEN"
+	EnvFlowAllow     = "GHOST_BLUE_NETFLOW_ALLOW"
+	EnvFlowHost      = "GHOST_BLUE_NETFLOW_HOST"
 	// sFlow v5 agents (switches): a second flow listener (E4).
 	EnvSFlowSource = "GHOST_BLUE_SFLOW_SOURCE"
 	EnvSFlowListen = "GHOST_BLUE_SFLOW_LISTEN"
@@ -137,6 +150,26 @@ func FromEnv(getenv func(string) string) ([]Spec, error) {
 			}
 		} else if getenv(EnvSyslogSensors) != "" || getenv(EnvSyslogTLSCert) != "" {
 			return nil, fmt.Errorf("connect: sensors and certificates need %s=tls", EnvSyslogNetwork)
+		}
+		specs = append(specs, s)
+	}
+	if src := getenv(EnvAgentSource); src != "" || getenv(EnvAgentListen) != "" {
+		s, err := listenerSpec(KindAgent, src, "tcp", getenv(EnvAgentListen), getenv(EnvAgentAllow))
+		if err != nil {
+			return nil, err
+		}
+		s.Network = "https"
+		s.TLSCert, s.TLSKey, s.TLSClientCA = getenv(EnvAgentTLSCert), getenv(EnvAgentTLSKey), getenv(EnvAgentClientCA)
+		for _, id := range strings.Split(getenv(EnvAgentNames), ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				if !sensorRE.MatchString(id) {
+					return nil, fmt.Errorf("connect: %s: invalid agent identity %q", EnvAgentNames, id)
+				}
+				s.Sensors = append(s.Sensors, id)
+			}
+		}
+		if s.TLSCert == "" || s.TLSKey == "" || s.TLSClientCA == "" || len(s.Sensors) == 0 {
+			return nil, fmt.Errorf("connect: the agent connector needs %s, %s, %s and %s", EnvAgentTLSCert, EnvAgentTLSKey, EnvAgentClientCA, EnvAgentNames)
 		}
 		specs = append(specs, s)
 	}

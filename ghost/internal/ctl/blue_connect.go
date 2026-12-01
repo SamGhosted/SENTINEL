@@ -223,6 +223,17 @@ func (s *Server) buildConnector(c *connector) error {
 			return err
 		}
 		src, stats, closer = l, l.Stats, l
+	case connect.KindAgent:
+		tc, err := connect.ServerTLS(c.spec.TLSCert, c.spec.TLSKey, c.spec.TLSClientCA)
+		if err != nil {
+			return err
+		}
+		l, err := connect.ListenAgents(connect.AgentConfig{Source: c.spec.Source, Addr: c.spec.Addr, Allow: c.spec.Allow,
+			TLS: tc, Agents: c.spec.Sensors, Clock: clock})
+		if err != nil {
+			return err
+		}
+		src, stats, closer = l, l.Stats, l
 	case connect.KindFile:
 		f, err := connect.OpenFile(connect.FileConfig{Source: c.spec.Source, Path: c.spec.Path, Format: c.spec.Format, Host: c.spec.Host,
 			Clock: clock, Resume: c.resume})
@@ -271,6 +282,13 @@ func (s *Server) runConnector(ctx context.Context, c *connector) {
 	}
 	actorID := "connector:" + c.spec.Source
 	reason := ""
+	// An acknowledging source (agents, A1) is told how each batch ended:
+	// handled (accepted or refused with a journaled reason), or not, in
+	// which case its sender keeps the records and resends them.
+	ack := func(error) {}
+	if a, ok := c.src.(interface{ Ack(error) }); ok {
+		ack = a.Ack
+	}
 	for {
 		batch, err := c.src.Next(ctx)
 		if ctx.Err() != nil {
@@ -289,9 +307,13 @@ func (s *Server) runConnector(ctx context.Context, c *connector) {
 		_, ierr := s.blue.Ingest(ctx, c.spec.Source, actorID, batch)
 		s.op.RUnlock()
 		if ierr == nil || errors.Is(ierr, blue.ErrAlertsPending) || errors.Is(ierr, blue.ErrResponsesPending) {
+			ack(nil)
 			s.keepPosition(c)
 			continue
 		}
+		// Refused batches are dropped by the other sources (journaled); an
+		// agent keeps them and resends once monitoring is accepted again.
+		ack(ierr)
 		droppable := errors.Is(ierr, monitor.ErrMandateInactive) || errors.Is(ierr, monitor.ErrStopped) || errors.Is(ierr, monitor.ErrBatchTooLarge)
 		if droppable && !errors.Is(ierr, monitor.ErrRefusalNotJournaled) {
 			s.keepPosition(c) // the refusal is journaled: the batch is handled

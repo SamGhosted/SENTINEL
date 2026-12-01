@@ -482,6 +482,23 @@ closed, lecture seule), documentée ici comme demandé :
   (déclarations par port) : plus proche de ce qu'une lecture de préambule
   SSH, sans authentification, a réellement besoin de faire.
 
+### D63 – GHOST : les agents livrent par un connecteur avec accusé de réception
+
+*1er décembre 2026 – Décidé (feuille de route 2027, chantier A1).*
+
+L'agent ignorait les erreurs de son registre et de son envoi (constat P1 de l'audit externe). Une détection pouvait donc partir sans trace, ou se perdre sans que personne le sache. Syslog, son seul transport, n'a pas d'accusé de réception : des octets écrits sur une connexion TCP peuvent encore se perdre dans la file d'un récepteur.
+
+Désormais :
+- **Registre d'abord** : un évènement que le registre de l'agent refuse n'est pas envoyé. Il est compté perdu (`journal_failed`) et l'agent se déclare dégradé.
+- **File d'envoi durable et bornée**, avec identifiant stable par évènement. Les compteurs (en attente, envoyés, perdus par motif) survivent au redémarrage.
+- **Connecteur agent dans GHOST Blue** (`connect.KindAgent`) : HTTPS en TLS mutuel, agents déclarés, adresses autorisées.
+  - Chaque requête est un lot. La réponse n'arrive qu'après le traitement du lot par le collecteur : évènements acceptés, ou refusés avec un motif journalisé.
+  - Un lot refusé en bloc (mandat inactif, arrêt d'urgence) n'est pas acquitté : l'agent le garde.
+  - Les doublons sont refusés par identifiant : le mécanisme existait déjà au collecteur, et l'adaptateur syslog lit aussi `id=`.
+- **Battement de cœur** : il publie les compteurs et l'état ; il alimentera la santé des sources (A4).
+
+Écarté : un accusé dans le flux syslog. Aucun format syslog normalisé n'en prévoit, et les relais du marché ne le comprendraient pas. Écarté aussi : passer par la console. Le collecteur est dans ghostd, et l'accusé doit dire que le collecteur a traité le lot, pas qu'un relais l'a reçu.
+
 ### D62 – GHOST : plages de ports, balayage complet par lots, budget de débit rendu en fin d'exécution
 
 *1er décembre 2026 – Décidé (feuille de route 2027, chantier C11).*

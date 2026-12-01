@@ -122,6 +122,12 @@ func adaptSyslog(raw []byte, c Context) ([]byte, bool) {
 			switch k {
 			case "rule", "kind", "path", "sha256", "size", "what":
 				e.Attrs[k] = field(v)
+			case "id":
+				// The agent's stable event identifier (A1): a resent line
+				// is refused by the collector as a duplicate.
+				if eventIDRE.MatchString(v) {
+					e.ID = v
+				}
 			}
 		}
 	default:

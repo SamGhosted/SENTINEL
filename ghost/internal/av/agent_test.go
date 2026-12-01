@@ -36,8 +36,13 @@ func newAgent(t *testing.T) (*Agent, ed25519.PrivateKey, *[]string, *memJournal)
 	os.MkdirAll(watch, 0o700)
 	var sent []string
 	j := &memJournal{}
+	ob, err := OpenOutbox(filepath.Join(dir, "outbox"), 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ob.Close() })
 	a := &Agent{Cfg: Config{ID: "lnx", StateDir: dir, Watch: []string{watch}, FIM: []string{filepath.Join(dir, "etc")}}, Keys: []ed25519.PublicKey{pub}, Journal: j,
-		Send: func(l []string) error { sent = append(sent, l...); return nil }}
+		Outbox: ob, Transport: &lineTransport{lines: &sent}, Host: "lnx"}
 	a.Cfg.Defaults()
 	if err := a.Load(); err != nil {
 		t.Fatal(err)
@@ -67,7 +72,13 @@ func TestEICARAndYARAOnAgent(t *testing.T) {
 	os.WriteFile(filepath.Join(w, "eicar.com"), []byte(eicar), 0o600)
 	os.WriteFile(filepath.Join(w, "dropper.sh"), []byte("#!/bin/sh\n# ghost-lab-malware-marker\n"), 0o600)
 	os.WriteFile(filepath.Join(w, "notes.txt"), []byte("rien"), 0o600)
-	ds := a.WatchOnce(ctx)
+	ds, err := a.WatchOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Flush(ctx, a.Outbox, a.Transport, 0); err != nil {
+		t.Fatal(err)
+	}
 	names := map[string]bool{}
 	for _, d := range ds {
 		names[d.Name] = true
@@ -75,11 +86,11 @@ func TestEICARAndYARAOnAgent(t *testing.T) {
 	if !names["EICAR_Test_File"] || !names["GHOST_Lab_Test"] || len(ds) != 3 { // EICAR by rule and by digest
 		t.Fatalf("%+v", ds)
 	}
-	if len(*sent) != 3 || !strings.Contains((*sent)[0], " ghost-av - - - malware.detected rule=") {
+	if len(*sent) != 3 || !strings.Contains((*sent)[0], " ghost-av - - - malware.detected id=ga-") || !strings.Contains((*sent)[0], " rule=") {
 		t.Fatalf("%v", *sent)
 	}
 	// A second pass does not re-report unchanged files.
-	if again := a.WatchOnce(ctx); len(again) != 0 {
+	if again, _ := a.WatchOnce(ctx); len(again) != 0 {
 		t.Fatalf("re-reported: %+v", again)
 	}
 	if !strings.Contains(strings.Join(j.kinds, ","), "av.pack.install,av.detection") {
@@ -172,10 +183,33 @@ func TestIntegrity(t *testing.T) {
 	os.WriteFile(filepath.Join(etc, "crontab"), []byte("17 * * * * root run-parts\n*/5 * * * * root /tmp/.x\n"), 0o600)
 	os.WriteFile(filepath.Join(etc, "new"), []byte("x"), 0o600)
 	ch, err := a.CheckIntegrity(ctx)
+	if _, ferr := Flush(ctx, a.Outbox, a.Transport, 0); ferr != nil {
+		t.Fatal(ferr)
+	}
 	if err != nil || len(ch) != 2 || ch[0].What != "modified" || ch[1].What != "added" {
 		t.Fatalf("%v %+v", err, ch)
 	}
-	if !strings.Contains(strings.Join(*sent, "\n"), "fim.changed what=modified") {
+	if all := strings.Join(*sent, "\n"); !strings.Contains(all, "fim.changed id=ga-") || !strings.Contains(all, " what=modified ") {
 		t.Fatalf("%v", *sent)
 	}
+}
+
+// lineTransport records the syslog lines it would send (no network).
+type lineTransport struct {
+	lines *[]string
+	fail  error
+}
+
+func (lineTransport) Acknowledged() bool { return false }
+
+func (t *lineTransport) Send(_ context.Context, recs []Record) ([]string, error) {
+	if t.fail != nil {
+		return nil, t.fail
+	}
+	var ids []string
+	for _, r := range recs {
+		*t.lines = append(*t.lines, Syslog{Host: "lnx"}.Line(r.Severity, r.Line, r.Queued))
+		ids = append(ids, r.ID)
+	}
+	return ids, nil
 }

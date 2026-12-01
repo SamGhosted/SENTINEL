@@ -30,6 +30,14 @@ type Config struct {
 	SyslogNetwork  string   `json:"syslog_network"` // tcp or udp
 	SyslogAddr     string   `json:"syslog_addr"`    // GHOST Blue syslog input
 	OrdersDir      string   `json:"orders_dir"`     // approved orders dropped by the console relay
+	// Agent connector of GHOST Blue (A1, preferred to syslog): HTTPS with
+	// mutual TLS, acknowledged by the collector.
+	BlueURL     string `json:"blue_url"`      // https://ghost.example:6515/v1/agent/events
+	BlueCA      string `json:"blue_ca"`       // CA of GHOST's certificate (pinned)
+	AgentCert   string `json:"agent_cert"`    // the agent's client certificate
+	AgentKey    string `json:"agent_key"`     // and its key (file readable by the agent only)
+	QueueMax    int    `json:"queue_max"`     // outbox bound in records (default 10000)
+	QueueMaxMiB int    `json:"queue_max_mib"` // outbox bound in MiB (default 32)
 }
 
 // DefaultConfig fills the defaults for the platform.
@@ -71,14 +79,162 @@ type Agent struct {
 	Cfg     Config
 	Keys    []ed25519.PublicKey
 	Journal Journal
-	Send    func(lines []string) error // to Blue; nil: printed only
-	Log     func(string)
-	Now     func() time.Time
+	// Outbox holds the events until GHOST Blue acknowledges them, and
+	// Transport delivers them (A1). Without an outbox the events stay in
+	// the agent's ledger only; without a transport they wait in the outbox.
+	Outbox    *Outbox
+	Transport Transport
+	Host      string // reported host name (default: os.Hostname)
+	Log       func(string)
+	Now       func() time.Time
 
 	mu      sync.Mutex
 	scanner *Scanner
 	pack    int64
 	seen    map[string]time.Time // watched file -> mtime scanned
+
+	health Health
+	kick   chan struct{} // wakes the delivery loop
+}
+
+// Health is the agent's own state, published by its heartbeat.
+type Health struct {
+	// Degraded is set while a detection or change could not be journaled
+	// or queued: the agent says it, rather than looking healthy.
+	Degraded      bool      `json:"degraded"`
+	LastError     string    `json:"last_error,omitempty"`
+	LastErrorAt   time.Time `json:"last_error_at,omitzero"`
+	JournalErrors uint64    `json:"journal_errors"`
+	SendErrors    uint64    `json:"send_errors"`
+	LastSent      time.Time `json:"last_sent,omitzero"`
+	LastCollect   time.Time `json:"last_collect,omitzero"`
+}
+
+// Status is what "ghost-agent status" and the heartbeat report.
+type Status struct {
+	Agent        string   `json:"agent"`
+	Health       Health   `json:"health"`
+	Queue        Counters `json:"queue"`
+	Acknowledged bool     `json:"acknowledged"` // the transport has collector acknowledgements
+}
+
+func (a *Agent) degrade(what string, err error) {
+	a.mu.Lock()
+	a.health.Degraded = true
+	a.health.LastError = what + ": " + err.Error()
+	a.health.LastErrorAt = a.now().UTC()
+	if what == "journal" {
+		a.health.JournalErrors++
+	}
+	a.mu.Unlock()
+	a.logf("ÉTAT DÉGRADÉ : %s : %v", what, err)
+	a.saveStatus()
+}
+
+// Status returns the agent's state.
+func (a *Agent) Status() Status {
+	a.mu.Lock()
+	st := Status{Agent: a.Cfg.ID, Health: a.health}
+	a.mu.Unlock()
+	if a.Outbox != nil {
+		st.Queue = a.Outbox.Counters()
+	}
+	if a.Transport != nil {
+		st.Acknowledged = a.Transport.Acknowledged()
+	}
+	return st
+}
+
+// saveStatus writes status.json for "ghost-agent status" (best effort).
+func (a *Agent) saveStatus() {
+	if a.Cfg.StateDir == "" {
+		return
+	}
+	b, _ := json.MarshalIndent(a.Status(), "", "  ")
+	tmp := filepath.Join(a.Cfg.StateDir, ".status.tmp")
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		_ = os.Rename(tmp, filepath.Join(a.Cfg.StateDir, "status.json"))
+	}
+}
+
+func (a *Agent) host() string {
+	if a.Host != "" {
+		return a.Host
+	}
+	h, _ := os.Hostname()
+	return h
+}
+
+// event is one event to report: journaled first, then queued.
+type event struct {
+	kind     string            // ledger kind
+	data     map[string]string // ledger data
+	severity int
+	line     string // syslog message, without the identifier
+	action   string // v1 action
+	attrs    map[string]string
+}
+
+// emit journals then queues events, in order. If the ledger refuses one,
+// it and the following ones are not sent (an event never leaves the agent
+// without its trace), counted as lost and the agent turns degraded.
+func (a *Agent) emit(ctx context.Context, evs []event) error {
+	now := a.now().UTC()
+	for i, e := range evs {
+		id := NewEventID()
+		data := map[string]string{"event_id": id}
+		for k, v := range e.data {
+			data[k] = v
+		}
+		if _, err := a.Journal.Append(ctx, audit.Event{Time: now, Actor: "ghost-agent:" + a.Cfg.ID, Kind: e.kind, Data: data}); err != nil {
+			if a.Outbox != nil {
+				a.Outbox.Lost(LostJournal, len(evs)-i)
+			}
+			a.degrade("journal", err)
+			return fmt.Errorf("journal unavailable, %d event(s) not reported: %w", len(evs)-i, err)
+		}
+		if a.Outbox == nil {
+			continue
+		}
+		attrs := map[string]string{}
+		for k, v := range e.attrs {
+			if v != "" {
+				attrs[k] = v
+			}
+		}
+		v1, _ := json.Marshal(map[string]any{"id": id, "time": now.Format(time.RFC3339Nano), "kind": "file", "action": e.action,
+			"host": a.host(), "process": "ghost-agent", "attrs": attrs})
+		if err := a.Outbox.Add(Record{ID: id, Severity: e.severity, Line: e.action + " id=" + id + " " + e.line, Event: v1, Queued: now}); err != nil {
+			a.degrade("file d'envoi", err)
+			return fmt.Errorf("event %s journaled but not queued: %w", id, err)
+		}
+	}
+	if len(evs) > 0 {
+		// Journaled and queued again: the agent is no longer degraded. The
+		// loss counters and the last error keep the history.
+		a.mu.Lock()
+		was := a.health.Degraded
+		a.health.Degraded = false
+		a.mu.Unlock()
+		if was {
+			a.logf("état normal rétabli : les évènements sont de nouveau journalisés et mis en file")
+			a.saveStatus()
+		}
+	}
+	a.wake()
+	return nil
+}
+
+func (a *Agent) wake() {
+	a.mu.Lock()
+	k := a.kick
+	a.mu.Unlock()
+	if k != nil {
+		select {
+		case k <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // Journal is the agent's local signed ledger.
@@ -137,27 +293,26 @@ func (a *Agent) InstallPack(ctx context.Context, raw []byte) (Pack, error) {
 	return p, a.Load()
 }
 
-func (a *Agent) report(ctx context.Context, ds []Detection) {
+func (a *Agent) report(ctx context.Context, ds []Detection) error {
+	a.mu.Lock()
+	a.health.LastCollect = a.now().UTC()
+	a.mu.Unlock()
 	if len(ds) == 0 {
-		return
+		return nil
 	}
-	var lines []string
-	sl := Syslog{}
+	evs := make([]event, 0, len(ds))
 	for _, d := range ds {
-		_, _ = a.Journal.Append(ctx, audit.Event{Time: a.now().UTC(), Actor: "ghost-agent:" + a.Cfg.ID, Kind: "av.detection",
-			Data: map[string]string{"path": d.Path, "sha256": d.SHA256, "name": d.Name, "kind": d.Kind}})
-		lines = append(lines, sl.Line(2, DetectionLine(d), a.now()))
 		a.logf("DÉTECTION %s : %s (%s)", d.Path, d.Name, d.Kind)
+		evs = append(evs, event{kind: "av.detection", severity: 2,
+			data:   map[string]string{"path": d.Path, "sha256": d.SHA256, "name": d.Name, "kind": d.Kind},
+			action: "malware.detected", line: strings.TrimPrefix(DetectionLine(d), "malware.detected "),
+			attrs: map[string]string{"rule": d.Name, "kind": d.Kind, "path": d.Path, "sha256": d.SHA256, "size": fmt.Sprint(d.Size)}})
 	}
-	if a.Send != nil {
-		if err := a.Send(lines); err != nil {
-			a.logf("envoi vers Blue impossible : %v", err)
-		}
-	}
+	return a.emit(ctx, evs)
 }
 
 // ScanNow scans paths on demand.
-func (a *Agent) ScanNow(ctx context.Context, paths []string) Report {
+func (a *Agent) ScanNow(ctx context.Context, paths []string) (Report, error) {
 	a.mu.Lock()
 	s := a.scanner
 	a.mu.Unlock()
@@ -170,13 +325,12 @@ func (a *Agent) ScanNow(ctx context.Context, paths []string) Report {
 		all.Detections = append(all.Detections, r.Detections...)
 	}
 	all.Ended = a.now().UTC().Format(time.RFC3339)
-	a.report(ctx, all.Detections)
-	return all
+	return all, a.report(ctx, all.Detections)
 }
 
 // WatchOnce scans the files of the watched folders that are new or
 // changed since the last pass.
-func (a *Agent) WatchOnce(ctx context.Context) []Detection {
+func (a *Agent) WatchOnce(ctx context.Context) ([]Detection, error) {
 	a.mu.Lock()
 	s := a.scanner
 	if a.seen == nil {
@@ -205,8 +359,17 @@ func (a *Agent) WatchOnce(ctx context.Context) []Detection {
 			return nil
 		})
 	}
-	a.report(ctx, out)
-	return out
+	err := a.report(ctx, out)
+	if err != nil {
+		// Not reported (ledger or outbox refused): the files are examined
+		// again at the next pass instead of being taken as seen.
+		a.mu.Lock()
+		for _, d := range out {
+			delete(a.seen, d.Path)
+		}
+		a.mu.Unlock()
+	}
+	return out, err
 }
 
 // Baseline records the integrity baseline (journaled).
@@ -234,16 +397,13 @@ func (a *Agent) CheckIntegrity(ctx context.Context) ([]Change, error) {
 	if len(ch) == 0 {
 		return nil, nil
 	}
-	var lines []string
-	sl := Syslog{}
+	evs := make([]event, 0, len(ch))
 	for _, c := range ch {
-		_, _ = a.Journal.Append(ctx, audit.Event{Time: a.now().UTC(), Actor: "ghost-agent:" + a.Cfg.ID, Kind: "av.fim.change", Data: map[string]string{"path": c.Path, "what": c.What}})
-		lines = append(lines, sl.Line(4, ChangeLine(c), a.now()))
+		evs = append(evs, event{kind: "av.fim.change", severity: 4, data: map[string]string{"path": c.Path, "what": c.What},
+			action: "fim.changed", line: strings.TrimPrefix(ChangeLine(c), "fim.changed "),
+			attrs: map[string]string{"what": c.What, "path": c.Path}})
 	}
-	if a.Send != nil {
-		_ = a.Send(lines)
-	}
-	return ch, nil
+	return ch, a.emit(ctx, evs)
 }
 
 // Execute runs an approved order: verified, journaled, then done.
@@ -298,7 +458,8 @@ func (a *Agent) Execute(ctx context.Context, raw []byte) (string, error) {
 }
 
 // Run is the agent's loop: watched folders every 30 s, integrity every
-// 5 minutes, full scan every ScanEveryHours, orders as they arrive.
+// 5 minutes, full scan every ScanEveryHours, orders as they arrive, and
+// delivery of the outbox with its heartbeat.
 func (a *Agent) Run(ctx context.Context) {
 	watch := time.NewTicker(30 * time.Second)
 	fim := time.NewTicker(5 * time.Minute)
@@ -306,21 +467,122 @@ func (a *Agent) Run(ctx context.Context) {
 	defer watch.Stop()
 	defer fim.Stop()
 	defer full.Stop()
-	a.WatchOnce(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); a.Deliver(ctx, time.Minute) }()
+	defer func() { <-done }()
+	a.logErr("surveillance", func() error { _, err := a.WatchOnce(ctx); return err })
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-watch.C:
-			a.WatchOnce(ctx)
+			a.logErr("surveillance", func() error { _, err := a.WatchOnce(ctx); return err })
 			a.orders(ctx)
 		case <-fim.C:
-			if _, err := a.CheckIntegrity(ctx); err != nil {
-				a.logf("intégrité : %v", err)
-			}
+			a.logErr("intégrité", func() error { _, err := a.CheckIntegrity(ctx); return err })
 		case <-full.C:
-			a.ScanNow(ctx, a.Cfg.ScanRoots)
+			a.logErr("analyse complète", func() error { _, err := a.ScanNow(ctx, a.Cfg.ScanRoots); return err })
 		}
+	}
+}
+
+func (a *Agent) logErr(what string, f func() error) {
+	if err := f(); err != nil {
+		a.logf("%s : %v", what, err)
+	}
+}
+
+// Deliver sends the outbox until ctx ends: at once when events are queued,
+// again after a failure (exponential backoff with jitter), and a heartbeat
+// every period with the agent's counters.
+func (a *Agent) Deliver(ctx context.Context, period time.Duration) {
+	a.mu.Lock()
+	if a.kick == nil {
+		a.kick = make(chan struct{}, 1)
+	}
+	kick := a.kick
+	a.mu.Unlock()
+	hb := time.NewTicker(period)
+	defer hb.Stop()
+	failures := 0
+	var retry <-chan time.Time
+	attempt := func() {
+		if a.Outbox == nil || a.Transport == nil {
+			return
+		}
+		n, err := Flush(ctx, a.Outbox, a.Transport, 500)
+		a.mu.Lock()
+		if n > 0 {
+			a.health.LastSent = a.now().UTC()
+		}
+		if err != nil && ctx.Err() == nil {
+			a.health.SendErrors++
+			a.health.LastError, a.health.LastErrorAt = "envoi : "+err.Error(), a.now().UTC()
+		}
+		a.mu.Unlock()
+		if err != nil && ctx.Err() == nil {
+			failures++
+			d := Backoff(failures)
+			a.logf("envoi vers GHOST Blue impossible (%v) : nouvel essai dans %v, %d évènement(s) en attente", err, d.Round(time.Second), a.Outbox.Counters().Pending)
+			retry = time.After(d)
+		} else {
+			failures, retry = 0, nil
+		}
+		a.saveStatus()
+	}
+	attempt()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-kick:
+			if retry == nil {
+				attempt()
+			}
+		case <-retry:
+			retry = nil
+			attempt()
+		case <-hb.C:
+			a.heartbeat(ctx)
+			if retry == nil {
+				attempt()
+			}
+		}
+	}
+}
+
+// heartbeat sends the agent's state directly (not through the outbox: a
+// heartbeat that cannot leave is simply replaced by the next one).
+func (a *Agent) heartbeat(ctx context.Context) {
+	if a.Transport == nil {
+		return
+	}
+	st := a.Status()
+	now := a.now().UTC()
+	attrs := map[string]string{
+		"version": Version, "pending": fmt.Sprint(st.Queue.Pending), "sent": fmt.Sprint(st.Queue.Sent),
+		"lost": fmt.Sprint(st.Queue.LostTotal()), "degraded": fmt.Sprint(st.Health.Degraded),
+		"journal_errors": fmt.Sprint(st.Health.JournalErrors), "send_errors": fmt.Sprint(st.Health.SendErrors),
+		"acknowledged": fmt.Sprint(st.Acknowledged),
+	}
+	for k, v := range st.Queue.Lost {
+		attrs["lost_"+k] = fmt.Sprint(v)
+	}
+	if st.Queue.OldestPending != nil {
+		attrs["oldest_pending_seconds"] = fmt.Sprint(int(now.Sub(*st.Queue.OldestPending).Seconds()))
+	}
+	if !st.Health.LastCollect.IsZero() {
+		attrs["last_collect"] = st.Health.LastCollect.Format(time.RFC3339)
+	}
+	id := NewEventID()
+	v1, _ := json.Marshal(map[string]any{"id": id, "time": now.Format(time.RFC3339Nano), "kind": "system", "action": "agent.heartbeat",
+		"host": a.host(), "process": "ghost-agent", "attrs": attrs})
+	line := "agent.heartbeat id=" + id
+	for _, k := range []string{"pending", "sent", "lost", "degraded"} {
+		line += " " + k + "=" + attrs[k]
+	}
+	if _, err := a.Transport.Send(ctx, []Record{{ID: id, Severity: 6, Line: line, Event: v1, Queued: now}}); err != nil {
+		a.logf("battement de cœur non envoyé : %v", err)
 	}
 }
 
