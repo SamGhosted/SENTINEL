@@ -17,6 +17,7 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
@@ -70,6 +71,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	role := fs.String("role", console.RoleAnalyst, "role (user-add)")
 	addr := fs.String("addr", "127.0.0.1:8770", "console address")
 	agents := fs.String("agents-addr", "", "Apicu hub address for the agents (optional)")
+	agentsURL := fs.String("agents-url", "", "public URL of the agents' server, shown in the agent installation command (default https://AGENTS-ADDR)")
+	agentBlueURL := fs.String("agent-blue-url", "", "GHOST Blue agent connector given to enrolled agents, e.g. https://ghost.example:6515/v1/agent/events (A9)")
+	agentBlueCA := fs.String("agent-blue-ca", "", "file of the authority of the agent connector's certificate, given to enrolled agents")
 	cert := fs.String("cert", "", "TLS certificate")
 	key := fs.String("key", "", "TLS key")
 	sock := fs.String("ghostd-sock", "", "ghostd socket (Blue Team, mandates, engines)")
@@ -214,7 +218,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		main := console.New(console.Config{Workspace: w, Secure: true, DaemonSock: *sock, TSA: *tsa, Watch: watch, BehindApicu: *useApicu, Assistant: assistant(*bin, *ghostdData), Channels: chans, Backups: backups,
+		agentsCfg := console.AgentsConfig{URL: *agentsURL, BlueURL: *agentBlueURL, BlueCA: *agentBlueCA}
+		if *agents != "" {
+			if agentsCfg.URL == "" {
+				agentsCfg.URL = "https://" + *agents
+			}
+			if len(tc.Certificates) > 0 && len(tc.Certificates[0].Certificate) > 0 {
+				sum := sha256.Sum256(tc.Certificates[0].Certificate[0])
+				agentsCfg.CertSHA256 = hex.EncodeToString(sum[:])
+			}
+		}
+		main := console.New(console.Config{Workspace: w, Secure: true, Agents: agentsCfg, DaemonSock: *sock, TSA: *tsa, Watch: watch, BehindApicu: *useApicu, Assistant: assistant(*bin, *ghostdData), Channels: chans, Backups: backups,
 			Keys: console.KeysConfig{RPID: *waRPID, Origins: splitComma(*waOrigins), RequireAdminKey: *requireKey}, SSO: ssoc})
 		var front http.Handler = main
 		if *useApicu {
@@ -229,10 +243,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		srv.TLSConfig = tc
 		srv.ConnState = watch.ConnState("principale")
 		if *agents != "" {
-			hub := apicu.HardenedServer(*agents, w.Hub(), lg)
+			// One server for the agents: Apicu's hub, and the enrollment of
+			// GHOST agents (A9).
+			amux := http.NewServeMux()
+			amux.Handle("/v1/agent/enroll", w.EnrollHandler(agentsCfg))
+			amux.Handle("/", w.Hub())
+			hub := apicu.HardenedServer(*agents, amux, lg)
 			hub.TLSConfig = tc.Clone()
 			go func() { lg.Print(hub.ListenAndServeTLS("", "")) }()
 			lg.Printf("hub Apicu pour les agents : https://%s", *agents)
+			if agentsCfg.BlueURL != "" {
+				if ca, err := w.AgentsCAFile(time.Now()); err == nil {
+					lg.Printf("enrôlement des agents GHOST : empreinte du serveur %s ; autorité des agents à donner à ghostd (GHOST_BLUE_AGENT_TLS_CLIENT_CA) : %s", agentsCfg.CertSHA256, ca)
+				}
+			}
 		}
 		if *instAddr != "" {
 			ic := console.InstanceConfig{Workspace: w, Main: main, Watch: watch, Secure: true, Manifest: *manifest}

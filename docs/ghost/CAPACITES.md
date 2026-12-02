@@ -118,7 +118,8 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Agent de poste : analyse de fichiers, intégrité | 🧪 tests | réel | `ghost-agent` | — | [AGENT-ANALYSE.md](AGENT-ANALYSE.md) | Linux essayé ; Windows : compilation seulement |
 | Agent : aucune détection sans trace, file durable (D63) | ✅ réel | — | `ghost-agent` | — | rapport A1 (disque plein essayé) | — |
 | Agent : ordres vérifiés par les signatures des approbateurs (D64) | 🧪 tests | réel | `ghost-agent order` | — | rapport A2 | ordres préparés à la main (pas depuis la console) |
-| Agent Windows installable, journaux d'évènements natifs | ⬜ absent | — | — | — | — | A9 |
+| Enrôlement des agents depuis la console (jeton à usage unique, certificat client, D68) | ✅ réel | — | Administration › Agents des postes, `ghost-agent enroll` | admin | rapport A9 : essai Linux du 02/12 (jeton créé au navigateur, enrôlement, rejeu refusé, détection reçue par Blue sous l'identité enrôlée) | renouvellement et révocation : B6 |
+| Agent Windows : service, journaux d'évènements natifs, inventaire sans PowerShell (A9) | 🧪 tests | — | `ghost-agent install`, `deploy/windows/install-agent.ps1` | admin du poste | rapport A9 : conversion testée sur des évènements types, compilation Windows | **essai réel en attente du poste Windows de Samuel** (procédure dans le rapport A9) |
 | Télémétrie de poste (processus, réseau), intégration EDR | ⬜ absent | — | — | — | — | B5, B25 |
 
 ## 7. Conformité, rapports, exploitation

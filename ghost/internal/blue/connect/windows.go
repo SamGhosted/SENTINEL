@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"strconv"
-	"strings"
 	"time"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/winevt"
 )
 
 // winEvent is the subset GHOST reads from a Windows event exported as JSON,
@@ -69,48 +70,14 @@ func adaptWindows(raw []byte, c Context) ([]byte, bool) {
 		}
 		t = v
 	}
-	e := v1{Time: stamp(t), Host: strings.ToLower(host), Attrs: map[string]string{"event_id": field(id.String()), "channel": field(channel)}}
-	addr := func() {
-		if ip := data["IpAddress"]; ip != "" && ip != "-" && ip != "::1" && ip != "127.0.0.1" {
-			e.SrcIP = ip
-			if p, err := strconv.Atoi(data["IpPort"]); err == nil {
-				e.SrcPort = port(p)
-			}
-		}
+	// One conversion for every way a Windows event reaches GHOST (A9):
+	// forwarded here, or read natively by the GHOST agent.
+	r, ok := winevt.ToV1(winevt.Event{ID: id.String(), Channel: channel, Computer: host, Time: t, Data: data}, c.Now)
+	if !ok {
+		return nil, false
 	}
-	switch id.String() {
-	case "4624":
-		e.Kind, e.Action, e.Outcome, e.User = "auth", "login", "success", field(data["TargetUserName"])
-		addr()
-	case "4625":
-		e.Kind, e.Action, e.Outcome, e.User = "auth", "login", "failure", field(data["TargetUserName"])
-		addr()
-	case "4720":
-		e.Kind, e.Action, e.Outcome, e.User = "config", "account.create", "success", field(data["TargetUserName"])
-		e.Attrs["by"] = field(data["SubjectUserName"])
-	case "4728", "4732", "4756":
-		e.Kind, e.Action, e.Outcome, e.User = "config", "group.member.add", "success", field(data["MemberName"])
-		e.Attrs["group"], e.Attrs["by"] = field(strings.ToLower(data["TargetGroupName"])), field(data["SubjectUserName"])
-	case "1102":
-		e.Kind, e.Action, e.Outcome, e.User = "config", "audit.log.cleared", "success", field(data["SubjectUserName"])
-	case "4719":
-		e.Kind, e.Action, e.Outcome, e.User = "config", "audit.policy.changed", "success", field(data["SubjectUserName"])
-		if strings.Contains(strings.ToLower(data["AuditPolicyChanges"]), "removed") {
-			e.Action = "audit.policy.disabled"
-		}
-	case "4688":
-		e.Kind, e.Action, e.Outcome, e.User, e.Process = "process", "process.start", "success", field(data["SubjectUserName"]), field(data["NewProcessName"])
-	case "7045":
-		e.Kind, e.Action, e.Outcome = "system", "service.install", "success"
-		e.Attrs["service"] = field(data["ServiceName"])
-	default:
-		e.Kind, e.Action = "system", "windows.event"
-	}
-	for k, v := range e.Attrs {
-		if v == "" {
-			delete(e.Attrs, k)
-		}
-	}
+	e := v1{ID: r.ID, Time: r.Time, Kind: r.Kind, Action: r.Action, Outcome: r.Outcome, Host: r.Host, User: r.User,
+		Process: r.Process, SrcIP: r.SrcIP, SrcPort: r.SrcPort, Message: r.Message, Attrs: r.Attrs}
 	return e.marshal()
 }
 
