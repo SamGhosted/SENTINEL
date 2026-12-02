@@ -87,12 +87,15 @@ Un agent non déclaré est refusé. Chaque évènement est rattaché à l'agent 
   - `agent.fim.changed` : sévérité moyenne, T1565.001 et T1543.
 
   Chacune est expliquée en français dans le SOC, avec la réponse proposée.
-- **Mise en quarantaine** : elle se fait uniquement sur un **ordre signé** par la console après l'approbation Blue. L'ordre est :
-  - approuvé par deux personnes distinctes du demandeur ;
-  - lié à l'agent et à l'empreinte du fichier relevée par l'alerte ;
-  - valable 24 h.
+- **Mise en quarantaine** : elle se fait uniquement sur un **ordre** que l'agent vérifie **lui-même** (A2) :
+  - l'ordre est signé par la console. Il porte un identifiant, un nonce, l'agent, l'action, le fichier et son empreinte, l'alerte, le mandat, le demandeur et une échéance ;
+  - il embarque les **approbations signées** de chaque approbateur, avec sa propre clé Ed25519 et le message d'approbation de GHOST (`ApprovalSigningMessage`). Chaque approbation couvre tout le contenu de l'ordre, plus le rôle de l'approbateur et l'échéance de l'approbation ;
+  - l'agent vérifie chaque signature contre la **liste signée des clés d'approbation**, installée par `ghost-agent approvers` et signée par la clé de la console. La version de cette liste ne fait que croître : une ancienne liste, qui ramènerait une clé révoquée, est refusée ;
+  - sont refusés : clé inconnue ou révoquée, nom ou rôle qui ne correspond pas à la clé, approbateur en double, demandeur qui s'approuve lui-même, approbation expirée, ordre modifié après approbation, nombre insuffisant d'approbateurs (`min_approvals`, au moins 2, dont `min_client` du client) ;
+  - un ordre exécuté est **retenu sur disque** (identifiant et nonce) : il ne s'exécute jamais deux fois, même après un redémarrage ;
+  - chaque refus est journalisé (`av.order.refused`). Une exécution est d'abord retenue, puis journalisée : si le registre refuse, l'ordre est consommé sans être exécuté.
 
-  L'agent le vérifie, l'inscrit à son **registre local signé** avant d'agir, puis déplace le fichier, rendu inerte, dans sa quarantaine. Un fichier qui a changé depuis l'alerte n'est pas touché.
+  Circuit : `order-draft` (console), `approve` (chaque approbateur, sur son poste, avec sa clé), `sign-order` (console), puis dépôt dans `orders_dir` ou `ghost-agent order`. L'agent vérifie ensuite que le fichier a toujours l'empreinte de l'alerte, l'inscrit à son **registre local signé**, puis le déplace, rendu inerte, dans sa quarantaine.
 - La quarantaine est **réversible** : un ordre `restore`, signé et approuvé de la même façon, remet le fichier à sa place, vérifié par son empreinte, sans jamais écraser un fichier existant.
 - **Isolement réseau** de la machine : il passe par la réponse Blue existante `host-isolate` (connecteurs EDR, approbation, levée).
 
@@ -104,6 +107,14 @@ Un agent non déclaré est refusé. Chaque évènement est rattaché à l'agent 
   "blue_ca": "/etc/ghost-agent/ghost-ca.crt",
   "agent_cert": "/etc/ghost-agent/agent.crt", "agent_key": "/etc/ghost-agent/agent.key",
   "watch": ["/tmp", "/var/tmp", "/dev/shm", "/home"], "scan_every_hours": 24 }
+```
+
+La liste des approbateurs (`ghost-agent sign-approvers` côté console, puis `ghost-agent approvers` sur l'agent) a cette forme avant signature. Sans elle, tout ordre est refusé.
+
+```json
+{ "min_approvals": 2, "min_client": 1,
+  "keys": [ {"key_id": "chef-2026", "public_key": "BASE64_ED25519", "subject": "chef", "role": "provider"},
+            {"key_id": "rssi-2026", "public_key": "BASE64_ED25519", "subject": "rssi", "role": "client", "revoked": false} ] }
 ```
 
 Sans `blue_url`, l'agent utilise `syslog_network` et `syslog_addr` (sans accusé de réception). La clé `agent_key` n'est lisible que par l'agent.

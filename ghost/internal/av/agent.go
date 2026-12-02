@@ -95,6 +95,9 @@ type Agent struct {
 
 	health Health
 	kick   chan struct{} // wakes the delivery loop
+
+	approvers *Approvers // signed list of approval keys (A2); nil: orders refused
+	replay    *Replay    // orders already executed
 }
 
 // Health is the agent's own state, published by its heartbeat.
@@ -271,10 +274,57 @@ func (a *Agent) Load() error {
 	if err != nil {
 		return err
 	}
+	var list *Approvers
+	if raw, err := os.ReadFile(filepath.Join(a.Cfg.StateDir, "approvers.json")); err == nil {
+		l, err := OpenApprovers(raw, a.Keys, -1)
+		if err != nil {
+			return fmt.Errorf("installed approver list refused: %w", err)
+		}
+		list = &l
+	}
+	rp, err := OpenReplay(a.Cfg.StateDir)
+	if err != nil {
+		return err
+	}
 	a.mu.Lock()
-	a.scanner = s
+	a.scanner, a.approvers, a.replay = s, list, rp
 	a.mu.Unlock()
 	return nil
+}
+
+// InstallApprovers verifies and installs a signed approver list (journaled
+// first). Its version must be newer than the installed one.
+func (a *Agent) InstallApprovers(ctx context.Context, raw []byte) (Approvers, error) {
+	a.mu.Lock()
+	cur := int64(-1)
+	if a.approvers != nil {
+		cur = a.approvers.Version
+	}
+	a.mu.Unlock()
+	l, err := OpenApprovers(raw, a.Keys, cur)
+	if err != nil {
+		return Approvers{}, err
+	}
+	var ids []string
+	for _, k := range l.Keys {
+		st := k.KeyID + ":" + k.Subject + ":" + k.Role
+		if k.Revoked {
+			st += ":revoked"
+		}
+		ids = append(ids, st)
+	}
+	if _, err := a.Journal.Append(ctx, audit.Event{Time: a.now().UTC(), Actor: "ghost-agent:" + a.Cfg.ID, Kind: "av.approvers.install",
+		Data: map[string]string{"version": fmt.Sprint(l.Version), "keys": strings.Join(ids, ","), "min_approvals": fmt.Sprint(l.MinApprovals),
+			"min_client": fmt.Sprint(l.MinClient), "key_id": l.KeyID}}); err != nil {
+		return Approvers{}, fmt.Errorf("not journaled, not installed: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(a.Cfg.StateDir, "approvers.json"), raw, 0o600); err != nil {
+		return Approvers{}, err
+	}
+	a.mu.Lock()
+	a.approvers = &l
+	a.mu.Unlock()
+	return l, nil
 }
 
 // InstallPack verifies and installs a signature update (journaled first).
@@ -406,18 +456,36 @@ func (a *Agent) CheckIntegrity(ctx context.Context) ([]Change, error) {
 	return ch, a.emit(ctx, evs)
 }
 
-// Execute runs an approved order: verified, journaled, then done.
+// Execute runs an approved order: the console's signature and each
+// approver's signature verified by the agent itself, the order recorded as
+// executed (it never runs twice), journaled, then done. A refusal is
+// journaled too.
 func (a *Agent) Execute(ctx context.Context, raw []byte) (string, error) {
-	o, err := OpenOrder(raw, a.Keys, a.Cfg.ID, a.now())
+	a.mu.Lock()
+	list, rp := a.approvers, a.replay
+	a.mu.Unlock()
+	o, err := OpenOrder(raw, a.Keys, list, a.Cfg.ID, a.now())
+	if err == nil && rp == nil {
+		err = errors.New("av: executed orders not loaded")
+	}
+	if err == nil {
+		exp, _ := time.Parse(time.RFC3339, o.Expires)
+		err = rp.Claim(o, exp, a.now())
+	}
 	if err != nil {
+		_, _ = a.Journal.Append(ctx, audit.Event{Time: a.now().UTC(), Actor: "ghost-agent:" + a.Cfg.ID, Kind: "av.order.refused", RequestID: o.ID,
+			Data: map[string]string{"order": o.ID, "reason": err.Error()}})
 		return "", err
 	}
 	var approvers []string
 	for _, ap := range o.Approvals {
-		approvers = append(approvers, ap.Approver)
+		approvers = append(approvers, ap.Approver+"("+ap.Role+","+ap.KeyID+")")
 	}
 	if _, err := a.Journal.Append(ctx, audit.Event{Time: a.now().UTC(), Actor: "ghost-agent:" + a.Cfg.ID, Kind: "av.order." + o.Action, RequestID: o.ID,
-		Data: map[string]string{"order": o.ID, "path": o.Path, "sha256": o.SHA256, "alert": o.Alert, "requester": o.Requester, "approvers": strings.Join(approvers, ",")}}); err != nil {
+		Data: map[string]string{"order": o.ID, "nonce": o.Nonce, "path": o.Path, "sha256": o.SHA256, "alert": o.Alert, "mandate": o.Mandate,
+			"requester": o.Requester, "approvers": strings.Join(approvers, ",")}}); err != nil {
+		// Already recorded as executed: a journal failure burns the order
+		// (a new one is needed), it never runs without its trace.
 		return "", fmt.Errorf("not journaled, not executed: %w", err)
 	}
 	qdir := filepath.Join(a.Cfg.StateDir, "quarantine")

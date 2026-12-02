@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
-	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 )
@@ -77,76 +75,4 @@ func OpenPack(raw []byte, keys []ed25519.PublicKey, current int64) (Pack, error)
 		return Pack{}, err
 	}
 	return p, nil
-}
-
-// OrderFormat names a response order.
-const OrderFormat = "ghost.av.order.v1"
-
-// Approval of an order.
-type Approval struct {
-	Approver string `json:"approver"`
-	At       string `json:"at"`
-}
-
-// Order asks an agent to quarantine (or restore) one file, after the Blue
-// approval: signed by the console, approved by two people other than the
-// requester, bound to the agent, the file's digest and an expiry.
-type Order struct {
-	Format     string     `json:"format"`
-	ID         string     `json:"id"`
-	Agent      string     `json:"agent"`
-	Action     string     `json:"action"` // quarantine, restore
-	Path       string     `json:"path"`
-	SHA256     string     `json:"sha256"`
-	Quarantine string     `json:"quarantine,omitempty"` // ID, for restore
-	Alert      string     `json:"alert"`
-	Requester  string     `json:"requester"`
-	Approvals  []Approval `json:"approvals"`
-	Expires    string     `json:"expires"`
-	KeyID      string     `json:"key_id"`
-	Signature  string     `json:"signature"`
-}
-
-func (o Order) msg() []byte { c := o; c.Signature = ""; return message("ghost/av/order/v1\x00", c) }
-
-// SignOrder signs an order (the console's key).
-func SignOrder(o Order, priv ed25519.PrivateKey) Order {
-	o.Format = OrderFormat
-	o.KeyID = audit.KeyIDOf(priv.Public().(ed25519.PublicKey))
-	o.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, o.msg()))
-	return o
-}
-
-// OpenOrder verifies an order for this agent.
-func OpenOrder(raw []byte, keys []ed25519.PublicKey, agent string, now time.Time) (Order, error) {
-	var o Order
-	if err := json.Unmarshal(raw, &o); err != nil || o.Format != OrderFormat {
-		return Order{}, errors.New("av: not an order")
-	}
-	if err := verify(keys, o.KeyID, o.Signature, o.msg()); err != nil {
-		return Order{}, err
-	}
-	if o.Agent != agent {
-		return Order{}, errors.New("av: order for another agent")
-	}
-	if o.Action != "quarantine" && o.Action != "restore" {
-		return Order{}, errors.New("av: unknown action")
-	}
-	exp, err := time.Parse(time.RFC3339, o.Expires)
-	if err != nil || now.After(exp) {
-		return Order{}, errors.New("av: order expired")
-	}
-	seen := map[string]bool{}
-	for _, a := range o.Approvals {
-		if a.Approver != "" && !strings.EqualFold(a.Approver, o.Requester) {
-			seen[strings.ToLower(a.Approver)] = true
-		}
-	}
-	if len(seen) < 2 {
-		return Order{}, errors.New("av: an order needs two approvers other than the requester")
-	}
-	if o.Action == "quarantine" && len(o.SHA256) != 64 {
-		return Order{}, errors.New("av: the order names the file's digest")
-	}
-	return o, nil
 }
