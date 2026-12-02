@@ -48,6 +48,14 @@ jobs:
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
           echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
 
+      - name: Allow unprivileged user namespaces (engine isolation)
+        # Ubuntu 24.04 restricts unprivileged user namespaces through
+        # AppArmor; ghostd runs unprivileged here and isolates each engine in
+        # "userns+netns" mode (docs/ghost/ISOLATION.md). Without this, ghostd
+        # correctly refuses to run an engine it cannot isolate and every Red
+        # execution of the laboratory is refused (seen on the first run).
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Laboratory images
         run: docker pull -q keycloak/keycloak:26.0.7 && docker pull -q axllent/mailpit:v1.21 && docker pull -q nginx:1.27-alpine
 
