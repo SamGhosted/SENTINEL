@@ -421,11 +421,11 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B41 | Claude-B | `claude/B41` | à faire | — |
 | B42 | Claude-B | `claude/B42` | à faire | — |
 | B43 | Claude-C | `claude/confident-meitner-ge6b7v` | en cours (Red applicatif L3) | — |
-| B44 | Claude-B | `claude/B44` | à faire | — |
-| B45 | Claude-B | `claude/B45` | à faire | — |
-| B46 | Claude-B | `claude/B46` | à faire | — |
-| B47 | Claude-B | `claude/B47` | à faire | — |
-| B48 | Claude-B | `claude/B48` | à faire | — |
+| B44 | Claude-A | `claude/B44` | en cours | — |
+| B45 | Claude-A | `claude/B45` | en cours | — |
+| B46 | Claude-A | `claude/B46` | en cours | — |
+| B47 | Claude-A | `claude/B47` | en cours | — |
+| B48 | Claude-A | `claude/B48` | en cours | — |
 
 
 Chaque IA met à jour sa ligne (colonne État : à faire / en cours / à relire / fusionné). Claude-B, puis Claude-A à partir de mercredi, tient la version de `main`.
