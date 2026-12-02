@@ -199,6 +199,22 @@ point de décision, preuves §13) :
   mesures posées (précision/rappel/FP-KLOC), corpus étendu à constituer — aucun
   chiffre inventé.
 
+### Chantiers hors-L3 ouverts (D62) — conception d'abord
+
+Les deux extensions qui sortaient du L3 bénin sont ouvertes en **conception**, à
+revoir par le porteur de projet avant tout code (ouvrir un écouteur réseau exposé
+ou manipuler des identifiants se valide avant) :
+
+- ⬜ **Collecteur hors-bande par instance** — [COLLECTEUR-HORS-BANDE.md](COLLECTEUR-HORS-BANDE.md).
+  Récepteur de rappel (prouve le canal, jamais le contenu ; pas un puits
+  d'exfiltration). Signal binaire L3 ; preuve plus forte en R6/L5. Débloque SSRF
+  aveugle, XXE hors-bande, OAuth/SAML, WebSocket. Conception écrite, sous-décisions
+  listées, **non codé**.
+- ⬜ **Référence d'identifiant sûre dans le jeton** — [REFERENCE-IDENTIFIANT.md](REFERENCE-IDENTIFIANT.md).
+  Poignée opaque dans `ExecutionToken` (jamais la valeur), injection côté egress,
+  posture témoin-contre-témoin. Relève de R6 / L5 préproduction ; touche
+  `internal/model`. Conception écrite, sous-décisions listées, **non codé**.
+
 Chantiers connexes de D61, suivis à part : vérification défensive d'exposition des
 secrets du client (L2, sur `internal/codeaudit`) ; boucle « cartographie d'abord,
 action sur validation » bornée par le mandat (alimente **R9**).

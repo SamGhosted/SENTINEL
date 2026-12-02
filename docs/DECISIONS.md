@@ -730,6 +730,17 @@ Cinq dépôts publics de *skills* orientés recherche de faiblesses ont été é
 
 Suivi du chantier : section « Chantier applicatif L3 » de [FEUILLE-DE-ROUTE-RED.md](ghost/FEUILLE-DE-ROUTE-RED.md), portée par la session de coordination.
 
+### D62 – GHOST : ouverture des deux chantiers hors-L3 (collecteur hors-bande + référence d'identifiant), conception d'abord
+
+*2 décembre 2026 – Décidé (porteur de projet).*
+
+Le moteur applicatif `webactive` est clos sur ses quatre paliers (socle, IDOR/BOLA, classes web, techno/réseau avec `ntlm-info-check`) plus le durcissement (revue de sécurité, deux correctifs de robustesse sur entrée hostile, [DURCISSEMENT-WEBACTIVE.md](ghost/DURCISSEMENT-WEBACTIVE.md)). Les deux extensions qui sortaient du **L3 bénin** sont désormais ouvertes, mais **en conception d'abord, pas en code** : ouvrir un écouteur réseau exposé et manipuler des identifiants sont des actions structurantes qui se valident avant.
+
+1. **Collecteur hors-bande par instance** — [COLLECTEUR-HORS-BANDE.md](ghost/COLLECTEUR-HORS-BANDE.md). Un **récepteur de rappel**, pas un amplificateur : il prouve le *canal* (« la cible a contacté notre témoin »), jamais le *contenu* (pas un puits d'exfiltration — contrainte D57/§13). Signal **binaire L3** (interaction oui/non) ; toute preuve plus forte relève de R6/L5. Débloque SSRF aveugle, XXE hors-bande, OAuth/SAML, WebSocket.
+2. **Référence d'identifiant sûre dans le jeton** — [REFERENCE-IDENTIFIANT.md](ghost/REFERENCE-IDENTIFIANT.md). Une **poignée opaque** dans `ExecutionToken`, jamais la valeur ; le secret est injecté côté egress, le moteur ne le voit jamais. Posture **témoin contre témoin** (compte témoin A → objet témoin de B, aucune donnée réelle). Relève de **R6 / L5 préproduction** ([PREUVE-IMPACT.md](ghost/PREUVE-IMPACT.md)) ; touche `internal/model` (à signaler en PR).
+
+Chaque document liste les sous-décisions à trancher avant tout codage. Rien n'est implémenté tant qu'ils ne sont pas revus.
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |

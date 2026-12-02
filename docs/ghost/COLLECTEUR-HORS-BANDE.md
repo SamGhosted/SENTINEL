@@ -1,0 +1,135 @@
+# Collecteur hors-bande par instance — conception (D61, D62)
+
+*Chantier applicatif L3+ ([FEUILLE-DE-ROUTE-RED.md](FEUILLE-DE-ROUTE-RED.md),
+décisions D61/D62). **Conception seulement** : aucun code n'est écrit avant revue
+de ce document par le porteur de projet. Vocabulaire neutre
+([GLOSSAIRE.md](../GLOSSAIRE.md)).*
+
+## 1. Pourquoi
+
+Certaines faiblesses ne se prouvent pas dans la réponse HTTP directe : la cible
+effectue (ou non) une **interaction réseau sortante** vers un emplacement que
+l'audit contrôle. Prouver proprement, sans dommage, demande un **récepteur de
+rappel** : un composant que l'instance GHOST exploite et dont l'unique rôle est
+d'**enregistrer qu'une interaction a eu lieu** vers un identifiant témoin unique.
+
+Classes débloquées (en confirmation binaire, voir §6) : SSRF aveugle, XXE
+hors-bande, redirection OAuth/SAML vers témoin, exfiltration de requête aveugle,
+certaines injections à effet différé.
+
+## 2. Principe directeur : récepteur, pas amplificateur
+
+Le collecteur **ne fait qu'écouter**. Il ne renvoie jamais de contenu
+actionnable (pas de redirection, pas de charge, pas de relais), ne rend aucun
+service à un tiers, et **n'est pas un puits d'exfiltration**. Il prouve le
+*canal* (« le serveur cible a bien contacté notre témoin »), **jamais le
+contenu** que la cible tenterait d'y faire transiter.
+
+C'est l'invariant de sûreté central : une SSRF peut amener la cible à lire un
+secret interne et à le poster vers le collecteur. Par D57/§13, GHOST ne retient
+**aucune donnée réelle du client**. Le collecteur traite donc tout corps entrant
+comme hostile et non retenu : il enregistre les métadonnées minimales qui
+prouvent l'interaction, jamais le corps (voir §4).
+
+## 3. Où ça s'insère (chemin gardé)
+
+Identique au reste de GHOST, sans exception :
+
+```
+mandat (déclare le domaine témoin du collecteur + fenêtre)
+  → point de décision (autorise la technique + le domaine témoin au niveau requis)
+  → cadre de campagne §12 (déconfliction) [→ approbation humaine selon niveau]
+  → jeton → egress (la sonde SORTANTE vers la cible passe par egress)
+  → isolation (le moteur s'exécute en enfant sans réseau direct)
+```
+
+Deux flux distincts :
+
+- **Sortant** (sonde) : le moteur place un **identifiant témoin unique** (URL,
+  nom d'hôte, adresse de rappel) dans sa requête à la cible. Ce flux passe par
+  `egress`, comme aujourd'hui.
+- **Entrant** (rappel) : si la cible contacte l'identifiant témoin, le trafic
+  arrive sur le **collecteur**, qui est une infrastructure **de GHOST**, exposée,
+  déclarée au mandat. Ce flux n'est pas un egress de moteur : c'est un service
+  d'instance, journalisé.
+
+Le moteur **ne lit jamais le collecteur directement** : il interroge, via le
+point de décision / la session, l'enregistrement d'interaction corrélé à son
+`RequestID` (comme il n'écrit jamais le journal lui-même).
+
+## 4. Minimisation des données (contrainte dure)
+
+Le collecteur enregistre, par interaction, **uniquement** :
+
+- l'empreinte du jeton de corrélation (voir §5) — pour rattacher au mandat/requête ;
+- l'horodatage (horloge d'instance) ;
+- le protocole (DNS, HTTP(S), éventuellement SMTP) et le type de requête ;
+- l'adresse source observée et le nom/chemin témoin sollicité ;
+- un **drapeau** « un corps était présent » + sa taille bornée, **jamais le corps**.
+
+Tout corps entrant est lu dans un `io.LimitReader` étroit puis **jeté** ; au plus
+une empreinte SHA-256 tronquée peut être conservée pour corréler deux rappels,
+jamais le clair. Aucun en-tête ni paramètre au-delà de ce qui prouve le canal
+n'est retenu, et tout est passé par la même sanitisation que `webactive`
+(`clipLine` : contrôle supprimés, UTF-8 valide, borné).
+
+## 5. Jetons de corrélation
+
+- **Non devinables** : `crypto/rand`, encodés en libellé DNS valide.
+- **Liés** au `MandateID` + `RequestID` + nonce, de sorte qu'un rappel ne peut
+  être attribué qu'à la requête qui l'a émis.
+- **À durée de vie du mandat** : expirés avec la fenêtre de campagne ; un rappel
+  tardif est enregistré comme *hors fenêtre* et n'est pas un constat.
+- Empêchent d'utiliser le collecteur comme service générique : seul un
+  identifiant témoin minté pour une requête autorisée est reconnu ; tout autre
+  trafic est compté et jeté.
+
+## 6. Niveau d'autorisation
+
+- **L3 bénin** : le signal **binaire** « interaction observée : oui/non » vers le
+  témoin, sans aucun contenu retenu. C'est une preuve sans dommage et sans
+  lecture de donnée réelle, dans l'esprit de D57.
+- **L4/L5 (R6)** : toute preuve plus forte — ce que la cible a pu *atteindre* ou
+  *lire* via le canal — relève de la preuve d'impact contrôlée
+  ([PREUVE-IMPACT.md](PREUVE-IMPACT.md)), avec réversibilité, témoin et niveau
+  adapté. Le collecteur L3 ne franchit jamais cette ligne.
+
+## 7. Durcissement du collecteur (frontière : Internet → collecteur)
+
+Le collecteur reçoit du trafic **non sollicité de n'importe qui**. Il est donc
+traité comme une surface hostile de premier plan :
+
+- lecture bornée (taille et temps), pas d'exécution, pas de désérialisation ;
+- aucune réponse actionnable, aucun relais ouvert, aucune amplification ;
+- limitation de débit et quotas par source ;
+- *fail closed* : s'il ne peut pas journaliser une interaction **avant** d'y
+  répondre (même par un simple accusé), il ne répond rien ;
+- pas d'effacement de traces ; journal d'interactions infalsifiable
+  (`internal/audit`).
+
+## 8. Esquisse d'intégration (à valider, non codée)
+
+- Nouveau composant d'instance `internal/oob` (récepteur + registre
+  d'interactions corrélées), **hors** des moteurs isolés.
+- `model.ActionRequest` d'une technique hors-bande porte, dans ses `Params`, le
+  domaine témoin (fourni par le mandat) ; le point de décision mint le jeton de
+  corrélation et l'inscrit.
+- Après exécution, le moteur rend un constat **non concluant par défaut** ; le
+  constat devient *confirmé* seulement si une interaction corrélée a été
+  enregistrée dans la fenêtre.
+- `world.json` / mandat : champ déclarant le domaine témoin du collecteur de
+  l'instance ; le point de décision refuse toute technique hors-bande si ce
+  domaine n'est pas déclaré (*fail closed*).
+
+## 9. Décisions à acter avant codage
+
+1. **Exploitation du récepteur** : qui héberge le domaine témoin (DNS + HTTP) et
+   comment il est déclaré au mandat (une instance = un domaine ?).
+2. **Protocoles écoutés** au départ : DNS + HTTP(S) seulement, ou aussi SMTP ?
+3. **Rétention** du registre d'interactions (durée, scellement, purge).
+4. Confirmation que le **signal binaire L3** est acceptable tel quel, le reste
+   étant renvoyé à R6/L5.
+
+Tant que ces points ne sont pas tranchés et ce document revu, **aucun code n'est
+écrit** : ouvrir un écouteur réseau exposé est une action structurante qui se
+valide avant, pas après.
