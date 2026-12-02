@@ -161,20 +161,18 @@ point de décision, preuves §13) :
   corps de réponse ne fuit jamais). Moteur **branché dans le module red** (hôte et
   processus isolé). La variante authentifiée inter-comptes attend un mécanisme sûr
   de référence de secret (palier ultérieur).
-- 🔄 **Palier 2 — classes web.** Carte de couverture faite :
+- ✅ **Palier 2 — classes web.** Clos. Carte de couverture :
   [COUVERTURE-WEBACTIVE.md](COUVERTURE-WEBACTIVE.md). Constat : **ce n'est pas 40
   moteurs neufs.** La plupart des classes fréquentes sont **déjà couvertes** par
   `webcheck` (en-têtes, open-redirect, encodage de sortie/XSS réfléchi, divulgation
   d'erreur, SQLi temporelle, listing), `active` (exposition de ressource), `cbom`/
-  `passive` (TLS), `fingerprint`/`discovery` (surface). `webactive` a ajouté
-  **idor/bola**, **cors** et **host-header**. Reste :
-  - quelques classes encore intégrables en L3 bénin (introspection GraphQL/gRPC,
-    surface d'API, source-map), chacune avec une petite réserve technique ;
-  - les classes à **rappel hors-bande** (SSRF aveugle, XXE, OAuth/SAML, WebSocket) :
-    **décision porteur de projet** sur un collecteur hors-bande par instance ;
-  - les classes qui **sortent du L3 sans dommage** de D57 (RCE, désérialisation,
-    SSTI, écritures, flux authentifiés…) : elles relèvent de **R6 / L5 préproduction**
-    sous `PREUVE-IMPACT.md`, pas du moteur L3.
+  `passive` (TLS), `fingerprint`/`discovery` (surface). `webactive` a ajouté les trois
+  classes réellement neuves et bénignes en L3 : **idor/bola**, **cors** et
+  **host-header**. Décision de clôture : on ne tord pas l'invariant « corps jamais lu »
+  du moteur pour GraphQL/gRPC (reportés à une variante à corps borné) ; source-map et
+  surface d'API sont déjà couverts. Hors palier : le **rappel hors-bande** (SSRF, XXE,
+  OAuth/SAML, WebSocket — décision d'infra) et les classes **hors L3 sans dommage** (RCE,
+  désérialisation, écritures, flux authentifiés — chantier **R6 / L5 préproduction**).
 - ⬜ **Palier 3 — technologies (9) + réseau (3).** Réparties entre `webactive`,
   `fingerprint` et les moteurs d'hôte existants.
 - ⬜ **Palier 4 — durcissement.** Mesures précision/rappel/faux positifs pour

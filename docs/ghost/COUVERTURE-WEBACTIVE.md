@@ -40,17 +40,19 @@ Statuts : ✅ couvert · 🟢 ajouté par `webactive` · 🟡 intégrable en L3 
 | cors mal configuré (origine arbitraire renvoyée) | `cors-witness-check` | 🟢 fait (palier 2) |
 | host-header (réflexion dans une redirection, empoisonnement de réinitialisation) | `host-header-check` | 🟢 fait (palier 2) |
 
-## C. Intégrables en confirmation bénigne L3 — à faire
+## C. Intégrables en confirmation bénigne L3 — décision prise (palier 2 clos)
 
-Réalisables sans infra hors-bande ni vecteur non bénin, en lecture seule, en-têtes
-ou réponse bornée :
+Décision (porteur de projet délégué, 2026-12-02) : **ne pas tordre l'invariant de sûreté
+« corps jamais lu » du moteur `webactive`** pour cocher ces classes, et ne pas dupliquer un
+moteur existant. Le palier 2 est donc clos avec les trois techniques livrées (B). Routage des
+classes restantes :
 
-| Classe | Confirmation bénigne envisagée | Statut |
-|---|---|---|
-| graphql (introspection ouverte) | une requête d'introspection standard ; l'exposition du schéma est le constat. Réserve : l'introspection passe en général par un corps POST, ce que la sonde ne fait pas (invariant « aucun corps envoyé ») ; à trancher (GET `?query=` seulement, ou lever l'invariant pour une requête de lecture standard) | 🟡 |
-| grpc (réflexion de service activée) | un appel de réflexion ; la liste des services est le constat | 🟡 |
-| shadow-api / spa-api (surface non documentée) | énumération déclarée d'points, lecture seule ; recoupe `fingerprint` | 🟡 |
-| source-map (.js.map) | un GET sur la carte déclarée ; sa présence est le constat (proche `active`) | 🟡 |
+| Classe | Décision |
+|---|---|
+| source-map (.js.map) | **Couvert** par `active` (`exposed-resource-check`) : un chemin déclaré qui répond 2xx. Pas de technique nouvelle. |
+| shadow-api / spa-api (surface non documentée) | **Couvert** par `fingerprint`/`discovery`. Pas de technique nouvelle. |
+| graphql (introspection ouverte) | **Reporté.** L'introspection exige un corps POST et la lecture du corps de réponse, contraires à l'invariant « en-têtes seuls, corps jamais lu » de `webactive`. Appartient à une future variante à **corps borné** (sur le modèle de `webcheck`), pas au moteur en-têtes-seuls. |
+| grpc (réflexion de service) | **Reporté.** Travail protocole gRPC distinct ; hors du moteur HTTP en-têtes-seuls. |
 
 ## D. Besoin d'infrastructure hors-bande — décision requise
 
