@@ -53,6 +53,8 @@ type Config struct {
 	Keys KeysConfig
 	// SSO is the directory login (OIDC, SAML, E18).
 	SSO SSOConfig
+	// Agents configures the enrollment of GHOST agents (A9).
+	Agents AgentsConfig
 	// Backups are the backup solutions read for the ransomware readiness
 	// (E14, ransomready.DriversFromEnv).
 	Backups []ransomready.Driver
@@ -110,6 +112,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/upload", s.need(RoleAnalyst, s.upload))
 	s.assistantRoutes()
 	s.redRoutes()
+	s.agentRoutes()
 	s.blueResponseRoutes()
 	s.gatewayRoutes()
 	s.codeRoutes()

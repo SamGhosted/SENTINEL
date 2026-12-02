@@ -290,6 +290,7 @@ const SPACES = [
   { id: "admin", label: "Administration", icon: "gear", tabs: [
     { id: "import", label: "Import", view: "import", role: "analyste" },
     { id: "apicu", label: "Protection Apicu", view: "apicu", role: "analyste" },
+    { id: "agents", label: "Agents des postes", view: "agents", role: "admin" },
     { id: "bases", label: "Bases", view: "bases" },
     { id: "journal", label: "Journal", view: "journal" },
     { id: "preferences", label: "Préférences", view: "preferences" }] },

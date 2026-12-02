@@ -846,6 +846,29 @@ V.apicu = async (ctx) => {
   return g;
 };
 
+// Agents des postes (A9) : jeton d'enrôlement à usage unique et commande
+// PowerShell d'installation, affichés une seule fois.
+V.agents = async () => {
+  const g = el("div", "grid");
+  const out = el("div");
+  const form = el("form", "toolbar", el("label", null, "Nom de l'agent", el("input", { name: "id", placeholder: "pc-compta-1", required: true, pattern: "[a-z0-9][a-z0-9.-]{0,62}" })),
+    el("button", { class: "btn small", type: "submit" }, "Préparer l'installation"));
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      const r = await api("/api/agents/enroll", { method: "POST", json: { id: form.id.value.trim() } });
+      out.replaceChildren(
+        alertBox("warn", "Jeton à usage unique, valable " + r.expires_hours + " h, affiché une seule fois. Il donne le droit d'obtenir un certificat d'agent : ne le transmettez que par un canal sûr."),
+        el("p", "note", "Sur le poste Windows, en administrateur : copier ghost-agent.exe dans C:\\Program Files\\GHOST (après avoir vérifié sa signature), puis lancer dans PowerShell :"),
+        el("pre", { class: "secret mono" }, r.command),
+        el("div", "toolbar", el("button", { class: "btn small", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(r.command); toast("Commande copiée"); } catch (_) { toast("Copie impossible : sélectionner la commande à la main", true); } } }, "Copier la commande")),
+        el("p", "note", "Empreinte du serveur des agents, vérifiée par l'agent : " + r.pin));
+    } catch (e) { toast(e.message, true); }
+  });
+  g.append(panel("Installer un agent sur un poste Windows", "c12", el("p", "note", "L'agent lit les journaux d'évènements de Windows, fait l'inventaire du poste, analyse les fichiers et surveille leur intégrité. Il envoie tout à GHOST Blue par un canal chiffré et authentifié, avec accusé de réception. Ce n'est pas un EDR : il complète Microsoft Defender."), form, out));
+  return g;
+};
+
 V.bases = async (ctx) => {
   const v = await api("/api/bases");
   const g = el("div", "grid");

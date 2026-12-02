@@ -1,0 +1,21 @@
+//go:build !windows
+
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+)
+
+func defaultConfigPath() string { return "/etc/ghost-agent/agent.json" }
+
+// serviceCommand: the Windows service commands. On Linux the agent runs
+// under systemd (deploy/), not as a Windows service.
+func serviceCommand(sub, _ string, _, stderr io.Writer) int {
+	fmt.Fprintf(stderr, "erreur : « %s » ne concerne que Windows ; sous Linux, utiliser le service systemd de ghost/deploy\n", sub)
+	return 2
+}
+
+// secureDir creates dir, readable by its owner only.
+func secureDir(dir string) error { return os.MkdirAll(dir, 0o700) }
