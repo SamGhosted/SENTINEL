@@ -44,6 +44,9 @@ const (
 	KindMySQL    = "mysql"
 	KindPostgres = "postgres"
 	KindRedis    = "redis"
+	KindMSSQL    = "mssql"
+	KindElastic  = "elasticsearch"
+	KindMongo    = "mongodb"
 
 	maxProbes = 32
 )
@@ -51,15 +54,15 @@ const (
 // Config is the engine's configuration (bounds and egress).
 type Config = netinv.Config
 
-var defaultKinds = map[int]string{3306: KindMySQL, 5432: KindPostgres, 6379: KindRedis}
+var defaultKinds = map[int]string{3306: KindMySQL, 5432: KindPostgres, 6379: KindRedis, 1433: KindMSSQL, 9200: KindElastic, 27017: KindMongo}
 
 func spec() netinv.Spec {
 	return netinv.Spec{
 		Name: Name, Version: Version, Technique: Technique, ReportFormat: ReportFormat,
-		DefaultPorts: []int{3306, 5432, 6379}, Level: model.L2, Network: "tcp", FragileSafe: false, RunIDPrefix: "dbi",
+		DefaultPorts: []int{1433, 3306, 5432, 6379, 9200, 27017}, Level: model.L2, Network: "tcp", FragileSafe: false, RunIDPrefix: "dbi",
 		CheckParams: func(p map[string]string) error { _, err := parseProbes(p[ParamProbes]); return err },
 		Impact: "one short connection per address and port, limited to the opening step of the database protocol " +
-			"(MySQL greeting read, PostgreSQL SSLRequest, Redis PING); no login, no query, nothing written; " +
+			"(MySQL greeting read, PostgreSQL SSLRequest, Redis PING, SQL Server PRELOGIN, Elasticsearch GET /, MongoDB hello); no login, no query, nothing written; " +
 			"paced by the token's rate; not for fragile assets",
 	}
 }
@@ -99,8 +102,10 @@ func parseProbes(raw string) (map[int]string, error) {
 		if !ok || err != nil || port < 1 || port > 65535 {
 			return nil, fmt.Errorf("dbaudit: invalid %s entry %q (want port=kind)", ParamProbes, netinv.OneLine(f))
 		}
-		if kind != KindMySQL && kind != KindPostgres && kind != KindRedis {
-			return nil, fmt.Errorf("dbaudit: unknown protocol %q for port %d (mysql, postgres or redis)", netinv.OneLine(kind), port)
+		switch kind {
+		case KindMySQL, KindPostgres, KindRedis, KindMSSQL, KindElastic, KindMongo:
+		default:
+			return nil, fmt.Errorf("dbaudit: unknown protocol %q for port %d (mysql, postgres, redis, mssql, elasticsearch or mongodb)", netinv.OneLine(kind), port)
 		}
 		out[port] = kind
 		if len(out) > maxProbes {
@@ -122,7 +127,7 @@ func kindFor(params map[string]string, port int) (string, error) {
 	if k, ok := defaultKinds[port]; ok {
 		return k, nil
 	}
-	return "", fmt.Errorf("dbaudit: no protocol declared for port %d; add %s=%d=<mysql|postgres|redis>", port, ParamProbes, port)
+	return "", fmt.Errorf("dbaudit: no protocol declared for port %d; add %s=%d=<mysql|postgres|redis|mssql|elasticsearch|mongodb>", port, ParamProbes, port)
 }
 
 // Service is what the opening step found on one port.

@@ -423,7 +423,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B42 | Claude-B | `claude/B42` | à faire | — |
 | B43 | Claude-C | `claude/confident-meitner-ge6b7v` | en cours (Red applicatif L3) | — |
 | B44 | Claude-A | `claude/B44` | en cours | — |
-| B45 | Claude-A | `claude/B45` | en cours | — |
+| B45 | Claude-A | `claude/B45` | fusionné | [B45](rapports/B45.md) |
 | B46 | Claude-A | `claude/B46-udp-plages` | fusionné | [B46](rapports/B46.md) |
 | B49 | Claude-A | `claude/B49-udp-isolation` | à faire | — |
 | B47 | Claude-A | `claude/B47-retest` | fusionné | [B47](rapports/B47.md) |
