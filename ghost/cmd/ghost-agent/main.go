@@ -9,8 +9,17 @@
 //	ghost-agent pack     -config agent.json -in PACK.json      install a signed signature update
 //	ghost-agent order    -config agent.json -in ORDER.json     execute an approved order (quarantine, restore)
 //	ghost-agent sign-pack  -key KEY -version N -rules R.yar[,..] [-hashes H.txt] -out PACK.json   (console side)
-//	ghost-agent sign-order -key KEY -agent ID -action quarantine|restore -path P [-sha256 H] [-quarantine Q]
-//	                       -alert A -requester R -approvers A1,A2 -out ORDER.json                (console side, after the Blue approval)
+//	ghost-agent approvers -config agent.json -in APPROVERS.json   install a signed list of approval keys (A2)
+//
+// Console and approver side (A2): an order is drafted, each approver signs
+// it with their own key, then the console signs the approved order. The
+// agent verifies every signature itself against the signed approver list.
+//
+//	ghost-agent sign-approvers -key KEY -version N -in LIST.json -out APPROVERS.json
+//	ghost-agent order-draft -agent ID -action quarantine|restore -path P [-sha256 H] [-quarantine Q]
+//	                        -alert A -mandate M -requester R [-ttl 24h] -out DRAFT.json
+//	ghost-agent approve     -in DRAFT.json -as NAME -role provider|client -key-id ID -signing-key FILE [-ttl 24h] -out DRAFT.json
+//	ghost-agent sign-order  -key KEY -in DRAFT.json -out ORDER.json
 //
 // Detections and integrity changes are written to the agent's local signed
 // ledger first, then to its durable outbox, from which they are delivered
@@ -22,6 +31,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -44,7 +54,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghost-agent scan|run|baseline|check|status|pack|order|sign-pack|sign-order ...")
+		fmt.Fprintln(stderr, "usage: ghost-agent scan|run|baseline|check|status|pack|order|approvers|sign-pack|sign-approvers|order-draft|approve|sign-order ...")
 		return 2
 	}
 	sub := args[0]
@@ -64,7 +74,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	quar := fs.String("quarantine", "", "quarantine ID (restore)")
 	alert := fs.String("alert", "", "Blue alert ID (order)")
 	requester := fs.String("requester", "", "who requested the response (order)")
-	approvers := fs.String("approvers", "", "two approvers other than the requester (order)")
+	mandate := fs.String("mandate", "", "mandate of the response (order)")
+	as := fs.String("as", "", "approver's name (approve)")
+	role := fs.String("role", "", "approver's role: provider or client (approve)")
+	keyID := fs.String("key-id", "", "approver's key identifier (approve)")
+	signingKey := fs.String("signing-key", "", "approver's private key file, base64 Ed25519 as for ghostd approval sign (approve)")
+	ttl := fs.Duration("ttl", 24*time.Hour, "validity of the order or of the approval")
 	if fs.Parse(args[1:]) != nil {
 		return 2
 	}
@@ -108,19 +123,64 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		return writeJSON(*out, sp, stdout, fail)
-	case "sign-order":
+	case "sign-approvers":
 		priv, err := loadKey(*key)
 		if err != nil {
 			return fail(err)
 		}
-		o := av.Order{ID: fmt.Sprintf("O-%d", time.Now().UnixNano()), Agent: *agentID, Action: *action, Path: *path, SHA256: strings.ToLower(*sha), Quarantine: *quar,
-			Alert: *alert, Requester: *requester, Expires: time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)}
-		for _, a := range strings.Split(*approvers, ",") {
-			if a = strings.TrimSpace(a); a != "" {
-				o.Approvals = append(o.Approvals, av.Approval{Approver: a, At: time.Now().UTC().Format(time.RFC3339)})
-			}
+		b, err := os.ReadFile(*in) // #nosec G304 -- operator-given file
+		if err != nil {
+			return fail(err)
 		}
-		return writeJSON(*out, av.SignOrder(o, priv), stdout, fail)
+		var l av.Approvers
+		if err := json.Unmarshal(b, &l); err != nil {
+			return fail(err)
+		}
+		l.Version, l.Issued = *version, time.Now().UTC().Format(time.RFC3339)
+		sl, err := av.SignApprovers(l, priv)
+		if err != nil {
+			return fail(err)
+		}
+		return writeJSON(*out, sl, stdout, fail)
+	case "order-draft":
+		o := av.NewOrderDraft(av.Order{Agent: *agentID, Action: *action, Path: *path, SHA256: strings.ToLower(*sha), Quarantine: *quar,
+			Alert: *alert, Mandate: *mandate, Requester: *requester}, *ttl, time.Now())
+		if o.Agent == "" || o.Mandate == "" || o.Requester == "" || o.Alert == "" {
+			return fail(errors.New("-agent, -mandate, -requester et -alert sont requis"))
+		}
+		return writeJSON(*out, o, stdout, fail)
+	case "approve", "sign-order":
+		b, err := os.ReadFile(*in) // #nosec G304 -- operator-given file
+		if err != nil {
+			return fail(err)
+		}
+		var o av.Order
+		if err := json.Unmarshal(b, &o); err != nil || o.Format != av.OrderFormat {
+			return fail(errors.New("brouillon d'ordre attendu (ghost-agent order-draft)"))
+		}
+		if sub == "sign-order" {
+			priv, err := loadKey(*key)
+			if err != nil {
+				return fail(err)
+			}
+			return writeJSON(*out, av.SignOrder(o, priv), stdout, fail)
+		}
+		if *as == "" || *keyID == "" || *signingKey == "" || (*role != av.RoleProvider && *role != av.RoleClient) {
+			return fail(errors.New("-as, -role (provider ou client), -key-id et -signing-key sont requis"))
+		}
+		kb, err := os.ReadFile(*signingKey) // #nosec G304 -- the approver's own key file
+		if err != nil {
+			return fail(err)
+		}
+		pk, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(kb)))
+		if err != nil || len(pk) != ed25519.PrivateKeySize {
+			return fail(errors.New("la clé d'approbation doit être une clé privée Ed25519 en base64 (64 octets), comme pour ghostd approval sign"))
+		}
+		approved, err := av.Approve(o, *as, *role, *keyID, ed25519.PrivateKey(pk), time.Now().Add(*ttl), time.Now())
+		if err != nil {
+			return fail(err)
+		}
+		return writeJSON(*out, approved, stdout, fail)
 	}
 	raw, err := os.ReadFile(*cfgPath) // #nosec G304 -- operator-given configuration
 	if err != nil {
@@ -247,6 +307,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		return writeJSON("", st, stdout, fail)
+	case "approvers":
+		b, err := os.ReadFile(*in) // #nosec G304 -- operator-given file
+		if err != nil {
+			return fail(err)
+		}
+		l, err := a.InstallApprovers(ctx, b)
+		if err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(stdout, "liste des approbateurs version %d installée (%d clé(s), %d approbation(s) requise(s) dont %d client)\n", l.Version, len(l.Keys), l.MinApprovals, l.MinClient)
+		return 0
 	case "pack", "order":
 		b, err := os.ReadFile(*in) // #nosec G304 -- operator-given file
 		if err != nil {

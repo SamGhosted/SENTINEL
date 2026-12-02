@@ -482,6 +482,21 @@ closed, lecture seule), documentée ici comme demandé :
   (déclarations par port) : plus proche de ce qu'une lecture de préambule
   SSH, sans authentification, a réellement besoin de faire.
 
+### D64 – GHOST : l'agent vérifie lui-même les signatures des approbateurs
+
+*2 décembre 2026 – Décidé (feuille de route 2027, chantier A2).*
+
+L'agent comptait deux noms d'approbateurs écrits dans un ordre signé par la console (constat P1 de l'audit externe). Une console compromise pouvait donc faire exécuter une quarantaine sans aucune approbation réelle.
+
+Désormais :
+- chaque approbateur signe l'ordre avec **sa propre clé Ed25519**, avec le message d'approbation existant (`approval.ApprovalSigningMessage`) ;
+- l'empreinte signée couvre l'ordre entier (identifiant, nonce, agent, action, fichier et empreinte, alerte, mandat, demandeur, échéance), le rôle de l'approbateur et l'échéance de l'approbation ;
+- l'agent vérifie ces signatures contre une **liste de clés d'approbation signée par la console**, de version strictement croissante, avec révocation et règle d'approbation (au moins deux approbateurs, dont un nombre réglable du client) ;
+- **anti-rejeu persistant** : un ordre (identifiant et nonce) est retenu sur disque avant son exécution ;
+- aucune cryptographie nouvelle : `crypto/ed25519` et le format d'approbation de ghostd.
+
+Limite assumée : la liste est signée par la clé de la console. Une console compromise pourrait donc diffuser une nouvelle liste avec ses propres clés. Le changement est toutefois journalisé sur chaque agent (`av.approvers.install`), et la version ne peut que croître. Séparer la clé qui signe cette liste de celle de la console est à prévoir dans un chantier ultérieur.
+
 ### D63 – GHOST : les agents livrent par un connecteur avec accusé de réception
 
 *1er décembre 2026 – Décidé (feuille de route 2027, chantier A1).*
