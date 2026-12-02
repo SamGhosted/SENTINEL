@@ -166,7 +166,14 @@ type Config struct {
 }
 
 // Engine implements orchestrator.Engine.
-type Engine struct{ cfg Config }
+type Engine struct {
+	cfg Config
+	// authName and authValue hold one credential header for an authenticated
+	// technique, set per run by SetAuthHeader (the resolved credential crosses
+	// into the isolated child on the exec frame). They are never part of the
+	// request, the evidence or any log, and live only for the one execution.
+	authName, authValue string
+}
 
 var _ orchestrator.Engine = (*Engine)(nil)
 
@@ -188,6 +195,29 @@ func (e *Engine) SetWitnessFunc(f func(mandateID, requestID string) (host string
 		return
 	}
 	e.cfg.Minter = minterFunc(f)
+}
+
+// SetAuthHeader installs one credential header for an authenticated technique.
+// The value is resolved outside the engine (credential broker, in the parent)
+// and handed in just before Execute; the engine applies it to its request and
+// never retains it beyond the run. A header with a CR or LF is rejected (no
+// header injection). Empty name or value clears it.
+func (e *Engine) SetAuthHeader(name, value string) {
+	if !safeHeader(name) || !safeHeader(value) {
+		e.authName, e.authValue = "", ""
+		return
+	}
+	e.authName, e.authValue = name, value
+}
+
+// safeHeader reports whether s may be placed in an HTTP header line: non-empty
+// and free of CR, LF and NUL (so it cannot inject a second header or split the
+// request).
+func safeHeader(s string) bool {
+	if s == "" {
+		return false
+	}
+	return !strings.ContainsAny(s, "\r\n\x00")
 }
 
 // New builds the engine, filling defaults and clamping to the hard ceilings.
@@ -589,6 +619,7 @@ func (e *Engine) setup(ctx context.Context, tok model.ExecutionToken, req model.
 		d: sess, connectTimeout: e.cfg.ConnectTimeout, responseTimeout: e.cfg.ResponseTimeout,
 		budget: e.cfg.MaxConnections, pace: pacer(rate), now: e.cfg.Clock.Now, deadline: deadline,
 		scheme: scheme, host: host,
+		authName: e.authName, authValue: e.authValue,
 	}
 	return &run{p: p, addrs: addrs, ports: ports, rate: rate, scheme: scheme, host: host, sess: sess}, nil
 }

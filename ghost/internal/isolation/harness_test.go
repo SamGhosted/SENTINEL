@@ -114,7 +114,7 @@ type env struct {
 
 // newEnv assembles the production core with the probe engine and the red
 // engines, all behind the isolation runner configured by cfg.
-func newEnv(t *testing.T, cfg isolation.Config) *env {
+func newEnv(t *testing.T, cfg isolation.Config, resolver ...func(model.ActionRequest) (string, string, bool)) *env {
 	t.Helper()
 	now := time.Now().UTC()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
@@ -139,11 +139,16 @@ func newEnv(t *testing.T, cfg isolation.Config) *env {
 	}
 	factories := red.Module{Isolation: &cfg}.Factories()
 	factories = append(factories, isolation.Factory(func(*egress.Controller) orchestrator.Engine { return &isotest.Probe{} }, nil, cfg))
+	var credResolver func(model.ActionRequest) (string, string, bool)
+	if len(resolver) > 0 {
+		credResolver = resolver[0]
+	}
 	a, err := app.New(app.Config{
 		DataDir: dir, KeyPath: e.key, Stores: st,
-		MandateKeys: keys{"org1/k1": {OrgID: "org1", Signer: "officer", KeyID: "k1", PublicKey: pub}},
-		Dialer:      net.Dialer{Timeout: time.Second},
-		Engines:     factories,
+		MandateKeys:        keys{"org1/k1": {OrgID: "org1", Signer: "officer", KeyID: "k1", PublicKey: pub}},
+		Dialer:             net.Dialer{Timeout: time.Second},
+		Engines:            factories,
+		CredentialResolver: credResolver,
 	})
 	if err != nil {
 		t.Fatal(err)

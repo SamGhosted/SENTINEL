@@ -94,6 +94,12 @@ type Config struct {
 	// OOB turns on the per-instance out-of-band collector (D61/D62). Off by
 	// default (empty Domain).
 	OOB OOBConfig
+	// CredentialResolver, when set, resolves one credential header for a
+	// request (authenticated technique, D61/D62, L5 preproduction). It is
+	// injected into every engine that accepts one; the resolver itself must
+	// enforce that a credential is produced only for an authorized, declared
+	// asset (the broker's scope). Nil: no authenticated technique.
+	CredentialResolver func(req model.ActionRequest) (name, value string, ok bool)
 }
 
 // OOBConfig configures the per-instance out-of-band collector (the receiver
@@ -163,6 +169,13 @@ type App struct {
 // engine.
 type witnessFuncSetter interface {
 	SetWitnessFunc(func(mandateID, requestID string) (host string, err error))
+}
+
+// credentialResolverSetter is implemented by engines (via the isolation
+// wrapper) that accept a parent-side credential resolver for an authenticated
+// technique.
+type credentialResolverSetter interface {
+	SetCredentialResolver(func(req model.ActionRequest) (name, value string, ok bool))
 }
 
 type systemClock struct{}
@@ -339,6 +352,17 @@ func New(cfg Config) (*App, error) {
 			return fail(errors.New("app: nil engine factory"))
 		}
 		engines = append(engines, f(ctl))
+	}
+
+	// Authenticated technique (opt-in): inject the credential resolver into
+	// every engine that accepts one. The resolved header is applied at
+	// execution; the engine never retains it.
+	if cfg.CredentialResolver != nil {
+		for _, e := range engines {
+			if s, ok := e.(credentialResolverSetter); ok {
+				s.SetCredentialResolver(cfg.CredentialResolver)
+			}
+		}
 	}
 
 	// Out-of-band collector (opt-in). One shared registry, sealed to the

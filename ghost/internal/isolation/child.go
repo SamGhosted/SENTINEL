@@ -106,6 +106,14 @@ func runChild(reg Registry) int {
 	} else if eng, err := mk(ex.Options, rem); err != nil {
 		runErr = err
 	} else {
+		// An authenticated technique's credential (resolved in the parent)
+		// is applied to the engine here, just before Execute, and never
+		// retained beyond this run. Engines that do not accept one ignore it.
+		if ex.Auth != nil && ex.Auth.Name != "" {
+			if a, ok := eng.(interface{ SetAuthHeader(name, value string) }); ok {
+				a.SetAuthHeader(ex.Auth.Name, ex.Auth.Value)
+			}
+		}
 		res, runErr = safeExecute(ctx, eng, ex.Token.token(), ex.Request)
 	}
 	body := resultBody{Summary: res.Summary, Evidence: res.Evidence}

@@ -28,9 +28,13 @@ import (
 // (fail closed). The only descriptor that ever travels is a connected TCP
 // socket, parent -> child, attached to a "dialed" frame (SCM_RIGHTS).
 //
-// Nothing sensitive travels: the child gets the request, the scope of the
-// token (without its signature or key id) and sockets; it sends back its
-// result. It never gets a key, the raw token or the ledger.
+// Nothing sensitive travels, with one bounded exception: the child gets the
+// request, the scope of the token (without its signature or key id) and
+// sockets; it sends back its result. It never gets a signing key, the raw
+// token or the ledger. For an authenticated technique (decision: credential
+// resolved in the parent crosses to the isolated child, L5 preproduction,
+// witness-vs-witness), one resolved credential header may travel on the exec
+// frame; it is applied to the request and never retained, logged or echoed.
 
 const protoVersion = 1
 
@@ -109,6 +113,17 @@ type execBody struct {
 	Options json.RawMessage     `json:"options,omitempty"`
 	Request model.ActionRequest `json:"request"`
 	Token   tokenView           `json:"token"`
+	// Auth, when set, is one resolved credential header the child applies to
+	// its request for an authenticated technique (L5 preproduction). It is
+	// resolved in the parent (credential broker) and never part of the
+	// journaled/digested Request. The child applies it and never retains it.
+	Auth *authHeader `json:"auth,omitempty"`
+}
+
+// authHeader is a resolved credential as an HTTP header, computed parent-side.
+type authHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 type dialBody struct {

@@ -99,6 +99,10 @@ type Engine struct {
 	ctl     *egress.Controller
 	cfg     Config
 	options json.RawMessage
+	// cred, when set, resolves one credential header for a request in the
+	// parent (credential broker). The resolved header crosses to the child on
+	// the exec frame (L5 preproduction). nil: no authenticated technique.
+	cred func(model.ActionRequest) (name, value string, ok bool)
 
 	mode atomic.Value // string: the mode that worked last, tried first
 }
@@ -131,6 +135,15 @@ func (e *Engine) SetWitnessFunc(f func(mandateID, requestID string) (host string
 	}); ok {
 		s.SetWitnessFunc(f)
 	}
+}
+
+// SetCredentialResolver installs the parent-side resolver for an authenticated
+// technique. It is called in the host process; the resolved header crosses to
+// the isolated child on the exec frame and is applied to the child's request.
+// The resolver must itself enforce that a credential is produced only for an
+// authorized, declared asset (the broker's scope); isolation only relays it.
+func (e *Engine) SetCredentialResolver(f func(req model.ActionRequest) (name, value string, ok bool)) {
+	e.cred = f
 }
 
 // Execute starts an isolated child, relays its connection requests through
@@ -421,6 +434,11 @@ func (x *execution) handshake() error {
 		}
 	}
 	body := execBody{Engine: x.name, Options: x.e.options, Request: x.req, Token: viewOf(x.tok)}
+	if x.e.cred != nil {
+		if name, value, ok := x.e.cred(x.req); ok && name != "" && value != "" {
+			body.Auth = &authHeader{Name: name, Value: value}
+		}
+	}
 	if err := x.ch.send(tExec, 0, body, nil); err != nil {
 		return x.fail(fmt.Errorf("isolation: sending the request: %w", err))
 	}

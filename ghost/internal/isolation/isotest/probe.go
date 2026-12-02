@@ -38,7 +38,16 @@ func Registry() isolation.Registry {
 // probe is an engine whose behaviour the test chooses with Params["mode"]. It
 // stands for a faulty or hostile engine.
 // Probe is the engine. Op is set in the child only.
-type Probe struct{ Op egress.Opener }
+type Probe struct {
+	Op egress.Opener
+	// authHdr records a credential header handed in by SetAuthHeader, to prove
+	// the authenticated-technique handoff reached the isolated child.
+	authHdr string
+}
+
+// SetAuthHeader records the credential header the child received (test
+// support): it stands for an engine applying it to its request.
+func (p *Probe) SetAuthHeader(name, value string) { p.authHdr = name + ": " + value }
 
 func (p *Probe) Describe() orchestrator.Description {
 	return orchestrator.Description{Name: Name, Version: "test",
@@ -68,6 +77,7 @@ type Report struct {
 	FileRead map[string]string `json:"file_read,omitempty"`
 	Uid      int               `json:"uid"`
 	Caps     string            `json:"caps,omitempty"`
+	Auth     string            `json:"auth,omitempty"`
 }
 
 type tokenReport struct {
@@ -238,6 +248,10 @@ func (p *Probe) Execute(ctx context.Context, tok model.ExecutionToken, req model
 		return orchestrator.Result{}, fmt.Errorf("connection ended: %v", err)
 	case "signal", "families", "escape": // Linux confinement probes (probe_linux.go)
 		rep.Direct = confinementProbe(req.Params["mode"], req.Params)
+	case "auth":
+		// Report the credential header the child received (if any), to prove
+		// the authenticated-technique handoff crossed the process boundary.
+		rep.Auth = p.authHdr
 	case "hang":
 		<-ctx.Done()
 		return orchestrator.Result{}, ctx.Err()

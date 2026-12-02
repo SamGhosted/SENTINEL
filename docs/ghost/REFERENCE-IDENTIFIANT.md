@@ -131,24 +131,38 @@ Actées (porteur de projet, 2026-12-02) :
    lecture plus poussée en **L4** sous R6.
 2. **Courtier = `internal/vault`** (via `credbroker.VaultResolver`).
 
-Point restant (câblage, décision technique mineure, pas de blocage) :
+Actée (porteur de projet, 2026-12-02) — **frontière de remise** :
 
-3. **Obtention de l'injecteur par l'enfant isolé** à travers la frontière de
-   remise : exposer la résolution via l'`Opener`/`Controller` (parallèle à
-   `Journal`), de sorte que l'enfant demande « applique la poignée H pour l'hôte
-   cible » et reçoive l'injecteur, le coffre restant côté parent. À implémenter
-   avec la première technique consommatrice (variante `bola-witness-check`
-   authentifiée), pas avant.
+3. **L'identifiant résolu traverse vers l'enfant isolé.** Le secret est résolu
+   **dans le parent** (courtier) puis transmis à l'enfant sur la trame `exec`,
+   qui l'applique à sa requête et ne le retient jamais. L'isolation réseau reste
+   entière (l'enfant n'a de réseau que via l'egress parent) ; le secret en clair
+   entre dans le bac à sable — admis en **L5 préproduction**, témoin-contre-
+   témoin. Alternative écartée : faire tourner la technique côté parent sans
+   isolation.
 
 ## 8. État d'implémentation
 
 - **`internal/credbroker`** : courtier codé et testé (résolution de poignée,
   portée par hôte/CIDR, `Bearer`/`Basic`, fail-closed, valeur jamais retournée
-  — test qui vérifie que le secret n'apparaît que dans le callback d'`Apply` et
-  dans aucun champ de journal).
-- **`internal/model`** : **non modifié** (poignée dans les `Params` signés).
-- **Reste à faire** : exposer la résolution via l'`Opener` (point 7.3) ;
-  provisionnement/retrait des comptes témoins au mandat (cycle R6 : poser →
-  prouver → retirer → vérifier) ; la variante `bola-witness-check` authentifiée
-  dans `webactive` au niveau décidé. Aucune de ces étapes ne lit de donnée réelle
-  de client (témoin contre témoin).
+  — test qui vérifie que le secret n'apparaît que dans le callback d'`Apply`).
+  **Adaptateur livré** : `credbroker.RequestResolver` transforme un `Resolver`
+  en résolveur parent (poignée lue dans `Params[cred_handle]`, hôte dans
+  `Params[host]` ou première cible), fail-closed. Tests inclus.
+- **Mécanisme de remise livré et prouvé de bout en bout** :
+  - `app.Config.CredentialResolver` injecté dans tout moteur qui l'accepte ;
+  - l'enveloppe d'isolation (`isolation.Engine.SetCredentialResolver`) résout
+    côté parent et pose l'en-tête résolu sur la trame `exec` (`execBody.Auth`) ;
+  - l'enfant applique l'en-tête au moteur (`SetAuthHeader`) **juste avant**
+    `Execute`, sans le retenir ;
+  - `webactive.SetAuthHeader` ajoute l'en-tête à sa requête, **gardé contre
+    l'injection CR/LF**, jamais journalisé ni mis dans la preuve.
+  - **Test de bout en bout** (`internal/isolation`) : un identifiant résolu dans
+    le parent atteint le moteur dans l'enfant **et n'apparaît pas au journal**.
+- **`internal/model`** : **non modifié** (poignée dans les `Params` signés ;
+  l'identifiant résolu ne touche jamais la requête journalisée/digérée).
+- **Reste (provisionnement opérateur, pas du code à deviner)** : ouvrir le
+  **coffre** des comptes témoins (`internal/vault`, passphrase hors Git) et poser
+  `app.Config.CredentialResolver = credbroker.RequestResolver(...)` dans le
+  daemon ; cycle de compte témoin au mandat (poser → prouver → retirer →
+  vérifier). Aucune donnée réelle de client n'est lue (témoin contre témoin).

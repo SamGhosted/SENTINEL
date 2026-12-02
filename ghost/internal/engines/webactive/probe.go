@@ -71,6 +71,11 @@ type prober struct {
 	// ntlm, when true, sends a fixed credential-less NTLM Type-1 negotiate
 	// token and makes fetch capture the WWW-Authenticate response header.
 	ntlm bool
+	// authName and authValue, when both set, add one request header carrying a
+	// credential resolved outside the engine (authenticated technique, L5
+	// preproduction). Both are validated free of CR/LF before use; the value
+	// is never logged or placed in the evidence.
+	authName, authValue string
 }
 
 // sweepNTLM sends, for each address and port, one GET carrying a Type-1
@@ -317,6 +322,11 @@ func (p *prober) fetch(ctx context.Context, addr string, port int, path string) 
 		// A Type-1 negotiate token carries no credential. The engine never
 		// sends a Type-3, so nothing is ever authenticated.
 		extra += "Authorization: NTLM " + type1Token() + "\r\n"
+	}
+	if p.authName != "" && p.authValue != "" && safeHeader(p.authName) && safeHeader(p.authValue) {
+		// A credential resolved outside the engine (authenticated technique).
+		// CR/LF-guarded to prevent header injection; never logged.
+		extra += p.authName + ": " + p.authValue + "\r\n"
 	}
 	reqLine := "GET " + path + " HTTP/1.1\r\n" +
 		"Host: " + p.host + "\r\n" +
