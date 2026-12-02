@@ -6,6 +6,8 @@ Deux sessions **Claude** travaillent en parallèle, avec les mêmes moyens (Linu
 - **Claude-A** : la session qui a écrit cette feuille de route. Elle est **indisponible jusqu'au mercredi 2 décembre, 4 h** (heure de Paris).
 - **Claude-B** : la seconde session, qui a fait C2, C3, C9 et la partie 1 de C1. Elle **mène tout le travail jusqu'à mercredi**.
 
+- **Claude-C** : une troisième session Claude, apparue le 30 novembre, qui mène le **Red applicatif L3** sur la branche `claude/confident-meitner-ge6b7v` : moteur `webactive` (accès aux données d'autrui, CORS, en-tête Host, NTLM, interactions hors bande), collecteur hors bande `internal/oob`, gestionnaire d'identifiants `internal/credbroker`. Ce périmètre lui appartient, et **B43 lui est attribué** ; les autres sessions n'y touchent pas. À la fusion, ses décisions D61 et D62 (déjà prises sur `main`) deviendront **D65 et D66**, et la décision suivante sera D67.
+
 Ce qui demande un poste Windows réel (essai de l'agent Windows A9, lancement de la console sous Windows) est fait par Samuel sur son PC, en suivant la procédure du rapport du chantier.
 
 Le propriétaire (Samuel) arbitre, et seul lui peut agir sur le compte GitHub.
@@ -409,7 +411,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B40 | Claude-B | `claude/B40` | à faire | — |
 | B41 | Claude-B | `claude/B41` | à faire | — |
 | B42 | Claude-B | `claude/B42` | à faire | — |
-| B43 | Claude-B | `claude/B43` | à faire | — |
+| B43 | Claude-C | `claude/confident-meitner-ge6b7v` | en cours (Red applicatif L3) | — |
 | B44 | Claude-B | `claude/B44` | à faire | — |
 | B45 | Claude-B | `claude/B45` | à faire | — |
 | B46 | Claude-B | `claude/B46` | à faire | — |
