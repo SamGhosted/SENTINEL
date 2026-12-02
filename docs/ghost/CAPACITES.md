@@ -135,7 +135,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Installation sur une VM Linux (services systemd) | ✅ réel | — | `scripts/install-ghost-labo.sh` | — | VM de Samuel, 25 et 28/11 | installation en une commande : A7 |
 | Labo automatique (Keycloak, relais, Nginx) | 🔬 expérimental | — | `ghost/labo/ci` | — | rapport C1 (11 contrôles sur 11) | branche non fusionnée ; GitHub Actions bloqué |
 | Banc de pannes | ✅ réel | — | `ghost/labo/pannes/run.sh` | — | rapport B3 (16 sur 16) | exige root |
-| Intégration continue (tests, fuzzing, govulncheck) | ⬜ bloqué | — | `.github/workflows` | — | — | **GitHub Actions bloqué depuis le 27/11 (S1)** |
+| Intégration continue (vet, tests -race, fuzzing, staticcheck, gosec, govulncheck) | ✅ réel | — | `.github/workflows/ghost-ci.yml` | — | verte sur GitHub le 02/12 (exécution 46916500853) | labo permanent (C1) et banc de pannes pas encore dans la CI |
 
 ## Mettre ce registre à jour
 
