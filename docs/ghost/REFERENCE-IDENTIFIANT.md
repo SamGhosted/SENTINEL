@@ -21,23 +21,37 @@ aujourd'hui :
 Le moteur `webactive` a donc volontairement reporté la variante authentifiée
 (voir `TechniqueBOLA`) faute d'un mécanisme sûr.
 
-## 2. Principe : une référence, jamais le secret
+## 2. Principe : une référence, jamais le secret (propriété réelle)
 
-Le jeton transporte une **poignée opaque** (handle), pas la valeur du secret. Le
-secret est injecté **au moment de l'egress** par un courtier de secrets, pour
-l'hôte et la portée exacts de la requête. **Le moteur ne voit jamais la valeur**,
-exactement comme il ne compose jamais lui-même une connexion réseau
-(`egress.Opener`) : ici, il ne lit jamais l'identifiant, l'egress l'injecte.
+La requête transporte une **poignée opaque** (handle) non secrète, pas la valeur.
+Un **courtier** résout la poignée en secret, côté instance, et rend un
+**injecteur aveugle** : le moteur l'applique à sa requête sortante **sans jamais
+recevoir la valeur comme donnée** à journaliser ou stocker.
+
+Précision de conception importante (vérifiée sur `egress/handoff.go`) :
+l'isolation remet à l'enfant le **socket déjà connecté** (descripteur de
+fichier) ; **c'est l'enfant qui écrit les octets HTTP**. Le parent ne peut donc
+pas injecter l'en-tête dans le flux après la remise. La valeur passe donc
+nécessairement, brièvement, dans le processus enfant au moment de construire la
+requête. La propriété atteignable — et tenue par le courtier — est :
+
+> le **code moteur** ne reçoit la valeur que via le callback `set` de
+> `Injector.Apply` ; elle n'apparaît dans aucune preuve, aucun journal, aucun
+> champ retenu, aucune erreur. La résolution traverse la frontière de contrôle
+> (via l'`Opener`/`Controller`, comme `Journal` aujourd'hui), pas le coffre lui-
+> même, auquel l'enfant n'accède jamais.
 
 ```
 Opérateur → provisionne l'identifiant du compte TÉMOIN dans le coffre de
             l'instance (hors Git), référencé par une poignée dans le mandat
 Mandat    → déclare la ou les poignées + leur portée (hôte, compte témoin)
-Point de décision → autorise la poignée pour (technique, niveau) ; mint le jeton
-Jeton     → porte CredentialRef{Handle, Host, Scope} signé (pas de valeur)
-Egress    → résout la poignée via le courtier, injecte l'en-tête d'authentification
-            pour CET hôte uniquement, lié à l'empreinte de la requête
-Isolation → le moteur s'exécute en enfant sans réseau ni accès au coffre
+Point de décision → autorise la poignée pour (technique, niveau)
+Requête   → porte la POIGNÉE (non secrète) dans ses Params, déjà couverts par
+            l'empreinte de requête liée au jeton — donc PAS de champ nouveau
+            dans ExecutionToken (internal/model non modifié)
+Courtier  → résout la poignée → injecteur, vérifie l'hôte ∈ portée (fail closed)
+Moteur    → applique l'injecteur à sa requête, sans voir la valeur comme donnée
+Isolation → le moteur s'exécute en enfant sans accès au coffre
 ```
 
 ## 3. Posture bénigne : témoin contre témoin
@@ -67,30 +81,34 @@ retrait**. Aucun compte ni objet réel de client n'est jamais sollicité.
   témoin-contre-témoin, sans aucune écriture d'état et sans lecture de donnée
   réelle — à trancher par le porteur de projet (§7).
 
-## 5. Esquisse technique (à valider, non codée)
+## 5. Mécanisme (courtier codé ; câblage à finir)
 
-Ajout au modèle, signé dans le jeton :
+**Pas de modification d'`internal/model`.** La poignée (non secrète) voyage dans
+les `Params` de la `model.ActionRequest`, déjà couverts par `CheckedDigest` et
+donc liés au jeton signé. Cela évite de toucher le cœur du modèle de confiance.
+
+Courtier **`internal/credbroker`** (codé) :
 
 ```go
-type CredentialRef struct {
-    Handle string // poignée opaque vers le coffre de l'instance (jamais la valeur)
-    Host   string // hôte unique auquel l'identifiant peut être présenté
-    Scope  string // ex. "witness-account-A" ; portée convenue au mandat
+type Injector interface {
+    Apply(set func(name, value string)) // la valeur ne transite que par set
+    Describe() Descriptor               // handle, hôte, schéma — jamais la valeur
 }
-// ExecutionToken.CredentialRefs []CredentialRef  (couvert par la signature)
+type Resolver interface { Resolve(handle, host string) (Injector, error) }
 ```
 
-Règles :
-
-- **Le courtier vit côté egress/instance**, jamais dans le moteur isolé ; il
-  résout `Handle → valeur` et n'injecte que pour `Host`, lié à l'empreinte de la
-  requête. Poignée inconnue ou hôte différent → **refus (fail closed)**.
-- Le **journal** inscrit la poignée et la portée, **jamais** la valeur ni
-  l'en-tête résolu.
-- Le coffre de l'instance stocke les identifiants témoins **hors Git**
-  (cohérent avec `internal/vault` / la gestion de secrets existante).
-- Minimisation : un identifiant témoin par compte témoin, portée la plus étroite,
-  durée de vie du mandat.
+- Implémentation `VaultResolver` au-dessus d'`internal/vault` : la poignée est
+  l'`ID` d'entrée de coffre ; l'hôte de la requête doit être **dans la portée**
+  déclarée (hôte exact, ou CIDR contenant l'IP) sinon **refus**. `Bearer` si
+  l'entrée porte un jeton, `Basic` si identifiant/mot de passe.
+- Erreurs **sans valeur** : `ErrUnknownHandle`, `ErrOutOfScope`,
+  `ErrNoCredential`. La valeur n'est jamais retournée, journalisée ni mise en
+  erreur ; `AuditData(Describe())` donne les champs de journal (poignée, hôte,
+  schéma).
+- Le coffre stocke les identifiants témoins **hors Git** (chiffré,
+  `internal/vault`).
+- Minimisation : un identifiant par compte témoin, portée la plus étroite, durée
+  de vie du mandat.
 
 ## 6. Articulation avec l'existant
 
@@ -104,18 +122,33 @@ Règles :
   `bola-witness-check` authentifiée (compte A → objet témoin de B) pourra être
   ajoutée, au niveau décidé en §4.
 
-## 7. Décisions à acter avant codage
+## 7. Décisions actées et point restant
 
-1. **Niveau** de la variante témoin-contre-témoin : L3 strict (si aucune écriture
-   d'état, aucune donnée réelle) ou d'emblée R6/L4+ ?
-2. **Courtier de secrets** : réutiliser `internal/vault` ou un composant dédié à
-   l'injection egress ?
-3. **Forme de la poignée** et liaison exacte à l'empreinte de requête dans la
-   signature du jeton.
-4. Modèle de **provisionnement/retrait** des comptes témoins (manuel au mandat,
-   ou automatisé sous contrôle ?).
+Actées (porteur de projet, 2026-12-02) :
 
-Tant que ces points ne sont pas tranchés et ce document revu, **aucun code n'est
-écrit** : manipuler des identifiants et modifier `ExecutionToken` touche le cœur
-du modèle de confiance (`internal/model`, signalé en PR selon `CLAUDE.md`) et se
-valide avant, pas après.
+1. **Niveaux L3 et L4.** Variante témoin-contre-témoin en **L3** quand elle ne
+   fait que *lire* sans écrire d'état ni toucher de donnée réelle ; preuve en
+   lecture plus poussée en **L4** sous R6.
+2. **Courtier = `internal/vault`** (via `credbroker.VaultResolver`).
+
+Point restant (câblage, décision technique mineure, pas de blocage) :
+
+3. **Obtention de l'injecteur par l'enfant isolé** à travers la frontière de
+   remise : exposer la résolution via l'`Opener`/`Controller` (parallèle à
+   `Journal`), de sorte que l'enfant demande « applique la poignée H pour l'hôte
+   cible » et reçoive l'injecteur, le coffre restant côté parent. À implémenter
+   avec la première technique consommatrice (variante `bola-witness-check`
+   authentifiée), pas avant.
+
+## 8. État d'implémentation
+
+- **`internal/credbroker`** : courtier codé et testé (résolution de poignée,
+  portée par hôte/CIDR, `Bearer`/`Basic`, fail-closed, valeur jamais retournée
+  — test qui vérifie que le secret n'apparaît que dans le callback d'`Apply` et
+  dans aucun champ de journal).
+- **`internal/model`** : **non modifié** (poignée dans les `Params` signés).
+- **Reste à faire** : exposer la résolution via l'`Opener` (point 7.3) ;
+  provisionnement/retrait des comptes témoins au mandat (cycle R6 : poser →
+  prouver → retirer → vérifier) ; la variante `bola-witness-check` authentifiée
+  dans `webactive` au niveau décidé. Aucune de ces étapes ne lit de donnée réelle
+  de client (témoin contre témoin).

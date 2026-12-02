@@ -212,10 +212,14 @@ ou manipuler des identifiants se valide avant) :
   parseurs bornés, corps jamais retenu). Reste : réponse A optionnelle, câblage
   mandat/`world.json` + mint côté point de décision, scellement `internal/audit`,
   et une technique consommatrice (SSRF aveugle, XXE…).
-- ⬜ **Référence d'identifiant sûre dans le jeton** — [REFERENCE-IDENTIFIANT.md](REFERENCE-IDENTIFIANT.md).
-  Poignée opaque dans `ExecutionToken` (jamais la valeur), injection côté egress,
-  posture témoin-contre-témoin. Relève de R6 / L5 préproduction ; touche
-  `internal/model`. Conception écrite, sous-décisions listées, **non codé**.
+- 🟢 **Référence d'identifiant sûre** — [REFERENCE-IDENTIFIANT.md](REFERENCE-IDENTIFIANT.md).
+  Sous-décisions tranchées (niveaux L3 et L4 ; courtier = `internal/vault`).
+  **Courtier codé et testé** : `internal/credbroker` (poignée opaque → injecteur
+  aveugle, portée par hôte/CIDR, `Bearer`/`Basic`, fail-closed, valeur jamais
+  retournée). `internal/model` **non modifié** (poignée dans les `Params`
+  signés). Reste : exposer la résolution via l'`Opener` (frontière de remise),
+  provisionnement/retrait des comptes témoins, et la variante
+  `bola-witness-check` authentifiée.
 
 Chantiers connexes de D61, suivis à part : vérification défensive d'exposition des
 secrets du client (L2, sur `internal/codeaudit`) ; boucle « cartographie d'abord,
