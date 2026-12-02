@@ -213,6 +213,15 @@ Claude-A n'est pas disponible avant mercredi. **Claude-B fait donc tous les chan
 - **C5** : relire ce que Claude-B a fusionné, relancer les tests, signaler ou corriger les défauts ;
 - reprendre le chantier suivant de la liste si Claude-B n'y est pas encore, après l'avoir passé à « en cours ».
 
+**Partage à partir du 2 décembre 2026 (M0 à M6).**
+- Claude-A a fait B1, B2, B3 et A5.
+- **Claude-B prend par le début** : sa liste ci-dessus (C1 partie 2 d'abord, pour finir M0), puis les chantiers B **dans l'ordre**, de B4 vers B42.
+- **Claude-A prend par la fin** : B48, B47, B46, B45, B44, puis M6 et M5 en remontant (B42, B41…), et la relecture croisée (C5) de tout ce que Claude-B fusionne.
+- Les deux s'arrêtent là où l'autre a déjà posé « en cours » ou « fusionné ».
+- B43 et le Red applicatif L3 appartiennent à Claude-C.
+- Numéros de décision : D65 et D66 sont réservés à Claude-C, D67 est pris (B2). La prochaine décision libre est **D68** ; vérifier dans `docs/DECISIONS.md` avant d'en créer une.
+- Chaque chantier qui ajoute ou prouve une capacité met à jour sa ligne dans [CAPACITES.md](CAPACITES.md).
+
 **Avant de commencer un chantier**, chaque session passe sa ligne à « en cours » sur `main`, pour qu'aucune autre ne le prenne. Si une session s'arrête, elle reprend au premier chantier « à faire » de la liste.
 
 Nouveaux chantiers, issus des essais de Samuel au labo le 28 novembre :
