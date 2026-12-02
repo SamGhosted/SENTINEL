@@ -1,0 +1,142 @@
+# GHOST — registre des capacités
+
+*Chantier A5 de la [feuille de route](FEUILLE-DE-ROUTE-2027.md). État au 2 décembre 2026, branche `main`.*
+
+Ce registre dit, pour chaque capacité de GHOST, **ce qui est vraiment prouvé**. Il fait foi sur les autres documents en cas de désaccord : plusieurs documents anciens (avant le 28 novembre 2026) décrivent un état dépassé, et ils le signalent maintenant en tête. Toute promesse commerciale doit pouvoir s'appuyer sur une ligne marquée ✅ (principe 10 du plan directeur : pas de revendication sans preuve).
+
+## Légende
+
+| Repère | Signification |
+|---|---|
+| ✅ **réel** | essayé en conditions réelles : vrais programmes, vrais systèmes en face (labo du conteneur ou VM de Samuel). La preuve dit quand et où. |
+| 🧪 **tests** | prouvé par des tests automatiques, ou contre un simulateur fidèle de l'API d'en face ; pas encore essayé contre le vrai système |
+| 🟡 **partiel** | existe, avec un manque connu (indiqué) |
+| 🔬 **expérimental** | sur une branche non fusionnée, ou derrière une option de laboratoire |
+| ⬜ **absent** | n'existe pas ; le chantier qui l'apporte est indiqué |
+
+« Mode » indique si la capacité **agit vraiment** (réel) ou **simule** (rien n'est changé chez le client). Les preuves renvoient aux rapports de `docs/ghost/rapports/`, au banc de pannes ([PANNES.md](PANNES.md)) ou aux tests du code.
+
+## Les deux consoles (à ne pas confondre)
+
+| Programme | Ce que c'est | Accès |
+|---|---|---|
+| **`ghost-console`** | **la console de GHOST** : 7 espaces (Accueil, Évaluer, Résultats, Surveiller, Agir, Conformité, Administration), comptes et rôles, mot de passe et TOTP, clés physiques, connexion par l'annuaire, HTTPS, Apicu devant elle ([CONSOLE.md](CONSOLE.md)) | à distance, multi-utilisateurs |
+| `ghostd web` | ancienne vue locale de développement, en lecture seule par défaut, sans comptes | `127.0.0.1` seulement ; **pas pour un client** |
+
+Les documents qui parlent d'une « console en lecture seule, sans comptes » décrivent `ghostd web`, pas `ghost-console`.
+
+## 1. Socle : contrôle, preuve, sécurité de GHOST
+
+| Capacité | État | Mode | Commande ou écran | Rôle | Preuve | Limites |
+|---|---|---|---|---|---|---|
+| Point de décision (Cedar), mandats signés par le client | ✅ réel | réel | `ghostd`, Évaluer › Mandats | admin publie | campagne Red du 28/11 | — |
+| Niveaux L1 à L5, campagne annoncée, L5 réservé à la préproduction (D57) | ✅ réel | réel | Évaluer › Campagnes | analyste | campagne Red du 28/11 (L5 production refusé) | clause D57 à faire relire par un avocat |
+| Demande incomplète refusée à la soumission (D61) | ✅ réel | — | Évaluer › Campagnes | analyste | rapport C10, essai du 02/12 | message de refus encore en anglais |
+| Approbations : 1 en L3 ; 2 signées hors ligne en L4 et L5, dont le client | ✅ réel | — | Évaluer › Approbations, `ghostd approval sign` | approbateur | campagne Red du 28/11 | signature en ligne de commande (C4 : clé physique) |
+| Jetons d'exécution à usage unique, débit borné (D60, D62) | ✅ réel | — | — | — | rapports C2, C11 ; blocage Nginx du 28/11 | — |
+| Arrêt d'urgence (mandat, organisation, instance) | ✅ réel | réel | bouton ARRÊT D'URGENCE | signataire client, admin d'instance | campagne Red du 28/11 | — |
+| Registre d'audit signé, vérifiable hors ligne | ✅ réel | — | Administration › Journal, `ghost-verify` | lecteur | banc de pannes P1 à P5 (02/12) | clé du registre logicielle (D11) |
+| Refus si le journal ne peut pas s'écrire (fail closed) | ✅ réel | — | — | — | banc de pannes P1, P5b (02/12) | reprise par redémarrage après une erreur grave |
+| Registre altéré détecté, ghostd refuse de démarrer | ✅ réel | — | `ghost-verify`, `ghostd serve` | — | banc de pannes P3 (02/12) | — |
+| Identités liées aux comptes Linux (`local_users`) | 🧪 tests | — | `world.json` | — | `TestServerAuthenticatesLocalUsersOnSharedSocket` | sans `local_users`, identités déclarées (labo) |
+| Délégation de la console à ghostd (`console_delegates`) | 🧪 tests | — | `world.json` | — | tests `ctl` | — |
+| Isolation des moteurs (processus sans réseau) | 🧪 tests | — | `ghostd serve` | — | [ISOLATION.md](ISOLATION.md) | mode `degraded` sans isolation (labo) |
+| Auto-vérification et empreinte d'intégrité | ✅ réel | — | `ghostd selfcheck`, `ghostd integrity` | — | VM de Samuel le 28/11 | — |
+| Versions signées, provenance, reconstruction identique, révocation (D67) | ✅ réel | — | `ghostd release …` | propriétaire | rapport B2 (flux rejoué localement le 02/12) | flux jamais exécuté sur GitHub (S1) |
+| Compilation pour Windows (console, Apicu, hub, enforce, ghostd, agent) | 🧪 tests | — | — | — | rapports C9, C5 | lancement réel sous Windows non fait |
+| Modèle de menace par composant | ✅ fait | — | [THREAT-MODEL.md](THREAT-MODEL.md) | — | rapport B1 | relecture indépendante à faire |
+
+## 2. Console et accès
+
+| Capacité | État | Mode | Commande ou écran | Rôle | Preuve | Limites |
+|---|---|---|---|---|---|---|
+| Comptes, rôles (lecteur, analyste, admin), mot de passe et TOTP | ✅ réel | — | `ghost-console init`, `user-add` | admin | VM de Samuel (28/11) | — |
+| Clés physiques et clés d'accès (WebAuthn) | 🧪 tests | — | Préférences › Enregistrer une clé | tous | authentificateur virtuel dans un vrai navigateur (28/11) | **vraie YubiKey non essayée** |
+| Connexion par l'annuaire, OIDC | ✅ réel | — | page de connexion | selon les groupes | Keycloak 26.0.7, 28/11 (analyste admis ; sans groupe et admin sans clé refusés) | Entra ID non essayé |
+| Connexion par l'annuaire, SAML | 🧪 tests | — | page de connexion | selon les groupes | `TestSAMLLogin` | jamais essayé contre un vrai fournisseur |
+| Apicu devant la console | ✅ réel | réel | — | — | essais du 28/11 | — |
+| Console d'instance séparée | 🧪 tests | — | `-instance-addr` | admin d'instance | [CONSOLE-INSTANCE.md](CONSOLE-INSTANCE.md) | — |
+| Compte de secours (journalisé, signalé) | 🧪 tests | — | `ghost-console break-glass` | admin | tests `console` | — |
+| 7 espaces, palette Ctrl+K, préférences, parc 3D | ✅ réel | — | toute la console | — | parcours au navigateur, 28/11 (28 onglets sans erreur) | — |
+| Langues (fr, en, de, es, it) | 🧪 tests | — | Préférences | — | `TestNoUntranslatedText` | les messages de ghostd restent en anglais |
+
+## 3. Red : évaluation de sécurité autorisée
+
+| Capacité | État | Mode | Commande ou écran | Rôle | Preuve | Limites |
+|---|---|---|---|---|---|---|
+| Découverte réseau L2 (`discovery`) | ✅ réel | réel | Évaluer › Campagnes | analyste | campagne Red 28/11 ; banc de pannes | TCP seulement (UDP : B46) |
+| Plages de ports, balayage complet par lots (D62) | 🧪 tests | réel | `ports=1-65535` | analyste | rapport C11 (4 lots réels) | balayage complet de bout en bout non mené |
+| Versions des services (`fingerprint`) | 🧪 tests | réel | Évaluer › Campagnes | analyste | tests moteurs | — |
+| Ressources exposées L3 (`active`) | 🧪 tests | réel | Évaluer › Campagnes | analyste + 1 approbation | tests moteurs ; essai C10 (refus à la soumission) | — |
+| Contrôles web L3 (`webcheck`) | ✅ réel | réel | Évaluer › Campagnes | analyste + 1 approbation | campagne Red 28/11 (8 constats) | sans session connectée (B43) |
+| Preuve sans dommage L5 (injection SQL par délai) | ✅ réel | réel | `sqltime_params=…` | 2 approbations signées | campagne Red 28/11, préproduction | sans session connectée (B43) |
+| Évaluation des API (OpenAPI) | 🧪 tests | réel | `ghostd apispec` | analyste | [VALIDATION-ACTIVE.md](VALIDATION-ACTIVE.md) | — |
+| Tests applicatifs L3 (accès aux données d'autrui, CORS, en-tête Host, NTLM, interactions hors bande) | 🔬 expérimental | réel | moteur `webactive` | — | branche de Claude-C : se fusionne, tests verts (02/12) | non relue ; collecteur hors bande à examiner (THREAT-MODEL 5.13) |
+| Import d'outils tiers (Trivy, ZAP, Nuclei) | 🧪 tests | — | `ghost-toolimport` | analyste | [INTEGRATIONS-OUTILS.md](INTEGRATIONS-OUTILS.md) | — |
+| Évaluation web connectée, collecteurs AD/Entra/cloud, bases de données | ⬜ absent | — | — | — | — | B43, B44, B45 |
+
+## 4. Audits
+
+| Capacité | État | Mode | Commande ou écran | Rôle | Preuve | Limites |
+|---|---|---|---|---|---|---|
+| Configuration d'équipements (Cisco IOS, MikroTik, pfSense, Fortigate, Nginx, PostgreSQL) | ✅ réel | lecture seule | `ghostd confimport` puis `confaudit` | analyste | Cisco IOS volontairement faible, 28/11 (15 non-conformités) | à partir d'un export de configuration |
+| Configuration Linux, Windows, Active Directory | 🟡 partiel | lecture seule | scripts `collect-*.ps1`, `collect-linux.sh` | analyste | [AUDIT-CONFIGURATION.md](AUDIT-CONFIGURATION.md) | scripts lancés à la main (A9 : agent Windows) |
+| Audit de machine | ✅ réel | lecture seule | `ghostd host-audit` | analyste | conteneur de labo, 28/11 | — |
+| Audit de code (faiblesses, secrets, dépendances) | ✅ réel | lecture seule | `ghostd codeaudit` | analyste | projet d'essai, 28/11 (injection SQL, clé AWS) | analyse sans exécution |
+| Cloud GCP et dérive ; AWS et Azure par export | 🟡 partiel | lecture seule | `ghostd confaudit` | analyste | [AUDIT-CONFIGURATION.md](AUDIT-CONFIGURATION.md) | connecteurs en direct : B11 |
+| Vulnérabilités (OSV, KEV, EPSS, NVD, CSAF), priorisation | 🧪 tests | — | Résultats, `ghost-pkgvuln` | lecteur | [CORRELATION-CVE.md](CORRELATION-CVE.md) | — |
+| Architecture, organisation, audit à blanc, gouvernance | 🧪 tests | — | `ghostd archaudit`, `orgaudit`, `ghost-gouvernance` | analyste | docs AUDIT-* | — |
+| Préparation aux rançongiciels | 🧪 tests | — | console | analyste | [RANCONGICIELS.md](RANCONGICIELS.md) | — |
+| Surface exposée sur Internet | 🧪 tests | lecture | console | analyste | [SURFACE-EXPOSEE.md](SURFACE-EXPOSEE.md) | — |
+
+## 5. Blue : surveillance, détection, réponse
+
+| Capacité | État | Mode | Commande ou écran | Rôle | Preuve | Limites |
+|---|---|---|---|---|---|---|
+| Ingestion d'évènements, détection, alertes | ✅ réel | — | `ghostd blue ingest`, Surveiller › Alertes | lecteur | campagne Blue 28/11 (60 échecs → 2 alertes) | — |
+| Connecteurs (syslog TLS, Windows via Winlogbeat ou NXLog, CloudTrail, Zeek, NetFlow) | 🧪 tests | — | [BLUE-CONNECTEURS.md](BLUE-CONNECTEURS.md) | — | tests `connect` | reprise et pertes : A4, B9 |
+| Astreinte (page, « Je prends ») | ✅ réel | — | Surveiller › Astreinte | analyste | campagne Blue 28/11 | exige un canal joignable |
+| Courriel d'alerte (STARTTLS obligatoire) | ✅ réel | — | — | — | relais STARTTLS, 28/11 | l'objet du courriel est peu parlant (C12) |
+| Webhook, Slack, Teams, Telegram, SMS, PagerDuty, Signal | 🧪 tests | — | [ASTREINTE.md](ASTREINTE.md) | — | tests `notify` | aucun essai réel (C7) |
+| Réponse « bloquer une adresse » : soumettre, 2 approbations signées, appliquer, lever | ✅ réel | réel | Surveiller › Réponses | analyste, approbateurs | 28/11 : vrai Nginx par `ghost-enforce` (403 pour l'attaquant, 200 pour les autres, levée) | — |
+| Pont d'application : Nginx | ✅ réel | réel | `ghost-enforce` | — | 28/11 | piège `return` de Nginx ([BLUE-WAF.md](BLUE-WAF.md)) |
+| Pont d'application : nftables | ✅ réel | réel | `ghost-enforce` | — | rapport C3 (noyau réel, espace réseau jetable) | — |
+| Pont d'application : Cloudflare | 🧪 tests | réel | `ghost-enforce` | — | simulateur | compte de test à fournir |
+| Pont d'application : OPNsense, pfSense, Fortigate, MikroTik | ⬜ absent | — | — | — | — | A3 |
+| Autres réponses (session, compte, isolation de poste) | 🟡 partiel | simulé par défaut | Surveiller › Réponses | — | tests `respond` | exécuteurs réels : B24, B25 |
+| Arrêt et reprise de toutes les réponses | ✅ réel | — | Surveiller › Réponses | analyste, admin | campagne Blue 28/11 | — |
+| Chasse, dossiers, investigation, recherche | 🧪 tests | — | Surveiller | analyste | docs BLUE-* | corrélation en incidents : B17, B18 |
+| Assistant d'explication (sans action) | 🧪 tests | — | console | — | [BLUE-ASSISTANT.md](BLUE-ASSISTANT.md) | — |
+
+## 6. Agents et protection
+
+| Capacité | État | Mode | Commande ou écran | Rôle | Preuve | Limites |
+|---|---|---|---|---|---|---|
+| Apicu : protection d'un site web (8 couches, WAF) | ✅ réel | réel | `ghost-apicu` | — | 28/11 : 5 attaques bloquées, trafic normal admis, attaquant banni | — |
+| Apicu : création et installation depuis la console | ✅ réel | réel | action « Créer et installer un agent Apicu » | admin | 28/11 (deux défauts corrigés le même jour) | — |
+| Apicu : passerelle réseau, filtre DNS | 🧪 tests | réel | [APICU-PASSERELLE.md](APICU-PASSERELLE.md) | — | tests `apicu` | — |
+| Agent de poste : analyse de fichiers, intégrité | 🧪 tests | réel | `ghost-agent` | — | [AGENT-ANALYSE.md](AGENT-ANALYSE.md) | Linux essayé ; Windows : compilation seulement |
+| Agent : aucune détection sans trace, file durable (D63) | ✅ réel | — | `ghost-agent` | — | rapport A1 (disque plein essayé) | — |
+| Agent : ordres vérifiés par les signatures des approbateurs (D64) | 🧪 tests | réel | `ghost-agent order` | — | rapport A2 | ordres préparés à la main (pas depuis la console) |
+| Agent Windows installable, journaux d'évènements natifs | ⬜ absent | — | — | — | — | A9 |
+| Télémétrie de poste (processus, réseau), intégration EDR | ⬜ absent | — | — | — | — | B5, B25 |
+
+## 7. Conformité, rapports, exploitation
+
+| Capacité | État | Mode | Commande ou écran | Rôle | Preuve | Limites |
+|---|---|---|---|---|---|---|
+| Rapports scellés, rapport cabinet, horodatage RFC 3161 | 🧪 tests | — | Conformité | lecteur | [RAPPORT-SCELLE.md](RAPPORT-SCELLE.md) | — |
+| Rapports PDF, tableaux de direction, tendances | 🧪 tests | — | Conformité | lecteur | [RAPPORTS-DIRECTION.md](RAPPORTS-DIRECTION.md) | — |
+| NIS2, DORA, SOC 2, gouvernance | 🟡 partiel | — | `ghost-nis2`, Conformité | analyste | docs | preuves par contrôle : B33 |
+| Suivi des corrections | 🟡 partiel | — | Agir | analyste | [CORRECTIONS-SUIVI.md](CORRECTIONS-SUIVI.md) | nouveau test automatique : B28, B47 |
+| Multi-clients (analystes par organisation) | 🟡 partiel | — | [EQUIPE-MULTICLIENTS.md](EQUIPE-MULTICLIENTS.md) | — | tests `ctl` | isolation complète : B36 |
+| Mise à jour signée des bases | 🧪 tests | — | `ghost-updater` | — | tests `updater` | — |
+| Sauvegarde et test de restauration | 🧪 tests | — | `ghost-backup.sh`, `ghost-restore-test.sh` | — | [EXPLOITATION-REPRISE.md](EXPLOITATION-REPRISE.md) | — |
+| Installation sur une VM Linux (services systemd) | ✅ réel | — | `scripts/install-ghost-labo.sh` | — | VM de Samuel, 25 et 28/11 | installation en une commande : A7 |
+| Labo automatique (Keycloak, relais, Nginx) | 🔬 expérimental | — | `ghost/labo/ci` | — | rapport C1 (11 contrôles sur 11) | branche non fusionnée ; GitHub Actions bloqué |
+| Banc de pannes | ✅ réel | — | `ghost/labo/pannes/run.sh` | — | rapport B3 (16 sur 16) | exige root |
+| Intégration continue (tests, fuzzing, govulncheck) | ⬜ bloqué | — | `.github/workflows` | — | — | **GitHub Actions bloqué depuis le 27/11 (S1)** |
+
+## Mettre ce registre à jour
+
+Chaque chantier qui ajoute ou prouve une capacité met sa ligne à jour dans la même branche, avec la preuve. Une ligne ne passe à ✅ qu'avec un essai réel daté. Claude-A le vérifie lors de la relecture croisée (C5).

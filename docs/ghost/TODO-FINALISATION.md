@@ -1,5 +1,7 @@
 # GHOST — to-do de finalisation
 
+> **Document historique.** Il décrit l'état du document de finalisation, antérieur au 28 novembre 2026. L'état actuel, avec ses preuves, est dans [CAPACITES.md](CAPACITES.md) (registre des capacités, mis à jour à chaque chantier).
+
 État vivant de ce qu'il reste pour atteindre l'objectif (voir le cap dans
 `FEUILLE-DE-ROUTE-RED.md` : deux équipes autonomes qu'une entreprise utilise
 réellement). ✅ fait/fusionné · 🔄 en cours · ⬜ à faire.

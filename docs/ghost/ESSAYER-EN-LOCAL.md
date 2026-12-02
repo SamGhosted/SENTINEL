@@ -78,6 +78,9 @@ un **rapport signé**, vérifiable indépendamment (`ghostd report-verify`) :
 voir `RAPPORT-SCELLE.md`.
 
 ## Console web locale (lecture seule par défaut)
+
+`ghostd web` est une vue de développement, locale et sans comptes. **La console de GHOST pour les utilisateurs est `ghost-console`** (comptes, double authentification, HTTPS) : voir [CONSOLE.md](CONSOLE.md) et [CAPACITES.md](CAPACITES.md).
+
 ```
 ./bin/ghostd serve &                                   # le démon
 ./bin/ghostd web                                       # http://127.0.0.1:8765
