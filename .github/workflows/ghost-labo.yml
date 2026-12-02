@@ -1,7 +1,9 @@
 # GHOST permanent laboratory (roadmap C1, docs/ghost/LABO-CI.md): real
 # Keycloak, an SMTP relay requiring STARTTLS and an Nginx website in
 # Docker, GHOST's programs built from the commit, and the console's
-# journeys replayed in a real browser behind Apicu.
+# journeys replayed in a real browser behind Apicu: directory login, Red L2
+# to L5, Blue alert -> response -> release, an Apicu agent installed from
+# the console, then the failure bench (B3, needs sudo for tmpfs).
 #
 # Heavier than the unit checks: it runs every night, on demand, and on the
 # pushes to main that touch GHOST.
@@ -32,7 +34,7 @@ jobs:
   labo:
     name: laboratory scenarios
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       # actions/checkout v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -66,5 +68,8 @@ jobs:
             ${{ runner.temp }}/labo/results/
             ${{ runner.temp }}/labo/console/serve.log
             ${{ runner.temp }}/labo/enforce/log
+            ${{ runner.temp }}/labo/redblue/ghostd.log
+            ${{ runner.temp }}/labo/redblue/console.log
+            ${{ runner.temp }}/labo/redblue/scenario.log
           if-no-files-found: warn
           retention-days: 14

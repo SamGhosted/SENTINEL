@@ -41,10 +41,33 @@ Aucun n'est dans Git.
 
 Les résultats sont écrits dans `results/checks.jsonl`, une ligne par contrôle, et conservés comme artefact du job pendant 14 jours. Le script se termine en échec dès qu'un contrôle échoue.
 
-## Tranche 2 (à faire)
+## Partie 2 : parcours Red, Blue et Apicu (`red-blue.sh`, `scenarios/redblue.cjs`)
 
-- Parcours **Red L2 à L5** au navigateur : mandat signé et publié dans ghostd, campagne, demandes, approbations signées, moteurs réels contre des sites cibles du labo.
-- Parcours **Blue** de bout en bout : alerte, réponse proposée, deux approbations, blocage par `ghost-enforce` (Nginx, puis nftables, C3), levée.
-- **Agent Apicu** installé depuis la console devant un site du labo.
+`run.sh` enchaîne ensuite sur un **vrai ghostd** :
+- mandat L5 signé et publié, couvrant le Nginx du labo (déclaré « préproduction ») et la machine du pont ;
+- clés d'approbation Ed25519 de `bob` (prestataire) et `carol` (client), générées avec `openssl` à chaque exécution ;
+- module Blue avec l'exécuteur `api` vers un **vrai `ghost-enforce`** devant ce Nginx ;
+- console avec comptes locaux (mot de passe et TOTP), reliée à ghostd et à son concentrateur Apicu.
 
-Ces parcours demandent un ghostd configuré (`world.json`, mandat, clés d'approbation) dans le labo. Les essais du 28 novembre les ont validés à la main.
+Chaque étape est jouée **au navigateur**, avec le compte de la personne qui la fait. Les approbations L4 et L5 sont signées hors ligne par `ghostd approval sign`, avec la demande téléchargée depuis la console, comme le ferait un approbateur sur son poste.
+
+| Contrôles | Ce qui est vérifié |
+|---|---|
+| `red.L2.discovery` | une découverte L2 s'exécute et trouve le service du site |
+| `red.L3.*` | demande `active` en attente, approuvée par `bob`, exécutée par `ana` (« Exécuter maintenant ») |
+| `red.L4.*` | demande `investigate` en attente, approuvée et **signée** par `bob` puis `carol`, exécutée |
+| `red.L5.*` | demande en préproduction avec plan de retour arrière, deux approbations signées, exécutée |
+| `blue.alert`, `blue.proposed` | 25 échecs de connexion d'une même adresse lèvent l'alerte `auth.failures.source`, et le playbook propose un blocage |
+| `blue.submitted` … `blue.applied` | soumission, deux approbations signées, application |
+| `blue.blocked`, `blue.others-served` | Nginx refuse l'adresse (403) et sert les autres |
+| `blue.release-*`, `blue.lifted` | la levée (une réponse L5 à part entière) est approuvée, appliquée, et l'adresse est de nouveau servie |
+| `apicu.*` | agent créé dans la console (jeton affiché une fois), installé devant le Nginx, politique signée et publiée, site servi, injection SQL refusée (403), évènement reçu par la console |
+| `redblue.ledger` | le registre de ghostd se vérifie après tous ces parcours |
+
+## Banc de pannes (B3)
+
+`run.sh` lance enfin le banc de pannes de [PANNES.md](PANNES.md) (`ghost/labo/pannes/run.sh`) sur les programmes de l'exécution : disque plein, arrêt brutal, registre altéré, mandat échu, journal de la console impossible à écrire. Chaque ligne du banc devient un contrôle `pannes`. Le banc monte un tmpfs et rend des fichiers immuables : il faut être root, ou disposer de `sudo` sans mot de passe (c'est le cas des machines de GitHub Actions). Sinon, le contrôle `pannes.root` échoue : le banc n'est jamais sauté en silence.
+
+## Mise au point
+
+`LABO_STANDALONE=1 ghost/labo/ci/red-blue.sh` joue la partie 2 seule (seul le Nginx est démarré). Le dossier de travail doit avoir un chemin court : la socket de ghostd ne peut pas dépasser 108 caractères.

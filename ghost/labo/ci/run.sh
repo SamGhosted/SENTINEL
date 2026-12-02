@@ -116,6 +116,29 @@ PY
 SSO_OK=$(python3 -c 'import json,sys;print(sum(1 for c in json.load(open(sys.argv[1])) if c["ok"]), sum(1 for c in json.load(open(sys.argv[1])) if not c["ok"]))' "$RESULTS/sso.json")
 pass=$((pass + ${SSO_OK% *})); failed=$((failed + ${SSO_OK#* }))
 
+# --- Part 2: Red L2-L5, Blue alert -> response -> release, Apicu agent ---
+. "$HERE/red-blue.sh"
+
+# --- Failure bench (B3): disk full, kill -9, tampered ledger, expired ---
+# mandate, console journal unwritable, on the real programs. It mounts a
+# tmpfs and sets immutable flags: root is needed (sudo on the CI runner).
+log "failure bench (ghost/labo/pannes)"
+(cd "$GHOST" && CGO_ENABLED=0 go build -o "$LABO_WORK/bin/" ./cmd/ghost-verify) || fatal "build ghost-verify"
+SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo -n -E"
+if [ -n "$SUDO" ] && ! sudo -n true 2>/dev/null; then
+  record pannes.root fail "the failure bench needs root (tmpfs, immutable files): run as root or with passwordless sudo"
+else
+  $SUDO env GHOSTD="$LABO_WORK/bin/ghostd" GHOST_CONSOLE="$LABO_WORK/bin/ghost-console" GHOST_VERIFY="$LABO_WORK/bin/ghost-verify" \
+    TARGET="$G" PORT=19099 bash "$GHOST/labo/pannes/run.sh" > "$RESULTS/pannes.log" 2>&1
+  while IFS= read -r line; do
+    case "$line" in
+      "OK    "*) record "pannes" ok "${line#OK    }" ;;
+      "ÉCHEC "*) record "pannes" fail "${line#ÉCHEC }" ;;
+    esac
+  done < "$RESULTS/pannes.log"
+  grep -q "réussi(s)" "$RESULTS/pannes.log" || record pannes.run fail "the bench did not finish: $(tail -3 "$RESULTS/pannes.log")"
+fi
+
 log "summary: $pass passed, $failed failed (details: $RESULTS/checks.jsonl)"
 cp "$RESULTS/checks.jsonl" "${LABO_RESULTS:-/dev/null}" 2>/dev/null || true
 [ "$failed" -eq 0 ]

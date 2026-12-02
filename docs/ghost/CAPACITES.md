@@ -30,7 +30,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Capacité | État | Mode | Commande ou écran | Rôle | Preuve | Limites |
 |---|---|---|---|---|---|---|
 | Point de décision (Cedar), mandats signés par le client | ✅ réel | réel | `ghostd`, Évaluer › Mandats | admin publie | campagne Red du 28/11 | — |
-| Niveaux L1 à L5, campagne annoncée, L5 réservé à la préproduction (D57) | ✅ réel | réel | Évaluer › Campagnes | analyste | campagne Red du 28/11 (L5 production refusé) | clause D57 à faire relire par un avocat |
+| Niveaux L1 à L5, campagne annoncée, L5 réservé à la préproduction (D57) | ✅ réel | réel | Évaluer › Campagnes | analyste | labo permanent, 02/12 (L2 à L5 au navigateur, rapport C1) ; campagne Red du 28/11 (L5 production refusé) | clause D57 à faire relire par un avocat |
 | Demande incomplète refusée à la soumission (D61) | ✅ réel | — | Évaluer › Campagnes | analyste | rapport C10, essai du 02/12 | message de refus encore en anglais |
 | Approbations : 1 en L3 ; 2 signées hors ligne en L4 et L5, dont le client | ✅ réel | — | Évaluer › Approbations, `ghostd approval sign` | approbateur | campagne Red du 28/11 | signature en ligne de commande (C4 : clé physique) |
 | Jetons d'exécution à usage unique, débit borné (D60, D62) | ✅ réel | — | — | — | rapports C2, C11 ; blocage Nginx du 28/11 | — |
@@ -98,7 +98,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Astreinte (page, « Je prends ») | ✅ réel | — | Surveiller › Astreinte | analyste | campagne Blue 28/11 | exige un canal joignable |
 | Courriel d'alerte (STARTTLS obligatoire) | ✅ réel | — | — | — | relais STARTTLS, 28/11 | l'objet du courriel est peu parlant (C12) |
 | Webhook, Slack, Teams, Telegram, SMS, PagerDuty, Signal | 🧪 tests | — | [ASTREINTE.md](ASTREINTE.md) | — | tests `notify` | aucun essai réel (C7) |
-| Réponse « bloquer une adresse » : soumettre, 2 approbations signées, appliquer, lever | ✅ réel | réel | Surveiller › Réponses | analyste, approbateurs | 28/11 : vrai Nginx par `ghost-enforce` (403 pour l'attaquant, 200 pour les autres, levée) | — |
+| Réponse « bloquer une adresse » : soumettre, 2 approbations signées, appliquer, lever | ✅ réel | réel | Surveiller › Réponses | analyste, approbateurs | 28/11 : vrai Nginx par `ghost-enforce` ; **rejoué au navigateur dans le labo permanent le 02/12** (rapport C1 : alerte, réponse, 403, levée, 200) | — |
 | Pont d'application : Nginx | ✅ réel | réel | `ghost-enforce` | — | 28/11 | piège `return` de Nginx ([BLUE-WAF.md](BLUE-WAF.md)) |
 | Pont d'application : nftables | ✅ réel | réel | `ghost-enforce` | — | rapport C3 (noyau réel, espace réseau jetable) | — |
 | Pont d'application : Cloudflare | 🧪 tests | réel | `ghost-enforce` | — | simulateur | compte de test à fournir |
@@ -113,7 +113,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Capacité | État | Mode | Commande ou écran | Rôle | Preuve | Limites |
 |---|---|---|---|---|---|---|
 | Apicu : protection d'un site web (8 couches, WAF) | ✅ réel | réel | `ghost-apicu` | — | 28/11 : 5 attaques bloquées, trafic normal admis, attaquant banni | — |
-| Apicu : création et installation depuis la console | ✅ réel | réel | action « Créer et installer un agent Apicu » | admin | 28/11 (deux défauts corrigés le même jour) | — |
+| Apicu : création et installation depuis la console | ✅ réel | réel | action « Créer et installer un agent Apicu » | admin | labo permanent, 02/12 (agent créé dans la console, politique signée, injection refusée, évènement remonté) ; 28/11 (deux défauts corrigés le même jour) | — |
 | Apicu : passerelle réseau, filtre DNS | 🧪 tests | réel | [APICU-PASSERELLE.md](APICU-PASSERELLE.md) | — | tests `apicu` | — |
 | Agent de poste : analyse de fichiers, intégrité | 🧪 tests | réel | `ghost-agent` | — | [AGENT-ANALYSE.md](AGENT-ANALYSE.md) | Linux essayé ; Windows : compilation seulement |
 | Agent : aucune détection sans trace, file durable (D63) | ✅ réel | — | `ghost-agent` | — | rapport A1 (disque plein essayé) | — |
@@ -135,7 +135,8 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Installation sur une VM Linux (services systemd) | ✅ réel | — | `scripts/install-ghost-labo.sh` | — | VM de Samuel, 25 et 28/11 | installation en une commande : A7 |
 | Labo automatique (Keycloak, relais, Nginx) | 🔬 expérimental | — | `ghost/labo/ci` | — | rapport C1 (11 contrôles sur 11) | branche non fusionnée ; GitHub Actions bloqué |
 | Banc de pannes | ✅ réel | — | `ghost/labo/pannes/run.sh` | — | rapport B3 (16 sur 16) | exige root |
-| Intégration continue (vet, tests -race, fuzzing, staticcheck, gosec, govulncheck) | ✅ réel | — | `.github/workflows/ghost-ci.yml` | — | verte sur GitHub le 02/12 (exécution 46916500853) | labo permanent (C1) et banc de pannes pas encore dans la CI |
+| Labo permanent : Keycloak, relais STARTTLS, Nginx, ghostd, console, Red L2 à L5, Blue, Apicu, banc de pannes (C1) | ✅ réel | réel | `ghost/labo/ci/run.sh`, `.github/workflows/ghost-labo.yml` | — | 57/57 dans le conteneur le 02/12 ([LABO-CI.md](LABO-CI.md)) | voir le rapport C1 |
+| Intégration continue (vet, tests -race, fuzzing, staticcheck, gosec, govulncheck) | ✅ réel | — | `.github/workflows/ghost-ci.yml` | — | verte sur GitHub le 02/12 (exécution 46916500853) | — |
 
 ## Mettre ce registre à jour
 
