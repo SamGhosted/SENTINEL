@@ -90,9 +90,11 @@ func readSecBuf(raw []byte, off int) ([]byte, bool) {
 	if off+8 > len(raw) {
 		return nil, false
 	}
-	n := int(binary.LittleEndian.Uint16(raw[off : off+2]))
-	ptr := int(binary.LittleEndian.Uint32(raw[off+4 : off+8]))
-	if n == 0 || ptr+n > len(raw) {
+	// uint64 throughout: on a 32-bit platform int(uint32) could be negative
+	// and slip past a signed bounds check, panicking at raw[ptr:ptr+n].
+	n := uint64(binary.LittleEndian.Uint16(raw[off : off+2]))
+	ptr := uint64(binary.LittleEndian.Uint32(raw[off+4 : off+8]))
+	if n == 0 || ptr+n > uint64(len(raw)) {
 		return nil, false
 	}
 	return raw[ptr : ptr+n], true

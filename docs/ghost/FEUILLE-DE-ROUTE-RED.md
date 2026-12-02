@@ -187,9 +187,17 @@ point de décision, preuves §13) :
   *confirmé* : fuite d'information de reconnaissance, pas un défaut de contrôle
   d'accès). Tests e2e (divulgation / endpoint non-NTLM). Le reste du palier 3 relève
   de moteurs existants ; aucune autre technique neuve n'est bénigne en L3.
-- ⬜ **Palier 4 — durcissement.** Mesures précision/rappel/faux positifs pour
-  1 000 lignes au banc d'épreuve (R8) ; second passage « sceptique » avant qu'un
-  constat atteigne *confirmé* ; revue de sécurité du moteur lui-même ; doc.
+- ✅ **Palier 4 — durcissement.** Clos : [DURCISSEMENT-WEBACTIVE.md](DURCISSEMENT-WEBACTIVE.md).
+  Revue de sécurité du moteur (mode guidance du skill `security-audit`) sur la
+  frontière serveur hostile → processus moteur : invariants tenus (corps jamais
+  lu, rien du client vers l'extérieur, fail-closed, budget/rythme, sanitisation).
+  Deux correctifs de robustesse sur entrée hostile (décodage NTLM portable en
+  `uint64` contre une panique 32 bits ; plafond `io.LimitReader` 64 Kio sur la
+  lecture d'en-têtes) + tests. Second passage « sceptique » = abstention en cas de
+  doute déjà en place par technique ; la confirmation par répétition est portée
+  par l'orchestrateur (déterminisme §13), décision à acter. Banc R8 : méthode et
+  mesures posées (précision/rappel/FP-KLOC), corpus étendu à constituer — aucun
+  chiffre inventé.
 
 Chantiers connexes de D61, suivis à part : vérification défensive d'exposition des
 secrets du client (L2, sur `internal/codeaudit`) ; boucle « cartographie d'abord,

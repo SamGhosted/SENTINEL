@@ -45,6 +45,13 @@ const userAgent = "ghost-webactive-audit/0.1 (authorized security assessment eng
 // comes from the target, which the engine never trusts.
 const maxHeaderField = 120
 
+// maxResponseBytes caps the status line and headers read from one response: a
+// hostile server that streams headers without end is otherwise bounded only by
+// the connection deadline, a memory spike per connection. The body is never
+// read, so this bounds the whole read. 64 KiB is far above any legitimate
+// header block (a base64 NTLM Type-2 challenge is a few KiB).
+const maxResponseBytes = 64 << 10
+
 type prober struct {
 	d                               dialer
 	pace                            func(context.Context) error
@@ -298,7 +305,7 @@ func (p *prober) fetch(ctx context.Context, addr string, port int, path string) 
 		return res, nil
 	}
 
-	br := bufio.NewReaderSize(rw, 8<<10)
+	br := bufio.NewReaderSize(io.LimitReader(rw, maxResponseBytes), 8<<10)
 	httpResp, err := http.ReadResponse(br, nil)
 	if err != nil {
 		if fatal(ctx, err) {
