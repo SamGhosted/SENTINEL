@@ -369,7 +369,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | C11 | Claude-B | `claude/C11-ports` | fusionné | [C11](rapports/C11.md) |
 | C12 | Claude-B | `claude/C12-petits-defauts` | à faire | — |
 | C5 | Claude-A | — | relecture du 2 décembre faite | [C5](rapports/C5.md) |
-| B1 | Claude-A | `claude/B1` | en cours | — |
+| B1 | Claude-A | `claude/B1-menace` | fusionné (relecture indépendante à faire) | [B1](rapports/B1.md) |
 | B2 | Claude-A | `claude/B2-versions` | fusionné | [B2](rapports/B2.md) |
 | B3 | Claude-A | `claude/B3-pannes` | fusionné | [B3](rapports/B3.md) |
 | B4 | Claude-B | `claude/B4` | à faire | — |
