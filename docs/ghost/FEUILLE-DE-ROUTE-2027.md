@@ -347,7 +347,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 |---|---|---|---|---|
 | S1 | Samuel | — | à faire | — |
 | A1 | Claude-B | `claude/A1-agent-journal` | fusionné | [A1](rapports/A1.md) |
-| A2 | Claude-B | `claude/A2-ordres-signes` | en cours | — |
+| A2 | Claude-B | `claude/A2-ordres-signes` | fusionné | [A2](rapports/A2.md) |
 | A9 | Claude-B | `claude/A9-agent-windows` | à faire | — |
 | A3 | Claude-B | `claude/A3-pilotes-parefeu` | à faire | — |
 | A4 | Claude-B | `claude/A4-sante-sources` | à faire | — |
@@ -355,7 +355,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | A6 | Claude-B | `claude/A6-rgpd` | à faire | — |
 | A7 | Claude-B | `claude/A7-installation` | à faire | — |
 | A8 | Claude-B | `claude/A8-fiche-confiance` | à faire | — |
-| C1 | Claude-B | `claude/C1-labo-ci` | partie 1 à relire | [C1](rapports/C1.md) |
+| C1 | Claude-B | `claude/C1-labo-ci` | en cours (partie 2) | [C1](rapports/C1.md) |
 | C2 | Claude-B | `claude/C2-debit` | fusionné | [C2](rapports/C2.md) |
 | C3 | Claude-B | `claude/C3-nftables` | fusionné | [C3](rapports/C3.md) |
 | C4 | Claude-B | `claude/C4-approbation-cle` | à faire | — |
