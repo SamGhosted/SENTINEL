@@ -202,10 +202,21 @@ domaine est posé, l'assemblage :
 Tests : `internal/app/oob_test.go` (registre nul par défaut ; avec domaine, mint
 automatique d'un témoin distinct par requête, injecté par l'assemblage).
 
-**Reste à faire (coordination `cmd/ghostd`)** : exposer `OOBConfig` par des
-drapeaux du daemon, enregistrer `webactive` comme `Planner` d'autorun, et
-déclarer le domaine témoin dans `world.json` / le mandat avec **autorisation de
-mint au point de décision**. Ces fichiers (`cmd/ghostd/*`) sont en cours
-d'édition par d'autres chantiers ; ce pas reste donc différé pour éviter les
-conflits. Il n'ajoute **aucun nouveau contrat** : il ne fait que fournir un
-`OOBConfig` non vide à `app.New`.
+**Activation en service livrée (`world.json` → daemon)** : le collecteur
+s'active par un bloc `oob` de `world.json` (`WorldOOB` : `domain`, `dns_addr`,
+`http_addr`, `https`, `ttl_minutes`), validé au chargement (domaine requis, TTL
+0–1440). Le serveur (`internal/ctl`) en remplit `app.Config.OOB`, ce qui crée le
+registre partagé, injecte le minteur dans les moteurs et ouvre les écouteurs.
+Le **domaine témoin est ainsi déclaré à l'instance**.
+
+Point d'isolation réglé : le wrapper d'isolation **relaie `SetWitnessFunc`** au
+moteur interne (comme `CheckRequest`). `Plan` tourne dans le parent sur ce
+moteur interne, donc le minteur injecté est bien celui qui place le témoin ; le
+processus enfant qui exécute ne le détient jamais. Tests : relais d'isolation,
+validation `world.oob`.
+
+**Reste (raffinement, pas une capacité)** : le mint reste lié à mandat+requête
+dans le registre partagé (côté `app`) ; un **mint au point de décision** et un
+champ de mandat dédié restent un raffinement ultérieur, qui n'ajoute aucune
+capacité. L'exposition du domaine témoin en **DNS public délégué vers le
+collecteur** est une étape de déploiement de l'opérateur, hors code.
