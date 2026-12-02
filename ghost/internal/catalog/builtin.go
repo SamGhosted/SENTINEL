@@ -307,7 +307,7 @@ var builtin = []Technique{
 	{
 		ID: "cloud-logging-coverage-review", Title: "Cloud audit-logging coverage review", Domain: DomainCloud, Level: model.L2,
 		Observable: "read-only review of whether audit logging is enabled, retained and protected, through a provided read role",
-		Refs:       []Ref{{FrameworkATTCK, "T1562.008"}, {FrameworkPTES, "vulnerability-analysis"}},
+		Refs:       []Ref{{FrameworkATTCK, "T1685.002"}, {FrameworkPTES, "vulnerability-analysis"}},
 	},
 	{
 		ID: "ssh-crypto-inventory", Title: "SSH algorithm inventory", Domain: DomainCrypto, Level: model.L2,

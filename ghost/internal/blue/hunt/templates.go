@@ -40,7 +40,7 @@ func Templates() []Hypothesis {
 		{
 			ID: "audit-tampering", Title: "Audit trails cleared or disabled",
 			Hypothesis: "Audit trails cleared or auditing disabled may hide other activity: who did it, where, and what happened just before?",
-			Attack:     []string{"T1070", "T1562"},
+			Attack:     []string{"T1070", "T1685"},
 			Query:      store.Query{Actions: []string{"audit.log.cleared", "audit.policy.disabled"}},
 			Stack:      []string{"host", "user"}, LookbackHours: 24 * 30,
 		},

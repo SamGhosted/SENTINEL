@@ -30,7 +30,8 @@ var tactics = []struct {
 	{"TA0002", "Execution"},
 	{"TA0003", "Persistence"},
 	{"TA0004", "Privilege Escalation"},
-	{"TA0005", "Defense Evasion"},
+	{"TA0005", "Stealth"}, // "Defense Evasion" before ATT&CK v20
+	{"TA0112", "Defense Impairment"}, // new in ATT&CK v20
 	{"TA0006", "Credential Access"},
 	{"TA0007", "Discovery"},
 	{"TA0008", "Lateral Movement"},
@@ -76,14 +77,16 @@ func init() {
 		{"T1098", "Account Manipulation", []Tactic{"TA0003", "TA0004"}},
 		{"T1543", "Create or Modify System Process", []Tactic{"TA0003", "TA0004"}},
 		{"T1543.003", "Windows Service", nil},
-		{"T1548", "Abuse Elevation Control Mechanism", []Tactic{"TA0004", "TA0005"}},
+		{"T1548", "Abuse Elevation Control Mechanism", []Tactic{"TA0004"}},
 		{"T1548.003", "Sudo and Sudo Caching", nil},
 		{"T1070", "Indicator Removal", []Tactic{"TA0005"}},
-		{"T1070.001", "Clear Windows Event Logs", nil},
-		{"T1070.002", "Clear Linux or Mac System Logs", nil},
-		{"T1562", "Impair Defenses", []Tactic{"TA0005"}},
-		{"T1562.002", "Disable Windows Event Logging", nil},
-		{"T1562.008", "Disable or Modify Cloud Logs", nil},
+		// ATT&CK v20 moved log clearing and defence impairment to T1685
+		// (tactic TA0112); T1070.001/.002 and T1562* are revoked.
+		{"T1685", "Disable or Modify Tools", []Tactic{"TA0112"}},
+		{"T1685.001", "Disable or Modify Windows Event Log", nil},
+		{"T1685.002", "Disable or Modify Cloud Log", nil},
+		{"T1685.005", "Clear Windows Event Logs", nil},
+		{"T1685.006", "Clear Linux or Mac System Logs", nil},
 		{"T1110", "Brute Force", []Tactic{"TA0006"}},
 		{"T1110.001", "Password Guessing", nil},
 		{"T1110.003", "Password Spraying", nil},
@@ -226,4 +229,23 @@ func CoverageOf(rules []Rule) Coverage {
 		cov.Techniques = []TechniqueCoverage{}
 	}
 	return cov
+}
+
+// Catalogue returns the embedded ATT&CK techniques, sorted by ID.
+func Catalogue() []Technique {
+	out := make([]Technique, 0, len(catalogue))
+	for _, t := range catalogue {
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// TacticNames returns the embedded tactics, in kill-chain order, as ID and name.
+func TacticNames() [][2]string {
+	out := make([][2]string, 0, len(tactics))
+	for _, t := range tactics {
+		out = append(out, [2]string{string(t.ID), t.Name})
+	}
+	return out
 }

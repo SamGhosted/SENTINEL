@@ -1,0 +1,39 @@
+# MITRE ATT&CK mapping check (docs/ghost/ATTACK-COUVERTURE.md, chantier B48).
+# Every week and when the mapping changes, every ATT&CK identifier, name and
+# tactic GHOST uses is checked against the latest official MITRE bundle:
+# a revoked or renamed technique, or a new tactic, fails the run.
+name: GHOST ATT&CK
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - "ghost/internal/blue/detect/**"
+      - "ghost/internal/blue/hunt/**"
+      - "ghost/internal/catalog/**"
+      - "ghost/cmd/ghostd/attack_coverage.go"
+      - ".github/workflows/ghost-attack.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  attack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghost-setup-go
+      - name: Official ATT&CK Enterprise bundle
+        run: curl -fsSL --retry 3 -o "$RUNNER_TEMP/enterprise-attack.json" https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json
+      - name: Check the mapping and write the dated coverage
+        working-directory: ghost
+        run: |
+          go run ./cmd/ghostd attack-coverage -stix "$RUNNER_TEMP/enterprise-attack.json" -format md -out "$RUNNER_TEMP/attack-coverage.md"
+          cat "$RUNNER_TEMP/attack-coverage.md" >> "$GITHUB_STEP_SUMMARY"

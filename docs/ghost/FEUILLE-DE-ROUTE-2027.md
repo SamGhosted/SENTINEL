@@ -425,7 +425,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B45 | Claude-A | `claude/B45` | en cours | — |
 | B46 | Claude-A | `claude/B46` | en cours | — |
 | B47 | Claude-A | `claude/B47` | en cours | — |
-| B48 | Claude-A | `claude/B48` | en cours | — |
+| B48 | Claude-A | `claude/B48-attack` | fusionné | [B48](rapports/B48.md) |
 
 
 Chaque IA met à jour sa ligne (colonne État : à faire / en cours / à relire / fusionné). Claude-B, puis Claude-A à partir de mercredi, tient la version de `main`.

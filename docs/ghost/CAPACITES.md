@@ -106,6 +106,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Autres réponses (session, compte, isolation de poste) | 🟡 partiel | simulé par défaut | Surveiller › Réponses | — | tests `respond` | exécuteurs réels : B24, B25 |
 | Arrêt et reprise de toutes les réponses | ✅ réel | — | Surveiller › Réponses | analyste, admin | campagne Blue 28/11 | — |
 | Chasse, dossiers, investigation, recherche | 🧪 tests | — | Surveiller | analyste | docs BLUE-* | corrélation en incidents : B17, B18 |
+| Couverture MITRE ATT&CK datée, vérifiée contre la version publiée | ✅ réel | — | `ghostd attack-coverage -stix` | — | ATT&CK v20.1, 02/12 (rapport B48) | correspondance, pas mesure de détection (B16) |
 | Assistant d'explication (sans action) | 🧪 tests | — | console | — | [BLUE-ASSISTANT.md](BLUE-ASSISTANT.md) | — |
 
 ## 6. Agents et protection
