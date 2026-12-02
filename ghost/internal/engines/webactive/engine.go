@@ -170,6 +170,26 @@ type Engine struct{ cfg Config }
 
 var _ orchestrator.Engine = (*Engine)(nil)
 
+// minterFunc adapts a plain function to WitnessMinter.
+type minterFunc func(mandateID, requestID string) (string, error)
+
+func (m minterFunc) MintWitness(mandateID, requestID string) (string, error) {
+	return m(mandateID, requestID)
+}
+
+// SetWitnessFunc installs (or clears, with nil) the minter that auto-mints an
+// out-of-band witness per request during Plan. It takes a plain function so
+// the assembly can wire a shared collector into the engine without importing
+// the collector package or this one naming its concrete type. It is used in
+// the parent process only; the isolated child that executes never mints.
+func (e *Engine) SetWitnessFunc(f func(mandateID, requestID string) (host string, err error)) {
+	if f == nil {
+		e.cfg.Minter = nil
+		return
+	}
+	e.cfg.Minter = minterFunc(f)
+}
+
 // New builds the engine, filling defaults and clamping to the hard ceilings.
 func New(cfg Config) *Engine {
 	if cfg.Clock == nil {

@@ -186,11 +186,26 @@ d'édition par les autres chantiers :
   change jamais si l'exécution a lieu. L'adaptateur est `oob.Confirmer`
   (`confirm.go`, lit `oob_witness`) ; tests `orchestrator_oob_test.go`.
 
-**Reste à faire (activation en service, coordination daemon/cmd)** : partager
-**un seul `oob.Registry`** entre le minteur côté plan et le `Collector` de
-l'orchestrateur lors de l'assemblage du daemon, enregistrer `webactive` comme
-`Planner` d'autorun, ouvrir les écouteurs DNS/HTTP, et déclarer le domaine témoin
-dans `world.json` / le mandat avec **autorisation de mint au point de décision**.
-Ce dernier pas touche `cmd/ghostd` (en cours d'édition ailleurs) et reste donc
-différé pour éviter les conflits ; il n'ajoute aucun nouveau contrat, seulement
-le branchement des pièces ci-dessus.
+**Assemblage livré (`internal/app`, opt-in, nul par défaut)** : `app.New`
+accepte un `OOBConfig` (domaine, adresses DNS/HTTP facultatives, TTL). Quand le
+domaine est posé, l'assemblage :
+
+- crée **un seul `oob.Registry`**, scellé au grand livre (`oob.NewLedgerSealer`) ;
+- injecte le minteur partagé dans **chaque moteur** qui l'accepte, via un setter
+  à type-fonction (`SetWitnessFunc`) — `app` n'importe pas `webactive` ;
+- branche le `Collector` de l'orchestrateur (`oob.NewConfirmer`) ;
+- ouvre les écouteurs DNS/HTTP **seulement pour les adresses fournies** ; un
+  écouteur qui ne peut pas s'ouvrir **fait échouer le démarrage** (fail closed :
+  un collecteur demandé doit réellement écouter). Sans adresse, rien n'est ouvert
+  et le registre corrèle les interactions pilotées en processus (tests).
+
+Tests : `internal/app/oob_test.go` (registre nul par défaut ; avec domaine, mint
+automatique d'un témoin distinct par requête, injecté par l'assemblage).
+
+**Reste à faire (coordination `cmd/ghostd`)** : exposer `OOBConfig` par des
+drapeaux du daemon, enregistrer `webactive` comme `Planner` d'autorun, et
+déclarer le domaine témoin dans `world.json` / le mandat avec **autorisation de
+mint au point de décision**. Ces fichiers (`cmd/ghostd/*`) sont en cours
+d'édition par d'autres chantiers ; ce pas reste donc différé pour éviter les
+conflits. Il n'ajoute **aucun nouveau contrat** : il ne fait que fournir un
+`OOBConfig` non vide à `app.New`.

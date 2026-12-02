@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/emergency"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/mandate"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/oob"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
 )
@@ -89,6 +91,33 @@ type Config struct {
 	// the stops the ledger could not record. Default DataDir/emergency;
 	// another disk than the ledger's is better.
 	EmergencyDir string
+	// OOB turns on the per-instance out-of-band collector (D61/D62). Off by
+	// default (empty Domain).
+	OOB OOBConfig
+}
+
+// OOBConfig configures the per-instance out-of-band collector (the receiver
+// that confirms a blind interaction, docs/ghost/COLLECTEUR-HORS-BANDE.md). It
+// is off unless Domain is set. When on, New creates one shared registry sealed
+// to the ledger, injects its witness minter into every engine that accepts one
+// (so Plan auto-mints a witness per request) and wires the orchestrator to
+// correlate interactions after each execution. The DNS and HTTP receivers are
+// started only for the addresses given; a listener that cannot open fails the
+// start (fail closed: a collector asked for must actually listen).
+type OOBConfig struct {
+	// Domain is the instance witness domain, e.g. "oob.inst.example". Empty
+	// disables the collector entirely.
+	Domain string
+	// DNSAddr is the UDP address the DNS receiver binds, e.g. ":53". Empty
+	// starts no DNS listener.
+	DNSAddr string
+	// HTTPAddr is the TCP address the HTTP receiver binds, e.g. ":80". Empty
+	// starts no HTTP listener.
+	HTTPAddr string
+	// HTTPS makes the HTTP receiver answer as https (behind TLS termination).
+	HTTPS bool
+	// TTL is the witness lifetime; zero uses the collector default.
+	TTL time.Duration
 }
 
 // EmergencySubdir is the default emergency journal directory in DataDir.
@@ -121,8 +150,19 @@ type App struct {
 	// at start when possible): the stops they record stay in force.
 	Emergency        *emergency.Journal
 	EmergencyAtStart []emergency.Record
+	// OOB is the shared out-of-band collector registry when OOBConfig.Domain
+	// is set, else nil. Its listeners (if any) are released by Close.
+	OOB *oob.Registry
 
 	closers []io.Closer // durable stores, released by Close
+}
+
+// witnessFuncSetter is implemented by engines that accept an out-of-band
+// witness minter (e.g. webactive). The function type is identical across
+// packages, so the assembly wires the shared collector without importing the
+// engine.
+type witnessFuncSetter interface {
+	SetWitnessFunc(func(mandateID, requestID string) (host string, err error))
 }
 
 type systemClock struct{}
@@ -300,12 +340,36 @@ func New(cfg Config) (*App, error) {
 		}
 		engines = append(engines, f(ctl))
 	}
+
+	// Out-of-band collector (opt-in). One shared registry, sealed to the
+	// ledger, feeds both the witness minter injected into the engines and the
+	// orchestrator's interaction confirmer, so a blind interaction correlates
+	// to the request that planted the witness.
+	var oobReg *oob.Registry
+	var collector orchestrator.InteractionConfirmer
+	if cfg.OOB.Domain != "" {
+		oobReg = oob.NewRegistry(func() time.Time { return clock.Now() })
+		oobReg.SetSealer(oob.NewLedgerSealer(ledger, "oob-collector"))
+		minter := &oob.WitnessSource{Reg: oobReg, Domain: cfg.OOB.Domain, TTL: cfg.OOB.TTL}
+		for _, e := range engines {
+			if s, ok := e.(witnessFuncSetter); ok {
+				s.SetWitnessFunc(minter.MintWitness)
+			}
+		}
+		collector = oob.NewConfirmer(oobReg)
+		c, err := startOOBListeners(cfg.OOB, oobReg)
+		if err != nil {
+			return fail(fmt.Errorf("app: start out-of-band collector: %w", err))
+		}
+		closers = append(closers, c...)
+	}
+
 	// Egress and Started are mandatory: an engine cannot run unless its
 	// token is retired from the egress controller at the end of the
 	// execution and its start is recorded for the approval service.
 	orch, err := orchestrator.New(orchestrator.Config{
 		PDP: eng, Ledger: ledger, Mandate: book, Kill: kill, Clock: clock, TokenKey: tokenPub,
-		Egress: ctl, Started: data, RequireGuards: true,
+		Egress: ctl, Started: data, RequireGuards: true, Collector: collector,
 	}, engines...)
 	if err != nil {
 		return fail(fmt.Errorf("app: build orchestrator: %w", err))
@@ -314,9 +378,49 @@ func New(cfg Config) (*App, error) {
 		Engine: eng, Orchestrator: orch, Approvals: svc, Egress: ctl, Ledger: ledger, Stores: stores,
 		Mandates: book, ApprovalData: data, PubPath: pubPath, Dir: dir,
 		UnsignedApprovals: cfg.Verifier == nil && cfg.ApproverKeys == nil, closers: closers,
-		Emergency: emj, EmergencyAtStart: atStart,
+		Emergency: emj, EmergencyAtStart: atStart, OOB: oobReg,
 	}, nil
 }
+
+// startOOBListeners opens the DNS and HTTP receivers for the addresses given
+// in cfg and returns closers that stop them. An address that cannot be opened
+// is an error (fail closed). With no address given it starts nothing and the
+// collector still records interactions driven in-process (e.g. in tests).
+func startOOBListeners(cfg OOBConfig, reg *oob.Registry) ([]io.Closer, error) {
+	var closers []io.Closer
+	stop := func() {
+		for _, c := range closers {
+			_ = c.Close()
+		}
+	}
+	if cfg.HTTPAddr != "" {
+		srv := &http.Server{Addr: cfg.HTTPAddr, Handler: oob.NewHTTPReceiver(reg, cfg.Domain, cfg.HTTPS)}
+		ln, err := net.Listen("tcp", cfg.HTTPAddr)
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("http receiver on %q: %w", cfg.HTTPAddr, err)
+		}
+		go func() { _ = srv.Serve(ln) }()
+		closers = append(closers, srv)
+	}
+	if cfg.DNSAddr != "" {
+		pc, err := net.ListenPacket("udp", cfg.DNSAddr)
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("dns receiver on %q: %w", cfg.DNSAddr, err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		recv := oob.NewDNSReceiver(reg, cfg.Domain)
+		go func() { _ = recv.ServeDNS(ctx, pc) }()
+		closers = append(closers, closerFunc(func() error { cancel(); return pc.Close() }))
+	}
+	return closers, nil
+}
+
+// closerFunc adapts a function to io.Closer.
+type closerFunc func() error
+
+func (f closerFunc) Close() error { return f() }
 
 // unsignedUpToL3 is the development approval verifier: approval.AcceptUnsigned
 // up to L3, a refusal for L4 and L5 (fail closed until a FIDO2 / passkey

@@ -213,6 +213,24 @@ Toute la discipline de rédaction est reprise des skills **MIT** de BugHunter ; 
 Ces règles renforcent les niveaux confirmée / probable / théorique et la représentation commune
 des constats ([CONSTATS.md](CONSTATS.md)).
 
+### 5.5 État d'implémentation (§5)
+
+- **Sceptique / arbitre livré** : paquet `internal/skeptic` (idées danpeg + codexstar réécrites en
+  Go, déterministe, sans modèle ni réseau). Un passage **sceptique** essaie de **réfuter** chaque
+  constat ; un **arbitre** décide la confiance finale. Règle de prudence **asymétrique** : seul un
+  refutateur *certain* (prouvable depuis le constat) peut **abaisser** la confiance ; un doute
+  heuristique est seulement annoté. Refutateur intégré : *un constat « confirmé » sans référence de
+  preuve ne peut rester confirmé* (§13) → ramené à « probable ». `Rubric` chiffre l'asymétrie
+  (réfuter un faux positif = +1 ; écarter à tort une vraie faiblesse = −2) pour calibrer les règles
+  sur un corpus annoté. Le sceptique **ne monte jamais** la confiance. Tests : `skeptic_test.go`.
+- **Métriques livrées** : `bench.Measure` (fichier `internal/bench/quality.go`) calcule précision,
+  rappel, **F1**, **rappel pondéré par la gravité** et **faux positifs pour 1 000 lignes** à partir
+  d'un corpus annoté (`Truth` par identifiant stable de constat), réutilisable au-delà du harnais de
+  scénarios. Tests : `quality_test.go`. Chiffres mesurés, jamais inventés.
+- **Reste** : calibration et stabilité au re-run, coût en jetons ; brancher le sceptique dans le
+  chemin de l'assistant / audit de code (`internal/codeaudit`, en cours d'édition ailleurs) avant
+  qu'un constat atteigne « confirmé ».
+
 ---
 
 ## 6. Contraintes de licence
