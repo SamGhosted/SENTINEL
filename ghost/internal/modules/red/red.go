@@ -25,6 +25,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/skeptic"
 )
 
 // Module implements modules.Module.
@@ -87,9 +88,13 @@ func (m Module) Factories() []app.EngineFactory {
 }
 
 // Findings maps each red engine to its conversion of evidence into findings
-// (§13). The findings adapters belong to the module, like the engines.
+// (§13). The findings adapters belong to the module, like the engines. Each
+// adapter is wrapped by the skeptic (researcher/skeptic/referee, D61): a
+// confidence is only lowered by a certain refutation, before any finding is
+// journaled or reported as "confirmed". The skeptic never raises confidence
+// and never adds or drops a finding.
 func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
-	return map[string]func([]byte) (finding.Batch, error){
+	raw := map[string]func([]byte) (finding.Batch, error){
 		passive.Name:     passive.Findings,
 		cbom.Name:        cbom.Findings,
 		discovery.Name:   discovery.Findings,
@@ -106,4 +111,18 @@ func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
 		webcheck.Name:    webcheck.Findings,
 		webactive.Name:   webactive.Findings,
 	}
+	reviewer := skeptic.NewReviewer()
+	out := make(map[string]func([]byte) (finding.Batch, error), len(raw))
+	for name, adapt := range raw {
+		adapt := adapt
+		out[name] = func(ev []byte) (finding.Batch, error) {
+			b, err := adapt(ev)
+			if err != nil {
+				return b, err
+			}
+			b.Findings, _ = reviewer.Apply(b.Findings)
+			return b, nil
+		}
+	}
+	return out
 }
