@@ -99,12 +99,15 @@ func newFixture(t *testing.T) *fixture {
 	f.store.AddApprover("m1", "alice", ProviderApprover)
 	f.store.AddApprover("m1", "dave", ClientApprover)
 	for name, info := range map[string]TechniqueInfo{
-		"passive":   {MinLevel: model.L1, FragileSafe: true},
+		// Every technique declares a default port: since C10 a request
+		// that could never get a token (tcp without a port) is refused
+		// by the decision itself (see TestPortlessRequestRefusedAtDecision).
+		"passive":   {MinLevel: model.L1, FragileSafe: true, DefaultPorts: []int{443}},
 		"scan":      {MinLevel: model.L2, DefaultPorts: []int{80, 443}},
-		"pentest":   {MinLevel: model.L3},
-		"exploit.x": {MinLevel: model.L3},
-		"forensic":  {MinLevel: model.L4},
-		"remediate": {MinLevel: model.L5, ActiveValidation: true},
+		"pentest":   {MinLevel: model.L3, DefaultPorts: []int{443}},
+		"exploit.x": {MinLevel: model.L3, DefaultPorts: []int{443}},
+		"forensic":  {MinLevel: model.L4, DefaultPorts: []int{443}},
+		"remediate": {MinLevel: model.L5, ActiveValidation: true, DefaultPorts: []int{443}},
 	} {
 		f.store.PutTechnique("net", name, info)
 	}
@@ -272,7 +275,7 @@ func TestRules(t *testing.T) {
 		}, model.Deny, "fragile_technique_unsafe"},
 		{"fragile lifted and safe", func(f *fixture, r *model.ActionRequest) {
 			f.setMandate(func(m *model.Mandate) { m.Rules.FragileAllowed = true })
-			f.store.PutTechnique("net", "scan", TechniqueInfo{MinLevel: model.L2, FragileSafe: true})
+			f.store.PutTechnique("net", "scan", TechniqueInfo{MinLevel: model.L2, FragileSafe: true, DefaultPorts: []int{502}})
 			f.fragileWindow()
 			r.Targets = []string{"plc.example.org"}
 		}, model.Allow, ""},

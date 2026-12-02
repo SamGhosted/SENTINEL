@@ -123,8 +123,10 @@ Voir [MOTEUR-PASSIF.md](MOTEUR-PASSIF.md) et [CBOM.md](CBOM.md). Le point de dé
 
 - `-as` est le demandeur ; il doit être un opérateur du mandat (`world.json`).
 - `level` : `"L1"`…`"L5"` ou `1`…`5`. `id` et `created_at` sont remplis si absents.
-- `params.rate_rps` : cadence demandée. Chaque jeton **réserve** une part du budget du mandat (`MaxRequestsPerSecond`) jusqu'à son expiration ; sans valeur, la demande peut réserver tout le budget et la suivante être refusée. Donnez une valeur modeste.
+- `params.rate_rps` : cadence demandée. Chaque jeton **réserve** une part du budget du mandat (`MaxRequestsPerSecond`). La réservation est **rendue dès la fin de l'exécution** (`token.released`, D62), une fois la sortie réseau du jeton fermée ; sinon, à son expiration (moteur abandonné, demande non exécutée). Sans valeur déclarée, le jeton est plafonné à 1 par seconde (D60).
+- `params.ports` : ports, séparés par des virgules, et **plages** (`22,80,8000-8100`, `1-65535`, D62).
 - Un champ inconnu est refusé.
+- **Paramètres obligatoires (D61)** : une demande à laquelle manque un paramètre dont le moteur a besoin (`paths` pour `active`, `techniques` pour `detectcheck`…) est refusée **à la soumission**, avant toute décision ni approbation (`orchestrator: invalid request parameters: …`, journalisé `request.stopped`). De même, une technique sans port par défaut exige `ports` : sans eux, le point de décision refuse (`ports_missing`). `ghostd engines` liste, pour chaque technique, ses paramètres (obligatoires ou non, avec un exemple) et ses ports par défaut.
 
 La réponse JSON contient :
 
@@ -137,6 +139,19 @@ La réponse JSON contient :
 | `result` | si exécutée : `summary`, `evidence` (le rapport du moteur) et `evidence_sha256`. Seule cette empreinte atteint le registre, jamais le contenu |
 
 Codes de sortie : `0` exécutée, `10` refusée, `11` en attente d'approbation, `1` erreur (y compris un moteur qui échoue : la décision est alors affichée avec l'erreur), `2` usage.
+
+
+### Balayage complet par lots (L2, D62)
+
+Une seule exécution est limitée à 512 connexions (adresses × ports) et doit tenir dans la durée de son jeton. Pour couvrir beaucoup de ports (jusqu'à `1-65535`), `red.sweep.start` découpe la liste en lots :
+- chaque lot fait au plus 512 connexions et tient dans 60 % de la durée du jeton au débit déclaré ;
+- **chaque lot est une demande L2 ordinaire**, qui passe par le point de décision, reçoit un jeton et est journalisée avant exécution ;
+- les lots s'enchaînent sous la même déclaration (mandat, cibles, technique, débit), avec `sweep` et `sweep_batch` dans leurs paramètres ;
+- le balayage est journalisé au départ (`sweep.start`, sinon rien ne part) et à la fin (`sweep.end`) ;
+- il s'arrête au **premier lot** refusé, en échec ou interrompu (arrêt d'urgence compris). `red.sweep.stop` l'arrête en interrompant le lot en cours ;
+- réservé à L2 : dès L3, chaque demande est approuvée avec ses ports exacts.
+
+Dans la console : Évaluer › Campagnes, niveau L2, listes de ports prêtes (« Ports courants », « 1 000 ports », « Tous »), bouton « Balayage complet par lots » ; l'avancement s'affiche dans « Balayages complets ».
 
 ## 6. Chemin d'approbation (L3 et au-delà)
 

@@ -5,20 +5,33 @@
 //	ghost-agent run      -config agent.json              watched folders, integrity, scheduled scan, orders
 //	ghost-agent baseline -config agent.json              record the integrity baseline
 //	ghost-agent check    -config agent.json              compare to the baseline now
+//	ghost-agent status   -config agent.json              queue, losses and health (A1)
 //	ghost-agent pack     -config agent.json -in PACK.json      install a signed signature update
 //	ghost-agent order    -config agent.json -in ORDER.json     execute an approved order (quarantine, restore)
 //	ghost-agent sign-pack  -key KEY -version N -rules R.yar[,..] [-hashes H.txt] -out PACK.json   (console side)
-//	ghost-agent sign-order -key KEY -agent ID -action quarantine|restore -path P [-sha256 H] [-quarantine Q]
-//	                       -alert A -requester R -approvers A1,A2 -out ORDER.json                (console side, after the Blue approval)
+//	ghost-agent approvers -config agent.json -in APPROVERS.json   install a signed list of approval keys (A2)
 //
-// Detections and integrity changes go to the Blue Team's syslog input;
-// every pack install, detection, baseline and order is written to the
-// agent's local signed ledger first.
+// Console and approver side (A2): an order is drafted, each approver signs
+// it with their own key, then the console signs the approved order. The
+// agent verifies every signature itself against the signed approver list.
+//
+//	ghost-agent sign-approvers -key KEY -version N -in LIST.json -out APPROVERS.json
+//	ghost-agent order-draft -agent ID -action quarantine|restore -path P [-sha256 H] [-quarantine Q]
+//	                        -alert A -mandate M -requester R [-ttl 24h] -out DRAFT.json
+//	ghost-agent approve     -in DRAFT.json -as NAME -role provider|client -key-id ID -signing-key FILE [-ttl 24h] -out DRAFT.json
+//	ghost-agent sign-order  -key KEY -in DRAFT.json -out ORDER.json
+//
+// Detections and integrity changes are written to the agent's local signed
+// ledger first, then to its durable outbox, from which they are delivered
+// to GHOST Blue: preferably to its agent connector (HTTPS, mutual TLS,
+// acknowledged by the collector), else to its syslog input. Nothing leaves
+// the agent without its trace; nothing is lost without being counted.
 package main
 
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -41,7 +54,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghost-agent scan|run|baseline|check|pack|order|sign-pack|sign-order ...")
+		fmt.Fprintln(stderr, "usage: ghost-agent scan|run|baseline|check|status|pack|order|approvers|sign-pack|sign-approvers|order-draft|approve|sign-order ...")
 		return 2
 	}
 	sub := args[0]
@@ -61,7 +74,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	quar := fs.String("quarantine", "", "quarantine ID (restore)")
 	alert := fs.String("alert", "", "Blue alert ID (order)")
 	requester := fs.String("requester", "", "who requested the response (order)")
-	approvers := fs.String("approvers", "", "two approvers other than the requester (order)")
+	mandate := fs.String("mandate", "", "mandate of the response (order)")
+	as := fs.String("as", "", "approver's name (approve)")
+	role := fs.String("role", "", "approver's role: provider or client (approve)")
+	keyID := fs.String("key-id", "", "approver's key identifier (approve)")
+	signingKey := fs.String("signing-key", "", "approver's private key file, base64 Ed25519 as for ghostd approval sign (approve)")
+	ttl := fs.Duration("ttl", 24*time.Hour, "validity of the order or of the approval")
 	if fs.Parse(args[1:]) != nil {
 		return 2
 	}
@@ -105,19 +123,64 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		return writeJSON(*out, sp, stdout, fail)
-	case "sign-order":
+	case "sign-approvers":
 		priv, err := loadKey(*key)
 		if err != nil {
 			return fail(err)
 		}
-		o := av.Order{ID: fmt.Sprintf("O-%d", time.Now().UnixNano()), Agent: *agentID, Action: *action, Path: *path, SHA256: strings.ToLower(*sha), Quarantine: *quar,
-			Alert: *alert, Requester: *requester, Expires: time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)}
-		for _, a := range strings.Split(*approvers, ",") {
-			if a = strings.TrimSpace(a); a != "" {
-				o.Approvals = append(o.Approvals, av.Approval{Approver: a, At: time.Now().UTC().Format(time.RFC3339)})
-			}
+		b, err := os.ReadFile(*in) // #nosec G304 -- operator-given file
+		if err != nil {
+			return fail(err)
 		}
-		return writeJSON(*out, av.SignOrder(o, priv), stdout, fail)
+		var l av.Approvers
+		if err := json.Unmarshal(b, &l); err != nil {
+			return fail(err)
+		}
+		l.Version, l.Issued = *version, time.Now().UTC().Format(time.RFC3339)
+		sl, err := av.SignApprovers(l, priv)
+		if err != nil {
+			return fail(err)
+		}
+		return writeJSON(*out, sl, stdout, fail)
+	case "order-draft":
+		o := av.NewOrderDraft(av.Order{Agent: *agentID, Action: *action, Path: *path, SHA256: strings.ToLower(*sha), Quarantine: *quar,
+			Alert: *alert, Mandate: *mandate, Requester: *requester}, *ttl, time.Now())
+		if o.Agent == "" || o.Mandate == "" || o.Requester == "" || o.Alert == "" {
+			return fail(errors.New("-agent, -mandate, -requester et -alert sont requis"))
+		}
+		return writeJSON(*out, o, stdout, fail)
+	case "approve", "sign-order":
+		b, err := os.ReadFile(*in) // #nosec G304 -- operator-given file
+		if err != nil {
+			return fail(err)
+		}
+		var o av.Order
+		if err := json.Unmarshal(b, &o); err != nil || o.Format != av.OrderFormat {
+			return fail(errors.New("brouillon d'ordre attendu (ghost-agent order-draft)"))
+		}
+		if sub == "sign-order" {
+			priv, err := loadKey(*key)
+			if err != nil {
+				return fail(err)
+			}
+			return writeJSON(*out, av.SignOrder(o, priv), stdout, fail)
+		}
+		if *as == "" || *keyID == "" || *signingKey == "" || (*role != av.RoleProvider && *role != av.RoleClient) {
+			return fail(errors.New("-as, -role (provider ou client), -key-id et -signing-key sont requis"))
+		}
+		kb, err := os.ReadFile(*signingKey) // #nosec G304 -- the approver's own key file
+		if err != nil {
+			return fail(err)
+		}
+		pk, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(kb)))
+		if err != nil || len(pk) != ed25519.PrivateKeySize {
+			return fail(errors.New("la clé d'approbation doit être une clé privée Ed25519 en base64 (64 octets), comme pour ghostd approval sign"))
+		}
+		approved, err := av.Approve(o, *as, *role, *keyID, ed25519.PrivateKey(pk), time.Now().Add(*ttl), time.Now())
+		if err != nil {
+			return fail(err)
+		}
+		return writeJSON(*out, approved, stdout, fail)
 	}
 	raw, err := os.ReadFile(*cfgPath) // #nosec G304 -- operator-given configuration
 	if err != nil {
@@ -133,6 +196,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return fail(err)
+	}
+	if sub == "status" {
+		// Read only: the running agent holds the ledger and the outbox.
+		st := av.Status{Agent: cfg.ID}
+		if raw, err := os.ReadFile(filepath.Join(cfg.StateDir, "status.json")); err == nil {
+			_ = json.Unmarshal(raw, &st)
+		}
+		c, err := av.ReadCounters(filepath.Join(cfg.StateDir, "outbox"))
+		if err != nil {
+			return fail(err)
+		}
+		st.Queue = c
+		return writeJSON("", st, stdout, fail)
 	}
 	var keys []ed25519.PublicKey
 	if cfg.Trusted != "" {
@@ -158,14 +234,29 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	defer func() { _, _ = led.Checkpoint(context.Background()); _ = led.Close() }()
 	lg := log.New(stderr, "ghost-agent: ", log.LstdFlags)
-	a := &av.Agent{Cfg: cfg, Keys: keys, Journal: led, Log: func(s string) { lg.Print(s) }}
-	if cfg.SyslogAddr != "" {
+	ob, err := av.OpenOutbox(filepath.Join(cfg.StateDir, "outbox"), cfg.QueueMax, cfg.QueueMaxMiB<<20)
+	if err != nil {
+		return fail(fmt.Errorf("file d'envoi indisponible : %w", err))
+	}
+	defer ob.Close()
+	a := &av.Agent{Cfg: cfg, Keys: keys, Journal: led, Outbox: ob, Log: func(s string) { lg.Print(s) }}
+	switch {
+	case cfg.BlueURL != "":
+		t, err := av.NewHTTPSTransport(cfg.BlueURL, cfg.BlueCA, cfg.AgentCert, cfg.AgentKey)
+		if err != nil {
+			return fail(err)
+		}
+		a.Transport = t
+	case cfg.SyslogAddr != "":
 		host, _ := os.Hostname()
 		sl := av.Syslog{Network: cfg.SyslogNetwork, Addr: cfg.SyslogAddr, Host: host}
 		if sl.Network == "" {
 			sl.Network = "tcp"
 		}
-		a.Send = sl.Send
+		a.Transport = av.SyslogTransport{Syslog: sl}
+	}
+	if c := ob.Counters(); c.Lost[av.LostQueueDamaged] > 0 {
+		lg.Printf("ATTENTION : la file d'envoi était endommagée ; elle a été mise de côté (%s.damaged-*) et la perte est comptée", filepath.Join(cfg.StateDir, "outbox", "outbox.jsonl"))
 	}
 	if err := a.Load(); err != nil {
 		return fail(err)
@@ -176,11 +267,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if fs.NArg() == 0 {
 			return fail(errors.New("chemins à analyser requis"))
 		}
-		r := a.ScanNow(ctx, fs.Args())
+		r, rerr := a.ScanNow(ctx, fs.Args())
 		fmt.Fprintf(stdout, "%d fichier(s) analysé(s), %d détection(s)\n", r.Files, len(r.Detections))
 		for _, d := range r.Detections {
 			fmt.Fprintf(stdout, "  %s : %s (%s, sha256 %s)\n", d.Path, d.Name, d.Kind, d.SHA256)
 		}
+		if rerr != nil {
+			return fail(rerr)
+		}
+		flushOnce(ctx, a, stdout)
 		if len(r.Detections) > 0 {
 			return 3
 		}
@@ -194,13 +289,34 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "check":
 		ch, err := a.CheckIntegrity(ctx)
-		if err != nil {
-			return fail(err)
-		}
 		for _, c := range ch {
 			fmt.Fprintf(stdout, "  %s : %s\n", c.What, c.Path)
 		}
+		if err != nil {
+			return fail(err)
+		}
 		fmt.Fprintf(stdout, "%d changement(s)\n", len(ch))
+		flushOnce(ctx, a, stdout)
+		return 0
+	case "status":
+		st := a.Status()
+		if raw, err := os.ReadFile(filepath.Join(cfg.StateDir, "status.json")); err == nil { // the running agent's health
+			var saved av.Status
+			if json.Unmarshal(raw, &saved) == nil {
+				st.Health = saved.Health
+			}
+		}
+		return writeJSON("", st, stdout, fail)
+	case "approvers":
+		b, err := os.ReadFile(*in) // #nosec G304 -- operator-given file
+		if err != nil {
+			return fail(err)
+		}
+		l, err := a.InstallApprovers(ctx, b)
+		if err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(stdout, "liste des approbateurs version %d installée (%d clé(s), %d approbation(s) requise(s) dont %d client)\n", l.Version, len(l.Keys), l.MinApprovals, l.MinClient)
 		return 0
 	case "pack", "order":
 		b, err := os.ReadFile(*in) // #nosec G304 -- operator-given file
@@ -229,6 +345,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	return fail(errors.New("sous-commande inconnue : " + sub))
+}
+
+// flushOnce delivers what a one-shot command queued; what cannot be
+// delivered now stays in the outbox for the running agent.
+func flushOnce(ctx context.Context, a *av.Agent, stdout io.Writer) {
+	if a.Transport == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	n, err := av.Flush(ctx, a.Outbox, a.Transport, 500)
+	c := a.Outbox.Counters()
+	if err != nil {
+		fmt.Fprintf(stdout, "envoi vers GHOST Blue : %d envoyé(s), %d en attente (%v) ; l'agent en service les renverra\n", n, c.Pending, err)
+		return
+	}
+	fmt.Fprintf(stdout, "envoi vers GHOST Blue : %d envoyé(s), %d en attente\n", n, c.Pending)
 }
 
 func loadKey(p string) (ed25519.PrivateKey, error) {

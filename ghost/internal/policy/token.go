@@ -304,6 +304,27 @@ func prefixString(p netip.Prefix) string {
 	return p.String()
 }
 
+// ParsePortRange reads one element of the "ports" parameter: a port
+// ("443") or an inclusive range ("1-1024"), each port in 1..65535 and the
+// range in increasing order (C11).
+func ParsePortRange(f string) (lo, hi int, err error) {
+	f = strings.TrimSpace(f)
+	a, b, isRange := strings.Cut(f, "-")
+	lo, err1 := strconv.Atoi(strings.TrimSpace(a))
+	hi, err2 := lo, error(nil)
+	if isRange {
+		hi, err2 = strconv.Atoi(strings.TrimSpace(b))
+	}
+	if err1 != nil || err2 != nil || lo < 1 || hi > 65535 || lo > hi {
+		return 0, 0, fmt.Errorf("policy: invalid port %q (a port 1-65535 or a range such as 1-1024)", truncate(f))
+	}
+	return lo, hi, nil
+}
+
+// errNoPort: the request asks for tcp or udp, sets no "ports", and its
+// technique declares no default port.
+var errNoPort = errors.New("policy: no port for a tcp or udp token")
+
 // tokenPorts reads the "ports" and "protocols" parameters (defaults: the
 // technique's declared ports, and tcp). A token for tcp or udp with no port
 // is refused: an empty list must never be read as "every port".
@@ -328,11 +349,13 @@ func tokenPorts(req model.ActionRequest, info TechniqueInfo) ([]int, []string, e
 	if raw, ok := req.Params["ports"]; ok {
 		set := map[int]bool{}
 		for _, f := range strings.Split(raw, ",") {
-			n, err := strconv.Atoi(strings.TrimSpace(f))
-			if err != nil || n < 1 || n > 65535 {
-				return nil, nil, fmt.Errorf("policy: invalid port %q", truncate(f))
+			lo, hi, err := ParsePortRange(f)
+			if err != nil {
+				return nil, nil, err
 			}
-			set[n] = true
+			for n := lo; n <= hi; n++ {
+				set[n] = true
+			}
 		}
 		for n := range set {
 			ports = append(ports, n)
@@ -349,7 +372,7 @@ func tokenPorts(req model.ActionRequest, info TechniqueInfo) ([]int, []string, e
 	}
 	sort.Ints(ports)
 	if len(ports) == 0 && (slices.Contains(protocols, "tcp") || slices.Contains(protocols, "udp")) {
-		return nil, nil, errors.New("policy: no port for a tcp or udp token")
+		return nil, nil, errNoPort
 	}
 	return ports, protocols, nil
 }
@@ -458,6 +481,39 @@ func checkTokenShape(t model.ExecutionToken) error {
 		if !knownProtocols[p] || (i > 0 && t.Protocols[i-1] >= p) {
 			return errors.New("policy: token protocols not canonical")
 		}
+	}
+	return nil
+}
+
+// ReleaseToken gives the rate a token reserved back to its mandate's budget
+// once its execution is over (C11). The orchestrator calls it only after the
+// egress controller has retired the token (no connection can be opened with
+// it any more) and the engine has returned. The release is journaled first
+// (token.released); if it cannot be, nothing is released and the budget
+// stays reserved until the token expires (fail closed: the safe side). The
+// digest stays issued: the token can never be replaced by a second one.
+// A token that is not genuine is refused; an expired one holds nothing.
+func (e *Engine) ReleaseToken(ctx context.Context, t model.ExecutionToken) error {
+	rel, ok := e.cfg.Issuances.(IssuanceReleaser)
+	if !ok {
+		return nil // the store keeps reservations until expiry
+	}
+	now := e.cfg.Clock.Now()
+	if !now.Before(t.ExpiresAt) {
+		return nil
+	}
+	if err := VerifyToken(e.cfg.SigningKey.Public().(ed25519.PublicKey), t, now); err != nil {
+		return fmt.Errorf("policy: release refused: %w", err)
+	}
+	if _, err := e.cfg.Ledger.Append(ctx, audit.Event{
+		Time: now, Actor: actor, Kind: "token.released",
+		MandateID: t.MandateID, RequestID: t.RequestID,
+		Data: map[string]string{"request_digest": hex.EncodeToString(t.RequestDigest[:]), "rate": strconv.Itoa(t.MaxRate)},
+	}); err != nil {
+		return fmt.Errorf("policy: journaling token release: %w", err)
+	}
+	if err := rel.Release(ctx, t.MandateID, t.RequestDigest, now); err != nil {
+		return fmt.Errorf("policy: releasing token reservation: %w", err)
 	}
 	return nil
 }

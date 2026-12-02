@@ -21,7 +21,7 @@ func TestRun(t *testing.T) {
 	if code := run([]string{"-data", data, "-key", filepath.Join(data, "k.key")}, &out, &errb); code != 0 {
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "ledger valid: 19 entries") {
+	if !strings.Contains(out.String(), "ledger valid: 21 entries") {
 		t.Fatalf("output: %s", out.String())
 	}
 }
@@ -111,7 +111,7 @@ func TestGhostVerifyEndToEnd(t *testing.T) {
 	}
 
 	code, out, errOut := verify("-key", pub, "-anchor", anchors, ledger)
-	if code != 0 || !strings.Contains(out, "VALID: 38 entries, 2 signed checkpoints verified, 2 external anchors matched") {
+	if code != 0 || !strings.Contains(out, "VALID: 42 entries, 2 signed checkpoints verified, 2 external anchors matched") {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
 

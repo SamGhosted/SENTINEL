@@ -28,7 +28,7 @@ décision → jeton → egress → registre) et affiche, pour chacune, `executed
 req-allow-scan     executed   [allow: every rule is satisfied]
 req-deny-scope     denied     [target_out_of_scope: ...]
 req-deny-level     denied     [level_exceeds_mandate: ... l3_campaign_unframed: ...]
-ledger valid: 19 entries, 1 checkpoint(s)
+ledger valid: 21 entries, 1 checkpoint(s)
 ```
 Ça écrit un répertoire de données `./.ghost-dev/` (clé, registre). Ensuite tu
 peux **revérifier le registre indépendamment** :

@@ -402,6 +402,7 @@ func (e *Engine) evaluate(ctx context.Context, req model.ActionRequest) (ev eval
 		}
 	}
 	isOp := false
+	var portsErr error
 	if reqOK && mandateOK {
 		if isOp, err = e.cfg.Operators.IsOperator(ctx, m.ID, requester); err != nil {
 			return fail("store_error: operator store unavailable", err)
@@ -422,6 +423,9 @@ func (e *Engine) evaluate(ctx context.Context, req model.ActionRequest) (ev eval
 		if msg, err := e.gather(ctx, req, &ev, &f, now); msg != "" {
 			return fail(msg, err)
 		}
+		if f.known {
+			_, _, portsErr = tokenPorts(req, ev.info)
+		}
 	}
 
 	creq := func(action string) cedar.Request {
@@ -435,6 +439,16 @@ func (e *Engine) evaluate(ctx context.Context, req model.ActionRequest) (ev eval
 	if denied, reasons := e.pols.execute.forbidden(creq("execute")); denied {
 		ev.decision.Reasons = reasons
 		return ev
+	}
+	// The token's ports and protocols are derived now, not only when the
+	// token is issued: a request that could never get a token (tcp without
+	// a port, invalid port or protocol) is refused at submission, before
+	// anyone is asked to approve it (C10). Rule refusals above come first:
+	// they say more about the request.
+	if errors.Is(portsErr, errNoPort) {
+		return fail("ports_missing: this technique has no default port; the request must set ports (for example 80,443)", nil)
+	} else if portsErr != nil {
+		return fail("ports_invalid: "+strings.TrimPrefix(portsErr.Error(), "policy: "), nil)
 	}
 	if denied, reasons := e.pols.release.forbidden(creq("release")); denied {
 		ev.decision.Outcome = model.NeedsApproval

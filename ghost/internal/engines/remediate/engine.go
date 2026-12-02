@@ -192,7 +192,19 @@ func (e *Engine) Describe() orchestrator.Description {
 		{Name: TechniqueReversibleConfigChange, MinLevel: model.L5,
 			Impact: "MODIFIES the target: one declared change request (PUT, PATCH, POST or DELETE), optional reads of a verify path before and after, " +
 				"and, only if the change fails or has no visible effect, one declared rollback request; a complete rollback plan and a justification are mandatory; " +
-				"evidence keeps only status codes and SHA-256 fingerprints, never response bodies; not for fragile assets"},
+				"evidence keeps only status codes and SHA-256 fingerprints, never response bodies; not for fragile assets",
+			Params: []orchestrator.Param{
+				{Name: ParamEndpoint, Required: true, Example: "/api/config"},
+				{Name: ParamMethod, Required: true, Example: "DELETE"},
+				{Name: ParamChangeBody, Example: `{"debug":false}`},
+				{Name: ParamRollbackMethod, Required: true, Example: "DELETE"},
+				{Name: ParamRollbackEndpoint, Required: true, Example: "/api/config"},
+				{Name: ParamRollbackBody, Example: `{"debug":true}`},
+				{Name: ParamContentType, Example: "application/json"},
+				{Name: ParamVerifyPath, Example: "/api/config"},
+				{Name: ParamScheme, Example: "https"},
+				{Name: ParamHost, Example: "www.example.org"},
+			}},
 	}}
 }
 
@@ -389,6 +401,40 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 	return out, nil
 }
 
+// CheckRequest implements orchestrator.RequestChecker: the parameters
+// Execute needs, checked before the decision with the same code (C10).
+func (e *Engine) CheckRequest(req model.ActionRequest) error {
+	_, _, _, err := requestParams(req)
+	return err
+}
+
+// requestParams reads and validates the parameters Execute uses:
+// justification, rollback plan, methods, paths, scheme, host. It reads the
+// request only.
+func requestParams(req model.ActionRequest) (sp spec, scheme, host string, err error) {
+	if len(req.Targets) != 1 {
+		return spec{}, "", "", errors.New("remediate: exactly one target per request")
+	}
+	if sp, err = parseSpec(req.Params, req.Justification); err != nil {
+		return spec{}, "", "", err
+	}
+	// What the approvers read must be what is executed.
+	if req.Params[ParamRollbackPlan] != sp.rollbackText() {
+		return spec{}, "", "", fmt.Errorf("remediate: %s does not match the structured rollback plan", ParamRollbackPlan)
+	}
+	if scheme, err = normalizeScheme(req.Params[ParamScheme]); err != nil {
+		return spec{}, "", "", err
+	}
+	host = req.Params[ParamHost]
+	if host == "" {
+		host = defaultHost(req.Targets[0])
+	}
+	if !validHost(host) {
+		return spec{}, "", "", fmt.Errorf("remediate: invalid %s (a target that is a range, not a single host or name, needs an explicit %s)", ParamHost, ParamHost)
+	}
+	return sp, scheme, host, nil
+}
+
 // Execute implements orchestrator.Engine. Its only outputs are the Result and
 // connections made through the egress session opened with tok.
 func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
@@ -411,24 +457,9 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	}
 	// Validate everything BEFORE anything is opened: justification, rollback
 	// plan, methods, paths, host (fail closed).
-	sp, err := parseSpec(req.Params, req.Justification)
+	sp, scheme, host, err := requestParams(req)
 	if err != nil {
 		return orchestrator.Result{}, err
-	}
-	// What the approvers read must be what is executed.
-	if req.Params[ParamRollbackPlan] != sp.rollbackText() {
-		return orchestrator.Result{}, fmt.Errorf("remediate: %s does not match the structured rollback plan", ParamRollbackPlan)
-	}
-	scheme, err := normalizeScheme(req.Params[ParamScheme])
-	if err != nil {
-		return orchestrator.Result{}, err
-	}
-	host := req.Params[ParamHost]
-	if host == "" {
-		host = defaultHost(req.Targets[0])
-	}
-	if !validHost(host) {
-		return orchestrator.Result{}, fmt.Errorf("remediate: invalid %s (a target that is a range, not a single host or name, needs an explicit %s)", ParamHost, ParamHost)
 	}
 
 	ports, err := portList(tok.Ports)

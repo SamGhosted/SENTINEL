@@ -482,6 +482,61 @@ closed, lecture seule), documentée ici comme demandé :
   (déclarations par port) : plus proche de ce qu'une lecture de préambule
   SSH, sans authentification, a réellement besoin de faire.
 
+### D64 – GHOST : l'agent vérifie lui-même les signatures des approbateurs
+
+*2 décembre 2026 – Décidé (feuille de route 2027, chantier A2).*
+
+L'agent comptait deux noms d'approbateurs écrits dans un ordre signé par la console (constat P1 de l'audit externe). Une console compromise pouvait donc faire exécuter une quarantaine sans aucune approbation réelle.
+
+Désormais :
+- chaque approbateur signe l'ordre avec **sa propre clé Ed25519**, avec le message d'approbation existant (`approval.ApprovalSigningMessage`) ;
+- l'empreinte signée couvre l'ordre entier (identifiant, nonce, agent, action, fichier et empreinte, alerte, mandat, demandeur, échéance), le rôle de l'approbateur et l'échéance de l'approbation ;
+- l'agent vérifie ces signatures contre une **liste de clés d'approbation signée par la console**, de version strictement croissante, avec révocation et règle d'approbation (au moins deux approbateurs, dont un nombre réglable du client) ;
+- **anti-rejeu persistant** : un ordre (identifiant et nonce) est retenu sur disque avant son exécution ;
+- aucune cryptographie nouvelle : `crypto/ed25519` et le format d'approbation de ghostd.
+
+Limite assumée : la liste est signée par la clé de la console. Une console compromise pourrait donc diffuser une nouvelle liste avec ses propres clés. Le changement est toutefois journalisé sur chaque agent (`av.approvers.install`), et la version ne peut que croître. Séparer la clé qui signe cette liste de celle de la console est à prévoir dans un chantier ultérieur.
+
+### D63 – GHOST : les agents livrent par un connecteur avec accusé de réception
+
+*1er décembre 2026 – Décidé (feuille de route 2027, chantier A1).*
+
+L'agent ignorait les erreurs de son registre et de son envoi (constat P1 de l'audit externe). Une détection pouvait donc partir sans trace, ou se perdre sans que personne le sache. Syslog, son seul transport, n'a pas d'accusé de réception : des octets écrits sur une connexion TCP peuvent encore se perdre dans la file d'un récepteur.
+
+Désormais :
+- **Registre d'abord** : un évènement que le registre de l'agent refuse n'est pas envoyé. Il est compté perdu (`journal_failed`) et l'agent se déclare dégradé.
+- **File d'envoi durable et bornée**, avec identifiant stable par évènement. Les compteurs (en attente, envoyés, perdus par motif) survivent au redémarrage.
+- **Connecteur agent dans GHOST Blue** (`connect.KindAgent`) : HTTPS en TLS mutuel, agents déclarés, adresses autorisées.
+  - Chaque requête est un lot. La réponse n'arrive qu'après le traitement du lot par le collecteur : évènements acceptés, ou refusés avec un motif journalisé.
+  - Un lot refusé en bloc (mandat inactif, arrêt d'urgence) n'est pas acquitté : l'agent le garde.
+  - Les doublons sont refusés par identifiant : le mécanisme existait déjà au collecteur, et l'adaptateur syslog lit aussi `id=`.
+- **Battement de cœur** : il publie les compteurs et l'état ; il alimentera la santé des sources (A4).
+
+Écarté : un accusé dans le flux syslog. Aucun format syslog normalisé n'en prévoit, et les relais du marché ne le comprendraient pas. Écarté aussi : passer par la console. Le collecteur est dans ghostd, et l'accusé doit dire que le collecteur a traité le lot, pas qu'un relais l'a reçu.
+
+### D62 – GHOST : plages de ports, balayage complet par lots, budget de débit rendu en fin d'exécution
+
+*1er décembre 2026 – Décidé (feuille de route 2027, chantier C11).*
+
+- **Plages** : `ports` accepte `1-1024` ou `1-65535` (point de décision, `policy.ParsePortRange`). Le jeton porte la liste des ports ; le contrôle de sortie la cherche par dichotomie.
+- **Balayage complet** (`red.sweep.*` dans ghostd, pas dans le navigateur) : la liste est découpée en lots de 512 connexions au plus, tenant dans 60 % de la durée du jeton au débit déclaré. **Chaque lot est une demande ordinaire** (point de décision, jeton, journal avant exécution, arrêt d'urgence). Il n'existe pas d'« autorisation globale » : ce que les lots partagent, c'est la déclaration de l'opérateur, journalisée au départ (`sweep.start`), et l'identifiant du balayage dans leurs paramètres. Le balayage s'arrête au premier lot qui n'est pas exécuté. Il est réservé à L2.
+- **Budget de débit** : jusqu'ici, un jeton réservait sa part du budget du mandat **jusqu'à son expiration**, même après la fin de l'exécution. Un balayage de 128 lots aurait donc attendu 5 minutes tous les quelques lots. Désormais, l'orchestrateur rend la réservation (`policy.Engine.ReleaseToken`) **après** la fermeture de la sortie réseau du jeton, et **seulement si le moteur a rendu la main**. Un moteur abandonné garde la réservation jusqu'à l'expiration. La libération est journalisée d'abord (`token.released`). Si le journal échoue, rien n'est rendu (côté sûr). Elle est aussi enregistrée dans le journal des émissions, rejoué au démarrage. Le jeton reste « émis » pour toujours : une demande n'obtient jamais un second jeton.
+
+Écarté : piloter les lots depuis le navigateur, car le balayage s'arrêterait avec l'onglet et la règle dépendrait de la console. Écarté aussi : une approbation unique pour tous les lots, qui n'a pas de sens en L2 (pas d'approbation) et serait dangereuse dès L3.
+
+### D61 – GHOST : une demande incomplète est refusée à la soumission, jamais après l'approbation
+
+*30 novembre 2026 – Décidé (feuille de route 2027, chantier C10).*
+
+Au labo du 28 novembre, une demande sans `ports` pour une technique sans port par défaut, ou sans `paths` pour `active`, partait en approbation puis échouait **après** l'approbation (« no port for a tcp or udp token », « active: paths is required »). L'approbateur avait validé une demande qui ne pouvait pas s'exécuter.
+
+Désormais, ghostd refuse ces demandes dès la soumission, quel que soit l'émetteur (console, `ghostd submit`, script) :
+- **paramètres du moteur** : un moteur peut implémenter `orchestrator.RequestChecker`. Son `CheckRequest` lit la demande seule (ni réseau, ni fichier), avec **le même code** que son `Execute`. L'orchestrateur l'appelle juste après la réception journalisée et **avant** la décision. Un refus est journalisé (`request.stopped`, erreur `ErrInvalidParams`) ; aucune approbation n'est ouverte. Les moteurs `active`, `webcheck`, `detectcheck`, `investigate`, `remediate` et `cbom` l'implémentent. L'isolation (§9 d'ISOLATION.md) relaie l'appel dans le processus hôte, comme `Plan` ;
+- **ports** : le point de décision calcule les ports et protocoles du futur jeton dès `Decide`. Une demande qui ne pourrait jamais obtenir de jeton (tcp sans port, port ou protocole invalide) est refusée avec le motif `ports_missing` ou `ports_invalid`. Ce contrôle vient **après** les règles Cedar, dont les motifs disent davantage sur la demande ;
+- **déclaration** : chaque technique déclare ses paramètres (`orchestrator.Param` : nom, obligatoire, groupe « au moins un de », exemple). `ghostd engines` les publie avec les ports par défaut du catalogue. La console construit son formulaire à partir de cette déclaration et refuse avant l'envoi ; la règle reste dans ghostd. Un test commun (`orchestrator/paramtest`) vérifie, moteur par moteur, que la déclaration est exactement ce que `CheckRequest` impose.
+
+Écarté : faire planifier par ghostd toute demande reçue (`Plan`). Cela aurait changé le contrat de `submit` (une demande peut devenir plusieurs) sans être nécessaire pour refuser tôt.
+
 ### D60 – GHOST : débit obligatoire ou plafonné au point de décision
 
 *29 novembre 2026 – Décidé (feuille de route 2027, chantier C2).*

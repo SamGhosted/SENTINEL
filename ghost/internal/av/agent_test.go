@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -36,8 +37,13 @@ func newAgent(t *testing.T) (*Agent, ed25519.PrivateKey, *[]string, *memJournal)
 	os.MkdirAll(watch, 0o700)
 	var sent []string
 	j := &memJournal{}
+	ob, err := OpenOutbox(filepath.Join(dir, "outbox"), 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ob.Close() })
 	a := &Agent{Cfg: Config{ID: "lnx", StateDir: dir, Watch: []string{watch}, FIM: []string{filepath.Join(dir, "etc")}}, Keys: []ed25519.PublicKey{pub}, Journal: j,
-		Send: func(l []string) error { sent = append(sent, l...); return nil }}
+		Outbox: ob, Transport: &lineTransport{lines: &sent}, Host: "lnx"}
 	a.Cfg.Defaults()
 	if err := a.Load(); err != nil {
 		t.Fatal(err)
@@ -67,7 +73,13 @@ func TestEICARAndYARAOnAgent(t *testing.T) {
 	os.WriteFile(filepath.Join(w, "eicar.com"), []byte(eicar), 0o600)
 	os.WriteFile(filepath.Join(w, "dropper.sh"), []byte("#!/bin/sh\n# ghost-lab-malware-marker\n"), 0o600)
 	os.WriteFile(filepath.Join(w, "notes.txt"), []byte("rien"), 0o600)
-	ds := a.WatchOnce(ctx)
+	ds, err := a.WatchOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Flush(ctx, a.Outbox, a.Transport, 0); err != nil {
+		t.Fatal(err)
+	}
 	names := map[string]bool{}
 	for _, d := range ds {
 		names[d.Name] = true
@@ -75,11 +87,11 @@ func TestEICARAndYARAOnAgent(t *testing.T) {
 	if !names["EICAR_Test_File"] || !names["GHOST_Lab_Test"] || len(ds) != 3 { // EICAR by rule and by digest
 		t.Fatalf("%+v", ds)
 	}
-	if len(*sent) != 3 || !strings.Contains((*sent)[0], " ghost-av - - - malware.detected rule=") {
+	if len(*sent) != 3 || !strings.Contains((*sent)[0], " ghost-av - - - malware.detected id=ga-") || !strings.Contains((*sent)[0], " rule=") {
 		t.Fatalf("%v", *sent)
 	}
 	// A second pass does not re-report unchanged files.
-	if again := a.WatchOnce(ctx); len(again) != 0 {
+	if again, _ := a.WatchOnce(ctx); len(again) != 0 {
 		t.Fatalf("re-reported: %+v", again)
 	}
 	if !strings.Contains(strings.Join(j.kinds, ","), "av.pack.install,av.detection") {
@@ -100,17 +112,59 @@ func TestEICARAndYARAOnAgent(t *testing.T) {
 	}
 }
 
+// approverKit holds the approvers' keys of a test and installs their
+// signed list on the agent.
+type approverKit struct {
+	t     *testing.T
+	keys  map[string]ed25519.PrivateKey // subject -> key
+	roles map[string]string
+}
+
+func newApprovers(t *testing.T, a *Agent, console ed25519.PrivateKey, minClient int, revoked ...string) *approverKit {
+	t.Helper()
+	k := &approverKit{t: t, keys: map[string]ed25519.PrivateKey{}, roles: map[string]string{}}
+	list := Approvers{MinApprovals: 2, MinClient: minClient, Version: int64(len(revoked) + 1)}
+	for name, role := range map[string]string{"chef": RoleProvider, "rssi": RoleClient, "analyste1": RoleProvider, "stagiaire": RoleProvider} {
+		pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+		k.keys[name], k.roles[name] = priv, role
+		rev := false
+		for _, r := range revoked {
+			rev = rev || r == name
+		}
+		list.Keys = append(list.Keys, ApproverKey{KeyID: "k-" + name, PublicKey: base64.StdEncoding.EncodeToString(pub), Subject: name, Role: role, Revoked: rev})
+	}
+	sl, err := SignApprovers(list, console)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(sl)
+	if _, err := a.InstallApprovers(context.Background(), raw); err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// approve signs the draft as name, with name's own key and role.
+func (k *approverKit) approve(o Order, name string) Order {
+	k.t.Helper()
+	o, err := Approve(o, name, k.roles[name], "k-"+name, k.keys[name], time.Now().Add(time.Hour), time.Now())
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	return o
+}
+
 func TestOrdersQuarantineAndRestore(t *testing.T) {
 	a, priv, _, _ := newAgent(t)
 	ctx := context.Background()
+	k := newApprovers(t, a, priv, 1)
 	path := filepath.Join(a.Cfg.Watch[0], "eicar.com")
 	os.WriteFile(path, []byte(eicar), 0o640)
 	ds, _ := a.scanner.ScanFile(path)
 	order := func(approvers ...string) []byte {
-		o := Order{ID: "O-1", Agent: "lnx", Action: "quarantine", Path: path, SHA256: ds[0].SHA256, Alert: "A-1", Requester: "analyste1",
-			Expires: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
+		o := NewOrderDraft(Order{Agent: "lnx", Action: "quarantine", Path: path, SHA256: ds[0].SHA256, Alert: "A-1", Mandate: "m-1", Requester: "analyste1"}, time.Hour, time.Now())
 		for _, ap := range approvers {
-			o.Approvals = append(o.Approvals, Approval{Approver: ap, At: "2026-11-28T10:00:00Z"})
+			o = k.approve(o, ap)
 		}
 		b, _ := json.Marshal(SignOrder(o, priv))
 		return b
@@ -118,7 +172,7 @@ func TestOrdersQuarantineAndRestore(t *testing.T) {
 	if _, err := a.Execute(ctx, order("chef")); err == nil {
 		t.Fatal("one approver accepted")
 	}
-	if _, err := a.Execute(ctx, order("analyste1", "chef")); err == nil {
+	if _, err := a.Execute(ctx, order("analyste1", "rssi")); err == nil {
 		t.Fatal("requester counted as approver")
 	}
 	a.Journal = downJournal{}
@@ -130,7 +184,8 @@ func TestOrdersQuarantineAndRestore(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal("file moved without journal")
 	}
-	msg, err := a.Execute(ctx, order("chef", "rssi"))
+	good := order("chef", "rssi")
+	msg, err := a.Execute(ctx, good)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +193,8 @@ func TestOrdersQuarantineAndRestore(t *testing.T) {
 		t.Fatal("file still in place")
 	}
 	qid := strings.Fields(msg)[1]
-	ro := Order{ID: "O-2", Agent: "lnx", Action: "restore", Path: path, Quarantine: qid, Alert: "A-1", Requester: "analyste1",
-		Approvals: []Approval{{Approver: "chef"}, {Approver: "rssi"}}, Expires: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
+	ro := NewOrderDraft(Order{Agent: "lnx", Action: "restore", Path: path, Quarantine: qid, Alert: "A-1", Mandate: "m-1", Requester: "analyste1"}, time.Hour, time.Now())
+	ro = k.approve(k.approve(ro, "chef"), "rssi")
 	rb, _ := json.Marshal(SignOrder(ro, priv))
 	if _, err := a.Execute(ctx, rb); err != nil {
 		t.Fatal(err)
@@ -147,13 +202,18 @@ func TestOrdersQuarantineAndRestore(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != eicar {
 		t.Fatal("not restored")
 	}
+	// The same order again (replay) is refused, even with the file back.
+	if _, err := a.Execute(ctx, good); err == nil || !strings.Contains(err.Error(), "already executed") {
+		t.Fatalf("replayed order: %v", err)
+	}
 	// An order whose file changed since the alert is refused.
 	os.WriteFile(path, []byte(eicar+"x"), 0o640)
 	if _, err := a.Execute(ctx, order("chef", "rssi")); err == nil {
 		t.Fatal("changed file quarantined")
 	}
 	// Another agent's order is refused.
-	o := Order{ID: "O-3", Agent: "web", Action: "quarantine", Path: path, SHA256: ds[0].SHA256, Requester: "x", Approvals: []Approval{{Approver: "a"}, {Approver: "b"}}, Expires: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
+	o := NewOrderDraft(Order{Agent: "web", Action: "quarantine", Path: path, SHA256: ds[0].SHA256, Alert: "A-1", Mandate: "m-1", Requester: "x"}, time.Hour, time.Now())
+	o = k.approve(k.approve(o, "chef"), "rssi")
 	ob, _ := json.Marshal(SignOrder(o, priv))
 	if _, err := a.Execute(ctx, ob); err == nil {
 		t.Fatal("order for another agent executed")
@@ -172,10 +232,33 @@ func TestIntegrity(t *testing.T) {
 	os.WriteFile(filepath.Join(etc, "crontab"), []byte("17 * * * * root run-parts\n*/5 * * * * root /tmp/.x\n"), 0o600)
 	os.WriteFile(filepath.Join(etc, "new"), []byte("x"), 0o600)
 	ch, err := a.CheckIntegrity(ctx)
+	if _, ferr := Flush(ctx, a.Outbox, a.Transport, 0); ferr != nil {
+		t.Fatal(ferr)
+	}
 	if err != nil || len(ch) != 2 || ch[0].What != "modified" || ch[1].What != "added" {
 		t.Fatalf("%v %+v", err, ch)
 	}
-	if !strings.Contains(strings.Join(*sent, "\n"), "fim.changed what=modified") {
+	if all := strings.Join(*sent, "\n"); !strings.Contains(all, "fim.changed id=ga-") || !strings.Contains(all, " what=modified ") {
 		t.Fatalf("%v", *sent)
 	}
+}
+
+// lineTransport records the syslog lines it would send (no network).
+type lineTransport struct {
+	lines *[]string
+	fail  error
+}
+
+func (lineTransport) Acknowledged() bool { return false }
+
+func (t *lineTransport) Send(_ context.Context, recs []Record) ([]string, error) {
+	if t.fail != nil {
+		return nil, t.fail
+	}
+	var ids []string
+	for _, r := range recs {
+		*t.lines = append(*t.lines, Syslog{Host: "lnx"}.Line(r.Severity, r.Line, r.Queued))
+		ids = append(ids, r.ID)
+	}
+	return ids, nil
 }

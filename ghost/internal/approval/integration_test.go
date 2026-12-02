@@ -24,7 +24,7 @@ func TestDecisionPointAgrees(t *testing.T) {
 	f.ps.PutAsset(model.Asset{ID: "a-net", OrgID: "org1", Kind: model.AssetIPRange, Identifier: "192.0.2.0/24"})
 	f.ps.PutProof(model.OwnershipProof{AssetID: "a-net", Method: model.ProofDNSTXT, VerifiedAt: t0.Add(-time.Hour), ExpiresAt: t0.Add(10 * time.Hour), Valid: true})
 	f.ps.AddOperator("m1", "alice")
-	f.ps.PutTechnique("net", "remediate", policy.TechniqueInfo{MinLevel: model.L5})
+	f.ps.PutTechnique("net", "remediate", policy.TechniqueInfo{MinLevel: model.L5, DefaultPorts: []int{443}})
 	announce(f.ps, "m1", "r1", "remediate", policy.NotifySOC)
 
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)

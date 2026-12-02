@@ -103,6 +103,16 @@ func (e *Engine) Plan(ctx context.Context, obj orchestrator.Objective) ([]model.
 	return e.real.Plan(ctx, obj)
 }
 
+// CheckRequest relays the engine's parameter check (orchestrator.
+// RequestChecker): it reads the request only, so it runs in the host process
+// like Plan.
+func (e *Engine) CheckRequest(req model.ActionRequest) error {
+	if rc, ok := e.real.(orchestrator.RequestChecker); ok {
+		return rc.CheckRequest(req)
+	}
+	return nil
+}
+
 // Execute runs the engine in the host process. Without an egress controller, or
 // without AllowDegraded, it refuses and journals the refusal (fail closed).
 func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {

@@ -46,6 +46,10 @@ type issuanceRecord struct {
 	Rate      int       `json:"rate"`
 	Budget    int       `json:"budget"`
 	Until     time.Time `json:"until"`
+	// Released marks a release record (C11): the reservation of Digest
+	// stops counting in the budget from At. Rate, Budget and Until are
+	// then unused.
+	Released bool `json:"released,omitempty"`
 }
 
 // OpenFileIssuanceStore opens (creating if needed) the journal at path and
@@ -76,11 +80,20 @@ func (s *FileIssuanceStore) replay(p []byte) error {
 	if err != nil || len(b) != 32 {
 		return errors.New("bad digest")
 	}
+	var d [32]byte
+	copy(d[:], b)
+	if r.Released {
+		// A release names a reservation that exists: anything else is
+		// corruption, like a record the admission rule would refuse.
+		if r.At.IsZero() || r.MandateID == "" || !s.issued[d] {
+			return errors.New("release of an unknown reservation")
+		}
+		s.reserved[r.MandateID] = withoutDigest(s.reserved[r.MandateID], d)
+		return nil
+	}
 	if r.At.IsZero() || r.Until.IsZero() || r.MandateID == "" {
 		return errors.New("incomplete record")
 	}
-	var d [32]byte
-	copy(d[:], b)
 	res := Reservation{MandateID: r.MandateID, RequestDigest: d, Rate: r.Rate, Budget: r.Budget, Until: r.Until}
 	if err := s.check(res, r.At); err != nil {
 		return err
@@ -148,6 +161,33 @@ func (s *FileIssuanceStore) Reserve(_ context.Context, r Reservation, now time.T
 	s.apply(r, now)
 	return nil
 }
+
+// Release implements IssuanceReleaser: the release is saved (fsynced)
+// before the rate is given back, so a restart never counts it again nor
+// forgets it. A reservation that is not live (unknown, expired, already
+// released) needs no record.
+func (s *FileIssuanceStore) Release(_ context.Context, mandateID string, digest [32]byte, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	live := false
+	for _, x := range s.reserved[mandateID] {
+		live = live || x.RequestDigest == digest
+	}
+	if !live {
+		return nil
+	}
+	b, err := json.Marshal(issuanceRecord{At: now.UTC(), MandateID: mandateID, Digest: hex.EncodeToString(digest[:]), Released: true})
+	if err != nil {
+		return err
+	}
+	if err := s.j.Append(b); err != nil {
+		return fmt.Errorf("policy: release not saved, budget still reserved: %w", err)
+	}
+	s.reserved[mandateID] = withoutDigest(s.reserved[mandateID], digest)
+	return nil
+}
+
+var _ IssuanceReleaser = (*FileIssuanceStore)(nil)
 
 // Close releases the journal and its lock.
 func (s *FileIssuanceStore) Close() error { return s.j.Close() }

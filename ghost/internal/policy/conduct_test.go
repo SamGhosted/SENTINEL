@@ -224,7 +224,7 @@ func TestFragileMaintenanceWindow(t *testing.T) {
 			f.store.PutTechnique("net", "scan", TechniqueInfo{MinLevel: model.L2})
 		}, model.Deny, "fragile_technique_unsafe"},
 		{"L1 on a fragile asset needs no window", func(f *fixture) {
-			f.store.PutTechnique("net", "scan", TechniqueInfo{MinLevel: model.L1, FragileSafe: true})
+			f.store.PutTechnique("net", "scan", TechniqueInfo{MinLevel: model.L1, FragileSafe: true, DefaultPorts: []int{502}})
 		}, model.Allow, ""},
 	}
 	for _, c := range cases {

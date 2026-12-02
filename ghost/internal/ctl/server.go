@@ -147,6 +147,7 @@ type Server struct {
 	grants       grantBook                  // experts' time-limited access (E17)
 	analysts     map[string]map[string]bool // identity -> readable organizations (D8); nil: no restriction
 	connWG       sync.WaitGroup
+	sweeps       sweepBook // complete port sweeps (C11)
 	assessments  *investigate.Assessments
 	investigator *investigate.Investigator
 	clock        policy.Clock
@@ -305,7 +306,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	capture := func(f app.EngineFactory) app.EngineFactory {
 		return func(c *egress.Controller) orchestrator.Engine {
 			e := f(c)
-			s.engines = append(s.engines, engineOf(e.Describe()))
+			s.engines = append(s.engines, engineOf(e.Describe(), stores))
 			return e
 		}
 	}
@@ -493,10 +494,21 @@ func checkAttribution(engines []EngineJSON, reg modules.Registry, set modules.Se
 	return nil
 }
 
-func engineOf(d orchestrator.Description) EngineJSON {
+// engineOf describes an engine for the console. catalog gives each
+// technique's default ports (nil: none known).
+func engineOf(d orchestrator.Description, catalog policy.TechniqueCatalog) EngineJSON {
 	e := EngineJSON{Name: d.Name, Version: d.Version, Techniques: []TechniqueJSON{}}
 	for _, t := range d.Techniques {
-		e.Techniques = append(e.Techniques, TechniqueJSON{Name: t.Name, MinLevel: t.MinLevel.String(), Impact: t.Impact})
+		tj := TechniqueJSON{Name: t.Name, MinLevel: t.MinLevel.String(), Impact: t.Impact}
+		for _, p := range t.Params {
+			tj.Params = append(tj.Params, ParamJSON{Name: p.Name, Required: p.Required, Group: p.Group, Example: p.Example})
+		}
+		if catalog != nil {
+			if info, err := catalog.Technique(context.Background(), d.Name, t.Name); err == nil {
+				tj.DefaultPorts = append([]int(nil), info.DefaultPorts...)
+			}
+		}
+		e.Techniques = append(e.Techniques, tj)
 	}
 	return e
 }
@@ -514,6 +526,7 @@ func (s *Server) SocketPath() string {
 
 // Close signs a final checkpoint and releases the ledger.
 func (s *Server) Close(ctx context.Context) error {
+	s.closeSweeps() // their batches journal into the ledger closed below
 	if s.notifier != nil {
 		s.notifier.Close()
 	}
@@ -819,6 +832,29 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 			r.As = env.As
 		}
 		return s.submit(ctx, r)
+	case OpSweepStart:
+		var r SweepRequest
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		if env.As != "" {
+			r.Request.As = env.As
+		}
+		return s.sweepStart(ctx, r)
+	case OpSweepStatus:
+		var r SweepID
+		if len(env.Data) > 0 {
+			if err := decode(env.Data, &r); err != nil {
+				return nil, err
+			}
+		}
+		return s.sweepStatus(r)
+	case OpSweepStop:
+		var r SweepID
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.sweepStop(ctx, env.As, r)
 	case OpApprovalShow, OpApprovalStatus, OpApprove, OpRefuse, OpRevoke:
 		var r ApprovalRequest
 		if err := decode(env.Data, &r); err != nil {

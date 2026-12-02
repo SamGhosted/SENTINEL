@@ -154,3 +154,56 @@ func TestIssuanceConcurrentReserve(t *testing.T) {
 	s = openIS(t, p) // replay of the concurrent history must be consistent
 	_ = s.Close()
 }
+
+// TestIssuanceReleaseSurvivesRestart (C11): a released reservation stops
+// counting in the budget, the release is replayed at the next start, and
+// the digest stays issued for good.
+func TestIssuanceReleaseSurvivesRestart(t *testing.T) {
+	ctx := context.Background()
+	p := filepath.Join(t.TempDir(), "i.jsonl")
+	s := openIS(t, p)
+	if err := s.Reserve(ctx, res(1, 10, 5*time.Minute), tn); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Reserve(ctx, res(2, 1, time.Minute), tn); !errors.Is(err, ErrRateBudgetExhausted) {
+		t.Fatalf("budget not held: %v", err)
+	}
+	if err := s.Release(ctx, "m1", [32]byte{1}, tn.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	// An unknown or already released reservation needs no record.
+	if err := s.Release(ctx, "m1", [32]byte{1}, tn.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Release(ctx, "m1", [32]byte{9}, tn.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	s = openIS(t, p)
+	defer s.Close()
+	if err := s.Reserve(ctx, res(2, 10, time.Minute), tn.Add(2*time.Second)); err != nil {
+		t.Fatalf("released budget still held after restart: %v", err)
+	}
+	if err := s.Reserve(ctx, res(1, 1, time.Minute), tn.Add(3*time.Second)); !errors.Is(err, ErrAlreadyIssued) {
+		t.Fatalf("released digest got a second token: %v", err)
+	}
+}
+
+// TestIssuanceForgedReleaseRefusesStart: a release record for a reservation
+// that never existed is corruption.
+func TestIssuanceForgedReleaseRefusesStart(t *testing.T) {
+	ctx := context.Background()
+	p := filepath.Join(t.TempDir(), "i.jsonl")
+	s := openIS(t, p)
+	_ = s.Reserve(ctx, res(1, 2, time.Minute), tn)
+	// Write a release for digest 9 through the journal itself, as a
+	// tampered file would hold it (chained correctly).
+	b := []byte(`{"at":"2026-01-01T12:00:01Z","mandate":"m1","digest":"0900000000000000000000000000000000000000000000000000000000000000","rate":0,"budget":0,"until":"0001-01-01T00:00:00Z","released":true}`)
+	if err := s.j.Append(b); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	if _, err := OpenFileIssuanceStore(p); err == nil {
+		t.Fatal("forged release accepted at start")
+	}
+}

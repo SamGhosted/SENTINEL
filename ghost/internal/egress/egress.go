@@ -346,6 +346,7 @@ func parseScope(t model.ExecutionToken) (scope, error) {
 		return scope{}, errors.New("no destination")
 	}
 	sc.ports = slices.Clone(t.Ports)
+	slices.Sort(sc.ports) // searched by bisection: a range can hold 65535 ports
 	sc.protocols = slices.Clone(t.Protocols)
 	return sc, nil
 }
@@ -356,7 +357,7 @@ func (sc scope) permits(proto string, ip netip.Addr, port int) error {
 	if !slices.Contains(sc.protocols, proto) {
 		return fmt.Errorf("protocol %s not in token", proto)
 	}
-	if !slices.Contains(sc.ports, port) {
+	if _, ok := slices.BinarySearch(sc.ports, port); !ok {
 		return fmt.Errorf("port %d not in token", port)
 	}
 	ip = ip.Unmap()

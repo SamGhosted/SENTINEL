@@ -47,6 +47,10 @@ const (
 // kill switch, the mandate, the token expiry or the caller's context.
 var ErrInterrupted = errors.New("orchestrator: execution interrupted")
 
+// ErrInvalidParams wraps an engine's refusal of a request's parameters
+// (RequestChecker), before the decision.
+var ErrInvalidParams = errors.New("orchestrator: invalid request parameters")
+
 // errAlreadyExecuted: the token was already used by this orchestrator.
 var errAlreadyExecuted = errors.New("orchestrator: token already used for an execution")
 
@@ -188,6 +192,11 @@ func (o *Orchestrator) Submit(ctx context.Context, in model.ActionRequest) (Outc
 	if !ok {
 		return Outcome{}, o.reject(ctx, req, fmt.Errorf("orchestrator: unknown engine %q", req.Engine))
 	}
+	if rc, ok := eng.(RequestChecker); ok {
+		if err := rc.CheckRequest(cloneRequest(req)); err != nil {
+			return Outcome{}, o.reject(ctx, req, fmt.Errorf("%w: %w", ErrInvalidParams, err))
+		}
+	}
 
 	// 2. Decision. The decision point journals its own decision.
 	d, err := o.cfg.PDP.Decide(ctx, cloneRequest(req))
@@ -269,6 +278,13 @@ func (o *Orchestrator) Submit(ctx context.Context, in model.ActionRequest) (Outc
 	jctx := context.WithoutCancel(ctx)
 	res, execErr, stopped := o.run(ctx, eng, tok, req)
 	retire() // no traffic after the journaled end
+	if res != nil {
+		// The engine returned and its egress is retired: the token can no
+		// longer open a connection, so its share of the mandate's rate
+		// budget is given back now rather than at its expiry (C11). An
+		// abandoned engine (res == nil) keeps it until expiry.
+		o.release(jctx, req, tok)
+	}
 	if stopped != nil {
 		data := map[string]string{"reason": truncate(stopped.Error())}
 		kind := "execution.interrupted"
@@ -298,6 +314,25 @@ func (o *Orchestrator) Submit(ctx context.Context, in model.ActionRequest) (Outc
 		return Outcome{Decision: d}, fmt.Errorf("orchestrator: result not journaled, evidence withheld: %w", err)
 	}
 	return Outcome{Status: StatusExecuted, Decision: d, Result: *res}, nil
+}
+
+// TokenReleaser is implemented by a decision point that can give a token's
+// reserved rate back before its expiry (policy.Engine.ReleaseToken).
+type TokenReleaser interface {
+	ReleaseToken(ctx context.Context, tok model.ExecutionToken) error
+}
+
+// release gives the token's rate back. A failure leaves the budget reserved
+// until expiry (the safe side) and is journaled; it never changes the
+// outcome of the execution.
+func (o *Orchestrator) release(ctx context.Context, req model.ActionRequest, tok model.ExecutionToken) {
+	r, ok := o.cfg.PDP.(TokenReleaser)
+	if !ok {
+		return
+	}
+	if err := r.ReleaseToken(ctx, cloneToken(tok)); err != nil {
+		_ = o.journal(ctx, req, "token.release_failed", map[string]string{"error": truncate(err.Error())})
+	}
 }
 
 // checkRunnable refuses to run unless the token verifies under the decision
