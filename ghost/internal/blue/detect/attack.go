@@ -30,7 +30,7 @@ var tactics = []struct {
 	{"TA0002", "Execution"},
 	{"TA0003", "Persistence"},
 	{"TA0004", "Privilege Escalation"},
-	{"TA0005", "Stealth"}, // "Defense Evasion" before ATT&CK v20
+	{"TA0005", "Stealth"},            // "Defense Evasion" before ATT&CK v20
 	{"TA0112", "Defense Impairment"}, // new in ATT&CK v20
 	{"TA0006", "Credential Access"},
 	{"TA0007", "Discovery"},
