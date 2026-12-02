@@ -130,6 +130,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/oncall", s.need(RoleAdmin, s.onCallSet))
 	s.mux.HandleFunc("GET /api/remediation", s.need(RoleReader, s.remediationGet))
 	s.mux.HandleFunc("POST /api/remediation/{id}", s.need(RoleAnalyst, s.remediationPost))
+	s.mux.HandleFunc("POST /api/remediation/{id}/retest", s.need(RoleAnalyst, s.remediationRetest))
 	s.mux.HandleFunc("GET /api/direction", s.need(RoleReader, s.directionGet))
 	s.mux.HandleFunc("GET /api/trends", s.need(RoleReader, s.trendsGet))
 	s.mux.HandleFunc("POST /api/report/pdf", s.need(RoleAnalyst, s.reportPDF))

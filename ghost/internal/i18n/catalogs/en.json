@@ -86,5 +86,7 @@
  "une approbation L4 ou L5 doit être signée hors ligne (clé et signature)": "an L4 or L5 approval must be signed offline (key and signature)",
  "une génération est déjà en cours": "a generation is already running",
  "étape expirée : recommencer la connexion": "step expired: start the login again",
- "état des bases illisible": "the state of the databases cannot be read"
+ "état des bases illisible": "the state of the databases cannot be read",
+ "aucune évaluation de cette portée n'a été lancée depuis la console : relancez-la depuis Évaluer": "no evaluation of this scope was run from the console: run it again from Evaluate",
+ "un nouveau test se demande pour une correction déclarée ou en cours": "a new test is requested for a correction declared or in progress"
 }

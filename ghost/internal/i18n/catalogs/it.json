@@ -86,5 +86,7 @@
  "une approbation L4 ou L5 doit être signée hors ligne (clé et signature)": "un'approvazione L4 o L5 deve essere firmata offline (chiave e firma)",
  "une génération est déjà en cours": "una generazione è già in corso",
  "étape expirée : recommencer la connexion": "passaggio scaduto: ricominciare l'accesso",
- "état des bases illisible": "stato delle basi illeggibile"
+ "état des bases illisible": "stato delle basi illeggibile",
+ "aucune évaluation de cette portée n'a été lancée depuis la console : relancez-la depuis Évaluer": "nessuna valutazione di questo perimetro è stata avviata dalla console: riavviatela da Valutare",
+ "un nouveau test se demande pour une correction déclarée ou en cours": "un nuovo test si richiede per una correzione dichiarata o in corso"
 }

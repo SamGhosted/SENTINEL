@@ -86,5 +86,7 @@
  "une approbation L4 ou L5 doit être signée hors ligne (clé et signature)": "eine L4- oder L5-Genehmigung muss offline signiert werden (Schlüssel und Signatur)",
  "une génération est déjà en cours": "eine Erstellung läuft bereits",
  "étape expirée : recommencer la connexion": "Schritt abgelaufen: Anmeldung neu beginnen",
- "état des bases illisible": "Zustand der Datenbanken nicht lesbar"
+ "état des bases illisible": "Zustand der Datenbanken nicht lesbar",
+ "aucune évaluation de cette portée n'a été lancée depuis la console : relancez-la depuis Évaluer": "keine Bewertung dieses Umfangs wurde über die Konsole gestartet: starten Sie sie erneut unter Bewerten",
+ "un nouveau test se demande pour une correction déclarée ou en cours": "ein neuer Test wird für eine gemeldete oder laufende Korrektur angefordert"
 }

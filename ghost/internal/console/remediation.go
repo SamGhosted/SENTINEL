@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/remediation"
 )
 
@@ -138,4 +139,53 @@ func (w *Workspace) WatchRemediation(ctx context.Context, channels map[string]no
 		case <-t.C:
 		}
 	}
+}
+
+// remediationRetest asks for a new test of a correction declared made: it
+// replays, under the signed-in analyst's identity, the latest recorded
+// evaluation of the action's scope (same mandate, engine, technique,
+// targets, level and parameters). The replay goes through the decision
+// point and its approvals like any request; when it runs, its findings
+// replace the earlier set of the same scope and the next synchronisation
+// proves the correction, or keeps the action open (B47).
+func (s *Server) remediationRetest(w http.ResponseWriter, r *http.Request) {
+	b, err := s.w.Remediation()
+	if err != nil {
+		fail(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	a, ok := b.Get(r.PathValue("id"))
+	if !ok {
+		fail(w, http.StatusNotFound, "action inconnue")
+		return
+	}
+	if a.Status != remediation.DeclaredFixed && a.Status != remediation.InProgress && a.Status != remediation.Todo {
+		fail(w, http.StatusBadRequest, "un nouveau test se demande pour une correction déclarée ou en cours")
+		return
+	}
+	orig, ok := s.w.redLatestOfScope(a.Scope)
+	if !ok {
+		fail(w, http.StatusNotFound, "aucune évaluation de cette portée n'a été lancée depuis la console : relancez-la depuis Évaluer")
+		return
+	}
+	user := sessionOf(r).User
+	next := ctl.RequestJSON{Mandate: orig.Mandate, Engine: orig.Engine, Technique: orig.Technique,
+		Targets: append([]string(nil), orig.Targets...), Level: orig.Level, Params: map[string]string{},
+		Justification: fmt.Sprintf("Nouveau test après la correction déclarée : %s (action %.12s)", a.Title, a.ID)}
+	for k, v := range orig.Params {
+		next.Params[k] = v
+	}
+	s.act(w, r, "remediation.retest", map[string]string{"action": a.ID, "from": orig.ID}, func() (any, error) {
+		res, err := s.redSubmitAs(r.Context(), user, next)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := b.Note(r.Context(), a.ID, user, "retest", res.Request.ID+" "+res.Status, s.cfg.Now()); err != nil {
+			return nil, err
+		}
+		if _, err := s.w.SyncRemediation(r.Context(), s.cfg.Now()); err != nil {
+			return nil, err
+		}
+		return res, nil
+	})
 }

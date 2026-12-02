@@ -130,7 +130,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Rapports scellés, rapport cabinet, horodatage RFC 3161 | 🧪 tests | — | Conformité | lecteur | [RAPPORT-SCELLE.md](RAPPORT-SCELLE.md) | — |
 | Rapports PDF, tableaux de direction, tendances | 🧪 tests | — | Conformité | lecteur | [RAPPORTS-DIRECTION.md](RAPPORTS-DIRECTION.md) | — |
 | NIS2, DORA, SOC 2, gouvernance | 🟡 partiel | — | `ghost-nis2`, Conformité | analyste | docs | preuves par contrôle : B33 |
-| Suivi des corrections | 🟡 partiel | — | Agir | analyste | [CORRECTIONS-SUIVI.md](CORRECTIONS-SUIVI.md) | nouveau test automatique : B28, B47 |
+| Suivi des corrections, nouveau test après correction | 🧪 tests | — | Agir › « Retester » | analyste | `TestRetestProvesACorrection` (rapport B47) | essai réel à faire ; le cycle complet (échéances, exceptions) : B28 |
 | Multi-clients (analystes par organisation) | 🟡 partiel | — | [EQUIPE-MULTICLIENTS.md](EQUIPE-MULTICLIENTS.md) | — | tests `ctl` | isolation complète : B36 |
 | Mise à jour signée des bases | 🧪 tests | — | `ghost-updater` | — | tests `updater` | — |
 | Sauvegarde et test de restauration | 🧪 tests | — | `ghost-backup.sh`, `ghost-restore-test.sh` | — | [EXPLOITATION-REPRISE.md](EXPLOITATION-REPRISE.md) | — |

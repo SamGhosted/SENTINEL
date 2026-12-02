@@ -594,11 +594,24 @@ V.corrections = async (ctx) => {
     try { await api("/api/remediation/" + encodeURIComponent(a.id), { method: "POST", json: { owner: r.owner, status: r.status, justification: r.justification || undefined } }); toast("Action mise à jour"); ctx.refresh(); }
     catch (e) { toast(e.message, true); }
   };
-  g.append(panel("Actions", "c12", el("p", "note", "Une correction n'est considérée comme faite que lorsqu'une nouvelle évaluation ne retrouve plus le constat. Cliquez sur une ligne pour la modifier."),
-    table(["Gravité", "Constat", "Cible", "Responsable", "Échéance", "État"], acts, (a) => {
+  // Nouveau test (B47) : rejoue l'évaluation d'origine ; elle repasse par le
+  // point de décision et ses approbations, puis prouve ou non la correction.
+  const retest = async (a) => {
+    if (!(await confirmDlg("Retester « " + a.title + " » ?", "GHOST relance la même évaluation (même mandat, cible et paramètres). Elle repasse par le point de décision : une évaluation L3 ou plus attend ses approbations.", "Retester"))) return;
+    toast("Nouveau test envoyé à ghostd…");
+    try {
+      const r = await api("/api/remediation/" + encodeURIComponent(a.id) + "/retest", { method: "POST", json: {} });
+      toast(r.status === "executed" ? "Nouveau test exécuté : le suivi est à jour" : r.status === "awaiting_approval" ? "Nouveau test en attente d'approbation (Évaluer › Approbations)" : "Nouveau test : " + r.status);
+      ctx.refresh();
+    } catch (e) { toast(e.message, true); }
+  };
+  g.append(panel("Actions", "c12", el("p", "note", "Une correction n'est considérée comme faite que lorsqu'une nouvelle évaluation ne retrouve plus le constat. Cliquez sur une ligne pour la modifier ; « Retester » relance l'évaluation d'origine."),
+    table(["Gravité", "Constat", "Cible", "Responsable", "Échéance", "État", ""], acts, (a) => {
       const late = a.status !== "fixed" && a.status !== "accepted" && new Date(a.due) < new Date();
       return [sevPill(a.severity), el("b", null, a.title), el("span", "mono", a.target || "—"), a.owner || el("span", "dim", "non attribuée"),
-        el("span", late ? "c-red" : "", fmtDate(a.due) + (late ? " · en retard" : "")), pill(stFR[a.status] || a.status, a.status === "fixed" ? "done" : a.status === "accepted" ? "info" : late ? "late" : "due")];
+        el("span", late ? "c-red" : "", fmtDate(a.due) + (late ? " · en retard" : "")), pill(stFR[a.status] || a.status, a.status === "fixed" ? "done" : a.status === "accepted" ? "info" : late ? "late" : "due"),
+        can("analyste") && ["declared_fixed", "in_progress", "todo"].includes(a.status)
+          ? el("button", { class: "btn small" + (a.status === "declared_fixed" ? "" : " ghost"), type: "button", onclick: (ev) => { ev.stopPropagation(); retest(a); } }, "Retester") : ""];
     }, { onRow: edit, search: true })));
   return g;
 };

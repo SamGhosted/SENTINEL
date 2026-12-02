@@ -86,5 +86,7 @@
  "une approbation L4 ou L5 doit être signée hors ligne (clé et signature)": "una aprobación L4 o L5 debe firmarse sin conexión (clave y firma)",
  "une génération est déjà en cours": "ya hay una generación en curso",
  "étape expirée : recommencer la connexion": "paso caducado: vuelva a iniciar sesión",
- "état des bases illisible": "estado de las bases ilegible"
+ "état des bases illisible": "estado de las bases ilegible",
+ "aucune évaluation de cette portée n'a été lancée depuis la console : relancez-la depuis Évaluer": "ninguna evaluación de este alcance se lanzó desde la consola: vuelva a lanzarla desde Evaluar",
+ "un nouveau test se demande pour une correction déclarée ou en cours": "se solicita una nueva prueba para una corrección declarada o en curso"
 }

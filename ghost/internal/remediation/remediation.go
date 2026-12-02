@@ -406,6 +406,25 @@ func (b *Book) Apply(ctx context.Context, id string, u Update, who string, now t
 	return *a, b.save()
 }
 
+// Note records in an action's history something done about it outside
+// Apply (a retest asked, its request), journaled first.
+func (b *Book) Note(ctx context.Context, id, who, what, detail string, now time.Time) (Action, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	a, ok := b.actions[id]
+	if !ok {
+		return Action{}, ErrUnknown
+	}
+	if who == "" || what == "" {
+		return Action{}, errors.New("remediation: who and what are required")
+	}
+	if err := b.journal(ctx, "remediation."+what, map[string]string{"action": id, "by": who, "detail": detail}); err != nil {
+		return Action{}, errors.Join(errors.New("remediation: not journaled, nothing changed"), err)
+	}
+	a.History = append(a.History, Change{At: now.UTC(), By: who, What: what, Detail: detail})
+	return *a, b.save()
+}
+
 // List returns the actions, the open and overdue first.
 func (b *Book) List() []Action {
 	b.mu.Lock()

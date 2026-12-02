@@ -424,7 +424,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B44 | Claude-A | `claude/B44` | en cours | — |
 | B45 | Claude-A | `claude/B45` | en cours | — |
 | B46 | Claude-A | `claude/B46` | en cours | — |
-| B47 | Claude-A | `claude/B47` | en cours | — |
+| B47 | Claude-A | `claude/B47-retest` | fusionné | [B47](rapports/B47.md) |
 | B48 | Claude-A | `claude/B48-attack` | fusionné | [B48](rapports/B48.md) |
 
 
