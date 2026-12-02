@@ -353,7 +353,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | A9 | Claude-B | `claude/A9-agent-windows` | à faire | — |
 | A3 | Claude-B | `claude/A3-pilotes-parefeu` | à faire | — |
 | A4 | Claude-B | `claude/A4-sante-sources` | à faire | — |
-| A5 | Claude-B | `claude/A5-capacites` | à faire | — |
+| A5 | Claude-A | `claude/A5-capacites` | en cours | — |
 | A6 | Claude-B | `claude/A6-rgpd` | à faire | — |
 | A7 | Claude-B | `claude/A7-installation` | à faire | — |
 | A8 | Claude-B | `claude/A8-fiche-confiance` | à faire | — |
