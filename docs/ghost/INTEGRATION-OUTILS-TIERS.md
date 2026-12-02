@@ -163,6 +163,26 @@ Garde-fous, tous déjà dans l'architecture :
 **Où ça se branche.** `internal/codeaudit` (détection) + `internal/vault` ou un petit vérificateur
 dédié ; la remontée de confiance est portée par `internal/finding` ([CONSTATS.md](CONSTATS.md)).
 
+### 4.4 État d'implémentation (§4)
+
+- **Vérificateur livré** : paquet `internal/credcheck` (lecture seule). Pour chaque fournisseur à
+  point d'identité simple — **GitHub** (`GET /user`), **GitLab** (`GET /user`), **Slack**
+  (`auth.test`), **Stripe** (`GET /v1/account`) — une **liste blanche dure** d'un seul appel fixe ;
+  2xx = vivant, 401/403 = mort, tout le reste = indéterminé. AWS (signature requise), clé Google et
+  JWT nus sont **non pris en charge** (pas d'appel tenté). Secret **jamais journalisé ni renvoyé**
+  (seulement un indice masqué `xx***`). **Fail-closed** : sans client HTTP, sur erreur de transport
+  ou statut non décisif → *indéterminé*, jamais *vivant*. Le client HTTP est **injecté** : le paquet
+  n'ouvre aucune socket lui-même. Tests : vivant/mort/indéterminé, non-fuite du secret, fail-closed,
+  fournisseur non pris en charge sans appel, `ProviderFromRule` (depuis les règles `SECRET-*` de
+  `codeaudit`).
+- **Reste (décision de conception, non câblé en vol)** : l'appel réel pendant un audit doit être
+  **borné par le mandat**, **journalisé avant l'appel** et **routé par l'egress contrôlé** sur un
+  **actif déclaré et prouvé** (L2). Or `codeaudit` est volontairement **sans réseau** : la
+  vérification n'y a pas sa place ; elle relève d'une **action vérifiée dédiée** (technique de moteur
+  ou action du point de décision) qui hérite de ces garanties. `credcheck` est écrit pour s'y
+  brancher (client injecté = egress contrôlé) une fois l'emplacement décidé. Fait exprès : aucun
+  appel réseau réel n'est émis tant que ce cadre n'est pas posé.
+
 ---
 
 ## 5. Qualité des résultats : chercheur / sceptique / arbitre + notation + rédaction
