@@ -40,6 +40,7 @@ Statuts : ✅ couvert · 🟢 ajouté par `webactive` · 🟡 intégrable en L3 
 | cors mal configuré (origine arbitraire renvoyée) | `cors-witness-check` | 🟢 fait (palier 2) |
 | host-header (réflexion dans une redirection, empoisonnement de réinitialisation) | `host-header-check` | 🟢 fait (palier 2) |
 | ntlm-info (divulgation de noms internes dans le défi NTLM Type-2 sur HTTP) | `ntlm-info-check` | 🟢 fait (palier 3) |
+| ssrf aveugle / interaction hors-bande (témoin placé dans un paramètre déclaré) | `interaction-check` + collecteur `internal/oob` | 🟢 fait (D62, confirmation hors-bande) |
 
 ## C. Intégrables en confirmation bénigne L3 — décision prise (palier 2 clos)
 

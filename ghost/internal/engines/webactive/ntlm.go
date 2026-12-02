@@ -21,11 +21,11 @@ const ntlmSignature = "NTLMSSP\x00"
 // evidence (§13). Flags: Unicode | OEM | RequestTarget | NTLM | AlwaysSign.
 func type1Token() string {
 	const (
-		flagUnicode      = 0x00000001
-		flagOEM          = 0x00000002
+		flagUnicode       = 0x00000001
+		flagOEM           = 0x00000002
 		flagRequestTarget = 0x00000004
-		flagNTLM         = 0x00000200
-		flagAlwaysSign   = 0x00008000
+		flagNTLM          = 0x00000200
+		flagAlwaysSign    = 0x00008000
 	)
 	msg := make([]byte, 32)
 	copy(msg, ntlmSignature)

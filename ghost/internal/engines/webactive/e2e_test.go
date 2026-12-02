@@ -359,8 +359,8 @@ func ntlmRun(t *testing.T, h http.HandlerFunc) NTLMReport {
 
 func TestExecuteNTLMDisclosure(t *testing.T) {
 	type2 := buildType2(t, "CORP", map[uint16]string{
-		2: "CORP",            // NetBIOS domain
-		1: "EXCH01",          // NetBIOS computer
+		2: "CORP",   // NetBIOS domain
+		1: "EXCH01", // NetBIOS computer
 		4: "corp.example.com",
 		3: "exch01.corp.example.com",
 		5: "corp.example.com",

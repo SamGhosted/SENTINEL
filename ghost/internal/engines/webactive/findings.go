@@ -61,6 +61,11 @@ func Findings(evidence []byte) (finding.Batch, error) {
 		return findingsHostHeader(evidence)
 	case NTLMReportFormat:
 		return findingsNTLM(evidence)
+	case OOBReportFormat:
+		// The engine only placed the witness; whether an interaction occurred
+		// is the collector's out-of-band evidence, correlated to the request
+		// outside the engine. No finding is produced from this evidence alone.
+		return finding.Batch{Findings: []finding.Finding{}, Complete: true}, nil
 	default:
 		return finding.Batch{}, errors.New("webactive: not a webactive report")
 	}

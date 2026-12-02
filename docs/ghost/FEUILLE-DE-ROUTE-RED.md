@@ -209,9 +209,12 @@ ou manipuler des identifiants se valide avant) :
   Sous-décisions tranchées (une instance = un domaine, DNS + HTTP(S), signal
   binaire L3). **Socle codé et testé** : paquet d'instance `internal/oob` (mint de
   jeton de corrélation, registre borné fail-closed, récepteurs HTTP et DNS à
-  parseurs bornés, corps jamais retenu). Reste : réponse A optionnelle, câblage
-  mandat/`world.json` + mint côté point de décision, scellement `internal/audit`,
-  et une technique consommatrice (SSRF aveugle, XXE…).
+  parseurs bornés, corps jamais retenu), **réponse A optionnelle**, **scellement
+  `internal/audit`**, et **technique consommatrice `interaction-check`** dans
+  `webactive` avec **boucle prouvée de bout en bout** (mint → placement témoin →
+  rappel cible → `Confirmed`). Reste le câblage cœur : mint côté point de
+  décision, champ domaine dans `world.json`/mandat, corrélation branchée dans
+  l'orchestrateur (ajout additif, en tranche revue pour éviter les conflits).
 - 🟢 **Référence d'identifiant sûre** — [REFERENCE-IDENTIFIANT.md](REFERENCE-IDENTIFIANT.md).
   Sous-décisions tranchées (niveaux L3 et L4 ; courtier = `internal/vault`).
   **Courtier codé et testé** : `internal/credbroker` (poignée opaque → injecteur

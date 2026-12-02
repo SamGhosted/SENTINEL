@@ -127,6 +127,33 @@ func ntlmChallengeToken(wwwAuth string) string {
 	return ""
 }
 
+// sweepInteraction sends, for each address and port, one GET whose path
+// carries the witness URL in the declared query parameter. It records only
+// that the request was made and the target's status line; whether the target
+// then dialled the collector is confirmed out-of-band (internal/oob), never
+// here. The first fatal error stops the run (fail closed).
+func (p *prober) sweepInteraction(ctx context.Context, addrs []netip.Addr, ports []int, path, query string) ([]OOBResult, Stats, error) {
+	var st Stats
+	st.Addresses = len(addrs)
+	out := []OOBResult{}
+	target := path + "?" + query
+	for _, a := range addrs {
+		addr := a.String()
+		for _, port := range ports {
+			res, err := p.fetch(ctx, addr, port, target)
+			if err != nil {
+				return nil, Stats{}, err
+			}
+			st.Attempts++
+			if res.Reachable {
+				st.Responded++
+			}
+			out = append(out, OOBResult{Address: addr, Port: port, Status: res.Status, Reachable: res.Reachable, Error: res.Error})
+		}
+	}
+	return out, st, nil
+}
+
 // sweepHostHeader sends, for each address and port, one GET carrying the
 // witness X-Forwarded-Host and records whether it is reflected into the
 // redirect Location. The first fatal error stops the run (fail closed).

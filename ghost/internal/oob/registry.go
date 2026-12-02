@@ -220,6 +220,25 @@ func (r *Registry) InteractionsFor(requestID string) []Interaction {
 	return out
 }
 
+// InteractionsForToken returns the recorded in-window interactions for one
+// correlation token, in arrival order. It is the direct lookup a caller uses
+// when it holds the token it minted (e.g. the witness host of a probe).
+func (r *Registry) InteractionsForToken(token string) []Interaction {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]Interaction, len(r.interactions[token]))
+	copy(out, r.interactions[token])
+	return out
+}
+
+// Confirmed reports whether at least one in-window interaction was recorded for
+// the token: the binary L3 signal "interaction observed".
+func (r *Registry) Confirmed(token string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.interactions[token]) > 0
+}
+
 // Stats reports bounded counters for operability (no per-interaction detail).
 func (r *Registry) Stats() (liveTokens, recorded int, droppedUnknown, droppedFull, droppedSeal uint64) {
 	r.mu.Lock()

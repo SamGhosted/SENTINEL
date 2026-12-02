@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -82,6 +83,22 @@ const (
 	// ParamNTLMPath is the endpoint path tested for NTLM disclosure
 	// (required), e.g. "/", "/ews" or "/rpc".
 	ParamNTLMPath = "ntlm_path"
+
+	// TechniqueInteraction is a benign out-of-band confirmation: it places a
+	// unique witness URL (under the instance's collector domain, minted by the
+	// decision point) into an operator-declared request parameter, so that a
+	// server-side request forgery (SSRF) reveals itself by the target dialling
+	// the collector. The engine only places the witness and records that it did
+	// (status line and headers only, no body read, nothing written); whether an
+	// interaction actually occurred is confirmed out-of-band by the collector
+	// (internal/oob), never by the engine. Binary L3 signal (D62).
+	TechniqueInteraction = "interaction-check"
+	// ParamSSRFParam names where to place the witness, as "/path:param", e.g.
+	// "/fetch:url" (required for interaction-check).
+	ParamSSRFParam = "ssrf_param"
+	// ParamOOBWitness is the witness host under the instance collector domain
+	// (minted by the decision point), e.g. "g2x...abc.oob.instance.example".
+	ParamOOBWitness = "oob_witness"
 	// ParamHost overrides the Host header / TLS server name (default: the
 	// target as given to Plan).
 	ParamHost = "host"
@@ -190,10 +207,11 @@ func Factory(cfg Config) func(*egress.Controller) orchestrator.Engine {
 // and production can never reach L5.
 func Catalog() map[string]policy.TechniqueInfo {
 	return map[string]policy.TechniqueInfo{
-		TechniqueBOLA:       {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
-		TechniqueCORS:       {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
-		TechniqueHostHeader: {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
-		TechniqueNTLM:       {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
+		TechniqueBOLA:        {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
+		TechniqueCORS:        {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
+		TechniqueHostHeader:  {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
+		TechniqueNTLM:        {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
+		TechniqueInteraction: {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
 	}
 }
 
@@ -222,6 +240,9 @@ func (e *Engine) Describe() orchestrator.Description {
 		{Name: TechniqueNTLM, MinLevel: model.L3,
 			Impact: "one minimal HTTP GET per address and port carrying a fixed, credential-less NTLM Type-1 negotiate token; status line and headers only (no credential, no Type-3, body never read, nothing written); " +
 				"confirms whether the NTLM Type-2 challenge leaks internal domain and computer names; not for fragile assets"},
+		{Name: TechniqueInteraction, MinLevel: model.L3,
+			Impact: "one minimal HTTP GET per address and port placing a unique witness URL (the instance collector domain) in an operator-declared parameter; status line and headers only (body never read, no credential sent, nothing written); " +
+				"an out-of-band interaction (the target dialling the collector) is confirmed by internal/oob, not by this engine; not for fragile assets"},
 	}}
 }
 
@@ -281,8 +302,15 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 		}
 		out = append(out, reqs...)
 	}
+	if _, ok := obj.Params[ParamSSRFParam]; ok {
+		reqs, err := e.planInteraction(obj, scheme, now)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, reqs...)
+	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("webactive: the objective carries no technique input (%s, %s, %s or %s)", ParamObjectPath, ParamCORSPath, ParamHHPath, ParamNTLMPath)
+		return nil, fmt.Errorf("webactive: the objective carries no technique input (%s, %s, %s, %s or %s)", ParamObjectPath, ParamCORSPath, ParamHHPath, ParamNTLMPath, ParamSSRFParam)
 	}
 	return out, nil
 }
@@ -375,6 +403,31 @@ func (e *Engine) planNTLM(obj orchestrator.Objective, scheme string, now time.Ti
 	return out, nil
 }
 
+func (e *Engine) planInteraction(obj orchestrator.Objective, scheme string, now time.Time) ([]model.ActionRequest, error) {
+	path, param, err := validateSSRF(obj.Params[ParamSSRFParam])
+	if err != nil {
+		return nil, err
+	}
+	witness := strings.TrimSpace(obj.Params[ParamOOBWitness])
+	if witness == "" || !validHost(witness) {
+		return nil, fmt.Errorf("webactive: %s is required and must be a valid host (the minted witness under the collector domain)", ParamOOBWitness)
+	}
+	var out []model.ActionRequest
+	for _, t := range obj.Targets {
+		sum := sha256.Sum256([]byte(strings.Join([]string{obj.MandateID, TechniqueInteraction, t, obj.Params[ParamRunID]}, "\x00")))
+		params := baseParams(obj, scheme)
+		params[ParamSSRFParam] = path + ":" + param
+		params[ParamOOBWitness] = witness
+		out = append(out, model.ActionRequest{
+			ID: "wa-" + hex.EncodeToString(sum[:6]), MandateID: obj.MandateID, Engine: Name, Technique: TechniqueInteraction,
+			RequestedBy: obj.RequestedBy, Targets: []string{t}, Params: params, Level: model.L3,
+			Justification: "benign out-of-band probe: place a witness URL in a declared parameter; the interaction is confirmed by the collector, not the engine",
+			CreatedAt:     now,
+		})
+	}
+	return out, nil
+}
+
 // baseParams copies the objective params and sets the canonical scheme and a
 // default rate, shared by every technique.
 func baseParams(obj orchestrator.Objective, scheme string) map[string]string {
@@ -417,6 +470,8 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 		return e.runHostHeader(ctx, tok, req)
 	case TechniqueNTLM:
 		return e.runNTLM(ctx, tok, req)
+	case TechniqueInteraction:
+		return e.runInteraction(ctx, tok, req)
 	default:
 		return orchestrator.Result{}, fmt.Errorf("webactive: unknown technique %q", req.Technique)
 	}
@@ -611,6 +666,43 @@ func (e *Engine) runNTLM(ctx context.Context, tok model.ExecutionToken, req mode
 	}, nil
 }
 
+func (e *Engine) runInteraction(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
+	path, param, err := validateSSRF(req.Params[ParamSSRFParam])
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	witness := strings.TrimSpace(req.Params[ParamOOBWitness])
+	if witness == "" || !validHost(witness) {
+		return orchestrator.Result{}, fmt.Errorf("webactive: invalid %s", ParamOOBWitness)
+	}
+	r, err := e.setup(ctx, tok, req, 1)
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	defer r.sess.Close()
+
+	// The witness URL carries the correlation token in its host. It is placed
+	// in a declared parameter, percent-encoded, so the raw request line cannot
+	// be injected. No body is read; the engine does not confirm the callback.
+	witnessURL := r.scheme + "://" + witness + "/"
+	query := param + "=" + url.QueryEscape(witnessURL)
+	results, stats, err := r.p.sweepInteraction(ctx, r.addrs, r.ports, path, query)
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	rep := buildOOBReport(e.cfg.Clock.Now().UTC(), req.Targets[0], r.scheme, r.host, path, param, witness, r.ports, r.rate, results, stats)
+	data, err := rep.Marshal()
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	sum := sha256.Sum256(data)
+	return orchestrator.Result{
+		Summary: fmt.Sprintf("webactive L3 interaction-check: witness placed in %d request(s); out-of-band confirmation is the collector's, not the engine's, evidence sha256:%s",
+			stats.Attempts, hex.EncodeToString(sum[:])),
+		Evidence: data,
+	}, nil
+}
+
 // --- helpers (mirrors of the active engine's validated helpers) ---
 
 func validatePath(param, raw string) (string, error) {
@@ -622,6 +714,45 @@ func validatePath(param, raw string) (string, error) {
 		return "", fmt.Errorf("webactive: invalid %s %q (must start with \"/\", printable ASCII letters, digits, \"/._~-\" only, at most %d bytes, no \"..\")", param, clip(p), maxPathBytes)
 	}
 	return p, nil
+}
+
+// validateSSRF parses an "ssrf_param" of the form "/path:param": a path (the
+// same rules as validatePath) and a query parameter name of unreserved
+// characters. Both are placed into the raw request line, so the allowed sets
+// alone rule out injection.
+func validateSSRF(raw string) (path, param string, err error) {
+	s := strings.TrimSpace(raw)
+	i := strings.LastIndex(s, ":")
+	if i <= 0 || i == len(s)-1 {
+		return "", "", fmt.Errorf("webactive: %s must be \"/path:param\"", ParamSSRFParam)
+	}
+	path, err = validatePath(ParamSSRFParam, s[:i])
+	if err != nil {
+		return "", "", err
+	}
+	param = s[i+1:]
+	if len(param) > 64 || !isUnreserved(param) {
+		return "", "", fmt.Errorf("webactive: invalid parameter name in %s", ParamSSRFParam)
+	}
+	return path, param, nil
+}
+
+// isUnreserved reports whether s is non-empty and only RFC 3986 unreserved
+// characters (letters, digits, "-._~").
+func isUnreserved(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case c == '-' || c == '.' || c == '_' || c == '~':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // validPath accepts "/", one or more segments of unreserved characters

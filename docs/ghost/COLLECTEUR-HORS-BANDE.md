@@ -163,10 +163,19 @@ Paquet d'instance **`internal/oob`** écrit et testé (hors des moteurs isolés)
   scellement fail-closed et sans contenu, **test de bout en bout sur vraies
   sockets** (UDP DNS + HTTP loopback).
 
-**Reste à faire (câblage transverse, hors de ce socle)** : déclaration du domaine
-témoin dans `world.json` / le mandat et **mint côté point de décision** ; une
-**technique consommatrice** (SSRF aveugle, XXE…) qui place le nom témoin, la
-**corrélation post-exécution** (`InteractionsFor`) relevant de l'orchestrateur,
-pas du moteur isolé. Ouvrir l'écouteur en production reste une étape de
-déploiement distincte. Ces points touchent le cœur sécuritaire
-(orchestrateur/politique) et se font en tranche revue, pas en force.
+**Technique consommatrice livrée** : `interaction-check` dans `webactive` (voir
+[COUVERTURE-WEBACTIVE.md](COUVERTURE-WEBACTIVE.md)) place un témoin minté dans un
+paramètre déclaré (`ssrf_param`) ; le moteur **ne confirme rien** (preuve
+hors-bande). Un **test de bout en bout en processus** prouve la boucle complète :
+mint → le moteur place le témoin → une cible vulnérable rappelle le collecteur →
+`Registry.Confirmed(token)` passe à vrai. Méthodes de corrélation ajoutées :
+`InteractionsForToken`, `Confirmed`.
+
+**Reste à faire (câblage transverse, cœur sécuritaire)** : déclaration du domaine
+témoin dans `world.json` / le mandat et **mint côté point de décision** ;
+**corrélation post-exécution** branchée dans l'orchestrateur (petit ajout
+additif : après `execution.finish`, appeler `Confirmed(token)` et émettre le
+constat). Ces points touchent `policy`/`orchestrator` ; conformément à la
+consigne d'éviter les conflits avec les chantiers en cours, ils se font en
+tranche revue, pas en force. Ouvrir l'écouteur en production reste une étape de
+déploiement distincte.
