@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -174,5 +173,3 @@ func (w *Workspace) AccessToken(user, host string, paths []string, ttl time.Dura
 
 // LayerNames are the eight layers, in order.
 var LayerNames = []string{"réseau", "protocole", "chiffrement", "waf", "api", "robots-abus", "sorties", "identité"}
-
-func layerKey(n int) string { return strconv.Itoa(n) }

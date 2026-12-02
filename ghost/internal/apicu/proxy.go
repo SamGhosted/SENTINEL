@@ -119,7 +119,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	x := &Exchange{ID: NewID(), Req: r, Client: p.clientIP(r), TLS: r.TLS != nil, Start: time.Now()}
 	if r.Body != nil && r.Body != http.NoBody {
 		b, err := io.ReadAll(io.LimitReader(r.Body, p.cfg.MaxBody+1))
-		r.Body.Close()
+		_ = r.Body.Close()
 		if err != nil {
 			blockPage(w, x.ID, http.StatusBadRequest)
 			return
@@ -173,13 +173,13 @@ func (p *Proxy) inspectResponse(resp *http.Response) error {
 			}{io.MultiReader(bytes.NewReader(b), resp.Body), resp.Body}
 			x.RespBody = b[:p.cfg.MaxRespInspect]
 		} else {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			x.RespBody = b
 			resp.Body = io.NopCloser(bytes.NewReader(b))
 		}
 	}
 	if d, ok := p.chain.Response(x); !ok {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		msg := "Réponse retenue par la politique de sécurité du site.\nRéférence : " + x.ID + "\n"
 		resp.StatusCode = http.StatusBadGateway
 		if d.Status != 0 {

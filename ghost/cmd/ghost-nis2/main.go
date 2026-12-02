@@ -68,12 +68,12 @@ func run(ctx context.Context, args []string, now func() time.Time, stdout, stder
 		if *entity == "" {
 			return fail(errors.New("init needs -entity"))
 		}
-		if _, err := os.Stat(*reg); err == nil {
+		if _, err := os.Stat(*reg); err == nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 			return fail(errors.New("the register exists already"))
 		}
 		return save(*reg, nis2.New(*entity, *authority, *dpa), stderr)
 	}
-	raw, err := os.ReadFile(*reg)
+	raw, err := os.ReadFile(*reg) // #nosec G703 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return fail(err)
 	}
@@ -241,11 +241,11 @@ func apply(in *nis2.Incident, k, v string) error {
 func save(path string, r nis2.Register, stderr io.Writer) int {
 	b, _ := json.MarshalIndent(r, "", "  ")
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := os.Rename(tmp, path); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
@@ -253,7 +253,7 @@ func save(path string, r nis2.Register, stderr io.Writer) int {
 }
 
 func journal(ctx context.Context, data, actor, kind, id string, d map[string]string, now func() time.Time) (err error) {
-	if err := os.MkdirAll(data, 0o700); err != nil {
+	if err := os.MkdirAll(data, 0o700); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 		return err
 	}
 	priv, _, err := app.LoadOrCreateKey(filepath.Join(data, "dev-signing.key"))

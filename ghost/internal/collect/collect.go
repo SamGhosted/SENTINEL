@@ -15,7 +15,6 @@ import (
 	"fmt"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/inventory"
-	"github.com/SamGhosted/SENTINEL/ghost/internal/vault"
 )
 
 // MaxOutput bounds a collector's output.
@@ -62,16 +61,4 @@ func (c LinuxCollector) Collect(ctx context.Context, host string, inv *inventory
 		r.DeviceID = inv.FromExport(out)
 	}
 	return r, nil
-}
-
-// credentialFor returns the SSH credential whose scope covers host (by its
-// declared scope). The caller matches host to scopes (CIDR) and passes the
-// matching scope list; here we pick the first SSH entry in scope.
-func credentialFor(v *vault.Vault, inScope []string) (vault.Entry, error) {
-	for _, e := range v.List() {
-		if e.Kind == vault.KindSSH && e.InScope(inScope) {
-			return v.Get(e.ID)
-		}
-	}
-	return vault.Entry{}, errors.New("collect: no SSH credential in scope for this host")
 }

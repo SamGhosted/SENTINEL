@@ -122,7 +122,7 @@ func cmdForensics(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		if _, err := led.Checkpoint(ctx); err != nil && !errors.Is(err, audit.ErrNothingToCheckpoint) {
 			return fail(stderr, err)
 		}
-		pemPub, err := os.ReadFile(pubPath)
+		pemPub, err := os.ReadFile(pubPath) // #nosec G304 G703 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return fail(stderr, err)
 		}
@@ -224,15 +224,15 @@ func signingKeyPath(data, key string) string {
 
 // mustLockerKey reads the evidence key, creating it (0600) on first use.
 func mustLockerKey(p string, stderr io.Writer) []byte {
-	b, err := os.ReadFile(p) // #nosec G304 -- operator key file
+	b, err := os.ReadFile(p) // #nosec G304 G703 -- operator key file
 	if err == nil && len(b) == 32 {
 		return b
 	}
 	if os.IsNotExist(err) {
 		k, err := forensics.NewKey()
 		if err == nil {
-			if err = os.MkdirAll(filepath.Dir(p), 0o700); err == nil {
-				if err = os.WriteFile(p, k, 0o600); err == nil {
+			if err = os.MkdirAll(filepath.Dir(p), 0o700); err == nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
+				if err = os.WriteFile(p, k, 0o600); err == nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 					fmt.Fprintf(stderr, "clé de chiffrement des preuves créée : %s (à sauvegarder dans le coffre)\n", p)
 					return k
 				}

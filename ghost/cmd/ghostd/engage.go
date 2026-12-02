@@ -58,7 +58,7 @@ func cmdEngage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 }
 
 func readEngagement(path string) (Engagement, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return Engagement{}, err
 	}

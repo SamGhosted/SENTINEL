@@ -108,11 +108,11 @@ func InitCA(dir, org string, domains []string, ranges []string, lifetime time.Du
 
 // OpenCA loads an authority.
 func OpenCA(dir string) (*CA, error) {
-	cb, err := os.ReadFile(filepath.Join(dir, "ca.crt"))
+	cb, err := os.ReadFile(filepath.Join(dir, "ca.crt")) // #nosec G304 -- authority directory of the instance
 	if err != nil {
 		return nil, err
 	}
-	kb, err := os.ReadFile(filepath.Join(dir, "ca.key"))
+	kb, err := os.ReadFile(filepath.Join(dir, "ca.key")) // #nosec G304 -- authority directory of the instance
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +278,7 @@ func (ca *CA) writeCRL(revoked map[string]time.Time) error {
 // sshCA returns (creating it once) the SSH certificate authority key.
 func (ca *CA) sshCA() (ssh.Signer, error) {
 	path := filepath.Join(ca.Dir, "ssh_ca")
-	if b, err := os.ReadFile(path); err == nil {
+	if b, err := os.ReadFile(path); err == nil { // #nosec G304 -- authority directory of the instance
 		return ssh.ParsePrivateKey(b)
 	}
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -326,7 +326,7 @@ func (ca *CA) SignSSH(pubAuthorized []byte, host bool, principals []string, life
 	sn, _ := serial()
 	now := time.Now()
 	c := &ssh.Certificate{Key: pub, Serial: sn.Uint64(), ValidPrincipals: principals, KeyId: strings.Join(principals, ","),
-		ValidAfter: uint64(now.Add(-5 * time.Minute).Unix()), ValidBefore: uint64(now.Add(lifetime).Unix()), CertType: ssh.UserCert}
+		ValidAfter: uint64(now.Add(-5 * time.Minute).Unix()), ValidBefore: uint64(now.Add(lifetime).Unix()), CertType: ssh.UserCert} // #nosec G115 -- times after 1970, positive
 	if host {
 		c.CertType = ssh.HostCert
 	} else {

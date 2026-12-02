@@ -215,7 +215,7 @@ func mockSigningKey(data, key string) string {
 
 // mockStoreKey reads the evidence key, creating it (0600) on first use.
 func mockStoreKey(p string, stderr io.Writer) []byte {
-	b, err := os.ReadFile(p) // #nosec G304 -- operator key file
+	b, err := os.ReadFile(p) // #nosec G304 G703 -- operator key file
 	if err == nil && len(b) == 32 {
 		return b
 	}
@@ -226,7 +226,7 @@ func mockStoreKey(p string, stderr io.Writer) []byte {
 	if _, err := rand.Read(k); err != nil {
 		return nil
 	}
-	if os.MkdirAll(filepath.Dir(p), 0o700) != nil || os.WriteFile(p, k, 0o600) != nil {
+	if os.MkdirAll(filepath.Dir(p), 0o700) != nil || os.WriteFile(p, k, 0o600) != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 		return nil
 	}
 	fmt.Fprintf(stderr, "clé de chiffrement des preuves créée : %s (à sauvegarder dans le coffre)\n", p)

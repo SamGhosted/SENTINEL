@@ -68,7 +68,7 @@ func run(ctx context.Context, args []string, now func() time.Time, stdout, stder
 		fmt.Fprintf(stdout, "convention %s valide : %d cible(s), %d exclusion(s), niveau max L%d, %d créneau(x)\n", c.Reference, len(c.Scope), len(c.Exclusions), c.MaxLevel, len(c.Windows))
 		return 0
 	case "proof":
-		raw, err := os.ReadFile(*in)
+		raw, err := os.ReadFile(*in) // #nosec G703 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
@@ -90,7 +90,7 @@ func run(ctx context.Context, args []string, now func() time.Time, stdout, stder
 			return 2
 		}
 		// The stop takes effect first; journaling it must not delay it.
-		if err := os.WriteFile(*stopFile, []byte(now().UTC().Format(time.RFC3339)+" "+*operator+": "+*reason+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(*stopFile, []byte(now().UTC().Format(time.RFC3339)+" "+*operator+": "+*reason+"\n"), 0o600); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 			fmt.Fprintln(stderr, "error: stop file not written:", err)
 			return 1
 		}
@@ -109,7 +109,7 @@ func run(ctx context.Context, args []string, now func() time.Time, stdout, stder
 			fmt.Fprintln(stderr, "REFUSÉ:", err)
 			return 1
 		}
-		raw, err := os.ReadFile(*stepPath)
+		raw, err := os.ReadFile(*stepPath) // #nosec G703 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			fmt.Fprintln(stderr, "REFUSÉ:", err)
 			return 1
@@ -121,7 +121,7 @@ func run(ctx context.Context, args []string, now func() time.Time, stdout, stder
 		}
 		stopped := false
 		if *stopFile != "" {
-			if _, err := os.Stat(*stopFile); err == nil || !errors.Is(err, os.ErrNotExist) {
+			if _, err := os.Stat(*stopFile); err == nil || !errors.Is(err, os.ErrNotExist) { // #nosec G703 -- file named by the operator on the command line or in the configuration
 				stopped = true // present, or unknown: treated as stopped
 			}
 		}
@@ -150,7 +150,7 @@ func run(ctx context.Context, args []string, now func() time.Time, stdout, stder
 }
 
 func readConv(path string) (roe.Convention, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 G703 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return roe.Convention{}, err
 	}
@@ -161,7 +161,7 @@ func journal(ctx context.Context, data, keyPath, actor, kind, mandate string, d 
 	if keyPath == "" {
 		keyPath = filepath.Join(data, "dev-signing.key")
 	}
-	if err := os.MkdirAll(data, 0o700); err != nil {
+	if err := os.MkdirAll(data, 0o700); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 		return err
 	}
 	priv, _, err := app.LoadOrCreateKey(keyPath)

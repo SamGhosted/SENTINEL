@@ -202,7 +202,7 @@ type DNSProxy struct {
 
 // Serve reads queries on conn until ctx ends.
 func (p *DNSProxy) Serve(ctx context.Context, conn net.PacketConn) error {
-	go func() { <-ctx.Done(); conn.Close() }()
+	go func() { <-ctx.Done(); _ = conn.Close() }()
 	buf := make([]byte, 4096)
 	for {
 		n, addr, err := conn.ReadFrom(buf)

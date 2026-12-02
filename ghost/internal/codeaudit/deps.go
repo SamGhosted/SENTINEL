@@ -85,7 +85,7 @@ func Dependencies(root string) ([]Component, error) {
 		if err != nil || info.Size() > 64<<20 {
 			return err
 		}
-		b, err := os.ReadFile(p) // #nosec G304 -- manifest of the tree under review, read only
+		b, err := os.ReadFile(p) // #nosec G304 G122 -- manifest of the tree under review, read only
 		if err != nil {
 			return err
 		}
@@ -358,11 +358,11 @@ func LoadOSV(dir string, cs []Component) (map[string]pkgvuln.Database, error) {
 		}
 		st, err := f.Stat()
 		if err != nil {
-			f.Close()
+			_ = f.Close()
 			return nil, err
 		}
 		db, err := pkgvuln.ReadZip(f, st.Size(), eco, names)
-		f.Close()
+		_ = f.Close()
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", p, err)
 		}

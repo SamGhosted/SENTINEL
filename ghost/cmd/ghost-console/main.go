@@ -120,7 +120,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if *qr != "" {
 			// Checked before the account exists: a refused QR file must not
 			// leave an account whose secret was never shown in full.
-			if _, err := os.Lstat(*qr); err == nil {
+			if _, err := os.Lstat(*qr); err == nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 				return fail(fmt.Errorf("%s existe déjà : choisir un autre fichier pour le QR code", *qr))
 			}
 		}
@@ -154,7 +154,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		pub, _ := w.ApicuPublicKey()
 		p, _ := audit.MarshalPublicKeyPEM(pub)
-		if err := os.WriteFile(filepath.Join(*ws, "keys", "apicu.pub.pem"), p, 0o644); err != nil { // #nosec G306 -- public key for the agents
+		if err := os.WriteFile(filepath.Join(*ws, "keys", "apicu.pub.pem"), p, 0o644); err != nil { // #nosec G306 G703 -- public key for the agents
 			return fail(err)
 		}
 		fmt.Fprintf(stdout, "Espace de travail prêt : %s\nClé publique Apicu à installer sur les agents : %s (empreinte %s)\n",
@@ -380,7 +380,7 @@ func frontWith(next http.Handler, token string) http.Handler {
 }
 
 func readPub(p string) (ed25519.PublicKey, error) {
-	raw, err := os.ReadFile(p) // #nosec G304 -- operator-given key file
+	raw, err := os.ReadFile(p) // #nosec G304 G703 -- operator-given key file
 	if err != nil {
 		return nil, err
 	}
@@ -394,7 +394,7 @@ func readPub(p string) (ed25519.PublicKey, error) {
 // manifestCmd signs the release manifest of the programs given.
 func manifestCmd(keyPath, version, out string, files []string, stdout io.Writer, fail func(error) int) int {
 	if keyPath == "" || version == "" || out == "" || len(files) == 0 {
-		return fail(errors.New("usage : ghost-console manifest -sign-key CLÉ -version V -out manifest.json PROGRAMME..."))
+		return fail(errors.New("usage : ghost-console manifest -sign-key CLÉ -version V -out manifest.json PROGRAMME [PROGRAMME ...]"))
 	}
 	priv, _, err := app.LoadOrCreateKey(keyPath)
 	if err != nil {
@@ -405,11 +405,11 @@ func manifestCmd(keyPath, version, out string, files []string, stdout io.Writer,
 		return fail(err)
 	}
 	b, _ := json.MarshalIndent(m, "", "  ")
-	if err := os.WriteFile(out, b, 0o644); err != nil { // #nosec G306 -- public manifest
+	if err := os.WriteFile(out, b, 0o644); err != nil { // #nosec G306 G703 -- public manifest
 		return fail(err)
 	}
 	pem, _ := audit.MarshalPublicKeyPEM(priv.Public().(ed25519.PublicKey))
-	if err := os.WriteFile(out+".pub.pem", pem, 0o644); err != nil { // #nosec G306 -- public key
+	if err := os.WriteFile(out+".pub.pem", pem, 0o644); err != nil { // #nosec G306 G703 -- public key
 		return fail(err)
 	}
 	fmt.Fprintf(stdout, "manifeste %s signé (%d programmes) ; clé publique : %s.pub.pem\n", version, len(m.Files), out)
@@ -458,7 +458,7 @@ func listenNames(listen []string) []string {
 // selfSignedCovers reports whether the existing self-signed certificate is
 // valid for at least 30 more days and names every host in names.
 func selfSignedCovers(certPath string, names []string, now time.Time) bool {
-	raw, err := os.ReadFile(certPath)
+	raw, err := os.ReadFile(certPath) // #nosec G304 G703 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return false
 	}
@@ -505,10 +505,10 @@ func selfSigned(certPath, keyPath string, names []string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}), 0o600); err != nil {
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}), 0o600); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 		return err
 	}
-	return os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644) // #nosec G306 -- certificate
+	return os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644) // #nosec G306 G703 -- certificate
 }
 
 // groupSecret splits the base32 secret in groups of four for manual entry;
@@ -532,13 +532,13 @@ func writeQR(k *otp.Key, path string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 G703 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return err
 	}
 	if err := png.Encode(f, img); err != nil {
 		_ = f.Close()
-		_ = os.Remove(path)
+		_ = os.Remove(path) // #nosec G703 -- file named by the operator on the command line or in the configuration
 		return err
 	}
 	return f.Close()
@@ -597,7 +597,7 @@ func ssoConfig(mapPath, public, oidcName, issuer, client, secretFile, samlMeta, 
 	if mapPath == "" || !strings.HasPrefix(public, "https://") {
 		return c, errors.New("connexion par l'annuaire : -sso-map et -public-url (https) requis")
 	}
-	raw, err := os.ReadFile(mapPath) // #nosec G304 -- operator-given file
+	raw, err := os.ReadFile(mapPath) // #nosec G304 G703 -- operator-given file
 	if err != nil {
 		return c, err
 	}
@@ -611,7 +611,7 @@ func ssoConfig(mapPath, public, oidcName, issuer, client, secretFile, samlMeta, 
 	if issuer != "" {
 		secret := ""
 		if secretFile != "" {
-			b, err := os.ReadFile(secretFile) // #nosec G304 -- secret file from the vault
+			b, err := os.ReadFile(secretFile) // #nosec G304 G703 -- secret file from the vault
 			if err != nil {
 				return c, err
 			}
@@ -624,7 +624,7 @@ func ssoConfig(mapPath, public, oidcName, issuer, client, secretFile, samlMeta, 
 		c.Providers = append(c.Providers, p)
 	}
 	if samlMeta != "" {
-		md, err := os.ReadFile(samlMeta) // #nosec G304 -- operator-given file
+		md, err := os.ReadFile(samlMeta) // #nosec G304 G703 -- operator-given file
 		if err != nil {
 			return c, err
 		}

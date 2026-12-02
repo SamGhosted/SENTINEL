@@ -45,7 +45,7 @@ func readReleaseTrust(path string) (releaseTrust, error) {
 	if path == "" {
 		return releaseTrust{}, errors.New("-trust is required: a release is only installed once its signature verifies")
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return releaseTrust{}, err
 	}

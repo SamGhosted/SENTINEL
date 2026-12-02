@@ -165,7 +165,7 @@ func (g *goFile) function(fd *ast.FuncDecl) {
 		case *ast.AssignStmt:
 			for i, rhs := range x.Rhs {
 				if from, ok := g.tainted(t, rhs); ok {
-					targets := x.Lhs
+					var targets []ast.Expr
 					if len(x.Lhs) != len(x.Rhs) {
 						targets = x.Lhs[:1]
 					} else {

@@ -2,8 +2,6 @@ package forensics
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"net"
 	"sort"
@@ -258,5 +256,3 @@ func DetectExfiltration(tl []Event, flows []Flow, o ExfilOptions) []Exfil {
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
 	return out
 }
-
-func digest(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }

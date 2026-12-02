@@ -19,12 +19,11 @@ import (
 // fakeIdP is a lab OpenID provider: discovery, keys, and a token endpoint
 // that checks the PKCE verifier and returns a signed ID token.
 type fakeIdP struct {
-	srv       *httptest.Server
-	key       *rsa.PrivateKey
-	nonce     string
-	challenge string
-	claims    map[string]any
-	forge     bool // sign with another key
+	srv    *httptest.Server
+	key    *rsa.PrivateKey
+	nonce  string
+	claims map[string]any
+	forge  bool // sign with another key
 }
 
 func newFakeIdP(t *testing.T) *fakeIdP {

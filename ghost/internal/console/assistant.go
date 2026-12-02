@@ -73,7 +73,7 @@ type Assistant struct {
 }
 
 type facts struct {
-	networks, ca, cert, bases, cve, discovery, daemon, mandate, sets, agent, org, nis2, answers bool
+	networks, ca, cert, bases, cve, discovery, daemon, mandate, sets, agent, answers bool
 }
 
 func (s *Server) facts(ctx context.Context) facts {

@@ -71,7 +71,7 @@ func main() {
 
 func load(path string) (config, error) {
 	var c config
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return c, err
 	}
@@ -199,8 +199,9 @@ func run(path string, lg *log.Logger) error {
 	if c.Cert != "" || c.ACME != nil {
 		s := apicu.HardenedServer(c.ListenHTTPS, px, lg)
 		var redirect http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
+			http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently) // #nosec G710 -- r.Host is checked against the agent's own names by onlyOwnHosts
 		})
+		var ownHosts []string
 		if c.ACME != nil {
 			m, err := trust.ACMEManager(*c.ACME)
 			if err != nil {
@@ -208,6 +209,7 @@ func run(path string, lg *log.Logger) error {
 			}
 			s.TLSConfig = trust.ACMETLS(apicu.ServerTLS(nil), m)
 			redirect = trust.ACMEHTTP(m) // http-01 challenge, then redirect to HTTPS
+			ownHosts = c.ACME.Hosts
 			lg.Printf("certificats ACME automatiques pour %s (renouvellement %d jours avant échéance)", strings.Join(c.ACME.Hosts, ", "), c.ACME.RenewDays)
 		} else {
 			cert, err := tls.LoadX509KeyPair(c.Cert, c.Key)
@@ -215,7 +217,15 @@ func run(path string, lg *log.Logger) error {
 				return err
 			}
 			s.TLSConfig = apicu.ServerTLS([]tls.Certificate{cert})
+			if ownHosts, err = certHosts(cert); err != nil {
+				return err
+			}
 		}
+		// The HTTP to HTTPS redirect, and the ACME handler's own, rebuild the
+		// URL from the Host header the visitor sends: only the names the
+		// agent serves are redirected, so a link on the client's domain can
+		// never send a visitor to another site (open redirect).
+		redirect = onlyOwnHosts(ownHosts, redirect)
 		servers = append(servers, s)
 		go func() { errc <- s.ListenAndServeTLS("", "") }()
 		if c.ListenHTTP != "" {
@@ -258,4 +268,41 @@ func checkToken(t string) error {
 		}
 	}
 	return nil
+}
+
+// certHosts lists the names and addresses a certificate is valid for.
+func certHosts(cert tls.Certificate) ([]string, error) {
+	if len(cert.Certificate) == 0 {
+		return nil, errors.New("certificate: empty chain")
+	}
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		return nil, err
+	}
+	out := append([]string(nil), leaf.DNSNames...)
+	for _, ip := range leaf.IPAddresses {
+		out = append(out, ip.String())
+	}
+	return out, nil
+}
+
+// onlyOwnHosts passes a request to next only when its Host (without port)
+// is one of hosts; any other gets 421 Misdirected Request.
+func onlyOwnHosts(hosts []string, next http.Handler) http.Handler {
+	own := map[string]bool{}
+	for _, h := range hosts {
+		own[strings.ToLower(strings.TrimSuffix(h, "."))] = true
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+		if !own[host] {
+			http.Error(w, "hôte inconnu", http.StatusMisdirectedRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

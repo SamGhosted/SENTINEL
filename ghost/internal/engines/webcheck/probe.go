@@ -220,7 +220,7 @@ const (
 	// pause sqlDelaySeconds (MySQL SLEEP, PostgreSQL pg_sleep, MSSQL
 	// WAITFOR). It reads and changes nothing. URL-encoded for the wire.
 	sqlPlainWire = "1"
-	sqlSleepWire = "1%27%20AND%20SLEEP(3)--%20-"
+	sqlSleepWire = "1%27%20AND%20SLEEP(3)--%20-" // #nosec G101 -- not a credential: a label, a probe pattern or a file path
 )
 
 // sqlConfirmed reports whether a time-based SQL injection is proven: the

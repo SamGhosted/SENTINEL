@@ -29,7 +29,9 @@ func Snapshot(dir string) Resources {
 	}
 	if free, total, ok := diskSpace(dir); ok && total > 0 {
 		r.DiskFreeMB = int64(free >> 20)
-		r.DiskUsedPc = int((total - free) * 100 / total)
+		if pct := (total - free) * 100 / total; pct <= 100 {
+			r.DiskUsedPc = int(pct)
+		}
 	}
 	return r
 }

@@ -85,7 +85,7 @@ func orDir(d, def string) string {
 }
 
 func verifyRelease(sums []byte, sigPath string, t releaseTrust, dir string, stdout io.Writer) error {
-	sb, err := os.ReadFile(sigPath)
+	sb, err := os.ReadFile(sigPath) // #nosec G304 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return err
 	}
@@ -120,7 +120,7 @@ func verifyRelease(sums []byte, sigPath string, t releaseTrust, dir string, stdo
 		if name != filepath.Base(name) {
 			return fmt.Errorf("checksum entry %q is not a plain file name", name)
 		}
-		b, err := os.ReadFile(filepath.Join(dir, name))
+		b, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 G703 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return err
 		}

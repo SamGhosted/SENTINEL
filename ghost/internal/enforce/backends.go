@@ -61,13 +61,13 @@ func (c *Cloudflare) do(ctx context.Context, method, path string, body any) (int
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, rd)
+	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, rd) // #nosec G704 -- Cloudflare API base URL fixed in the code; only the zone id comes from the operator's configuration
 	if err != nil {
 		return 0, cfAnswer{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.Client.Do(req)
+	resp, err := c.Client.Do(req) // #nosec G704 -- Cloudflare API base URL fixed in the code; only the zone id comes from the operator's configuration
 	if err != nil {
 		return 0, cfAnswer{}, errors.New("cloudflare unreachable")
 	}
@@ -135,7 +135,7 @@ func NewDenyList(path, format string, reload []string) (*DenyList, error) {
 		return nil, errors.New("enforce: deny list path required")
 	}
 	d := &DenyList{Path: path, Format: format, Reload: reload, set: map[string]bool{}}
-	if raw, err := os.ReadFile(path); err == nil {
+	if raw, err := os.ReadFile(path); err == nil { // #nosec G304 -- deny list path from the bridge's configuration
 		for _, l := range strings.Split(string(raw), "\n") {
 			l = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(l), "deny "), ";"))
 			if a, err := netip.ParseAddr(l); err == nil {
@@ -166,16 +166,16 @@ func (d *DenyList) write(ctx context.Context) error {
 		}
 	}
 	tmp := d.Path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(b.String()), 0o644); err != nil { // #nosec G306 -- read by the web server
+	if err := os.WriteFile(tmp, []byte(b.String()), 0o644); err != nil { // #nosec G306 G703 -- read by the web server
 		return err
 	}
-	if err := os.Rename(tmp, d.Path); err != nil {
+	if err := os.Rename(tmp, d.Path); err != nil { // #nosec G703 -- deny list path from the bridge's configuration
 		return err
 	}
 	if len(d.Reload) > 0 {
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		if out, err := exec.CommandContext(cctx, d.Reload[0], d.Reload[1:]...).CombinedOutput(); err != nil { // #nosec G204 -- fixed by the administrator
+		if out, err := exec.CommandContext(cctx, d.Reload[0], d.Reload[1:]...).CombinedOutput(); err != nil { // #nosec G204 G702 -- fixed by the administrator
 			return fmt.Errorf("reload failed: %v (%s)", err, strings.TrimSpace(string(out)))
 		}
 	}

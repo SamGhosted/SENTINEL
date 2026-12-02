@@ -100,7 +100,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Hub) policy(w http.ResponseWriter, r *http.Request, id string) {
-	raw, err := os.ReadFile(filepath.Join(h.Dir, "policies", id+".signed.json"))
+	raw, err := os.ReadFile(filepath.Join(h.Dir, "policies", id+".signed.json")) // #nosec G304 G703 -- agent id checked against ^[a-z0-9-]+$ and authenticated before use
 	if err != nil {
 		w.WriteHeader(http.StatusNotModified)
 		return
@@ -121,7 +121,7 @@ func (h *Hub) policy(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(raw)
+	_, _ = w.Write(raw) // #nosec G705 -- the agent's own signed policy, served as JSON (Content-Type application/json)
 }
 
 func (h *Hub) events(w http.ResponseWriter, r *http.Request, id string) {
@@ -147,7 +147,7 @@ func (h *Hub) events(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	h.mu.Lock()
-	f, err := os.OpenFile(filepath.Join(h.Dir, "events", id+".jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(filepath.Join(h.Dir, "events", id+".jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600) // #nosec G304 G703 -- agent id checked against ^[a-z0-9-]+$ and authenticated before use
 	if err == nil {
 		_, err = f.Write(out.Bytes())
 		if cerr := f.Close(); err == nil {

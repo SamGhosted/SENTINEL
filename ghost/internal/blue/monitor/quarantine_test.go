@@ -7,7 +7,7 @@ import (
 
 func TestQuarantineKeepsFormRefusalsWithExcerpt(t *testing.T) {
 	r := newRig(t)
-	bad := []byte("{\"time\":\"x‮\x1b[31m\"}")
+	bad := []byte("{\"time\":\"x\u202e\x1b[31m\"}")
 	if _, err := r.c.Ingest(ctx, "s-1", "agent-1", recs(bad, rec("web-1.example.test"))); err != nil {
 		t.Fatal(err)
 	}
