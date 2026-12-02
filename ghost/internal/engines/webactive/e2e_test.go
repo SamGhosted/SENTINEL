@@ -2,14 +2,18 @@ package webactive
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
@@ -314,6 +318,146 @@ func mustMarshalHH(t *testing.T, rep HHReport) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// ntlmRun plans and executes an ntlm-info-check against a local handler on
+// /ews, returning the decoded report.
+func ntlmRun(t *testing.T, h http.HandlerFunc) NTLMReport {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	ta := srv.Listener.Addr().(*net.TCPAddr)
+
+	e := New(Config{Clock: fixed, Egress: fakeOpener{}})
+	o := orchestrator.Objective{
+		MandateID: "m-1", RequestedBy: "op", Targets: []string{ta.IP.String()},
+		Params: map[string]string{ParamScheme: "http", ParamHost: ta.IP.String(), ParamNTLMPath: "/ews"},
+	}
+	reqs, err := e.Plan(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := reqs[0]
+	if req.Technique != TechniqueNTLM {
+		t.Fatalf("planned technique = %q", req.Technique)
+	}
+	tok := model.ExecutionToken{
+		RequestID: req.ID, RequestDigest: req.Digest(),
+		Addresses: []string{ta.IP.String()}, Ports: []int{ta.Port}, Protocols: []string{"tcp"},
+		MaxRate: 5, ExpiresAt: time.Time(fixed).Add(time.Minute),
+	}
+	res, err := e.Execute(context.Background(), tok, req)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	var rep NTLMReport
+	if err := json.Unmarshal(res.Evidence, &rep); err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	return rep
+}
+
+func TestExecuteNTLMDisclosure(t *testing.T) {
+	type2 := buildType2(t, "CORP", map[uint16]string{
+		2: "CORP",            // NetBIOS domain
+		1: "EXCH01",          // NetBIOS computer
+		4: "corp.example.com",
+		3: "exch01.corp.example.com",
+		5: "corp.example.com",
+	})
+	rep := ntlmRun(t, func(w http.ResponseWriter, r *http.Request) {
+		if a := r.Header.Get("Authorization"); !strings.HasPrefix(a, "NTLM ") {
+			t.Errorf("engine sent Authorization %q, want an NTLM Type-1 token", a)
+		}
+		w.Header().Set("WWW-Authenticate", "NTLM "+type2)
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	r0 := rep.Results[0]
+	if !r0.Disclosed || r0.NetBIOSDomain != "CORP" || r0.DNSComputer != "exch01.corp.example.com" {
+		t.Fatalf("want disclosed internal names: %+v", r0)
+	}
+	b, err := Findings(mustMarshalNTLM(t, rep))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Findings) != 1 || b.Findings[0].Rule != RuleNTLMDisclosure || b.Findings[0].Severity != finding.Low {
+		t.Fatalf("want one low ntlm finding, got %+v", b.Findings)
+	}
+}
+
+func TestExecuteNTLMClean(t *testing.T) {
+	// An endpoint that does not offer NTLM at all.
+	rep := ntlmRun(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", "Basic realm=\"app\"")
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	if rep.Results[0].Disclosed || rep.Results[0].NTLMOffered {
+		t.Fatalf("a non-NTLM endpoint must not be flagged: %+v", rep.Results[0])
+	}
+	b, err := Findings(mustMarshalNTLM(t, rep))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Findings) != 0 {
+		t.Fatalf("no finding expected, got %+v", b.Findings)
+	}
+}
+
+func mustMarshalNTLM(t *testing.T, rep NTLMReport) []byte {
+	t.Helper()
+	b, err := rep.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// buildType2 encodes a minimal NTLM Type-2 challenge with a target name and a
+// target-info AV-pair list (id -> value), base64-encoded as a server sends it.
+func buildType2(t *testing.T, targetName string, av map[uint16]string) string {
+	t.Helper()
+	utf16le := func(s string) []byte {
+		out := make([]byte, 0, len(s)*2)
+		for _, r := range utf16.Encode([]rune(s)) {
+			out = append(out, byte(r), byte(r>>8))
+		}
+		return out
+	}
+	// AV-pair payload: for determinism, emit ids in ascending order.
+	var ids []int
+	for id := range av {
+		ids = append(ids, int(id))
+	}
+	sort.Ints(ids)
+	var ti []byte
+	for _, id := range ids {
+		val := utf16le(av[uint16(id)])
+		ti = append(ti, byte(id), byte(uint16(id)>>8), byte(len(val)), byte(len(val)>>8))
+		ti = append(ti, val...)
+	}
+	ti = append(ti, 0, 0, 0, 0) // MsvAvEOL
+
+	tn := utf16le(targetName)
+	const headerLen = 48
+	msg := make([]byte, headerLen)
+	copy(msg, ntlmSignature)
+	binary.LittleEndian.PutUint32(msg[8:], 2) // message type 2
+	// TargetName security buffer at offset 12.
+	tnOff := headerLen
+	binary.LittleEndian.PutUint16(msg[12:], uint16(len(tn)))
+	binary.LittleEndian.PutUint16(msg[14:], uint16(len(tn)))
+	binary.LittleEndian.PutUint32(msg[16:], uint32(tnOff))
+	// Flags: NEGOTIATE_TARGET_INFO (0x00800000) so the parser reads offset 40.
+	binary.LittleEndian.PutUint32(msg[20:], 0x00800000)
+	// challenge (24-31) and reserved (32-39) left zero.
+	// TargetInfo security buffer at offset 40.
+	tiOff := headerLen + len(tn)
+	binary.LittleEndian.PutUint16(msg[40:], uint16(len(ti)))
+	binary.LittleEndian.PutUint16(msg[42:], uint16(len(ti)))
+	binary.LittleEndian.PutUint32(msg[44:], uint32(tiOff))
+	msg = append(msg, tn...)
+	msg = append(msg, ti...)
+	return base64.StdEncoding.EncodeToString(msg)
 }
 
 func readBody(r *http.Request) (int, error) {

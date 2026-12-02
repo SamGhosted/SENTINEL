@@ -39,6 +39,7 @@ Statuts : ✅ couvert · 🟢 ajouté par `webactive` · 🟡 intégrable en L3 
 | idor / bola (accès direct non authentifié à un objet) | `bola-witness-check` | 🟢 fait (palier 1) |
 | cors mal configuré (origine arbitraire renvoyée) | `cors-witness-check` | 🟢 fait (palier 2) |
 | host-header (réflexion dans une redirection, empoisonnement de réinitialisation) | `host-header-check` | 🟢 fait (palier 2) |
+| ntlm-info (divulgation de noms internes dans le défi NTLM Type-2 sur HTTP) | `ntlm-info-check` | 🟢 fait (palier 3) |
 
 ## C. Intégrables en confirmation bénigne L3 — décision prise (palier 2 clos)
 

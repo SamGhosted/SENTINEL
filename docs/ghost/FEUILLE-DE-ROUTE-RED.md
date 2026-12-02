@@ -173,8 +173,20 @@ point de décision, preuves §13) :
   surface d'API sont déjà couverts. Hors palier : le **rappel hors-bande** (SSRF, XXE,
   OAuth/SAML, WebSocket — décision d'infra) et les classes **hors L3 sans dommage** (RCE,
   désérialisation, écritures, flux authentifiés — chantier **R6 / L5 préproduction**).
-- ⬜ **Palier 3 — technologies (9) + réseau (3).** Réparties entre `webactive`,
-  `fingerprint` et les moteurs d'hôte existants.
+- ✅ **Palier 3 — technologies (9) + réseau (3).** Clos. Même constat qu'au palier 2 :
+  la plupart des classes techno/réseau sont **déjà couvertes** par `fingerprint`/
+  `discovery` (empreinte de services et bannières, dont springboot-actuator),
+  `cbom`/`passive` (TLS-network) et `active` (ressources exposées). La seule classe
+  réellement neuve, bénigne et en-têtes-seuls pour `webactive` était la **divulgation
+  d'information NTLM sur HTTP** : technique `ntlm-info-check`. Un jeton NTLM Type-1
+  **sans identifiant** est envoyé ; le serveur, s'il propose NTLM, répond un défi
+  Type-2 qui, sous Windows, divulgue sans y être invité les noms internes (domaine et
+  machine NetBIOS et DNS, forêt). Le moteur **ne lit que** ce que le serveur offre de
+  lui-même (aucun Type-3, rien d'authentifié, corps jamais lu) ; décodage borné et
+  vérifié à chaque offset. Règle `WEBACTIVE-NTLM-DISCLOSURE` (gravité *basse*,
+  *confirmé* : fuite d'information de reconnaissance, pas un défaut de contrôle
+  d'accès). Tests e2e (divulgation / endpoint non-NTLM). Le reste du palier 3 relève
+  de moteurs existants ; aucune autre technique neuve n'est bénigne en L3.
 - ⬜ **Palier 4 — durcissement.** Mesures précision/rappel/faux positifs pour
   1 000 lignes au banc d'épreuve (R8) ; second passage « sceptique » avant qu'un
   constat atteigne *confirmé* ; revue de sécurité du moteur lui-même ; doc.

@@ -72,6 +72,16 @@ const (
 	// ParamHHPath is the path requested for the host-header-check technique
 	// (required), e.g. "/" or "/login".
 	ParamHHPath = "hh_path"
+
+	// TechniqueNTLM is a benign confirmation that an HTTP endpoint offering
+	// NTLM authentication leaks internal names (NetBIOS and DNS domain and
+	// computer) in its Type-2 challenge. One GET carrying a fixed,
+	// credential-less Type-1 negotiate token; status line and headers only;
+	// no credential, no Type-3, no body read, nothing written (D57).
+	TechniqueNTLM = "ntlm-info-check"
+	// ParamNTLMPath is the endpoint path tested for NTLM disclosure
+	// (required), e.g. "/", "/ews" or "/rpc".
+	ParamNTLMPath = "ntlm_path"
 	// ParamHost overrides the Host header / TLS server name (default: the
 	// target as given to Plan).
 	ParamHost = "host"
@@ -183,6 +193,7 @@ func Catalog() map[string]policy.TechniqueInfo {
 		TechniqueBOLA:       {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
 		TechniqueCORS:       {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
 		TechniqueHostHeader: {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
+		TechniqueNTLM:       {MinLevel: model.L3, FragileSafe: false, ActiveValidation: true},
 	}
 }
 
@@ -208,6 +219,9 @@ func (e *Engine) Describe() orchestrator.Description {
 		{Name: TechniqueHostHeader, MinLevel: model.L3,
 			Impact: "one minimal HTTP GET per address and port carrying a fixed witness X-Forwarded-Host the instance does not own; status line and headers only (body never read, no credential sent, nothing written, redirect never followed); " +
 				"confirms whether that header is reflected into a redirect Location; not for fragile assets"},
+		{Name: TechniqueNTLM, MinLevel: model.L3,
+			Impact: "one minimal HTTP GET per address and port carrying a fixed, credential-less NTLM Type-1 negotiate token; status line and headers only (no credential, no Type-3, body never read, nothing written); " +
+				"confirms whether the NTLM Type-2 challenge leaks internal domain and computer names; not for fragile assets"},
 	}}
 }
 
@@ -260,8 +274,15 @@ func (e *Engine) Plan(_ context.Context, obj orchestrator.Objective) ([]model.Ac
 		}
 		out = append(out, reqs...)
 	}
+	if _, ok := obj.Params[ParamNTLMPath]; ok {
+		reqs, err := e.planNTLM(obj, scheme, now)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, reqs...)
+	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("webactive: the objective carries no technique input (%s, %s or %s)", ParamObjectPath, ParamCORSPath, ParamHHPath)
+		return nil, fmt.Errorf("webactive: the objective carries no technique input (%s, %s, %s or %s)", ParamObjectPath, ParamCORSPath, ParamHHPath, ParamNTLMPath)
 	}
 	return out, nil
 }
@@ -334,6 +355,26 @@ func (e *Engine) planHostHeader(obj orchestrator.Objective, scheme string, now t
 	return out, nil
 }
 
+func (e *Engine) planNTLM(obj orchestrator.Objective, scheme string, now time.Time) ([]model.ActionRequest, error) {
+	path, err := validatePath(ParamNTLMPath, obj.Params[ParamNTLMPath])
+	if err != nil {
+		return nil, err
+	}
+	var out []model.ActionRequest
+	for _, t := range obj.Targets {
+		sum := sha256.Sum256([]byte(strings.Join([]string{obj.MandateID, TechniqueNTLM, t, obj.Params[ParamRunID]}, "\x00")))
+		params := baseParams(obj, scheme)
+		params[ParamNTLMPath] = path
+		out = append(out, model.ActionRequest{
+			ID: "wa-" + hex.EncodeToString(sum[:6]), MandateID: obj.MandateID, Engine: Name, Technique: TechniqueNTLM,
+			RequestedBy: obj.RequestedBy, Targets: []string{t}, Params: params, Level: model.L3,
+			Justification: "benign confirmation whether the NTLM Type-2 challenge leaks internal domain and computer names",
+			CreatedAt:     now,
+		})
+	}
+	return out, nil
+}
+
 // baseParams copies the objective params and sets the canonical scheme and a
 // default rate, shared by every technique.
 func baseParams(obj orchestrator.Objective, scheme string) map[string]string {
@@ -374,6 +415,8 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 		return e.runCORS(ctx, tok, req)
 	case TechniqueHostHeader:
 		return e.runHostHeader(ctx, tok, req)
+	case TechniqueNTLM:
+		return e.runNTLM(ctx, tok, req)
 	default:
 		return orchestrator.Result{}, fmt.Errorf("webactive: unknown technique %q", req.Technique)
 	}
@@ -534,6 +577,35 @@ func (e *Engine) runHostHeader(ctx context.Context, tok model.ExecutionToken, re
 	sum := sha256.Sum256(data)
 	return orchestrator.Result{
 		Summary: fmt.Sprintf("webactive L3 host-header-check: %d address(es), %d reflecting the witness host into a redirect, evidence sha256:%s",
+			stats.Addresses, stats.Exposed, hex.EncodeToString(sum[:])),
+		Evidence: data,
+	}, nil
+}
+
+func (e *Engine) runNTLM(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {
+	path, err := validatePath(ParamNTLMPath, req.Params[ParamNTLMPath])
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	r, err := e.setup(ctx, tok, req, 1) // one request per address and port
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	defer r.sess.Close()
+	r.p.ntlm = true
+
+	results, stats, err := r.p.sweepNTLM(ctx, r.addrs, r.ports, path)
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	rep := buildNTLMReport(e.cfg.Clock.Now().UTC(), req.Targets[0], r.scheme, r.host, path, r.ports, r.rate, results, stats)
+	data, err := rep.Marshal()
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	sum := sha256.Sum256(data)
+	return orchestrator.Result{
+		Summary: fmt.Sprintf("webactive L3 ntlm-info-check: %d address(es), %d disclosing internal names, evidence sha256:%s",
 			stats.Addresses, stats.Exposed, hex.EncodeToString(sum[:])),
 		Evidence: data,
 	}, nil

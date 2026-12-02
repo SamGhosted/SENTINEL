@@ -24,7 +24,11 @@ type ObjectResult struct {
 	// Location is the redirect Location header, captured only when the probe
 	// sent an X-Forwarded-Host (the host-header-check technique).
 	Location string `json:"location,omitempty"`
-	Error    string `json:"error,omitempty"`
+	// WWWAuthenticate is the WWW-Authenticate response header, captured only
+	// when the probe sent a Type-1 negotiate token (the ntlm-info-check
+	// technique). It holds the base64 Type-2 challenge to decode.
+	WWWAuthenticate string `json:"www_authenticate,omitempty"`
+	Error           string `json:"error,omitempty"`
 }
 
 // AddressObject is the witness object and the baseline on one address and

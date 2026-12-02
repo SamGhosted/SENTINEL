@@ -61,6 +61,63 @@ type prober struct {
 	// header and makes fetch capture the response Location header. Empty for
 	// techniques that do not probe host-header reflection.
 	xForwardedHost string
+	// ntlm, when true, sends a fixed credential-less NTLM Type-1 negotiate
+	// token and makes fetch capture the WWW-Authenticate response header.
+	ntlm bool
+}
+
+// sweepNTLM sends, for each address and port, one GET carrying a Type-1
+// negotiate token and decodes the NTLM Type-2 challenge the server returns.
+// The first fatal error stops the run (fail closed).
+func (p *prober) sweepNTLM(ctx context.Context, addrs []netip.Addr, ports []int, path string) ([]NTLMResult, Stats, error) {
+	var st Stats
+	st.Addresses = len(addrs)
+	out := []NTLMResult{}
+	for _, a := range addrs {
+		addr := a.String()
+		for _, port := range ports {
+			res, err := p.fetch(ctx, addr, port, path)
+			if err != nil {
+				return nil, Stats{}, err
+			}
+			st.Attempts++
+			if res.Reachable {
+				st.Responded++
+			}
+			nr := NTLMResult{Address: addr, Port: port, Status: res.Status, Error: res.Error}
+			if token := ntlmChallengeToken(res.WWWAuthenticate); token != "" {
+				nr.NTLMOffered = true
+				info := parseType2(token)
+				if info.OK {
+					nr.TargetName = info.TargetName
+					nr.NetBIOSDomain = info.NetBIOSDomain
+					nr.NetBIOSComputer = info.NetBIOSComputer
+					nr.DNSDomain = info.DNSDomain
+					nr.DNSComputer = info.DNSComputer
+					nr.DNSForest = info.DNSForest
+					nr.Disclosed = info.Disclosed()
+				}
+			}
+			if nr.Disclosed {
+				st.Exposed++
+			}
+			out = append(out, nr)
+		}
+	}
+	return out, st, nil
+}
+
+// ntlmChallengeToken extracts the base64 Type-2 token from a WWW-Authenticate
+// value such as "NTLM TlRMTVNT..." (case-insensitive scheme). It returns ""
+// when the header offers no NTLM token (e.g. a bare "NTLM" or "Negotiate").
+func ntlmChallengeToken(wwwAuth string) string {
+	for _, part := range strings.Split(wwwAuth, ",") {
+		f := strings.TrimSpace(part)
+		if len(f) > 5 && strings.EqualFold(f[:5], "NTLM ") {
+			return strings.TrimSpace(f[5:])
+		}
+	}
+	return ""
 }
 
 // sweepHostHeader sends, for each address and port, one GET carrying the
@@ -222,6 +279,11 @@ func (p *prober) fetch(ctx context.Context, addr string, port int, path string) 
 	if p.xForwardedHost != "" {
 		extra += "X-Forwarded-Host: " + p.xForwardedHost + "\r\n"
 	}
+	if p.ntlm {
+		// A Type-1 negotiate token carries no credential. The engine never
+		// sends a Type-3, so nothing is ever authenticated.
+		extra += "Authorization: NTLM " + type1Token() + "\r\n"
+	}
 	reqLine := "GET " + path + " HTTP/1.1\r\n" +
 		"Host: " + p.host + "\r\n" +
 		"User-Agent: " + userAgent + "\r\n" +
@@ -258,6 +320,9 @@ func (p *prober) fetch(ctx context.Context, addr string, port int, path string) 
 	if p.xForwardedHost != "" {
 		res.Location = oneLine(httpResp.Header.Get("Location"))
 	}
+	if p.ntlm {
+		res.WWWAuthenticate = clipLine(httpResp.Header.Get("WWW-Authenticate"), maxAuthField)
+	}
 	return res, nil
 }
 
@@ -279,7 +344,13 @@ func sniName(host string) string {
 // oneLine bounds and sanitizes a value the target put in a response header:
 // control characters (including "\r" and "\n") become a space, the result is
 // valid UTF-8, and it is cut to maxHeaderField bytes on a rune boundary.
-func oneLine(s string) string {
+func oneLine(s string) string { return clipLine(s, maxHeaderField) }
+
+// clipLine sanitizes a target-supplied header value (control characters become
+// a space or are dropped, the result is valid UTF-8) and cuts it to max bytes
+// on a rune boundary. maxAuthField is used for the WWW-Authenticate header,
+// whose base64 Type-2 token is longer than an ordinary header value.
+func clipLine(s string, max int) string {
 	s = strings.Map(func(r rune) rune {
 		switch {
 		case r == '\r' || r == '\n' || r == '\t':
@@ -292,15 +363,20 @@ func oneLine(s string) string {
 	}, s)
 	s = strings.ToValidUTF8(s, "")
 	s = strings.TrimSpace(s)
-	if len(s) <= maxHeaderField {
+	if len(s) <= max {
 		return s
 	}
-	cut := maxHeaderField
+	cut := max
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
 	return s[:cut] + "…"
 }
+
+// maxAuthField bounds the WWW-Authenticate value: large enough for a base64
+// NTLM Type-2 challenge (maxNTLMMessage decoded), still bounded against a
+// hostile server.
+const maxAuthField = 8 << 10
 
 // sameResponse reports whether a 2xx object answer looks like the baseline's
 // own answer: same content type and the same length or ETag. Bodies are

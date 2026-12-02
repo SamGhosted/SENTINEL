@@ -32,6 +32,12 @@ const (
 	// into a redirect Location (the host-header-injection vector behind
 	// password-reset poisoning). Medium confirmed.
 	RuleHostHeaderReflected = "WEBACTIVE-HOST-HEADER-REFLECTED"
+
+	// RuleNTLMDisclosure: an endpoint offering NTLM authentication answered a
+	// credential-less Type-1 negotiate token with a Type-2 challenge that
+	// leaked internal NetBIOS or DNS names. Low confirmed: an information
+	// leak, not an access-control gap, but one that aids reconnaissance.
+	RuleNTLMDisclosure = "WEBACTIVE-NTLM-DISCLOSURE"
 )
 
 // Findings is the adapter to the common representation (§13). It reads the
@@ -53,6 +59,8 @@ func Findings(evidence []byte) (finding.Batch, error) {
 		return findingsCORS(evidence)
 	case HHReportFormat:
 		return findingsHostHeader(evidence)
+	case NTLMReportFormat:
+		return findingsNTLM(evidence)
 	default:
 		return finding.Batch{}, errors.New("webactive: not a webactive report")
 	}
@@ -140,6 +148,53 @@ func findingsHostHeader(evidence []byte) (finding.Batch, error) {
 			Engine: Name, Technique: TechniqueHostHeader, Target: target, Rule: RuleHostHeaderReflected,
 			Title:      fmt.Sprintf("Injection d'en-tête Host reflétée dans la redirection de %s", rep.Path),
 			Severity:   finding.Medium,
+			Confidence: finding.Confirmed,
+			Key:        "",
+			EvidenceOf: finding.Evidence{
+				Ref:    finding.Ref(repSHA, fmt.Sprintf("/results/%d", i)),
+				SHA256: finding.Digest(string(excerpt)),
+			},
+			ObservedAt: rep.GeneratedAt,
+		})
+		if err != nil {
+			return finding.Batch{}, err
+		}
+		out = append(out, fd)
+	}
+	finding.Sort(out)
+	return finding.Batch{Findings: out, Complete: rep.Complete}, nil
+}
+
+// findingsNTLM converts an ntlm-info-check report. A Type-2 challenge that
+// disclosed at least one internal name is a confirmed low finding (information
+// leak aiding reconnaissance). An endpoint that merely offers NTLM without
+// leaking a name is not a finding.
+func findingsNTLM(evidence []byte) (finding.Batch, error) {
+	var rep NTLMReport
+	dec := json.NewDecoder(bytes.NewReader(evidence))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rep); err != nil {
+		return finding.Batch{}, fmt.Errorf("webactive: not a webactive ntlm report: %w", err)
+	}
+	if rep.Format != NTLMReportFormat {
+		return finding.Batch{}, errors.New("webactive: not a webactive ntlm report")
+	}
+	sum := sha256.Sum256(evidence)
+	repSHA := hex.EncodeToString(sum[:])
+	out := []finding.Finding{}
+	for i, r := range rep.Results {
+		if !r.Disclosed {
+			continue
+		}
+		excerpt, err := json.Marshal(r)
+		if err != nil {
+			return finding.Batch{}, err
+		}
+		target := fmt.Sprintf("%s://%s:%d%s", rep.Scheme, r.Address, r.Port, rep.Path)
+		fd, err := finding.New(finding.Draft{
+			Engine: Name, Technique: TechniqueNTLM, Target: target, Rule: RuleNTLMDisclosure,
+			Title:      fmt.Sprintf("NTLM : le défi Type-2 de %s divulgue des noms internes", rep.Path),
+			Severity:   finding.Low,
 			Confidence: finding.Confirmed,
 			Key:        "",
 			EvidenceOf: finding.Evidence{
