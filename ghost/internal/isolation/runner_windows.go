@@ -113,6 +113,17 @@ func (e *Engine) CheckRequest(req model.ActionRequest) error {
 	return nil
 }
 
+// SetWitnessFunc forwards an out-of-band witness minter to the inner engine
+// when it accepts one. Plan runs in the host process, so the minter set here is
+// the one that places the witness.
+func (e *Engine) SetWitnessFunc(f func(mandateID, requestID string) (host string, err error)) {
+	if s, ok := e.real.(interface {
+		SetWitnessFunc(func(mandateID, requestID string) (host string, err error))
+	}); ok {
+		s.SetWitnessFunc(f)
+	}
+}
+
 // Execute runs the engine in the host process. Without an egress controller, or
 // without AllowDegraded, it refuses and journals the refusal (fail closed).
 func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req model.ActionRequest) (orchestrator.Result, error) {

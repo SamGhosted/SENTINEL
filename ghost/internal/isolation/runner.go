@@ -121,6 +121,18 @@ func (e *Engine) CheckRequest(req model.ActionRequest) error {
 	return nil
 }
 
+// SetWitnessFunc forwards an out-of-band witness minter to the inner engine
+// when it accepts one. Plan runs in the host process on the inner engine, so
+// the minter set here is the one that places the witness; the child that
+// executes never holds it.
+func (e *Engine) SetWitnessFunc(f func(mandateID, requestID string) (host string, err error)) {
+	if s, ok := e.inner.(interface {
+		SetWitnessFunc(func(mandateID, requestID string) (host string, err error))
+	}); ok {
+		s.SetWitnessFunc(f)
+	}
+}
+
 // Execute starts an isolated child, relays its connection requests through
 // the egress controller, and returns its result. The parent keeps the token,
 // the keys and the ledger; the child gets the request, the token's scope
