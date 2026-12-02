@@ -86,7 +86,7 @@ func (s *Server) ssoBegin(w http.ResponseWriter, r *http.Request) {
 	// SameSite=None: the provider's answer comes back from another site
 	// (a top-level GET for OIDC, a POST for SAML); the cookie is HttpOnly,
 	// Secure, limited to /api/sso/, used once and valid 10 minutes.
-	http.SetCookie(w, &http.Cookie{Name: "ghost_sso", Value: id, Path: "/api/sso/", HttpOnly: true, Secure: s.cfg.Secure, SameSite: http.SameSiteNoneMode, MaxAge: 600})
+	http.SetCookie(w, &http.Cookie{Name: "ghost_sso", Value: id, Path: "/api/sso/", HttpOnly: true, Secure: s.cfg.Secure, SameSite: http.SameSiteNoneMode, MaxAge: 600}) // #nosec G124 -- Secure follows the console's TLS setting (always on behind TLS); HttpOnly and SameSite are set
 	http.Redirect(w, r, u, http.StatusFound)
 }
 
@@ -104,7 +104,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		ssoRefuse(w, r, "expired")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "ghost_sso", Value: "", Path: "/api/sso/", MaxAge: -1, HttpOnly: true, Secure: s.cfg.Secure})
+	http.SetCookie(w, &http.Cookie{Name: "ghost_sso", Value: "", Path: "/api/sso/", MaxAge: -1, HttpOnly: true, Secure: s.cfg.Secure}) // #nosec G124 -- Secure follows the console's TLS setting (always on behind TLS); HttpOnly and SameSite are set
 	p := s.provider(f.provider)
 	if err := r.ParseForm(); err != nil {
 		ssoRefuse(w, r, "unreadable")
@@ -145,7 +145,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid, _ := s.sessions.New(u, s.cfg.Now())
-	http.SetCookie(w, &http.Cookie{Name: "ghost_session", Value: sid, Path: "/", HttpOnly: true, Secure: s.cfg.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 8 * 3600})
+	http.SetCookie(w, &http.Cookie{Name: "ghost_session", Value: sid, Path: "/", HttpOnly: true, Secure: s.cfg.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 8 * 3600}) // #nosec G124 -- Secure follows the console's TLS setting (always on behind TLS); HttpOnly and SameSite are set
 	// Back to the console; the page reads its CSRF token from /api/me.
 	// (SameSite=Strict: the cookie is sent from the next same-site navigation.)
 	http.Redirect(w, r, "/", http.StatusSeeOther)

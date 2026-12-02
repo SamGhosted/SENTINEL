@@ -41,7 +41,7 @@ func roots(path string) (*x509.CertPool, error) {
 	if path == "" {
 		return nil, nil // system roots
 	}
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 G703 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			_, _ = stdout.Write(b)
 			return 0
 		}
-		if err := os.WriteFile(*out, b, 0o600); err != nil {
+		if err := os.WriteFile(*out, b, 0o600); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 			return fail(err)
 		}
 		return 0
@@ -145,7 +145,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "ct":
 		known := map[string]bool{}
 		if *state != "" {
-			if b, err := os.ReadFile(*state); err == nil {
+			if b, err := os.ReadFile(*state); err == nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 				_ = json.Unmarshal(b, &known)
 			}
 		}
@@ -156,7 +156,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		alerts, next := trust.Review(es, trust.CTPolicy{Issuers: list(*issuers), AllowWildcard: *wildcard}, known)
 		if *state != "" {
 			b, _ := json.Marshal(next)
-			if err := os.WriteFile(*state, b, 0o600); err != nil {
+			if err := os.WriteFile(*state, b, 0o600); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 				return fail(err)
 			}
 		}
@@ -166,7 +166,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	case "stamp":
-		data, err := os.ReadFile(*in)
+		data, err := os.ReadFile(*in) // #nosec G703 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return fail(err)
 		}
@@ -182,17 +182,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if dst == "" {
 			dst = *in + ".tsr"
 		}
-		if err := os.WriteFile(dst, tok, 0o644); err != nil { // #nosec G306 -- a time-stamp token is public evidence
+		if err := os.WriteFile(dst, tok, 0o644); err != nil { // #nosec G306 G703 -- a time-stamp token is public evidence
 			return fail(err)
 		}
 		fmt.Fprintf(stdout, "horodaté le %s par %s (jeton %s)\n", st.Time.Format(time.RFC3339), st.Authority, dst)
 		return 0
 	case "verify":
-		data, err := os.ReadFile(*in)
+		data, err := os.ReadFile(*in) // #nosec G703 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return fail(err)
 		}
-		tok, err := os.ReadFile(*tsr)
+		tok, err := os.ReadFile(*tsr) // #nosec G703 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return fail(err)
 		}
@@ -230,10 +230,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if *out == "" {
 			return fail(errors.New("-out PRÉFIXE requis (écrit PRÉFIXE.crt et PRÉFIXE.key)"))
 		}
-		if err := os.WriteFile(*out+".crt", cp, 0o644); err != nil { // #nosec G306 -- certificate
+		if err := os.WriteFile(*out+".crt", cp, 0o644); err != nil { // #nosec G306 G703 -- certificate
 			return fail(err)
 		}
-		if err := os.WriteFile(*out+".key", kp, 0o600); err != nil {
+		if err := os.WriteFile(*out+".key", kp, 0o600); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 			return fail(err)
 		}
 		fmt.Fprintf(stdout, "certificat %s (%s) série %s, valable jusqu'au %s\n", strings.Join(rec.Names, ", "), rec.Purpose, rec.Serial, rec.NotAfter.Format("2006-01-02"))
@@ -263,7 +263,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		k, err := os.ReadFile(*pub)
+		k, err := os.ReadFile(*pub) // #nosec G703 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return fail(err)
 		}

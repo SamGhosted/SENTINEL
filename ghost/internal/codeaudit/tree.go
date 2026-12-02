@@ -106,7 +106,7 @@ func Walk(root string) (files []File, skipped []string, err error) {
 		if len(files) >= MaxFiles || total > MaxTreeBytes {
 			return errors.New("codeaudit: tree too large")
 		}
-		b, err := os.ReadFile(p) // #nosec G304 -- walking the tree under review, read only
+		b, err := os.ReadFile(p) // #nosec G304 G122 -- walking the tree under review, read only
 		if err != nil {
 			return err
 		}
@@ -180,7 +180,7 @@ func Extract(archive, dir string) error {
 				return err
 			}
 			err = write(e.Name, rc, int64(e.UncompressedSize64)) // #nosec G115 -- bounded by write
-			rc.Close()
+			_ = rc.Close()
 			if err != nil {
 				return err
 			}

@@ -61,7 +61,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		pem, _ := audit.MarshalPublicKeyPEM(priv.Public().(ed25519.PublicKey))
-		if err := os.WriteFile(*out+".pub.pem", pem, 0o644); err != nil { // #nosec G306 -- public key, installed on agents
+		if err := os.WriteFile(*out+".pub.pem", pem, 0o644); err != nil { // #nosec G306 G703 -- public key, installed on agents
 			return fail(err)
 		}
 		fmt.Fprintf(stdout, "clé %s ; clé publique à installer sur les agents : %s.pub.pem\n", apicu.KeyID(priv.Public().(ed25519.PublicKey)), *out)
@@ -79,7 +79,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		raw, err := os.ReadFile(*in)
+		raw, err := os.ReadFile(*in) // #nosec G703 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return fail(err)
 		}
@@ -98,13 +98,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		dst := filepath.Join(*dir, "policies", p.Agent+".signed.json")
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 			return fail(err)
 		}
-		if err := os.WriteFile(dst+".tmp", signed, 0o600); err != nil {
+		if err := os.WriteFile(dst+".tmp", signed, 0o600); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 			return fail(err)
 		}
-		if err := os.Rename(dst+".tmp", dst); err != nil {
+		if err := os.Rename(dst+".tmp", dst); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 			return fail(err)
 		}
 		fmt.Fprintf(stdout, "politique %d publiée pour %s\n", p.Version, p.Agent)

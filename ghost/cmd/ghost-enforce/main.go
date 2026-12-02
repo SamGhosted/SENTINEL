@@ -113,7 +113,7 @@ func run() error {
 	srv := &http.Server{Addr: addr, Handler: b, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		WriteTimeout: 60 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
 	go func() { <-ctx.Done(); _ = srv.Shutdown(context.Background()) }()
-	log.Printf("ghost-enforce: %s backend, listening on %s (TLS)", be.Name(), addr)
+	log.Printf("ghost-enforce: %s backend, listening on %s (TLS)", be.Name(), addr) // #nosec G706 -- backend name and address from the configuration, not from a request
 	if err := srv.ListenAndServeTLS(cert, key); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

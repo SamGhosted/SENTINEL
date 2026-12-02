@@ -82,7 +82,7 @@ func intelKeygen(args []string, stdout, stderr io.Writer) int {
 }
 
 func readKey(path string) (ed25519.PrivateKey, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +94,7 @@ func readKey(path string) (ed25519.PrivateKey, error) {
 }
 
 func readPack(path string, trusted threatintel.Trusted) (*threatintel.Pack, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func readTrust(path string) (threatintel.Trusted, error) {
 	if path == "" {
 		return nil, errors.New("-trust is required: a pack is only used once its signature verifies")
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func intelBuild(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		if f = strings.TrimSpace(f); f == "" {
 			continue
 		}
-		raw, err := os.ReadFile(f)
+		raw, err := os.ReadFile(f) // #nosec G304 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return fail(stderr, err)
 		}
@@ -292,7 +292,7 @@ func intelMatch(args []string, stdout, stderr io.Writer) int {
 		b = []byte(intelText(r))
 	}
 	if *outPath != "" {
-		if err := os.WriteFile(*outPath, b, 0o600); err != nil {
+		if err := os.WriteFile(*outPath, b, 0o600); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 			return fail(stderr, err)
 		}
 		return exitOK

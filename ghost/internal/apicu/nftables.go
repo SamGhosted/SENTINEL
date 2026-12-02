@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -69,13 +69,13 @@ func (h HostFirewall) Render() string {
 	for _, p := range h.OpenUDP {
 		w("  entrée : UDP %d ouvert à tous", p)
 	}
-	ports := make([]int, 0, len(h.AdminTCP))
+	ports := make([]uint16, 0, len(h.AdminTCP))
 	for p := range h.AdminTCP {
-		ports = append(ports, int(p))
+		ports = append(ports, p)
 	}
-	sort.Ints(ports)
+	slices.Sort(ports)
 	for _, p := range ports {
-		w("  entrée : TCP %d réservé à %s", p, strings.Join(h.AdminTCP[uint16(p)], ", "))
+		w("  entrée : TCP %d réservé à %s", p, strings.Join(h.AdminTCP[p], ", "))
 	}
 	if h.EgressRestrict {
 		w("  sortie : refus par défaut ; acceptés : connexions établies, boucle locale, DNS vers %s, destinations %s",

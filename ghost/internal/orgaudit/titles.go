@@ -2,7 +2,7 @@ package orgaudit
 
 // titles are the short statements of each control, used as finding and
 // report titles (the question itself stays in the questionnaire).
-var titles = map[string]string{
+var titles = map[string]string{ // #nosec G101 -- not a credential: a label, a probe pattern or a file path
 	"ORG-GOV-POLICY":      "Politique de sécurité écrite, approuvée et revue",
 	"ORG-GOV-ROLES":       "Responsable de la sécurité nommé, avec moyens",
 	"ORG-GOV-RISK":        "Analyse de risques à jour",

@@ -158,7 +158,7 @@ func cmdConformite(args []string, stdout, stderr io.Writer) int {
 		if f = strings.TrimSpace(f); f == "" {
 			continue
 		}
-		raw, err := os.ReadFile(f)
+		raw, err := os.ReadFile(f) // #nosec G304 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return fail(err)
 		}

@@ -233,7 +233,7 @@ func (in *Instance) login(w http.ResponseWriter, r *http.Request) {
 	}
 	in.cfg.Watch.Login(u.Name, ip, "d'instance", true)
 	id, ss := in.sessions.New(u, in.cfg.Now())
-	http.SetCookie(w, &http.Cookie{Name: "ghost_instance", Value: id, Path: "/", HttpOnly: true, Secure: in.cfg.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 8 * 3600})
+	http.SetCookie(w, &http.Cookie{Name: "ghost_instance", Value: id, Path: "/", HttpOnly: true, Secure: in.cfg.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 8 * 3600}) // #nosec G124 -- Secure follows the console's TLS setting (always on behind TLS); HttpOnly and SameSite are set
 	writeJSON(w, http.StatusOK, map[string]string{"user": u.Name, "csrf": ss.CSRF})
 }
 
@@ -241,7 +241,7 @@ func (in *Instance) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie("ghost_instance"); err == nil {
 		in.sessions.End(c.Value)
 	}
-	http.SetCookie(w, &http.Cookie{Name: "ghost_instance", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: in.cfg.Secure, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: "ghost_instance", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: in.cfg.Secure, SameSite: http.SameSiteStrictMode}) // #nosec G124 -- Secure follows the console's TLS setting (always on behind TLS); HttpOnly and SameSite are set
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -127,7 +127,7 @@ func doImport(ctx context.Context, tool, in, mandate, operator, at string, scope
 		Data: map[string]string{"tool": tool, "file": filepath.Base(in), "scope_sha256": hex.EncodeToString(scopeSum[:])}}); err != nil {
 		return fmt.Errorf("journal refused the start entry, nothing imported: %w", err)
 	}
-	raw, err := os.ReadFile(in)
+	raw, err := os.ReadFile(in) // #nosec G304 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return err
 	}

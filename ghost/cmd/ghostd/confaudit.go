@@ -99,7 +99,7 @@ func writeOut(path, s string, stdout, stderr io.Writer) int {
 		_, _ = io.WriteString(stdout, s)
 		return exitOK
 	}
-	if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(s), 0o600); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 		return fail(stderr, err)
 	}
 	return exitOK

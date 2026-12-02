@@ -27,6 +27,12 @@ func parseOpenAPI(j []byte, format string) (Inventory, error) {
 	}
 	sort.Strings(paths)
 	for _, path := range paths {
+		// A path must start with "/" (OpenAPI 3, Swagger 2): an empty or
+		// relative key would become an endpoint without a path, and a
+		// target the plan could not address. It is skipped.
+		if !strings.HasPrefix(path, "/") {
+			continue
+		}
 		var pathParams []string
 		for _, seg := range strings.Split(path, "/") {
 			if strings.HasPrefix(seg, "{") && strings.HasSuffix(seg, "}") && looksLikeID(seg) {

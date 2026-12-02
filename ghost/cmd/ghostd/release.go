@@ -14,8 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/SamGhosted/SENTINEL/ghost/internal/threatintel"
 )
 
 // releaseDomain separates release signatures from every other use of a key.
@@ -23,15 +21,21 @@ const releaseDomain = "ghost/release-sums/v1\x00"
 
 // cmdRelease signs and verifies a release (docs/ghost/VERSIONS.md):
 //
+//	ghostd release provenance -dir DIR -version vX.Y.Z              -> ghost-provenance.json
 //	ghostd release sign   -sums SHA256SUMS -key KEY -key-id ID     -> SHA256SUMS.sig
 //	ghostd release verify -sums SHA256SUMS -trust TRUST.json [-dir DIR]
 //
-// The signature covers the checksum list; verify checks the signature with
-// a trusted key (never one the release names for itself), then the
-// SHA-256 of every file listed. Keys: ghostd intel keygen (same format).
+// The signature covers the checksum list, which lists the build provenance
+// too; verify checks the signature with a trusted, unrevoked key (never one
+// the release names for itself), refuses a revoked release or file, checks
+// the SHA-256 of every file listed and that the provenance describes exactly
+// those files. Keys: ghostd intel keygen (same format).
 func cmdRelease(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "provenance" {
+		return releaseProvenance(args[1:], stdout, stderr)
+	}
 	if len(args) == 0 || (args[0] != "sign" && args[0] != "verify") {
-		fmt.Fprintln(stderr, "usage: ghostd release sign -sums FILE -key KEY -key-id ID | verify -sums FILE -trust TRUST.json [-dir DIR]")
+		fmt.Fprintln(stderr, "usage: ghostd release provenance -dir DIR -version vX.Y.Z | sign -sums FILE -key KEY -key-id ID | verify -sums FILE -trust TRUST.json [-dir DIR]")
 		return exitUsage
 	}
 	fs := newFlags("release "+args[0], stderr)
@@ -63,7 +67,7 @@ func cmdRelease(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "signed %s with %s -> %s.sig\n", *sums, *keyID, *sums)
 		return exitOK
 	}
-	t, err := readTrust(*trust)
+	t, err := readReleaseTrust(*trust)
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -80,8 +84,8 @@ func orDir(d, def string) string {
 	return d
 }
 
-func verifyRelease(sums []byte, sigPath string, t threatintel.Trusted, dir string, stdout io.Writer) error {
-	sb, err := os.ReadFile(sigPath)
+func verifyRelease(sums []byte, sigPath string, t releaseTrust, dir string, stdout io.Writer) error {
+	sb, err := os.ReadFile(sigPath) // #nosec G304 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return err
 	}
@@ -92,11 +96,15 @@ func verifyRelease(sums []byte, sigPath string, t threatintel.Trusted, dir strin
 	if err := json.Unmarshal(sb, &sig); err != nil {
 		return errors.New("unreadable signature file")
 	}
-	pub, ok := t[sig.KeyID]
+	if t.keyRevoked(sig.KeyID) {
+		return fmt.Errorf("the release is signed by %s, a revoked key: do not install", sig.KeyID)
+	}
+	pub, ok := t.keys[sig.KeyID]
 	s, err := base64.StdEncoding.DecodeString(sig.Signature)
 	if !ok || err != nil || !ed25519.Verify(pub, append([]byte(releaseDomain), sums...), s) {
 		return errors.New("the release signature does not verify against a trusted key: do not install")
 	}
+	listed := map[string]string{}
 	sc := bufio.NewScanner(bytes.NewReader(sums))
 	n := 0
 	for sc.Scan() {
@@ -112,7 +120,7 @@ func verifyRelease(sums []byte, sigPath string, t threatintel.Trusted, dir strin
 		if name != filepath.Base(name) {
 			return fmt.Errorf("checksum entry %q is not a plain file name", name)
 		}
-		b, err := os.ReadFile(filepath.Join(dir, name))
+		b, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 G703 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return err
 		}
@@ -120,11 +128,26 @@ func verifyRelease(sums []byte, sigPath string, t threatintel.Trusted, dir strin
 		if hex.EncodeToString(sum[:]) != strings.ToLower(f[0]) {
 			return fmt.Errorf("%s: checksum mismatch: do not install", name)
 		}
+		listed[name] = strings.ToLower(f[0])
 		n++
 	}
 	if n == 0 {
 		return errors.New("no file listed")
 	}
-	fmt.Fprintf(stdout, "release verified: signature by %s, %d file(s) intact\n", sig.KeyID, n)
+	if err := t.checkRevoked(sums, listed); err != nil {
+		return err
+	}
+	if _, ok := listed[provenanceFile]; !ok {
+		return errors.New("the release has no build provenance (" + provenanceFile + "): do not install")
+	}
+	praw, err := os.ReadFile(filepath.Join(dir, provenanceFile)) // #nosec G304 -- listed, signed and checked above
+	if err != nil {
+		return err
+	}
+	commit, err := checkProvenance(praw, listed)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "release verified: signature by %s, %d file(s) intact, built from commit %s, not revoked\n", sig.KeyID, n, commit)
 	return nil
 }

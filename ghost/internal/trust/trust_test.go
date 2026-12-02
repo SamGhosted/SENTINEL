@@ -313,7 +313,7 @@ func TestCTReview(t *testing.T) {
 			t.Fatal("already seen certificate reported as new")
 		}
 	}
-	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "busy", 503) }))
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "busy", http.StatusServiceUnavailable) }))
 	defer down.Close()
 	if _, err := (&CTClient{Base: down.URL + "/"}).Search(context.Background(), "exemple.fr"); err == nil {
 		t.Fatal("service failure taken for an empty result")

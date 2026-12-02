@@ -4,7 +4,7 @@ package apicu
 
 import (
 	"net/netip"
-	"sort"
+	"slices"
 
 	"github.com/google/nftables"
 	"github.com/google/nftables/binaryutil"
@@ -108,14 +108,14 @@ func (h HostFirewall) Rules() (input, output [][]expr.Any) {
 	for _, p := range h.OpenUDP {
 		input = append(input, accept(portMatch(unix.IPPROTO_UDP, p)))
 	}
-	ports := make([]int, 0, len(h.AdminTCP))
+	ports := make([]uint16, 0, len(h.AdminTCP))
 	for p := range h.AdminTCP {
-		ports = append(ports, int(p))
+		ports = append(ports, p)
 	}
-	sort.Ints(ports)
+	slices.Sort(ports)
 	for _, p := range ports {
-		for _, c := range h.AdminTCP[uint16(p)] {
-			input = append(input, accept(addrMatch(prefixOf(c), true), portMatch(unix.IPPROTO_TCP, uint16(p))))
+		for _, c := range h.AdminTCP[p] {
+			input = append(input, accept(addrMatch(prefixOf(c), true), portMatch(unix.IPPROTO_TCP, p)))
 		}
 	}
 	if h.EgressRestrict {

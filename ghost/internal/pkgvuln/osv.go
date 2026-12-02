@@ -190,7 +190,7 @@ func ScanZip(r io.ReaderAt, size int64, ecosystem string, wanted map[string]bool
 			continue
 		}
 		raw, err := io.ReadAll(io.LimitReader(rc, MaxRecordBytes+1))
-		rc.Close()
+		_ = rc.Close()
 		if err != nil || len(raw) > MaxRecordBytes {
 			db.Skipped++
 			continue

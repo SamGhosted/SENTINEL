@@ -108,7 +108,7 @@ func OpenLocker(dir string, key []byte, j Journal, now func() time.Time) (*Locke
 		return nil, err
 	}
 	l := &Locker{dir: dir, journal: j, aead: aead, now: now, items: map[string]Item{}}
-	b, err := os.ReadFile(filepath.Join(dir, "index.json"))
+	b, err := os.ReadFile(filepath.Join(dir, "index.json")) // #nosec G304 -- case directory of the instance
 	if err == nil {
 		if err := json.Unmarshal(b, &l.items); err != nil {
 			return nil, fmt.Errorf("forensics: index unreadable: %w", err)

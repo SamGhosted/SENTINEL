@@ -130,7 +130,7 @@ func writeAtomic(path string, b []byte) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := os.WriteFile(tmp, b, 0o600); err != nil { // #nosec G703 -- inside the console's own workspace directory
 		return err
 	}
 	return os.Rename(tmp, path)
@@ -226,7 +226,7 @@ func hostFile(platform, host string, id *confaudit.Identity) string {
 // before it is replaced, and returns its collection date ("" if none).
 func (w *Workspace) keepHistory(name string) (string, error) {
 	cur := w.path("exports", name+".json")
-	raw, err := os.ReadFile(cur)
+	raw, err := os.ReadFile(cur) // #nosec G304 -- inside the console's own workspace directory
 	if err != nil {
 		return "", nil
 	}
@@ -366,7 +366,7 @@ func (w *Workspace) Sets() []finding.Set {
 	sort.Strings(files)
 	var out []finding.Set
 	for _, f := range files {
-		raw, err := os.ReadFile(f)
+		raw, err := os.ReadFile(f) // #nosec G304 -- inside the console's own workspace directory
 		if err != nil {
 			continue
 		}
@@ -388,7 +388,7 @@ func (w *Workspace) RetireHost(target string, now time.Time) (int, error) {
 	dest := w.path("retired", now.UTC().Format("20060102T150405Z"))
 	moved := 0
 	for _, f := range files {
-		raw, err := os.ReadFile(f)
+		raw, err := os.ReadFile(f) // #nosec G304 -- inside the console's own workspace directory
 		if err != nil {
 			continue
 		}
@@ -424,7 +424,7 @@ func (w *Workspace) ConfigReports() []confaudit.Report {
 	sort.Strings(files)
 	var out []confaudit.Report
 	for _, f := range files {
-		raw, err := os.ReadFile(f)
+		raw, err := os.ReadFile(f) // #nosec G304 -- inside the console's own workspace directory
 		if err != nil {
 			continue
 		}
@@ -453,7 +453,7 @@ func (w *Workspace) VulnReports() []pkgvuln.Report {
 	files, _ := filepath.Glob(w.path("pkgvuln", "*.json"))
 	var out []pkgvuln.Report
 	for _, f := range files {
-		raw, err := os.ReadFile(f)
+		raw, err := os.ReadFile(f) // #nosec G304 -- inside the console's own workspace directory
 		if err != nil {
 			continue
 		}
@@ -470,7 +470,7 @@ func (w *Workspace) DomainReports() []domaincheck.Report {
 	files, _ := filepath.Glob(w.path("domain", "*.json"))
 	var out []domaincheck.Report
 	for _, f := range files {
-		raw, err := os.ReadFile(f)
+		raw, err := os.ReadFile(f) // #nosec G304 -- inside the console's own workspace directory
 		if err != nil {
 			continue
 		}
@@ -518,7 +518,7 @@ func (w *Workspace) Conformity(fw string) conformite.Result {
 
 // tailLines reads the last max lines of a file (bounded read).
 func tailLines(path string, max int) []string {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- inside the console's own workspace directory
 	if err != nil {
 		return nil
 	}

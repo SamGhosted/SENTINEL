@@ -37,7 +37,12 @@ func (a *authenticator) authData(flags byte, attested bool) []byte {
 		out = append(out, make([]byte, 16)...) // AAGUID
 		out = binary.BigEndian.AppendUint16(out, uint16(len(a.id)))
 		out = append(out, a.id...)
-		x, y := a.key.PublicKey.X.FillBytes(make([]byte, 32)), a.key.PublicKey.Y.FillBytes(make([]byte, 32))
+		// Uncompressed point 0x04 || X || Y (ecdsa.PublicKey.Bytes, Go 1.25+).
+		pt, err := a.key.PublicKey.Bytes()
+		if err != nil {
+			panic(err)
+		}
+		x, y := pt[1:33], pt[33:65]
 		cose, _ := cbor.Marshal(map[int]any{1: 2, 3: -7, -1: 1, -2: x, -3: y})
 		out = append(out, cose...)
 	}

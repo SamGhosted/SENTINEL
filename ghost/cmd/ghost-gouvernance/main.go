@@ -58,7 +58,7 @@ func run(args []string, now func() time.Time, stdout, stderr io.Writer) int {
 	fail := func(err error) int { fmt.Fprintln(stderr, "error:", err); return 1 }
 	var org *orgaudit.Report
 	if *answers != "" {
-		raw, err := os.ReadFile(*answers)
+		raw, err := os.ReadFile(*answers) // #nosec G703 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return fail(err)
 		}
@@ -75,7 +75,7 @@ func run(args []string, now func() time.Time, stdout, stderr io.Writer) int {
 	case "ebios":
 		var fsAll []finding.Finding
 		for _, f := range list(*sets) {
-			raw, err := os.ReadFile(f)
+			raw, err := os.ReadFile(f) // #nosec G304 -- file named by the operator on the command line or in the configuration
 			if err != nil {
 				return fail(err)
 			}
@@ -89,7 +89,7 @@ func run(args []string, now func() time.Time, stdout, stderr io.Writer) int {
 	case "soa":
 		in := gouvernance.Inputs{Organisation: *orgName, Org: org, Capabilities: map[string][]string{}}
 		for _, f := range list(*config) {
-			raw, err := os.ReadFile(f)
+			raw, err := os.ReadFile(f) // #nosec G304 -- file named by the operator on the command line or in the configuration
 			if err != nil {
 				return fail(err)
 			}
@@ -100,7 +100,7 @@ func run(args []string, now func() time.Time, stdout, stderr io.Writer) int {
 			in.Config = append(in.Config, r)
 		}
 		if *decisions != "" {
-			raw, err := os.ReadFile(*decisions)
+			raw, err := os.ReadFile(*decisions) // #nosec G703 -- file named by the operator on the command line or in the configuration
 			if err != nil {
 				return fail(err)
 			}
@@ -137,7 +137,7 @@ func run(args []string, now func() time.Time, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, doc)
 		return 0
 	}
-	if err := os.WriteFile(*out, []byte(doc), 0o600); err != nil {
+	if err := os.WriteFile(*out, []byte(doc), 0o600); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 		return fail(err)
 	}
 	return 0

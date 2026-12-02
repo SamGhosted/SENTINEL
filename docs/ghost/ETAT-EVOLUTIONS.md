@@ -1,5 +1,7 @@
 # État des évolutions E1 à E33 (point du 27/11/2026)
 
+> **Document historique.** Il décrit l'état du 27 novembre 2026. L'état actuel, avec ses preuves, est dans [CAPACITES.md](CAPACITES.md) (registre des capacités, mis à jour à chaque chantier).
+
 Point fait à partir de `main` (`bbd04f9`), des branches en cours et du code lui-même : une fonction comptée « présente » existe dans le code de `main`, même si son commit ne cite pas de numéro E. Référence : [PROMPT-EVOLUTIONS.md](PROMPT-EVOLUTIONS.md) (E1 à E26), [VALIDATION-ACTIVE.md](VALIDATION-ACTIVE.md) et [integrations/CI-CD.md](integrations/CI-CD.md) (E27 à E33).
 
 Légende : ✅ fait sur `main` · 🔄 en cours sur une branche · 🟡 en partie présent · ⬜ à faire.

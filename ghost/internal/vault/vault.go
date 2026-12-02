@@ -170,7 +170,7 @@ func (v *Vault) Put(e Entry, s Secret) error {
 	if e.ID == "" || e.Kind == "" || len(e.Scope) == 0 {
 		return errors.New("vault: id, kind and a non-empty scope are required")
 	}
-	raw, err := json.Marshal(s)
+	raw, err := json.Marshal(s) // #nosec G117 -- the secret is marshalled only to be encrypted by the vault before it is written
 	if err != nil {
 		return err
 	}

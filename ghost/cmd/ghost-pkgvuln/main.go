@@ -126,7 +126,7 @@ func fetchIntel(ctx context.Context, c intelFeed, dir string) error {
 	if err := c.check(raw); err != nil {
 		return fmt.Errorf("contenu invalide : %w", err)
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- public vulnerability database, readable by the services that use it
 		return err
 	}
 	tmp := filepath.Join(dir, "."+c.file+".tmp")
@@ -152,11 +152,11 @@ func update(ctx context.Context, eco, dir string, stderr io.Writer) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s: HTTP %d", u, resp.StatusCode)
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- public vulnerability database, readable by the services that use it
 		return err
 	}
 	tmp := filepath.Join(dir, "."+base+".download.zip")
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) // #nosec G304 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return err
 	}
@@ -188,7 +188,7 @@ func update(ctx context.Context, eco, dir string, stderr io.Writer) error {
 // buildIndex extracts one release from an OSV archive into a compact index,
 // written atomically: a failure keeps the previous index.
 func buildIndex(eco, zipPath, dir string, stderr io.Writer) error {
-	zf, err := os.Open(zipPath)
+	zf, err := os.Open(zipPath) // #nosec G304 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return err
 	}
@@ -201,7 +201,7 @@ func buildIndex(eco, zipPath, dir string, stderr io.Writer) error {
 	if _, err := io.Copy(h, zf); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- public vulnerability database, readable by the services that use it
 		return err
 	}
 	body, err := os.CreateTemp(dir, ".body-*")
@@ -232,21 +232,21 @@ func buildIndex(eco, zipPath, dir string, stderr io.Writer) error {
 	sum := hex.EncodeToString(h.Sum(nil))
 	// The body is finished by Finish (gzip trailer) before being copied.
 	if err := iw.Finish(out, nil, eco, records, skipped, sum, time.Now().UTC().Format(time.RFC3339)); err != nil {
-		out.Close()
+		_ = out.Close()
 		return err
 	}
 	if _, err := body.Seek(0, io.SeekStart); err != nil {
-		out.Close()
+		_ = out.Close()
 		return err
 	}
 	if _, err := io.Copy(out, body); err != nil {
-		out.Close()
+		_ = out.Close()
 		return err
 	}
 	if err := out.Close(); err != nil {
 		return err
 	}
-	if err := os.Chmod(out.Name(), 0o644); err != nil {
+	if err := os.Chmod(out.Name(), 0o644); err != nil { // #nosec G302 -- public vulnerability database, readable by the services that use it
 		return err
 	}
 	if err := os.Rename(out.Name(), final); err != nil {
@@ -309,7 +309,7 @@ func assess(args []string, stdout, stderr io.Writer) int {
 	var targets, shas []string
 	for _, p := range strings.Split(*in, ",") {
 		p = strings.TrimSpace(p)
-		raw, err := os.ReadFile(p)
+		raw, err := os.ReadFile(p) // #nosec G304 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return fail(err)
 		}
@@ -326,7 +326,7 @@ func assess(args []string, stdout, stderr io.Writer) int {
 			return fail(fmt.Errorf("no database for %s (run: ghost-pkgvuln update -ecosystem %q -out %s): %w", inv.Ecosystem, inv.Ecosystem, *dbDir, err))
 		}
 		db, built, err := pkgvuln.ReadIndex(f, inv.Ecosystem, inv.Names())
-		f.Close()
+		_ = f.Close()
 		if err != nil {
 			return fail(err)
 		}
@@ -377,7 +377,7 @@ func assess(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, doc)
 		return 0
 	}
-	if err := os.WriteFile(*out, []byte(doc), 0o600); err != nil {
+	if err := os.WriteFile(*out, []byte(doc), 0o600); err != nil { // #nosec G703 -- file named by the operator on the command line or in the configuration
 		return fail(err)
 	}
 	return 0

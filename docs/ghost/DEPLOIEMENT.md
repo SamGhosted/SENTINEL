@@ -119,7 +119,7 @@ Sans configuration, l'identité donnée par `-as` est **déclarée** : quiconque
 - Le démon lit l'UID de l'appelant **dans le noyau** (`SO_PEERCRED`), jamais dans la requête ; un `-as` différent du compte de l'appelant est refusé ; un compte non déclaré est refusé.
 - Le socket passe en `0660`, groupe `socket_group_id` (les opérateurs en sont membres). Son répertoire doit être traversable par ce groupe et **non inscriptible** par lui (sinon le démon refuse de démarrer).
 - Linux seulement. Repris de la branche `codex/red-team-center` lors du nettoyage du 22 novembre 2026 ; testé sous un compte non-root (`TestServerAuthenticatesLocalUsersOnSharedSocket`).
-- Ce n'est pas encore une authentification à distance : la console web et l'accès hors de la machine restent à faire.
+- Ce mécanisme authentifie les comptes **locaux** de la machine. L'accès à distance passe par la console `ghost-console` (comptes, TOTP, clés physiques, annuaire, HTTPS) : voir [CONSOLE.md](CONSOLE.md) et [SSO-CLES.md](SSO-CLES.md). Elle agit auprès de ghostd par `console_delegates`.
 
 ### Approbations signées (L4 et L5)
 

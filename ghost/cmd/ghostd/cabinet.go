@@ -61,7 +61,7 @@ func cmdCabinet(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	for _, f := range splitList(*config) {
-		b, err := os.ReadFile(f)
+		b, err := os.ReadFile(f) // #nosec G304 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return fail(stderr, err)
 		}
@@ -72,7 +72,7 @@ func cmdCabinet(args []string, stdout, stderr io.Writer) int {
 		in.Config = append(in.Config, r)
 	}
 	for _, f := range splitList(*org) {
-		b, err := os.ReadFile(f)
+		b, err := os.ReadFile(f) // #nosec G304 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return fail(stderr, err)
 		}
@@ -125,7 +125,7 @@ func cmdCabinet(args []string, stdout, stderr io.Writer) int {
 func readSets(list string) ([]finding.Set, error) {
 	var out []finding.Set
 	for _, f := range splitList(list) {
-		b, err := os.ReadFile(f)
+		b, err := os.ReadFile(f) // #nosec G304 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return nil, err
 		}

@@ -227,7 +227,7 @@ func (a *Agent) Ship(ctx context.Context) error {
 		}
 		return err
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusOK {
 		return errors.New("events refused: " + resp.Status)
 	}

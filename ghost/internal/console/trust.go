@@ -97,7 +97,7 @@ type ctRecord struct {
 func (w *Workspace) WatchCT(ctx context.Context, c *trust.CTClient, domain string, issuers []string, now time.Time) (ctRecord, error) {
 	path := filepath.Join(w.trustDir(), "ct-"+fileName(domain)+".json")
 	var prev ctRecord
-	if b, err := os.ReadFile(path); err == nil {
+	if b, err := os.ReadFile(path); err == nil { // #nosec G304 -- inside the console's own workspace directory
 		_ = json.Unmarshal(b, &prev)
 	}
 	es, err := c.Search(ctx, domain)
@@ -126,7 +126,7 @@ func (w *Workspace) TrustState() map[string]any {
 	var cts []ctRecord
 	for _, f := range files {
 		var r ctRecord
-		if b, err := os.ReadFile(f); err == nil && json.Unmarshal(b, &r) == nil {
+		if b, err := os.ReadFile(f); err == nil && json.Unmarshal(b, &r) == nil { // #nosec G304 -- inside the console's own workspace directory
 			r.Known = nil
 			cts = append(cts, r)
 		}

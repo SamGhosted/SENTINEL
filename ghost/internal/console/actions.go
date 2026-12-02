@@ -216,7 +216,7 @@ var Actions = []Action{
 			if err != nil {
 				return nil, err
 			}
-			cfg := map[string]any{"agent": p["id"], "saas": p["hub"], "token_file": "/etc/ghost-apicu/token", "trusted_keys": "/etc/ghost-apicu/apicu.pub.pem",
+			cfg := map[string]any{"agent": p["id"], "saas": p["hub"], "token_file": "/etc/ghost-apicu/token", "trusted_keys": "/etc/ghost-apicu/apicu.pub.pem", // #nosec G101 -- not a credential: a label, a probe pattern or a file path
 				"state_dir": "/var/lib/ghost-apicu", "upstream": p["upstream"], "listen_http": ":80"}
 			// The policy key and, when the console serves its own
 			// certificate, the hub's TLS authority go in the command: both

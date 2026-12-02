@@ -50,6 +50,28 @@ jobs:
             done
           done
 
+      - name: Reproducibility (second build from a clean copy, separate cache)
+        working-directory: ghost
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -eu
+          # A release is built from a clean tree only (no vcs.modified).
+          test -z "$(git status --porcelain)" || { echo "::error title=release::the tree is not clean"; exit 1; }
+          version="${GITHUB_REF_NAME#ghost-}"
+          git worktree add -q "$RUNNER_TEMP/rebuild" HEAD
+          mkdir -p "$RUNNER_TEMP/dist-rebuild"
+          for target in linux/amd64 linux/arm64; do
+            os="${target%/*}"; arch="${target#*/}"
+            for cmd in ghostd ghost-verify ghost-enforce; do
+              (cd "$RUNNER_TEMP/rebuild/ghost" && GOCACHE="$RUNNER_TEMP/gocache-rebuild" GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=true \
+                -ldflags="-s -w -buildid=" -o "$RUNNER_TEMP/dist-rebuild/${cmd}-${version}-${os}-${arch}" "./cmd/${cmd}")
+              cmp "../dist/${cmd}-${version}-${os}-${arch}" "$RUNNER_TEMP/dist-rebuild/${cmd}-${version}-${os}-${arch}" \
+                || { echo "::error title=release::${cmd} ${os}/${arch} is not reproducible"; exit 1; }
+            done
+          done
+          echo "every binary rebuilt identically"
+
       - name: Software bill of materials (CycloneDX)
         working-directory: ghost
         run: |
@@ -57,6 +79,11 @@ jobs:
           GOFLAGS=-mod=mod go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.9.0
           "$(go env GOPATH)/bin/cyclonedx-gomod" mod -json -licenses \
             -output "../dist/ghost-${GITHUB_REF_NAME#ghost-}.cdx.json" .
+
+      - name: Build provenance (SLSA v1, signed through SHA256SUMS)
+        run: |
+          set -eu
+          ./dist/ghostd-"${GITHUB_REF_NAME#ghost-}"-linux-amd64 release provenance -dir dist -version "${GITHUB_REF_NAME#ghost-}"
 
       - name: Checksums and signature
         env:

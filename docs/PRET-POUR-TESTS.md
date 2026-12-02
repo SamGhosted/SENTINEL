@@ -1,5 +1,7 @@
 # GHOST et SENTINEL : prêts pour des tests ? (23 novembre 2026)
 
+> **Document historique.** Il décrit l'état du 23 novembre 2026. L'état actuel, avec ses preuves, est dans [CAPACITES.md](ghost/CAPACITES.md) (registre des capacités, mis à jour à chaque chantier).
+
 Vérification faite en lançant réellement les composants dans l'environnement de développement (pas seulement les tests unitaires). Branche : `claude/preparation-tests-deploiement` (partie de `claude/sweet-dijkstra-cv3pau`).
 
 ## Verdict

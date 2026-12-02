@@ -14,7 +14,6 @@ package advisories
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -165,5 +164,3 @@ func clip(s string, n int) string {
 	}
 	return s
 }
-
-func atof(s string) float64 { f, _ := strconv.ParseFloat(s, 64); return f }

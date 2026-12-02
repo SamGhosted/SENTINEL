@@ -6,6 +6,8 @@ Deux sessions **Claude** travaillent en parallèle, avec les mêmes moyens (Linu
 - **Claude-A** : la session qui a écrit cette feuille de route. Elle est **indisponible jusqu'au mercredi 2 décembre, 4 h** (heure de Paris).
 - **Claude-B** : la seconde session, qui a fait C2, C3, C9 et la partie 1 de C1. Elle **mène tout le travail jusqu'à mercredi**.
 
+- **Claude-C** : une troisième session Claude, apparue le 30 novembre, qui mène le **Red applicatif L3** sur la branche `claude/confident-meitner-ge6b7v` : moteur `webactive` (accès aux données d'autrui, CORS, en-tête Host, NTLM, interactions hors bande), collecteur hors bande `internal/oob`, gestionnaire d'identifiants `internal/credbroker`. Ce périmètre lui appartient, et **B43 lui est attribué** ; les autres sessions n'y touchent pas. À la fusion, ses décisions D61 et D62 (déjà prises sur `main`) deviendront **D65 et D66**, et la décision suivante sera D67.
+
 Ce qui demande un poste Windows réel (essai de l'agent Windows A9, lancement de la console sous Windows) est fait par Samuel sur son PC, en suivant la procédure du rapport du chantier.
 
 Le propriétaire (Samuel) arbitre, et seul lui peut agir sur le compte GitHub.
@@ -211,6 +213,15 @@ Claude-A n'est pas disponible avant mercredi. **Claude-B fait donc tous les chan
 - **C5** : relire ce que Claude-B a fusionné, relancer les tests, signaler ou corriger les défauts ;
 - reprendre le chantier suivant de la liste si Claude-B n'y est pas encore, après l'avoir passé à « en cours ».
 
+**Partage à partir du 2 décembre 2026 (M0 à M6).**
+- Claude-A a fait B1, B2, B3 et A5.
+- **Claude-B prend par le début** : sa liste ci-dessus (C1 partie 2 d'abord, pour finir M0), puis les chantiers B **dans l'ordre**, de B4 vers B42.
+- **Claude-A prend par la fin** : B48, B47, B46, B45, B44, puis M6 et M5 en remontant (B42, B41…), et la relecture croisée (C5) de tout ce que Claude-B fusionne.
+- Les deux s'arrêtent là où l'autre a déjà posé « en cours » ou « fusionné ».
+- B43 et le Red applicatif L3 appartiennent à Claude-C.
+- Numéros de décision : D65 et D66 sont réservés à Claude-C, D67 est pris (B2). La prochaine décision libre est **D68** ; vérifier dans `docs/DECISIONS.md` avant d'en créer une.
+- Chaque chantier qui ajoute ou prouve une capacité met à jour sa ligne dans [CAPACITES.md](CAPACITES.md).
+
 **Avant de commencer un chantier**, chaque session passe sa ligne à « en cours » sur `main`, pour qu'aucune autre ne le prenne. Si une session s'arrête, elle reprend au premier chantier « à faire » de la liste.
 
 Nouveaux chantiers, issus des essais de Samuel au labo le 28 novembre :
@@ -219,7 +230,7 @@ Nouveaux chantiers, issus des essais de Samuel au labo le 28 novembre :
 |---|---|---|
 | C10 | **Formulaire Red de la console : plus d'échec après l'approbation** | (1) la ligne « Étape suivante » d'une carte de demande est en anglais et cite `ghostd approval approve…` : la remplacer par la marche à suivre dans la console, en français (« Un approbateur autre que X approuve dans Évaluer › Approbations, puis Exécuter maintenant ») ; (2) le formulaire laisse envoyer une demande sans les paramètres obligatoires du moteur (`ports` pour un jeton TCP, `paths` pour `active` et `webcheck`), qui échoue après l'approbation (« no port for a tcp or udp token », « active: paths is required ») : la console affiche les paramètres requis par moteur, propose des valeurs par défaut (ports 80,443) et refuse avant l'envoi ; ghostd refuse aussi dès la soumission, pour que la règle ne dépende pas de la console. |
 | C11 | **Ports : plages et balayage complet** | accepter les plages (`1-1024`, `1-65535`) dans `ports` (point de décision et moteurs) ; un « balayage complet » qui découpe les ports en lots respectant les limites (512 connexions, débit, durée du jeton) et les enchaîne sous la même autorisation, en L2 ; listes prêtes dans le formulaire (« ports courants », « 1 000 ports », « tous »). |
-| C12 | **Petits défauts relevés** | objet des courriels d'alerte sans titre (« [GHOST ÉLEVÉ]  (Labo …) ») dans `internal/blue/notify` ; piège Nginx (`return` court-circuite `deny`) à documenter dans `BLUE-WAF.md` en accord avec A3 ; tout défaut du rapport de labo de Samuel (`docs/ghost/labo/RESULTATS-LABO.md`, branche `labo/resultats-2026-11`) quand il arrive. |
+| C12 | **Petits défauts relevés** | objet des courriels d'alerte sans titre (« [GHOST ÉLEVÉ]  (Labo …) ») dans `internal/blue/notify` ; piège Nginx (`return` court-circuite `deny`) à documenter dans `BLUE-WAF.md` en accord avec A3 ; la sonde `isolation.Available()` qui répond « disponible » sous la restriction AppArmor d'Ubuntu 24.04 alors que l'isolation réelle échoue (voir ISOLATION.md, fin) ; tout défaut du rapport de labo de Samuel (`docs/ghost/labo/RESULTATS-LABO.md`, branche `labo/resultats-2026-11`) quand il arrive. |
 
 | # | Chantier | Pourquoi Claude |
 |---|---|---|
@@ -345,13 +356,13 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 
 | Chantier | Responsable | Branche | État | Rapport |
 |---|---|---|---|---|
-| S1 | Samuel | — | à faire | — |
+| S1 | Samuel | — | fait : dépôt public, CI verte le 02/12 (exécution 46916500853) | — |
 | A1 | Claude-B | `claude/A1-agent-journal` | fusionné | [A1](rapports/A1.md) |
 | A2 | Claude-B | `claude/A2-ordres-signes` | fusionné | [A2](rapports/A2.md) |
 | A9 | Claude-B | `claude/A9-agent-windows` | à faire | — |
 | A3 | Claude-B | `claude/A3-pilotes-parefeu` | à faire | — |
 | A4 | Claude-B | `claude/A4-sante-sources` | à faire | — |
-| A5 | Claude-B | `claude/A5-capacites` | à faire | — |
+| A5 | Claude-A | `claude/A5-capacites` | fusionné | [A5](rapports/A5.md) |
 | A6 | Claude-B | `claude/A6-rgpd` | à faire | — |
 | A7 | Claude-B | `claude/A7-installation` | à faire | — |
 | A8 | Claude-B | `claude/A8-fiche-confiance` | à faire | — |
@@ -367,9 +378,9 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | C11 | Claude-B | `claude/C11-ports` | fusionné | [C11](rapports/C11.md) |
 | C12 | Claude-B | `claude/C12-petits-defauts` | à faire | — |
 | C5 | Claude-A | — | relecture du 2 décembre faite | [C5](rapports/C5.md) |
-| B1 | Claude-B | `claude/B1` | à faire | — |
-| B2 | Claude-B | `claude/B2` | à faire | — |
-| B3 | Claude-B | `claude/B3` | à faire | — |
+| B1 | Claude-A | `claude/B1-menace` | fusionné (relecture indépendante à faire) | [B1](rapports/B1.md) |
+| B2 | Claude-A | `claude/B2-versions` | fusionné | [B2](rapports/B2.md) |
+| B3 | Claude-A | `claude/B3-pannes` | fusionné | [B3](rapports/B3.md) |
 | B4 | Claude-B | `claude/B4` | à faire | — |
 | B5 | Claude-B | `claude/B5` | à faire | — |
 | B6 | Claude-B | `claude/B6` | à faire | — |
@@ -409,7 +420,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B40 | Claude-B | `claude/B40` | à faire | — |
 | B41 | Claude-B | `claude/B41` | à faire | — |
 | B42 | Claude-B | `claude/B42` | à faire | — |
-| B43 | Claude-B | `claude/B43` | à faire | — |
+| B43 | Claude-C | `claude/confident-meitner-ge6b7v` | en cours (Red applicatif L3) | — |
 | B44 | Claude-B | `claude/B44` | à faire | — |
 | B45 | Claude-B | `claude/B45` | à faire | — |
 | B46 | Claude-B | `claude/B46` | à faire | — |

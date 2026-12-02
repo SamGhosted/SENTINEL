@@ -95,7 +95,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			if f = strings.TrimSpace(f); f == "" {
 				continue
 			}
-			b, err := os.ReadFile(f) // #nosec G304 -- operator-given rule file
+			b, err := os.ReadFile(f) // #nosec G304 G703 -- operator-given rule file
 			if err != nil {
 				return fail(err)
 			}
@@ -103,7 +103,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			p.Sources = append(p.Sources, filepath.Base(f))
 		}
 		if *hashes != "" {
-			b, err := os.ReadFile(*hashes) // #nosec G304 -- operator-given file
+			b, err := os.ReadFile(*hashes) // #nosec G304 G703 -- operator-given file
 			if err != nil {
 				return fail(err)
 			}
@@ -128,7 +128,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		b, err := os.ReadFile(*in) // #nosec G304 -- operator-given file
+		b, err := os.ReadFile(*in) // #nosec G304 G703 -- operator-given file
 		if err != nil {
 			return fail(err)
 		}
@@ -150,7 +150,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return writeJSON(*out, o, stdout, fail)
 	case "approve", "sign-order":
-		b, err := os.ReadFile(*in) // #nosec G304 -- operator-given file
+		b, err := os.ReadFile(*in) // #nosec G304 G703 -- operator-given file
 		if err != nil {
 			return fail(err)
 		}
@@ -168,7 +168,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if *as == "" || *keyID == "" || *signingKey == "" || (*role != av.RoleProvider && *role != av.RoleClient) {
 			return fail(errors.New("-as, -role (provider ou client), -key-id et -signing-key sont requis"))
 		}
-		kb, err := os.ReadFile(*signingKey) // #nosec G304 -- the approver's own key file
+		kb, err := os.ReadFile(*signingKey) // #nosec G304 G703 -- the approver's own key file
 		if err != nil {
 			return fail(err)
 		}
@@ -182,7 +182,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return writeJSON(*out, approved, stdout, fail)
 	}
-	raw, err := os.ReadFile(*cfgPath) // #nosec G304 -- operator-given configuration
+	raw, err := os.ReadFile(*cfgPath) // #nosec G304 G703 -- operator-given configuration
 	if err != nil {
 		return fail(err)
 	}
@@ -308,7 +308,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return writeJSON("", st, stdout, fail)
 	case "approvers":
-		b, err := os.ReadFile(*in) // #nosec G304 -- operator-given file
+		b, err := os.ReadFile(*in) // #nosec G304 G703 -- operator-given file
 		if err != nil {
 			return fail(err)
 		}
@@ -319,7 +319,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "liste des approbateurs version %d installée (%d clé(s), %d approbation(s) requise(s) dont %d client)\n", l.Version, len(l.Keys), l.MinApprovals, l.MinClient)
 		return 0
 	case "pack", "order":
-		b, err := os.ReadFile(*in) // #nosec G304 -- operator-given file
+		b, err := os.ReadFile(*in) // #nosec G304 G703 -- operator-given file
 		if err != nil {
 			return fail(err)
 		}
@@ -378,7 +378,7 @@ func writeJSON(path string, v any, stdout io.Writer, fail func(error) int) int {
 		_, _ = stdout.Write(append(b, '\n'))
 		return 0
 	}
-	if err := os.WriteFile(path, b, 0o644); err != nil { // #nosec G306 -- signed public pack or order
+	if err := os.WriteFile(path, b, 0o644); err != nil { // #nosec G306 G703 -- signed public pack or order
 		return fail(err)
 	}
 	return 0

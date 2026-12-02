@@ -64,7 +64,9 @@ jobs:
       - name: gofmt
         working-directory: ghost
         run: |
-          unformatted="$(gofmt -l .)"
+          # Our code only: vendor/ holds third-party sources, kept byte for
+          # byte as published (go mod vendor), never reformatted.
+          unformatted="$(gofmt -l $(git ls-files '*.go' | grep -v '^vendor/'))"
           if [ -n "$unformatted" ]; then
             echo "::error title=gofmt::files not formatted:"
             echo "$unformatted"
@@ -81,6 +83,13 @@ jobs:
       - name: cross-platform build
         working-directory: ghost
         run: make cross
+      - name: Allow unprivileged user namespaces (engine isolation tests)
+        # Ubuntu 24.04 restricts unprivileged user namespaces through
+        # AppArmor; the tests run unprivileged and isolate engines in
+        # "userns+netns" mode (docs/ghost/ISOLATION.md). Without this, GHOST
+        # correctly refuses to run an engine it cannot isolate, and
+        # TestPassiveEngineBehindIsolation fails.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: go test -race
         working-directory: ghost
         run: go test -race -count=1 ./...
@@ -104,7 +113,9 @@ jobs:
         run: staticcheck ./...
       - name: gosec
         working-directory: ghost
-        run: gosec -quiet ./...
+        # testdata/ holds deliberately weak code, the corpus the code audit
+        # (internal/codeaudit) is tested against: not GHOST's own code.
+        run: gosec -quiet -exclude-dir=testdata ./...
 
   vulncheck:
     name: govulncheck

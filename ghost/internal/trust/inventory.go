@@ -110,7 +110,7 @@ func (p *Prober) dial(ctx context.Context, addr string, cfg *tls.Config) (*tls.C
 	}
 	c := tls.Client(raw, cfg)
 	if err := c.HandshakeContext(ctx); err != nil {
-		raw.Close()
+		_ = raw.Close()
 		return nil, err
 	}
 	return c, nil
@@ -133,7 +133,7 @@ func (p *Prober) Probe(ctx context.Context, endpoint string) CertInfo {
 		return CertInfo{Endpoint: endpoint, Error: err.Error()}
 	}
 	st := c.ConnectionState()
-	c.Close()
+	_ = c.Close()
 	if len(st.PeerCertificates) == 0 {
 		return CertInfo{Endpoint: endpoint, Error: "aucun certificat présenté"}
 	}
@@ -157,7 +157,7 @@ func (p *Prober) Probe(ctx context.Context, endpoint string) CertInfo {
 	if c2, err := p.dial(ctx, endpoint, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS13,
 		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768}, InsecureSkipVerify: true}); err == nil { // #nosec G402 -- capability test only
 		pq = c2.ConnectionState().CurveID == tls.X25519MLKEM768
-		c2.Close()
+		_ = c2.Close()
 	}
 	ci.PQHybrid = &pq
 	// Older versions and weak suites: offer ONLY them, one handshake each.
@@ -169,13 +169,13 @@ func (p *Prober) Probe(ctx context.Context, endpoint string) CertInfo {
 			if c3.ConnectionState().Version == v {
 				ci.OldVersions = append(ci.OldVersions, tls.VersionName(v))
 			}
-			c3.Close()
+			_ = c3.Close()
 		}
 	}
 	if c4, err := p.dial(ctx, endpoint, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS10, MaxVersion: tls.VersionTLS12, //nolint:gosec // capability test of weak suites
 		CipherSuites: weakSuites(), InsecureSkipVerify: true}); err == nil { // #nosec G402 -- capability test only
 		ci.WeakCipher = tls.CipherSuiteName(c4.ConnectionState().CipherSuite)
-		c4.Close()
+		_ = c4.Close()
 	}
 	return ci
 }

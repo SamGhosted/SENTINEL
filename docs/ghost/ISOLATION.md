@@ -176,3 +176,11 @@ de l'hôte, modifiable par l'enfant en mode `userns+netns` ; familles de sockets
 non couvertes par le network namespace (AF_VSOCK, io_uring) ; accumulation de
 descripteurs dans le parent ; écriture de fichiers dans la racine ; compilation
 hors Linux.
+
+## Ubuntu 24.04 et les espaces de noms sans privilège
+
+*Ajouté le 2 décembre 2026, après le premier passage de la CI publique.*
+
+- **En production**, ghostd tourne sous systemd avec `CAP_SYS_ADMIN` et `CAP_NET_ADMIN` (`ghostd-labo.service`) : il isole les moteurs en mode `netns`, sans espace de noms utilisateur. La restriction d'Ubuntu 24.04 ne le gêne pas.
+- **Sans privilège** (tests, poste de développement), l'isolation passe par le mode `userns+netns`. Ubuntu 24.04 l'interdit par défaut (`kernel.apparmor_restrict_unprivileged_userns=1`) : GHOST **refuse alors d'exécuter** le moteur (« engine cannot be isolated, execution refused »), ce qui est le comportement voulu. Pour les tests : `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (c'est ce que fait la CI).
+- **Défaut connu, à corriger (C12)** : la sonde `isolation.Available()` vérifie seulement qu'un processus témoin peut naître dans un nouvel espace réseau. Sous cette restriction, elle répond « disponible » alors que la mise en isolation complète échoue. Le résultat reste sûr (l'exécution est refusée), mais `selfcheck` annonce « engine isolation ok » à tort. La sonde doit exercer le même chemin que l'isolation réelle.

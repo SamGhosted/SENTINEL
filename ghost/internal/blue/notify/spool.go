@@ -44,7 +44,7 @@ func openSpool(dir string) (*spool, []spoolRec, error) {
 	path := filepath.Join(dir, SpoolFile)
 	pending := map[uint64]spoolRec{}
 	var max uint64
-	if f, err := os.Open(path); err == nil {
+	if f, err := os.Open(path); err == nil { // #nosec G304 -- the notification spool of the instance
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 		for sc.Scan() {
@@ -74,7 +74,7 @@ func openSpool(dir string) (*spool, []spoolRec, error) {
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
 	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304 -- the notification spool of the instance
 	if err != nil {
 		return nil, nil, err
 	}
@@ -95,7 +95,7 @@ func openSpool(dir string) (*spool, []spoolRec, error) {
 	if err := os.Rename(tmp, path); err != nil {
 		return nil, nil, err
 	}
-	af, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
+	af, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- the notification spool of the instance
 	if err != nil {
 		return nil, nil, err
 	}

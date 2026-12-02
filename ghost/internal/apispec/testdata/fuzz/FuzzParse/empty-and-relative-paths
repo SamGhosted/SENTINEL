@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"openapi\":\"3.0.0\",\"paths\":{\"\":{\"get\":{}},\"relative\":{\"get\":{}},\"/ok\":{\"get\":{}}}}")
