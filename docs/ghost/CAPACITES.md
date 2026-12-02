@@ -73,6 +73,8 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Évaluation des API (OpenAPI) | 🧪 tests | réel | `ghostd apispec` | analyste | [VALIDATION-ACTIVE.md](VALIDATION-ACTIVE.md) | — |
 | Tests applicatifs L3 (accès aux données d'autrui, CORS, en-tête Host, NTLM, interactions hors bande) | 🔬 expérimental | réel | moteur `webactive` | — | branche de Claude-C : se fusionne, tests verts (02/12) | non relue ; collecteur hors bande à examiner (THREAT-MODEL 5.13) |
 | Import d'outils tiers (Trivy, ZAP, Nuclei) | 🧪 tests | — | `ghost-toolimport` | analyste | [INTEGRATIONS-OUTILS.md](INTEGRATIONS-OUTILS.md) | — |
+| Découverte UDP (DNS, NTP, NetBIOS, SNMPv3 sans identifiant, SSDP, mDNS) | 🟡 partiel | réel | moteur `udpdiscovery` (L2) | analyste | essai réel du 02/12, sans isolation (rapport B46) | **pas encore en mode isolé (production)** : B49 |
+| Balayage de grandes plages d'adresses (tranches de 64) | ✅ réel | réel | balayage par lots | analyste | `/23` en deux tranches, 02/12 (rapport B46) | — |
 | Évaluation web connectée, collecteurs AD/Entra/cloud, bases de données | ⬜ absent | — | — | — | — | B43, B44, B45 |
 
 ## 4. Audits

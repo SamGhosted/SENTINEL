@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/addrslice"
 	"net/netip"
 	"slices"
 	"sort"
@@ -233,7 +234,12 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	// Addresses come from the token (resolved by the decision point); ranges
 	// are expanded under a hard cap, and the worst-case number of
 	// connections must fit the budget BEFORE anything is opened.
-	addrs, err := expand(tok.Addresses, e.cfg.MaxAddresses)
+	// A sweep batch may narrow the token's addresses to its slice (B46).
+	scope, err := addrslice.Apply(tok.Addresses, req.Params[addrslice.Param])
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	addrs, err := expand(scope, e.cfg.MaxAddresses)
 	if err != nil {
 		return orchestrator.Result{}, err
 	}

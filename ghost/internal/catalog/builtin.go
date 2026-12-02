@@ -226,8 +226,9 @@ var builtin = []Technique{
 	},
 	{
 		ID: "udp-service-discovery", Title: "UDP service discovery", Domain: DomainNetwork, Level: model.L2,
-		Observable: "one UDP probe per address and port from a declared list of well-formed protocol queries; paced by the token",
-		Refs:       []Ref{{FrameworkATTCK, "T1046"}, {FrameworkPTES, "intelligence-gathering"}},
+		Observable: "one harmless protocol question per declared UDP port (DNS root NS query, NTP client request, NetBIOS node status, SNMPv3 engine discovery without credentials, SSDP search, mDNS query) or an empty datagram; no credential, no write",
+		Engine:     "udpdiscovery", EngineTechnique: "udp-service-discovery",
+		Refs: []Ref{{FrameworkATTCK, "T1046"}, {FrameworkPTES, "intelligence-gathering"}},
 	},
 	{
 		ID: "smtp-relay-check", Title: "Mail relay configuration check", Domain: DomainNetwork, Level: model.L3,

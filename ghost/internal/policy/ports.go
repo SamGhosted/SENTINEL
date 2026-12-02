@@ -44,6 +44,11 @@ type TechniqueInfo struct {
 	// response. Only such a technique is bound to preproduction at L5; a
 	// Blue response (block, isolate) acts on production by design.
 	ActiveValidation bool
+	// DefaultProtocols are the transports the token permits when the
+	// request names none (empty: tcp). A UDP engine declares "udp", so a
+	// request made without a protocols parameter (the console's) still gets
+	// a token it can use.
+	DefaultProtocols []string
 }
 
 // TechniqueCatalog holds engine declarations. The decision point rejects an

@@ -18,6 +18,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/smbaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/snmpaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/sshaudit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/udpdiscovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/hostaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/idgraph"
@@ -120,6 +121,7 @@ func TestCoveredEntriesAreReal(t *testing.T) {
 	addCatalog(smbaudit.Name, smbaudit.Catalog())
 	addCatalog(dbaudit.Name, dbaudit.Catalog())
 	addCatalog(snmpaudit.Name, snmpaudit.Catalog())
+	addCatalog(udpdiscovery.Name, udpdiscovery.Catalog())
 	addCatalog(webcheck.Name, webcheck.Catalog())
 	for _, tech := range []string{passive.TechDNS, passive.TechHeaders, passive.TechCert} {
 		real[[2]string{passive.Name, tech}] = true

@@ -19,6 +19,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/smbaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/snmpaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/sshaudit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/udpdiscovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
@@ -39,7 +40,7 @@ func (Module) Name() modules.Name { return modules.Red }
 
 // Engines are the engine names owned by the module.
 func (Module) Engines() []string {
-	return []string{passive.Name, cbom.Name, discovery.Name, fingerprint.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name, sshaudit.Name, ldapaudit.Name, smbaudit.Name, dbaudit.Name, snmpaudit.Name, webcheck.Name}
+	return []string{passive.Name, cbom.Name, discovery.Name, fingerprint.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name, sshaudit.Name, ldapaudit.Name, smbaudit.Name, dbaudit.Name, snmpaudit.Name, udpdiscovery.Name, webcheck.Name}
 }
 
 func (Module) Activate() error { return nil }
@@ -59,6 +60,7 @@ func (Module) Register(stores *policy.MemStore) {
 	smbaudit.Register(stores)
 	dbaudit.Register(stores)
 	snmpaudit.Register(stores)
+	udpdiscovery.Register(stores)
 	webcheck.Register(stores)
 }
 
@@ -70,7 +72,7 @@ func (m Module) Factories() []app.EngineFactory {
 		active.Factory(active.Config{}), investigate.Factory(investigate.Config{}),
 		detectcheck.Factory(detectcheck.Config{}), remediate.Factory(remediate.Config{}),
 		sshaudit.Factory(sshaudit.Config{}), ldapaudit.Factory(ldapaudit.Config{}),
-		smbaudit.Factory(smbaudit.Config{}), dbaudit.Factory(dbaudit.Config{}), snmpaudit.Factory(snmpaudit.Config{}),
+		smbaudit.Factory(smbaudit.Config{}), dbaudit.Factory(dbaudit.Config{}), snmpaudit.Factory(snmpaudit.Config{}), udpdiscovery.Factory(udpdiscovery.Config{}),
 		webcheck.Factory(webcheck.Config{}),
 	}
 	if m.Isolation != nil {
@@ -87,19 +89,20 @@ func (m Module) Factories() []app.EngineFactory {
 // (§13). The findings adapters belong to the module, like the engines.
 func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
 	return map[string]func([]byte) (finding.Batch, error){
-		passive.Name:     passive.Findings,
-		cbom.Name:        cbom.Findings,
-		discovery.Name:   discovery.Findings,
-		fingerprint.Name: fingerprint.Findings,
-		active.Name:      active.Findings,
-		investigate.Name: investigate.Findings,
-		detectcheck.Name: detectcheck.Findings,
-		remediate.Name:   remediate.Findings,
-		sshaudit.Name:    sshaudit.Findings,
-		ldapaudit.Name:   ldapaudit.Findings,
-		smbaudit.Name:    smbaudit.Findings,
-		dbaudit.Name:     dbaudit.Findings,
-		snmpaudit.Name:   snmpaudit.Findings,
-		webcheck.Name:    webcheck.Findings,
+		passive.Name:      passive.Findings,
+		cbom.Name:         cbom.Findings,
+		discovery.Name:    discovery.Findings,
+		fingerprint.Name:  fingerprint.Findings,
+		active.Name:       active.Findings,
+		investigate.Name:  investigate.Findings,
+		detectcheck.Name:  detectcheck.Findings,
+		remediate.Name:    remediate.Findings,
+		sshaudit.Name:     sshaudit.Findings,
+		ldapaudit.Name:    ldapaudit.Findings,
+		smbaudit.Name:     smbaudit.Findings,
+		dbaudit.Name:      dbaudit.Findings,
+		snmpaudit.Name:    snmpaudit.Findings,
+		udpdiscovery.Name: udpdiscovery.Findings,
+		webcheck.Name:     webcheck.Findings,
 	}
 }

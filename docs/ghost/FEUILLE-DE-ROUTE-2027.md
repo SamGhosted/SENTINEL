@@ -347,6 +347,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B44 | **Collecteurs identité et cloud en lecture seule** sous mandat : Active Directory (en direct, pas seulement par script), Entra ID, AWS, Azure | essai sur le `dc` du labo et les comptes de test | comptes de test (comme B10, B11) |
 | B45 | **Bases de données** : PostgreSQL, MySQL, SQL Server (configuration, comptes, chiffrement), en lecture seule | essai sur `msf2` et `lnx` | — |
 | B46 | **Réseau étendu** : UDP (DNS, SNMP, NTP…), grandes plages découpées automatiquement | essai au labo | — |
+| B49 | **UDP dans l'isolation des moteurs** : relais de datagrammes par le processus parent, avec limitation de débit et journalisation, pour que `udpdiscovery` et `snmpaudit` tournent en mode isolé (production) | essai réel en `-engine-isolation required` | — |
 | B47 | **Nouveau test après correction** : une faiblesse corrigée est revérifiée automatiquement sous le même mandat, et le résultat clôt le constat (avec B28) | parcours complet au labo | — |
 | B48 | **Couverture ATT&CK datée et versionnée**, Red et Blue, publiée avec ses limites (jamais présentée comme une note de protection) | tableau publié à chaque version | — |
 
@@ -423,7 +424,8 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B43 | Claude-C | `claude/confident-meitner-ge6b7v` | en cours (Red applicatif L3) | — |
 | B44 | Claude-A | `claude/B44` | en cours | — |
 | B45 | Claude-A | `claude/B45` | en cours | — |
-| B46 | Claude-A | `claude/B46` | en cours | — |
+| B46 | Claude-A | `claude/B46-udp-plages` | fusionné | [B46](rapports/B46.md) |
+| B49 | Claude-A | `claude/B49-udp-isolation` | à faire | — |
 | B47 | Claude-A | `claude/B47-retest` | fusionné | [B47](rapports/B47.md) |
 | B48 | Claude-A | `claude/B48-attack` | fusionné | [B48](rapports/B48.md) |
 

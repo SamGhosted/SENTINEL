@@ -97,3 +97,20 @@ func TestSweepLifecycle(t *testing.T) {
 		t.Fatal("sweep start or end not journaled")
 	}
 }
+
+// TestSplitTargets: a large range stays the declared target and is cut into
+// slices of at most 256 addresses; small targets are grouped as they are.
+func TestSplitTargets(t *testing.T) {
+	g, err := SplitTargets([]string{"10.0.0.0/22"}, 256) // the function takes any bound
+	if err != nil || len(g) != 4 || g[0].Targets[0] != "10.0.0.0/22" || g[0].Slice != "10.0.0.0/24" || g[3].Slice != "10.0.3.0/24" {
+		t.Fatalf("/22: %+v %v", g, err)
+	}
+	g, err = SplitTargets([]string{"10.0.0.0/25", "10.0.1.0/25", "host.example", "10.0.2.0/24"}, 256)
+	if err != nil || len(g) != 3 || len(g[0].Targets) != 2 || g[1].Targets[0] != "host.example" || g[2].Targets[0] != "10.0.2.0/24" || g[0].Slice != "" {
+		t.Fatalf("grouping: %+v %v", g, err)
+	}
+	g, _ = SplitTargets([]string{"192.0.2.77/23"}, 256) // not aligned: masked first
+	if len(g) != 2 || g[0].Slice != "192.0.2.0/24" || g[1].Slice != "192.0.3.0/24" || g[0].Targets[0] != "192.0.2.77/23" {
+		t.Fatalf("unaligned: %+v", g)
+	}
+}
