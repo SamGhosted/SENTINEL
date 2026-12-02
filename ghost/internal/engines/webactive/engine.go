@@ -143,6 +143,13 @@ type sysClock struct{}
 
 func (sysClock) Now() time.Time { return time.Now().UTC() }
 
+// WitnessMinter mints a unique out-of-band witness host (under the instance
+// collector domain) bound to one mandate and request. It is called only during
+// Plan, in the parent process; the isolated child that executes never holds it.
+type WitnessMinter interface {
+	MintWitness(mandateID, requestID string) (host string, err error)
+}
+
 // Config configures the engine. Egress is the only path to the network.
 type Config struct {
 	Egress          egress.Opener
@@ -152,6 +159,10 @@ type Config struct {
 	MaxConnections  int
 	MaxAddresses    int
 	MaxRate         int
+	// Minter, when set, mints the witness host for interaction-check when the
+	// objective does not carry one. Nil in the isolated child (which only
+	// executes) and in manual/test runs that pass oob_witness directly.
+	Minter WitnessMinter
 }
 
 // Engine implements orchestrator.Engine.
@@ -408,18 +419,33 @@ func (e *Engine) planInteraction(obj orchestrator.Objective, scheme string, now 
 	if err != nil {
 		return nil, err
 	}
-	witness := strings.TrimSpace(obj.Params[ParamOOBWitness])
-	if witness == "" || !validHost(witness) {
-		return nil, fmt.Errorf("webactive: %s is required and must be a valid host (the minted witness under the collector domain)", ParamOOBWitness)
+	provided := strings.TrimSpace(obj.Params[ParamOOBWitness])
+	if provided == "" && e.cfg.Minter == nil {
+		return nil, fmt.Errorf("webactive: %s is required (no witness minter configured): the minted witness under the collector domain", ParamOOBWitness)
 	}
 	var out []model.ActionRequest
 	for _, t := range obj.Targets {
 		sum := sha256.Sum256([]byte(strings.Join([]string{obj.MandateID, TechniqueInteraction, t, obj.Params[ParamRunID]}, "\x00")))
+		reqID := "wa-" + hex.EncodeToString(sum[:6])
+		// Mint one witness per request, bound to its id, unless one was given
+		// (manual runs and tests). Minting happens here, in the parent that
+		// plans — never in the isolated child that executes.
+		witness := provided
+		if witness == "" {
+			w, err := e.cfg.Minter.MintWitness(obj.MandateID, reqID)
+			if err != nil {
+				return nil, fmt.Errorf("webactive: mint witness: %w", err)
+			}
+			witness = w
+		}
+		if !validHost(witness) {
+			return nil, fmt.Errorf("webactive: invalid %s %q", ParamOOBWitness, clip(witness))
+		}
 		params := baseParams(obj, scheme)
 		params[ParamSSRFParam] = path + ":" + param
 		params[ParamOOBWitness] = witness
 		out = append(out, model.ActionRequest{
-			ID: "wa-" + hex.EncodeToString(sum[:6]), MandateID: obj.MandateID, Engine: Name, Technique: TechniqueInteraction,
+			ID: reqID, MandateID: obj.MandateID, Engine: Name, Technique: TechniqueInteraction,
 			RequestedBy: obj.RequestedBy, Targets: []string{t}, Params: params, Level: model.L3,
 			Justification: "benign out-of-band probe: place a witness URL in a declared parameter; the interaction is confirmed by the collector, not the engine",
 			CreatedAt:     now,

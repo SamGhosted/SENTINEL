@@ -171,11 +171,26 @@ mint → le moteur place le témoin → une cible vulnérable rappelle le collec
 `Registry.Confirmed(token)` passe à vrai. Méthodes de corrélation ajoutées :
 `InteractionsForToken`, `Confirmed`.
 
-**Reste à faire (câblage transverse, cœur sécuritaire)** : déclaration du domaine
-témoin dans `world.json` / le mandat et **mint côté point de décision** ;
-**corrélation post-exécution** branchée dans l'orchestrateur (petit ajout
-additif : après `execution.finish`, appeler `Confirmed(token)` et émettre le
-constat). Ces points touchent `policy`/`orchestrator` ; conformément à la
-consigne d'éviter les conflits avec les chantiers en cours, ils se font en
-tranche revue, pas en force. Ouvrir l'écouteur en production reste une étape de
-déploiement distincte.
+**Câblage par contrat livré (additif, nul par défaut)** : les deux points de
+jonction sont désormais codés et testés, sans toucher aux fichiers en cours
+d'édition par les autres chantiers :
+
+- **Mint côté plan** : `webactive.Config.Minter` (interface `WitnessMinter`) ;
+  quand il est fourni, `Plan` minte **un témoin distinct par requête**, lié à son
+  `requestID`, sous le domaine d'instance. L'adaptateur est `oob.WitnessSource`
+  (`minter.go`) ; test `TestPlanAutoMintsWitness`.
+- **Corrélation post-exécution** : `orchestrator.Config.Collector` (interface
+  `InteractionConfirmer`) ; après une exécution réussie, l'orchestrateur appelle
+  `ConfirmFor(req)` et inscrit `oob_token` / `oob_confirmed` dans les données du
+  constat `execution.finish`. Nul-sûr : un collecteur absent n'ajoute rien, ne
+  change jamais si l'exécution a lieu. L'adaptateur est `oob.Confirmer`
+  (`confirm.go`, lit `oob_witness`) ; tests `orchestrator_oob_test.go`.
+
+**Reste à faire (activation en service, coordination daemon/cmd)** : partager
+**un seul `oob.Registry`** entre le minteur côté plan et le `Collector` de
+l'orchestrateur lors de l'assemblage du daemon, enregistrer `webactive` comme
+`Planner` d'autorun, ouvrir les écouteurs DNS/HTTP, et déclarer le domaine témoin
+dans `world.json` / le mandat avec **autorisation de mint au point de décision**.
+Ce dernier pas touche `cmd/ghostd` (en cours d'édition ailleurs) et reste donc
+différé pour éviter les conflits ; il n'ajoute aucun nouveau contrat, seulement
+le branchement des pièces ci-dessus.

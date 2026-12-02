@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,40 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/oob"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
 )
+
+// TestPlanAutoMintsWitness checks that, with a minter configured, Plan mints a
+// distinct witness per request under the collector domain when the objective
+// carries none.
+func TestPlanAutoMintsWitness(t *testing.T) {
+	const domain = "oob.inst.example"
+	reg := oob.NewRegistry(nil)
+	e := New(Config{Clock: fixed, Egress: fakeOpener{}, Minter: &oob.WitnessSource{Reg: reg, Domain: domain}})
+	o := orchestrator.Objective{
+		MandateID: "m-1", RequestedBy: "op", Targets: []string{"192.0.2.1", "192.0.2.2"},
+		Params: map[string]string{ParamScheme: "http", ParamHost: "192.0.2.1", ParamSSRFParam: "/fetch:url"},
+	}
+	reqs, err := e.Plan(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, req := range reqs {
+		w := req.Params[ParamOOBWitness]
+		if !strings.HasSuffix(w, "."+domain) {
+			t.Fatalf("witness %q not under the collector domain", w)
+		}
+		if tok, ok := oob.TokenFromWitness(w); !ok {
+			t.Fatalf("witness %q carries no valid token", w)
+		} else if seen[tok] {
+			t.Fatalf("witness token %q reused across requests", tok)
+		} else {
+			seen[tok] = true
+		}
+	}
+	if len(seen) != 2 {
+		t.Fatalf("want two distinct witnesses, got %d", len(seen))
+	}
+}
 
 // TestInteractionEndToEnd drives the whole out-of-band loop in process:
 // the collector mints a witness, the engine places it in a declared parameter,
