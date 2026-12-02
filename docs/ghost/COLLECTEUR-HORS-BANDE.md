@@ -149,18 +149,24 @@ Paquet d'instance **`internal/oob`** écrit et testé (hors des moteurs isolés)
   réponse 204 vide non actionnable, fermeture silencieuse si rien n'est
   journalisé ; n'écho jamais la requête.
 - `dns.go` : parseur de QNAME strictement borné (entrée hostile, pointeurs de
-  compression rejetés, pas de panique), réponse **NODATA** non actionnable (la
-  requête reçue *est* la preuve).
+  compression rejetés, pas de panique), réponse **NODATA** non actionnable par
+  défaut, ou **un enregistrement A/AAAA** vers l'adresse propre du collecteur
+  (`SetAnswer`) pour qu'un rappel HTTP puisse suivre la résolution DNS.
 - `serve.go` : boucles de service minces (UDP DNS, lecture bornée) ; la logique
   est pure et testée sans socket.
-- `oob_test.go` : mint/record/confirmation, rejet inconnu/expiré, caps,
-  extraction de nom, récepteur HTTP (corps jamais retenu, témoin seulement),
-  récepteur DNS (enregistrement + réponse), parseur sur entrées malformées.
+- `audit.go` : `LedgerSealer` scelle chaque interaction dans un journal
+  `internal/audit` **avant** de la servir (preuve infalsifiable, pas
+  d'effacement) ; métadonnées sans contenu de corps.
+- Tests : mint/record/confirmation, rejet inconnu/expiré, caps, extraction de
+  nom, récepteur HTTP (corps jamais retenu, témoin seulement), récepteur DNS
+  (enregistrement + réponse NODATA et A), parseur sur entrées malformées,
+  scellement fail-closed et sans contenu, **test de bout en bout sur vraies
+  sockets** (UDP DNS + HTTP loopback).
 
-**Reste à faire (hors de ce premier socle)** : option de réponse A pour que les
-rappels HTTP puissent suivre une résolution DNS (sinon DNS seul prouve déjà le
-canal) ; câblage du domaine témoin dans `world.json` / le mandat et du mint côté
-point de décision ; scellement durable du registre via `internal/audit` ; une
-technique consommatrice (SSRF aveugle, XXE hors-bande…) qui place le nom témoin
-et ne confirme que si `InteractionsFor` est non vide. Ouvrir l'écouteur en
-production reste une étape de déploiement distincte.
+**Reste à faire (câblage transverse, hors de ce socle)** : déclaration du domaine
+témoin dans `world.json` / le mandat et **mint côté point de décision** ; une
+**technique consommatrice** (SSRF aveugle, XXE…) qui place le nom témoin, la
+**corrélation post-exécution** (`InteractionsFor`) relevant de l'orchestrateur,
+pas du moteur isolé. Ouvrir l'écouteur en production reste une étape de
+déploiement distincte. Ces points touchent le cœur sécuritaire
+(orchestrateur/politique) et se font en tranche revue, pas en force.

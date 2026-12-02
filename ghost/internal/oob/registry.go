@@ -65,13 +65,26 @@ type Registry struct {
 
 	maxTokens, maxInteractions, maxPerToken int
 
+	seal Sealer // optional durable, tamper-evident sink (fail closed)
+
 	mu           sync.Mutex
 	bindings     map[string]binding       // token -> who/when
 	interactions map[string][]Interaction // token -> recorded callbacks
 	total        int                      // total recorded interactions
 	droppedUnk   uint64                   // callbacks to unknown/expired tokens
 	droppedFull  uint64                   // callbacks dropped because a cap was hit
+	droppedSeal  uint64                   // callbacks dropped because sealing failed
 }
+
+// Sealer records an interaction durably and tamper-evidently (e.g. an
+// internal/audit ledger) before it is served. A Record that cannot seal does
+// not store the interaction and the receiver stays silent (fail closed).
+type Sealer interface {
+	Seal(in Interaction) error
+}
+
+// SetSealer attaches a durable sink. Call it before serving.
+func (r *Registry) SetSealer(s Sealer) { r.seal = s }
 
 // NewRegistry builds a registry. now may be nil (defaults to time.Now UTC).
 func NewRegistry(now func() time.Time) *Registry {
@@ -179,6 +192,14 @@ func (r *Registry) Record(in Interaction) bool {
 		r.droppedFull++
 		return false
 	}
+	// Seal durably BEFORE storing and serving: if the proof cannot be made
+	// tamper-evident, it is not retained and the receiver stays silent.
+	if r.seal != nil {
+		if err := r.seal.Seal(in); err != nil {
+			r.droppedSeal++
+			return false
+		}
+	}
 	r.interactions[in.Token] = append(r.interactions[in.Token], in)
 	r.total++
 	return true
@@ -200,10 +221,10 @@ func (r *Registry) InteractionsFor(requestID string) []Interaction {
 }
 
 // Stats reports bounded counters for operability (no per-interaction detail).
-func (r *Registry) Stats() (liveTokens, recorded int, droppedUnknown, droppedFull uint64) {
+func (r *Registry) Stats() (liveTokens, recorded int, droppedUnknown, droppedFull, droppedSeal uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return len(r.bindings), r.total, r.droppedUnk, r.droppedFull
+	return len(r.bindings), r.total, r.droppedUnk, r.droppedFull, r.droppedSeal
 }
 
 // evictExpiredLocked drops tokens past their window and the interactions under

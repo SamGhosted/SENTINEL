@@ -53,7 +53,7 @@ func TestRecordRejectsUnknownAndExpired(t *testing.T) {
 	if len(r.InteractionsFor("req-x")) != 0 {
 		t.Fatal("no in-window interaction expected")
 	}
-	_, _, droppedUnk, _ := r.Stats()
+	_, _, droppedUnk, _, _ := r.Stats()
 	if droppedUnk < 3 {
 		t.Fatalf("dropped-unknown counter should count all three, got %d", droppedUnk)
 	}

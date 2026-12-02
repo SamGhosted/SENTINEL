@@ -2,6 +2,7 @@ package oob
 
 import (
 	"encoding/binary"
+	"net/netip"
 	"strings"
 )
 
@@ -20,12 +21,22 @@ const (
 type DNSReceiver struct {
 	reg    *Registry
 	domain string
+	// answer, when valid, is the collector's own address returned for a
+	// recorded witness query so an HTTP callback can follow DNS resolution.
+	// Zero (unset) means NODATA: the query reaching us is already the proof.
+	answer netip.Addr
 }
 
 // NewDNSReceiver builds a DNS receiver for the instance domain.
 func NewDNSReceiver(reg *Registry, domain string) *DNSReceiver {
 	return &DNSReceiver{reg: reg, domain: domain}
 }
+
+// SetAnswer sets the collector address returned for recorded witness queries
+// (so the target can then make an HTTP callback). It is the collector's own
+// logging address, never a target-supplied value. Leave unset for DNS-only
+// proof (NODATA).
+func (d *DNSReceiver) SetAnswer(ip netip.Addr) { d.answer = ip }
 
 // HandlePacket processes one raw DNS query from src. It returns the raw
 // response to send back, or nil to send nothing. It never panics on malformed
@@ -42,8 +53,48 @@ func (d *DNSReceiver) HandlePacket(src string, payload []byte) []byte {
 	if !d.reg.Record(Interaction{Token: tok, Protocol: ProtoDNS, Source: clientIP(src), Name: name}) {
 		return nil // nothing logged: answer nothing
 	}
+	if d.answer.IsValid() && qtypeMatches(payload, qEnd, d.answer) {
+		return buildAddressResponse(payload, qEnd, d.answer)
+	}
 	return buildNoDataResponse(payload, qEnd)
 }
+
+// qtypeMatches reports whether the question's QTYPE asks for the record family
+// the configured answer provides (A for IPv4, AAAA for IPv6).
+func qtypeMatches(req []byte, qEnd int, ip netip.Addr) bool {
+	if qEnd < 4 || qEnd > len(req) {
+		return false
+	}
+	qtype := binary.BigEndian.Uint16(req[qEnd-4 : qEnd-2])
+	if ip.Is4() {
+		return qtype == 1 // A
+	}
+	return qtype == 28 // AAAA
+}
+
+// buildAddressResponse answers the recorded witness query with one address
+// record pointing at the collector's own address (non-actionable: it is where
+// we log). The name is a compression pointer to the question (offset 12).
+func buildAddressResponse(req []byte, qEnd int, ip netip.Addr) []byte {
+	out := buildNoDataResponse(req, qEnd)
+	binary.BigEndian.PutUint16(out[6:8], 1) // ANCOUNT = 1
+	rdata := ip.AsSlice()
+	rtype := uint16(1) // A
+	if ip.Is6() {
+		rtype = 28 // AAAA
+	}
+	ans := make([]byte, 0, 12+len(rdata))
+	ans = append(ans, 0xC0, 0x0C) // NAME: pointer to the question name at offset 12
+	ans = appendU16(ans, rtype)   // TYPE
+	ans = appendU16(ans, 1)       // CLASS IN
+	ans = appendU16(ans, 0)       // TTL high
+	ans = appendU16(ans, 30)      // TTL low (30s)
+	ans = appendU16(ans, uint16(len(rdata)))
+	ans = append(ans, rdata...)
+	return append(out, ans...)
+}
+
+func appendU16(b []byte, v uint16) []byte { return append(b, byte(v>>8), byte(v)) }
 
 // parseFirstQName extracts the first question's name (lowercased, dot-joined)
 // and the byte offset just past that question, with every length and offset
