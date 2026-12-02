@@ -359,8 +359,8 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | S1 | Samuel | — | fait : dépôt public, CI verte le 02/12 (exécution 46916500853) | — |
 | A1 | Claude-B | `claude/A1-agent-journal` | fusionné | [A1](rapports/A1.md) |
 | A2 | Claude-B | `claude/A2-ordres-signes` | fusionné | [A2](rapports/A2.md) |
-| A9 | Claude-B | `claude/A9-agent-windows` | en cours | — |
-| A3 | Claude-B | `claude/A3-pilotes-parefeu` | à faire | — |
+| A9 | Claude-B | `claude/A9-agent-windows` | fusionné (essai Windows en attente de Samuel) | [A9](rapports/A9.md) |
+| A3 | Claude-B | `claude/A3-pilotes-parefeu` | en cours | — |
 | A4 | Claude-B | `claude/A4-sante-sources` | à faire | — |
 | A5 | Claude-A | `claude/A5-capacites` | fusionné | [A5](rapports/A5.md) |
 | A6 | Claude-B | `claude/A6-rgpd` | à faire | — |
