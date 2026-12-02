@@ -482,6 +482,14 @@ closed, lecture seule), documentée ici comme demandé :
   (déclarations par port) : plus proche de ce qu'une lecture de préambule
   SSH, sans authentification, a réellement besoin de faire.
 
+### D67 – GHOST : versions avec provenance, reproductibilité vérifiée et révocation
+
+*2 décembre 2026 – Décidé (feuille de route 2027, chantier B2). Les numéros D65 et D66 sont réservés aux décisions D61 et D62 de la branche de Claude-C, renumérotées à sa fusion.*
+
+Une version publiée porte sa **provenance** (in-toto, SLSA v1), couverte par la signature de la liste des empreintes ; `ghostd release verify` exige qu'elle décrive exactement les fichiers publiés. Le flux de publication **reconstruit** chaque binaire depuis une copie propre et refuse toute différence. Le fichier de confiance, distribué avec GHOST et jamais avec une version, porte la **révocation** des clés, des versions et des fichiers, chacune avec un motif affiché à l'installation.
+
+Raison : le plan directeur (étape 1) et l'audit externe (constat 8) demandent des artefacts signés, reproductibles, avec provenance et une procédure de révocation d'une version compromise. Limites : provenance de niveau SLSA 1 tant que GitHub Actions n'est pas rétabli ; clé de signature logicielle (secret GitHub).
+
 ### D64 – GHOST : l'agent vérifie lui-même les signatures des approbateurs
 
 *2 décembre 2026 – Décidé (feuille de route 2027, chantier A2).*
