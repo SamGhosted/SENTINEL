@@ -205,11 +205,13 @@ Les deux extensions qui sortaient du L3 bénin sont ouvertes en **conception**, 
 revoir par le porteur de projet avant tout code (ouvrir un écouteur réseau exposé
 ou manipuler des identifiants se valide avant) :
 
-- ⬜ **Collecteur hors-bande par instance** — [COLLECTEUR-HORS-BANDE.md](COLLECTEUR-HORS-BANDE.md).
-  Récepteur de rappel (prouve le canal, jamais le contenu ; pas un puits
-  d'exfiltration). Signal binaire L3 ; preuve plus forte en R6/L5. Débloque SSRF
-  aveugle, XXE hors-bande, OAuth/SAML, WebSocket. Conception écrite, sous-décisions
-  listées, **non codé**.
+- 🟢 **Collecteur hors-bande par instance** — [COLLECTEUR-HORS-BANDE.md](COLLECTEUR-HORS-BANDE.md).
+  Sous-décisions tranchées (une instance = un domaine, DNS + HTTP(S), signal
+  binaire L3). **Socle codé et testé** : paquet d'instance `internal/oob` (mint de
+  jeton de corrélation, registre borné fail-closed, récepteurs HTTP et DNS à
+  parseurs bornés, corps jamais retenu). Reste : réponse A optionnelle, câblage
+  mandat/`world.json` + mint côté point de décision, scellement `internal/audit`,
+  et une technique consommatrice (SSRF aveugle, XXE…).
 - ⬜ **Référence d'identifiant sûre dans le jeton** — [REFERENCE-IDENTIFIANT.md](REFERENCE-IDENTIFIANT.md).
   Poignée opaque dans `ExecutionToken` (jamais la valeur), injection côté egress,
   posture témoin-contre-témoin. Relève de R6 / L5 préproduction ; touche

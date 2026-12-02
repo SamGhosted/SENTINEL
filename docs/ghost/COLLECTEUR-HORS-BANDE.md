@@ -121,15 +121,46 @@ traité comme une surface hostile de premier plan :
   l'instance ; le point de décision refuse toute technique hors-bande si ce
   domaine n'est pas déclaré (*fail closed*).
 
-## 9. Décisions à acter avant codage
+## 9. Décisions actées (porteur de projet, 2026-12-02)
 
-1. **Exploitation du récepteur** : qui héberge le domaine témoin (DNS + HTTP) et
-   comment il est déclaré au mandat (une instance = un domaine ?).
-2. **Protocoles écoutés** au départ : DNS + HTTP(S) seulement, ou aussi SMTP ?
-3. **Rétention** du registre d'interactions (durée, scellement, purge).
-4. Confirmation que le **signal binaire L3** est acceptable tel quel, le reste
-   étant renvoyé à R6/L5.
+1. **Une instance = un domaine** : chaque instance expose un seul domaine témoin,
+   déclaré au mandat.
+2. **Protocoles au départ : DNS + HTTP(S)** seulement (pas de SMTP pour l'instant).
+3. **Signal binaire L3 confirmé** : « interaction oui/non » ; toute preuve plus
+   forte est renvoyée à R6/L5.
+4. Rétention du registre : bornée en mémoire (voir §10) ; le scellement durable
+   via `internal/audit` reste à câbler.
 
-Tant que ces points ne sont pas tranchés et ce document revu, **aucun code n'est
-écrit** : ouvrir un écouteur réseau exposé est une action structurante qui se
-valide avant, pas après.
+## 10. État d'implémentation
+
+Paquet d'instance **`internal/oob`** écrit et testé (hors des moteurs isolés) :
+
+- `registry.go` : mint de jeton de corrélation non devinable (`crypto/rand`,
+  base32, préfixe lettre, sûr DNS/URL), lié à mandat+requête, expirant avec la
+  fenêtre ; enregistrement **fail-closed** (jeton inconnu/expiré/hors-capacité →
+  non enregistré, le récepteur reste muet) ; caps durs (jetons vifs,
+  interactions totales et par jeton) ; éviction des jetons expirés ;
+  `InteractionsFor(requestID)` pour la confirmation. **Aucun corps n'est stocké**
+  (seulement présence + taille bornée) — c'est structurel, le type `Interaction`
+  n'a pas de champ corps.
+- `name.go` : extraction du jeton sous le domaine d'instance (label adjacent au
+  domaine, insensible à la casse, validé par forme).
+- `http.go` : récepteur HTTP(S) — lit et **jette** un préfixe borné du corps,
+  réponse 204 vide non actionnable, fermeture silencieuse si rien n'est
+  journalisé ; n'écho jamais la requête.
+- `dns.go` : parseur de QNAME strictement borné (entrée hostile, pointeurs de
+  compression rejetés, pas de panique), réponse **NODATA** non actionnable (la
+  requête reçue *est* la preuve).
+- `serve.go` : boucles de service minces (UDP DNS, lecture bornée) ; la logique
+  est pure et testée sans socket.
+- `oob_test.go` : mint/record/confirmation, rejet inconnu/expiré, caps,
+  extraction de nom, récepteur HTTP (corps jamais retenu, témoin seulement),
+  récepteur DNS (enregistrement + réponse), parseur sur entrées malformées.
+
+**Reste à faire (hors de ce premier socle)** : option de réponse A pour que les
+rappels HTTP puissent suivre une résolution DNS (sinon DNS seul prouve déjà le
+canal) ; câblage du domaine témoin dans `world.json` / le mandat et du mint côté
+point de décision ; scellement durable du registre via `internal/audit` ; une
+technique consommatrice (SSRF aveugle, XXE hors-bande…) qui place le nom témoin
+et ne confirme que si `InteractionsFor` est non vide. Ouvrir l'écouteur en
+production reste une étape de déploiement distincte.
