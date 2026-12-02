@@ -83,6 +83,13 @@ jobs:
       - name: cross-platform build
         working-directory: ghost
         run: make cross
+      - name: Allow unprivileged user namespaces (engine isolation tests)
+        # Ubuntu 24.04 restricts unprivileged user namespaces through
+        # AppArmor; the tests run unprivileged and isolate engines in
+        # "userns+netns" mode (docs/ghost/ISOLATION.md). Without this, GHOST
+        # correctly refuses to run an engine it cannot isolate, and
+        # TestPassiveEngineBehindIsolation fails.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: go test -race
         working-directory: ghost
         run: go test -race -count=1 ./...
