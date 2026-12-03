@@ -75,6 +75,13 @@ type File struct {
 	offset  int64
 	c       counters
 	resumed int64 // offset resumed from (0: read from the start)
+	// Rotation (A4): when the path names a new file, the old handle is
+	// read to its end first (the lines written just before the rotation),
+	// then the new file is opened. rotated: a rotation was seen; drained:
+	// the old file was read to its end since.
+	rotated, drained bool
+	// Rotated counts the rotations followed.
+	rotations uint64
 }
 
 // OpenFile checks the configuration; the file itself is opened on first
@@ -121,8 +128,21 @@ func (f *File) reopen() error {
 		if err == nil && os.SameFile(cur, fi) && fi.Size() >= f.offset {
 			return nil // same file, not truncated
 		}
+		if err == nil && !os.SameFile(cur, fi) && !f.drained {
+			// Renamed or replaced: read what remains of the old file
+			// first (it is still open), then switch.
+			f.rotated = true
+			return nil
+		}
+		// Truncated in place (copytruncate), or the old file drained: the
+		// lines written between the last read and a truncation are lost,
+		// which no reader can avoid (documented).
 		_ = f.f.Close()
 		f.f = nil
+		if f.rotated {
+			f.rotations++
+		}
+		f.rotated, f.drained = false, false
 	}
 	h, err := os.Open(f.cfg.Path) // #nosec G304 -- path chosen by the administrator
 	if err != nil {
@@ -175,6 +195,10 @@ func (f *File) Position() (FilePosition, bool) {
 	return FilePosition{Offset: f.offset, FPLen: n, FP: fp}, true
 }
 
+// Rotations is the number of rotations followed (old file drained, new one
+// opened).
+func (f *File) Rotations() uint64 { return f.rotations }
+
 // Resumed is the offset the file was resumed from (0: from its start).
 func (f *File) Resumed() int64 { return f.resumed }
 
@@ -205,7 +229,15 @@ func (f *File) Next(ctx context.Context) ([][]byte, error) {
 					}
 					continue
 				}
+				if err != nil && f.rotated && len(line) > 0 {
+					// The old file of a rotation will not grow: its last
+					// line, even without a newline, is complete.
+					err = nil
+				}
 				if err != nil { // io.EOF: an incomplete last line waits
+					if f.rotated {
+						f.drained = true
+					}
 					if len(line) > 0 {
 						if _, serr := f.f.Seek(f.offset, io.SeekStart); serr != nil {
 							return nil, serr
@@ -231,6 +263,11 @@ func (f *File) Next(ctx context.Context) ([][]byte, error) {
 		}
 		if len(batch) > 0 {
 			return batch, nil
+		}
+		if f.rotated && f.drained {
+			if _, err := os.Lstat(f.cfg.Path); err == nil {
+				continue // switch to the new file without waiting
+			}
 		}
 		if f.cfg.Once {
 			return nil, io.EOF

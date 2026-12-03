@@ -203,6 +203,15 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		warn("the blue event store is disabled: events are kept in memory only and lost at restart")
 	}
 	sources := mon.Collector.Sources()
+	// A4: the sources' counters and last events of the previous runs; the
+	// silence of a source is counted from its last event, not from the
+	// restart.
+	health, err := openHealth(healthPath(s.cfg.DataDir), s.clock.Now().UTC())
+	if err != nil {
+		closeStore()
+		return fmt.Errorf("ctl: blue module: source health: %w", err)
+	}
+	mon.SetPriorLast(health.priorLast())
 	if len(sources) == 0 {
 		warn("module blue is enabled but declares no monitoring source: nothing can be ingested")
 	}
@@ -265,7 +274,7 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		closeAll()
 		return fmt.Errorf("ctl: blue module: %w", err)
 	}
-	s.blue, s.store, s.hunts, s.cases, s.improve, s.notifier, s.series = mon, st, hunts, caseBook, imp, notifier, series
+	s.blue, s.store, s.hunts, s.cases, s.improve, s.notifier, s.series, s.health = mon, st, hunts, caseBook, imp, notifier, series, health
 	s.investigator = &investigate.Investigator{
 		Correlator: mon.Correlator, Alerts: mon.Alerts, Responder: mon.Responder, Assessments: s.assessments,
 		Collector: mon.Collector, Detector: mon.Detector, Guard: s.guard,

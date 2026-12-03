@@ -101,10 +101,33 @@ Chaque agent du marché a son propre format ; plutôt qu'un adaptateur par édit
 - Arrêt du serveur : les connecteurs s'arrêtent, chaque arrêt est journalisé, puis les écoutes et fichiers sont fermés.
 - **Reprise d'un fichier** : après chaque lot traité (accepté, ou refusé et journalisé), la position de lecture est enregistrée dans `DATA/blue-connectors/<source>.json` (0600), avec l'empreinte SHA-256 du début du fichier (1 Kio au plus). Au redémarrage, la lecture reprend à cette position **si c'est toujours le même fichier** (empreinte identique, taille suffisante) ; sinon (fichier remplacé, tronqué) elle repart du début. Un lot en échec (registre, entrepôt) n'avance pas la position : il est relu. Une position illisible fait relire le fichier depuis le début, avec un avertissement : en cas de doute, GHOST préfère un doublon à une perte. La position de reprise figure dans le journal de démarrage (`saved_offset`).
 
+- **Rotation pendant le fonctionnement** (A4) : quand le chemin désigne un nouveau fichier (renommage par `logrotate`, remplacement), le connecteur **lit d'abord l'ancien fichier jusqu'au bout** (il est encore ouvert), y compris sa dernière ligne sans fin de ligne, puis ouvre le nouveau : les lignes écrites juste avant la rotation ne sont ni perdues ni lues deux fois. Une **troncature sur place** (`copytruncate`) reste la seule perte possible : les lignes écrites entre la dernière lecture et la troncature disparaissent avant qu'aucun lecteur ne puisse les lire ; préférer la rotation par renommage (`create`).
+
+## 6 bis. Santé et fraîcheur des sources (A4)
+
+« Ce que GHOST ne voit pas » : pour chaque source déclarée, `ghostd blue sources` (opération `blue.sources.health`, relayée par la console en `GET /api/blue/sources/health`, rôle lecteur, filtrée par organisation comme `blue status`) donne :
+
+| Champ | Sens |
+|---|---|
+| `status` | `ok` (a livré dans la moitié de son délai), `late` (au-delà de la moitié), `silent` (au-delà du délai : alerte `ghost.source.silent`), `never` (rien reçu depuis sa déclaration) |
+| `covered` | vrai seulement pour `ok` et `late` **et** un connecteur en marche s'il y en a un ; une source `silent` ou `never` n'est **jamais** affichée comme couverte |
+| `last_event`, `lag_seconds` | dernier lot reçu, retard depuis |
+| `expected_seconds` | délai de fraîcheur attendu : `silence_minutes` de la source, sinon celui de la section `blue`, sinon 15 min |
+| `rate_per_minute` | débit des évènements acceptés sur les 15 dernières minutes |
+| `received`, `accepted`, `rejected`, `batches_refused` | compteurs cumulés depuis `since`, par raison de refus (doublon, mal formé, hors périmètre…) |
+| `quarantined` | enregistrements mis de côté pour revue |
+| `connector`, `connector_running`, `connector_stopped`, `connector_errors` | type du connecteur, état, raison d'arrêt, erreurs (émetteurs refusés, enregistrements trop longs, illisibles ou perdus faute de place, erreurs d'interrogation ou d'enregistrement de position) |
+
+`blind` compte les sources non couvertes ; elles sont listées en premier.
+
+**Compteurs persistants** : les totaux et le dernier évènement de chaque source sont enregistrés chaque minute et à l'arrêt dans `DATA/blue-health.json` (0600, écriture atomique). Au démarrage, ils servent de base : un redémarrage ne remet pas l'historique à zéro, et **le silence d'une source est compté depuis son dernier évènement d'avant le redémarrage**, pas depuis le redémarrage (sinon un redémarrage masquerait une source muette pendant tout un délai). Un fichier illisible est mis de côté (`blue-health.json.damaged-<date>`) et l'historique repart de zéro, avec la surveillance intacte.
+
 ## 7. Limites et pistes
 
 - Adaptateurs dédiés Azure (journal d'activité, Entra ID) et GCP (Cloud Audit Logs) ; syslog sur TLS. (NetFlow v9, IPFIX et sFlow : faits en E4, voir [BLUE-SURVEILLANCE.md](BLUE-SURVEILLANCE.md).)
 - Un fichier remplacé (rotation) pendant que l'instance était arrêtée : la fin de l'ancien fichier, non lue, n'est pas récupérée (suivre aussi le fichier tourné est une piste).
 - Les écoutes (syslog, NetFlow) ne reçoivent rien pendant un arrêt : c'est à l'émetteur ou à un transitaire de mettre en attente.
 - Un connecteur arrêté (erreur) ne redémarre qu'avec le serveur.
-- Les compteurs des connecteurs sont en mémoire (remis à zéro au redémarrage) ; les lots, eux, sont tous au registre.
+- Les compteurs propres aux connecteurs (`connector_errors`) sont en mémoire (remis à zéro au redémarrage) ; les compteurs par source (A4) et les lots, eux, sont conservés.
+- Les compteurs de santé sont enregistrés chaque minute : un arrêt brutal (coupure électrique) perd au plus la dernière minute de comptage (les lots, eux, restent au registre).
+- Troncature sur place (`copytruncate`) : voir § 6.

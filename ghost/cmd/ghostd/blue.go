@@ -238,10 +238,24 @@ func cmdBlue(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 			printJSON(stdout, data)
 		}
 		return code
+	case "sources":
+		// A4: health and freshness of each source (last event, lag,
+		// rate, refusals, quarantine, connector errors).
+		fs := newFlags("blue sources", stderr)
+		c := addCommon(fs)
+		as := fs.String("as", "", "who asks (journaled if refused)")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+			return exitUsage
+		}
+		data, code := call(ctx, c, ctl.OpBlueSourcesHealth, *as, nil, stdout, stderr)
+		if code == exitOK {
+			printJSON(stdout, data)
+		}
+		return code
 	case "ingest":
 		return cmdBlueIngest(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ghostd blue status|health|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
+		fmt.Fprintln(stderr, "usage: ghostd blue status|sources|health|ingest|alerts|query|hunt|case|feedback|tuning|exercise|scenario|regress|report|coverage|intel|investigate|dashboard|responses|respond|release|halt|resume ...")
 		return exitUsage
 	}
 }

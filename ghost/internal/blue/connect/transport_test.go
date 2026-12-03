@@ -522,3 +522,59 @@ func TestPollNoRedirect(t *testing.T) {
 		t.Fatalf("redirect followed: %v (%d)", err, elsewhere.Load())
 	}
 }
+
+// A4: lines written to the old file just before a rotation (rename, then a
+// new file) are read before the new file, none twice; the old file's last
+// line without a newline is delivered too.
+func TestFileRotationNoLoss(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "auth.log")
+	app := func(path, s string) {
+		h, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.WriteString(s); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.Close()
+	}
+	app(p, syslogLine(1)+"\n")
+	f, err := OpenFile(FileConfig{Source: "s", Path: p, Format: FormatSyslog, Clock: clk{},
+		Sleep: func(ctx context.Context, d time.Duration) error { return context.Canceled }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	users := func() []string {
+		var out []string
+		for {
+			got, err := f.Next(context.Background())
+			if err != nil {
+				return out
+			}
+			for _, r := range got {
+				e, _ := monitor.Decode(r, t0, lim)
+				out = append(out, e.User)
+			}
+		}
+	}
+	if u := users(); strings.Join(u, ",") != "u1" {
+		t.Fatal(u)
+	}
+	// Written after the last read, then rotated before the next one.
+	app(p, syslogLine(2)+"\n"+syslogLine(3))
+	if err := os.Rename(p, p+".1"); err != nil {
+		t.Fatal(err)
+	}
+	app(p, syslogLine(4)+"\n")
+	if u := users(); strings.Join(u, ",") != "u2,u3,u4" {
+		t.Fatalf("got %v, want u2,u3,u4 (no loss, no duplicate)", u)
+	}
+	if f.Rotations() != 1 {
+		t.Fatal(f.Rotations())
+	}
+	app(p, syslogLine(5)+"\n")
+	if u := users(); strings.Join(u, ",") != "u5" {
+		t.Fatal(u)
+	}
+}

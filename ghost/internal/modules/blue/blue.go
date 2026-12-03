@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
@@ -93,6 +94,8 @@ type Monitor struct {
 	silence      *detect.Silence
 	silenceAfter time.Duration
 	silenceBySrc map[string]time.Duration
+	priorMu      sync.Mutex
+	priorLast    map[string]time.Time // last batch per source before a restart (A4)
 }
 
 // MonitorConfig assembles a Monitor. Collector.Sinks are appended after the
@@ -204,9 +207,41 @@ func (m *Monitor) FlushAlerts(ctx context.Context) ([]detect.Alert, []respond.Re
 // that delivered nothing for too long, then journals and emits the alerts
 // like any other (§10.1, scenario 4). It returns the sources reported now.
 func (m *Monitor) CheckSilence(ctx context.Context, now time.Time) ([]string, error) {
-	silent := m.silence.Check(m.Detector, now.UTC(), m.Collector.Stats(), m.silenceAfter, m.silenceBySrc)
+	stats := m.Collector.Stats()
+	m.priorMu.Lock()
+	for i := range stats {
+		// A source silent before a restart is still silent after it: its
+		// silence counts from its last known batch, not from the restart.
+		if p := m.priorLast[stats[i].Source]; stats[i].LastBatch.IsZero() && !p.IsZero() {
+			stats[i].LastBatch = p
+		}
+	}
+	m.priorMu.Unlock()
+	silent := m.silence.Check(m.Detector, now.UTC(), stats, m.silenceAfter, m.silenceBySrc)
 	_, _, err := m.FlushAlerts(ctx)
 	return silent, err
+}
+
+// SetPriorLast gives the last batch time of each source before the
+// instance restarted (kept by the source health record, A4).
+func (m *Monitor) SetPriorLast(last map[string]time.Time) {
+	m.priorMu.Lock()
+	defer m.priorMu.Unlock()
+	m.priorLast = map[string]time.Time{}
+	for k, v := range last {
+		m.priorLast[k] = v
+	}
+}
+
+// SilenceDelay is how long source may stay silent before an alert.
+func (m *Monitor) SilenceDelay(source string) time.Duration {
+	if d, ok := m.silenceBySrc[source]; ok && d > 0 {
+		return d
+	}
+	if m.silenceAfter > 0 {
+		return m.silenceAfter
+	}
+	return detect.DefaultSilenceAfter
 }
 
 // Run pulls src like monitor.Collector.Run, and flushes the alerts after
