@@ -49,6 +49,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd coverage [-format text|json]                                         offline methodology coverage map
   ghostd idgraph    -in EXPORT.json|- [-format text|json] [-out FILE]          offline identity escalation-path analysis
   ghostd attackpath -in INPUT.json|-  [-format text|json] [-out FILE]          offline attack-path composition
+  ghostd adlive     -credential ID -addr host:636 -base DN [-format inventory|graph]   live read-only Active Directory reading over LDAPS, journaled (B44)
   ghostd idacquire  [-ad FILE|-] [-cloud FILE|-] [-k8s FILE|-] [-format json|text] [-out FILE]   offline: normalise a client identity inventory into an idgraph export (R5)
   ghostd host-audit -i-own-this-machine -operator NAME [-format text|json|findings] [-out FILE]   read-only inventory of THIS machine (journaled first)
   ghostd netmap   -range CIDR -mandate ID -as NAME [-ports P,..] [-rate N] [-format text|json|findings] [-out FILE]   map a mandated range (discovery then fingerprint, through the core)
@@ -126,7 +127,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "attack-coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
-	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true, "archaudit": true, "confimport": true, "codeaudit": true, "forensics": true, "mockaudit": true, "listen": true,
+	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true, "archaudit": true, "confimport": true, "codeaudit": true, "forensics": true, "mockaudit": true, "listen": true, "adlive": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -166,6 +167,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdIdgraph(rest, stdin, stdout, stderr)
 	case "attackpath":
 		return cmdAttackpath(rest, stdin, stdout, stderr)
+	case "adlive":
+		return cmdADLive(ctx, rest, stdout, stderr)
 	case "idacquire":
 		return cmdIdacquire(rest, stdin, stdout, stderr)
 	case "host-audit":
