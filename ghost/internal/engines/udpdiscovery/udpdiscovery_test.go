@@ -89,9 +89,12 @@ func TestDNSAndNTPAnswersAreIdentified(t *testing.T) {
 }
 
 func TestSNMPv3DiscoveryCarriesNoCredential(t *testing.T) {
-	var got []byte
+	got := make(chan []byte, 1)
 	addr := server(t, func(q []byte) []byte {
-		got = q
+		select {
+		case got <- q:
+		default:
+		}
 		// Report: version 3, header with the same msgID, USM with an engine ID.
 		top, _, _ := netinv.BERParse(q)
 		parts, _ := netinv.BERChildren(top.Content)
@@ -103,17 +106,23 @@ func TestSNMPv3DiscoveryCarriesNoCredential(t *testing.T) {
 	if s := string(rep.Hosts[0].Services[0]); !strings.Contains(s, "engine ID 8000000903") {
 		t.Fatalf("snmp: %s", s)
 	}
-	if strings.Contains(string(got), "public") || strings.Contains(string(got), "private") {
+	if q := string(<-got); strings.Contains(q, "public") || strings.Contains(q, "private") {
 		t.Fatal("the discovery must carry no community")
 	}
 }
 
 func TestUnknownPortGetsAnEmptyDatagramAndSilenceMakesNoClaim(t *testing.T) {
-	var got = -1
-	answering := server(t, func(q []byte) []byte { got = len(q); return []byte("x") })
+	got := make(chan int, 1)
+	answering := server(t, func(q []byte) []byte {
+		select {
+		case got <- len(q):
+		default:
+		}
+		return []byte("x")
+	})
 	rep := run(t, answering, 9999)
-	if got != 0 || len(rep.Hosts) != 1 || strings.Contains(strings.ReplaceAll(string(rep.Hosts[0].Services[0]), " ", ""), `"identified":true`) {
-		t.Fatalf("unknown port: sent %d bytes, %+v", got, rep.Hosts)
+	if n := <-got; n != 0 || len(rep.Hosts) != 1 || strings.Contains(strings.ReplaceAll(string(rep.Hosts[0].Services[0]), " ", ""), `"identified":true`) {
+		t.Fatalf("unknown port: sent %d bytes, %+v", n, rep.Hosts)
 	}
 	silent := server(t, func([]byte) []byte { return nil })
 	if rep := run(t, silent, 53); len(rep.Hosts) != 0 {

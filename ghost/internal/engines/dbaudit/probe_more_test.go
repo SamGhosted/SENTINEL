@@ -46,8 +46,7 @@ func elastic(status int, body, auth string) func(net.Conn) {
 		if err != nil || req.Method != http.MethodGet || req.URL.Path != "/" {
 			return
 		}
-		h := "HTTP/1.1 " + http.StatusText(status) + "\r\n"
-		h = "HTTP/1.1 " + itoa(status) + " " + http.StatusText(status) + "\r\nContent-Type: application/json\r\n"
+		h := "HTTP/1.1 " + itoa(status) + " " + http.StatusText(status) + "\r\nContent-Type: application/json\r\n"
 		if auth != "" {
 			h += "WWW-Authenticate: " + auth + "\r\n"
 		}

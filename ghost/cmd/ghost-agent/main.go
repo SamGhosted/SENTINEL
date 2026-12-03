@@ -55,6 +55,7 @@ import (
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	//lint:ignore SA1012 nil selects SIGINT/SIGTERM handling (see runWithContext)
 	return runWithContext(nil, args, stdout, stderr)
 }
 
