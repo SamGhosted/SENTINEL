@@ -75,6 +75,10 @@ type Secret struct {
 	AuthKey   string `json:"auth_key,omitempty"`
 	PrivProto string `json:"priv_proto,omitempty"` // AES
 	PrivKey   string `json:"priv_key,omitempty"`
+	// WinRM and hypervisors: the server's CA (PEM) and, for hypervisors,
+	// the platform ("proxmox", "vsphere"). Not secret, kept with the rest.
+	CACert   string `json:"ca_cert,omitempty"`
+	Platform string `json:"platform,omitempty"`
 }
 
 // Entry is one stored credential with its scope. The secret is held only in

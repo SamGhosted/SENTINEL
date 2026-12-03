@@ -32,6 +32,10 @@ func cmdVault(args []string, stdout, stderr io.Writer) int {
 	scope := fs.String("scope", "", "comma-separated CIDRs or host identifiers the credential may be used against (required for add)")
 	user := fs.String("user", "", "username (add)")
 	keyFile := fs.String("key-file", "", "SSH private key file (add)")
+	caFile := fs.String("ca-file", "", "server CA certificate, PEM (winrm, hypervisor)")
+	platform := fs.String("platform", "", "hypervisor platform: proxmox or vsphere")
+	authProto := fs.String("auth-proto", "SHA-256", "SNMPv3 authentication: SHA, SHA-224, SHA-256, SHA-384, SHA-512")
+	privProto := fs.String("priv-proto", "AES", "SNMPv3 privacy: AES, AES-192, AES-256")
 	if fs.Parse(args[1:]) != nil {
 		return exitUsage
 	}
@@ -61,7 +65,28 @@ func cmdVault(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "vault add needs -id and -scope")
 			return exitUsage
 		}
-		s := vault.Secret{Username: *user, Password: os.Getenv("GHOST_VAULT_SECRET")}
+		s := vault.Secret{Username: *user, Password: os.Getenv("GHOST_VAULT_SECRET"), Platform: *platform}
+		switch *kind {
+		case vault.KindSNMPv3:
+			s.Password = ""
+			s.AuthProto, s.AuthKey = *authProto, os.Getenv("GHOST_VAULT_AUTH_KEY")
+			s.PrivProto, s.PrivKey = *privProto, os.Getenv("GHOST_VAULT_PRIV_KEY")
+			if s.AuthKey == "" || s.PrivKey == "" {
+				fmt.Fprintln(stderr, "snmpv3 : définir GHOST_VAULT_AUTH_KEY et GHOST_VAULT_PRIV_KEY")
+				return exitUsage
+			}
+		case vault.KindHypervisor, vault.KindAPIToken:
+			if t := os.Getenv("GHOST_VAULT_TOKEN"); t != "" {
+				s.Token = t
+			}
+		}
+		if *caFile != "" {
+			cb, err := os.ReadFile(*caFile) // #nosec G304 -- the operator's own CA file
+			if err != nil {
+				return fail(stderr, err)
+			}
+			s.CACert = string(cb)
+		}
 		if *keyFile != "" {
 			kb, err := os.ReadFile(*keyFile) // #nosec G304 -- the operator's own key
 			if err != nil {
@@ -74,7 +99,7 @@ func cmdVault(args []string, stdout, stderr io.Writer) int {
 			return fail(stderr, err)
 		}
 		fmt.Fprintf(stdout, "%s enregistré (portée %s)\n", *id, *scope)
-		fmt.Fprintln(stderr, "note : le secret vient de GHOST_VAULT_SECRET (mot de passe) ou -key-file (clé), jamais d'un argument visible")
+		fmt.Fprintln(stderr, "note : le secret vient de GHOST_VAULT_SECRET (mot de passe), GHOST_VAULT_TOKEN (jeton), GHOST_VAULT_AUTH_KEY et GHOST_VAULT_PRIV_KEY (SNMPv3) ou -key-file (clé), jamais d'un argument visible")
 		return exitOK
 	}
 	fmt.Fprintln(stderr, "usage: ghostd vault add|list|del ...")

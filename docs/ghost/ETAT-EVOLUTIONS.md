@@ -22,7 +22,7 @@ Les deux branches E20 se complètent sans se recouvrir : l'une touche la CI, l'a
 | E | Sujet | État | Ce qui existe / ce qui manque |
 |---|---|---|---|
 | E1 | Tout depuis l'interface, assistants | 🟡 | Console unifiée et assistant d'explication (E33). Manquent : assistant du premier lancement, assistants par objectif, commandes du labo en actions de console. |
-| E2 | Collecte automatique, coffre | 🔄 | Branche `e2-e3` : coffre (AES-256-GCM, clé dérivée par **Argon2id** depuis D69), collecte SSH. Manquent : WinRM, SNMPv3, hyperviseurs. |
+| E2 | Collecte automatique, coffre | ✅ | Coffre (AES-256-GCM, clé Argon2id, D69) ; collecte SSH, WinRM (HTTPS, NTLMv2), SNMPv3 (authPriv SHA-2/AES seulement), hyperviseurs Proxmox et vCenter ; chaque collecte journalisée avant connexion (3 décembre). |
 | E3 | Inventaire, carte, fiches | ✅ | Inventaire central, vue Parc, carte, découverte continue ; écoute passive ARP/DHCP/mDNS/LLDP (`ghostd listen`, 3 décembre) ; table des fabricants IEEE embarquée (`internal/oui`). Séries temporelles : E4. |
 | E4 | Surveillance temps réel, anomalies | 🔄 | Branche `e4` ([BLUE-SURVEILLANCE.md](BLUE-SURVEILLANCE.md)) : NetFlow v9, IPFIX, sFlow ; lignes de base saisonnières ; volume sortant, nouvelle machine, nouveau service, nouveau port sortant, balayage interne, heures inhabituelles ; séries temporelles. Manquent : interrogation SNMP (à faire avec la collecte SNMP d'E2), métriques d'agent, graphiques dans la console, essai en laboratoire. |
 | E5 | Audits plus profonds, avis fournisseurs | 🟡 | Existant : fins de support (C28, C33), correspondance NVD/CPE de la veille, OSV/KEV/EPSS. Manquent : CSAF, CERT-FR, NVD en direct, détection fine des technologies web, firmware. |
