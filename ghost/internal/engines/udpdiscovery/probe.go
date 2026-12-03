@@ -92,10 +92,10 @@ func dnsQuery(name string, qtype uint16) func(uint16, string) []byte {
 		binary.BigEndian.PutUint16(b[0:], id)
 		binary.BigEndian.PutUint16(b[4:], 1) // one question
 		for _, label := range strings.Split(strings.Trim(name, "."), ".") {
-			if label == "" {
+			if label == "" || len(label) > 63 { // RFC 1035: a label is 63 octets at most
 				continue
 			}
-			b = append(b, byte(len(label)))
+			b = append(b, byte(len(label))) // #nosec G115 -- bounded to 63 above
 			b = append(b, label...)
 		}
 		b = append(b, 0)

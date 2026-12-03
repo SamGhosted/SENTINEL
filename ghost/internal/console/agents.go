@@ -80,7 +80,7 @@ func (w *Workspace) saveEnrollTokens(m map[string]enrollToken) error {
 	}
 	raw, _ := json.MarshalIndent(m, "", " ")
 	tmp := w.enrollPath() + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) // #nosec G304 -- fixed path inside the console workspace
 	if err != nil {
 		return err
 	}
@@ -130,8 +130,8 @@ func (w *Workspace) NewEnrollToken(actor, agent string, now time.Time) (string, 
 // agentsCA loads (or creates) the authority that signs agent certificates.
 func (w *Workspace) agentsCA(now time.Time) (*x509.Certificate, *ecdsa.PrivateKey, error) {
 	crtPath, keyPath := w.path("keys", "agents-ca.crt"), w.path("keys", "agents-ca.key")
-	if c, err := os.ReadFile(crtPath); err == nil {
-		k, err := os.ReadFile(keyPath)
+	if c, err := os.ReadFile(crtPath); err == nil { // #nosec G304 -- fixed path inside the console workspace
+		k, err := os.ReadFile(keyPath) // #nosec G304 -- fixed path inside the console workspace
 		if err != nil {
 			return nil, nil, err
 		}

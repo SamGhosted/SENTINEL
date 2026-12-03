@@ -18,4 +18,4 @@ func serviceCommand(sub, _ string, _, stderr io.Writer) int {
 }
 
 // secureDir creates dir, readable by its owner only.
-func secureDir(dir string) error { return os.MkdirAll(dir, 0o700) }
+func secureDir(dir string) error { return os.MkdirAll(dir, 0o700) } // #nosec G703 -- directory chosen by the local administrator

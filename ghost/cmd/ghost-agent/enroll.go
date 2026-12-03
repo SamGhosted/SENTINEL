@@ -37,7 +37,7 @@ func enroll(url, pin, token, cfgPath string, stdout io.Writer) error {
 	if err != nil {
 		return errors.New("-pin : empreinte hexadécimale attendue")
 	}
-	if _, err := os.Stat(cfgPath); err == nil {
+	if _, err := os.Stat(cfgPath); err == nil { // #nosec G703 -- path chosen by the local administrator
 		return fmt.Errorf("%s existe déjà : l'agent est déjà enrôlé (le supprimer pour recommencer)", cfgPath)
 	}
 	dir := filepath.Dir(cfgPath)
@@ -57,18 +57,20 @@ func enroll(url, pin, token, cfgPath string, stdout io.Writer) error {
 	// The console's certificate is self-signed or private: it is pinned by
 	// its fingerprint instead of being checked against the system roots.
 	tc := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true, // #nosec G402 -- replaced by the pin below
-		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
-			if len(raw) == 0 {
+		// VerifyConnection (not VerifyPeerCertificate) also runs on resumed
+		// sessions, so the pin cannot be bypassed by session resumption.
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
 				return errors.New("aucun certificat présenté")
 			}
-			sum := sha256.Sum256(raw[0])
+			sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
 			if subtle.ConstantTimeCompare(sum[:], want) != 1 {
 				return fmt.Errorf("empreinte du serveur %x différente de celle donnée par la console", sum)
 			}
 			return nil
 		}}
 	client := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: tc, Proxy: nil}}
-	resp, err := client.Post(strings.TrimRight(url, "/")+"/v1/agent/enroll", "application/json", bytes.NewReader(body))
+	resp, err := client.Post(strings.TrimRight(url, "/")+"/v1/agent/enroll", "application/json", bytes.NewReader(body)) // #nosec G704 -- console URL given by the administrator, server pinned by fingerprint
 	if err != nil {
 		return fmt.Errorf("enrôlement : %w", err)
 	}
@@ -99,14 +101,14 @@ func enroll(url, pin, token, cfgPath string, stdout io.Writer) error {
 		"agents-ca.crt": []byte(out.AgentsCA),
 	}
 	for name, b := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil { // #nosec G703 -- fixed names in the administrator's directory
 			return err
 		}
 	}
 	cfg := map[string]any{"id": out.Agent, "state_dir": dir, "blue_url": out.BlueURL, "blue_ca": filepath.Join(dir, "ghost-ca.crt"),
 		"agent_cert": filepath.Join(dir, "agent.crt"), "agent_key": filepath.Join(dir, "agent.key")}
 	cb, _ := json.MarshalIndent(cfg, "", "  ")
-	if err := os.WriteFile(cfgPath, cb, 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, cb, 0o600); err != nil { // #nosec G703 -- path chosen by the local administrator
 		return err
 	}
 	fmt.Fprintf(stdout, "agent %s enrôlé ; configuration %s ; envoi vers %s\n", out.Agent, cfgPath, out.BlueURL)
