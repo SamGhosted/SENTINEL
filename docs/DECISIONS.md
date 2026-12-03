@@ -799,6 +799,35 @@ GHOST est une cible de choix : qui le compromet atteint tous ses clients. Au-del
 
 Ces points sont suivis comme des prérequis de mise en production, pas comme du code à écrire.
 
+### D61 – GHOST : intégration de référentiels de techniques tiers comme source de R2/R4 (test applicatif L3 retenu)
+
+*30 novembre 2026 – Décidé (porteur de projet).*
+
+Cinq dépôts publics de *skills* orientés recherche de faiblesses ont été étudiés et retenus comme **matière** pour élargir la bibliothèque de techniques (R2, `internal/catalog`) et construire les moteurs de **test applicatif actif de niveau L3** (R4). Le détail de l'inventaire et de la transposition est dans [INTEGRATION-OUTILS-TIERS.md](ghost/INTEGRATION-OUTILS-TIERS.md).
+
+**Ce qui est retenu (cap L3 confirmé).** On vise le test actif applicatif de niveau **L3**, dans les bornes déjà posées par **D23** (preuve d'impact contrôlée, option B) et **D57** (validation sans dommage L3 : marqueur inoffensif, mesure de temps bornée, domaine témoin, objet témoin — jamais de donnée réelle). Les 58 fiches `hunt-*` (dont 40 classes web, 9 technologies, 3 réseau) servent de **cahier de ce qu'il faut implémenter**, réécrit en Go dans le contrat de moteur (`décrire/planifier/exécuter`), chaque technique déclarant son niveau et contrôlée par le point de décision.
+
+**Nature réelle du travail.** Une fiche `hunt-*` n'est **pas du code** : c'est un document (≈400-500 lignes de prose). Le moteur de référence tiers est en Python et n'est pas repris. Chaque classe est donc un développement Go neuf (logique + vecteurs de test neutralisés + tests unitaires/e2e + entrée de politique Cedar), pas un simple branchement.
+
+**Aussi retenu**, en langage neutre : la boucle de reconnaissance « cartographie d'abord, action sur validation » bornée par le mandat (alimente R9) ; la vérification défensive d'exposition des secrets du client en lecture seule (L2, greffée sur `internal/codeaudit`) ; le dispositif chercheur/sceptique/arbitre et les mesures précision/rappel/faux positifs pour 1 000 lignes au banc d'épreuve (R8, `BANC-EPREUVE.md`).
+
+**Écarté.** Les fiches hors périmètre (web3, meme-coin, fintech) ; la reconnaissance offensive et les validateurs d'identifiants sous leur forme offensive ; la consigne « ne jamais s'arrêter » des boucles autonomes (contraire au *fail closed* et à la validation humaine) ; les intégrations HackerOne/Burp.
+
+**Licence : aucune contrainte.** Seuls les **quatre dépôts MIT** sont utilisés (idées réécrites en Go, dépôts cités dans [LICENCES-TIERCES.md](ghost/LICENCES-TIERCES.md)). `yeswehack/claude-kit` (**GPL-3**) est **écarté comme source** pour que GHOST ne porte aucune contrainte de licence, conformément à l'exclusion GPL/LGPL de [AUDIT-CODE.md](ghost/AUDIT-CODE.md) : ni son texte ni son code ne sont lus ou repris. Ce qu'on en voulait — la discipline de rédaction des constats — est soit un principe de métier non protégeable, soit déjà présent dans les skills MIT de BugHunter (`triage-validation`, `report-writing`).
+
+Suivi du chantier : section « Chantier applicatif L3 » de [FEUILLE-DE-ROUTE-RED.md](ghost/FEUILLE-DE-ROUTE-RED.md), portée par la session de coordination.
+
+### D62 – GHOST : ouverture des deux chantiers hors-L3 (collecteur hors-bande + référence d'identifiant), conception d'abord
+
+*2 décembre 2026 – Décidé (porteur de projet).*
+
+Le moteur applicatif `webactive` est clos sur ses quatre paliers (socle, IDOR/BOLA, classes web, techno/réseau avec `ntlm-info-check`) plus le durcissement (revue de sécurité, deux correctifs de robustesse sur entrée hostile, [DURCISSEMENT-WEBACTIVE.md](ghost/DURCISSEMENT-WEBACTIVE.md)). Les deux extensions qui sortaient du **L3 bénin** sont désormais ouvertes, mais **en conception d'abord, pas en code** : ouvrir un écouteur réseau exposé et manipuler des identifiants sont des actions structurantes qui se valident avant.
+
+1. **Collecteur hors-bande par instance** — [COLLECTEUR-HORS-BANDE.md](ghost/COLLECTEUR-HORS-BANDE.md). Un **récepteur de rappel**, pas un amplificateur : il prouve le *canal* (« la cible a contacté notre témoin »), jamais le *contenu* (pas un puits d'exfiltration — contrainte D57/§13). Signal **binaire L3** (interaction oui/non) ; toute preuve plus forte relève de R6/L5. Débloque SSRF aveugle, XXE hors-bande, OAuth/SAML, WebSocket.
+2. **Référence d'identifiant sûre dans le jeton** — [REFERENCE-IDENTIFIANT.md](ghost/REFERENCE-IDENTIFIANT.md). Une **poignée opaque** dans `ExecutionToken`, jamais la valeur ; le secret est injecté côté egress, le moteur ne le voit jamais. Posture **témoin contre témoin** (compte témoin A → objet témoin de B, aucune donnée réelle). Relève de **R6 / L5 préproduction** ([PREUVE-IMPACT.md](ghost/PREUVE-IMPACT.md)) ; touche `internal/model` (à signaler en PR).
+
+Chaque document liste les sous-décisions à trancher avant tout codage. Rien n'est implémenté tant qu'ils ne sont pas revus.
+
 ## Propositions en attente de validation
 
 | # | Sujet | Proposition | Référence |

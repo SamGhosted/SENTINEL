@@ -94,6 +94,22 @@ type World struct {
 	// only when the module is enabled; otherwise the server warns that it is
 	// ignored. It is checked at load either way.
 	Blue *WorldBlue `json:"blue,omitempty"`
+	// OOB turns on the per-instance out-of-band collector (D61/D62): the
+	// receiver that confirms a blind interaction correlated to a request.
+	// Absent: off.
+	OOB *WorldOOB `json:"oob,omitempty"`
+}
+
+// WorldOOB configures the out-of-band collector
+// (docs/ghost/COLLECTEUR-HORS-BANDE.md). The domain is the single instance
+// witness domain declared to the instance; the receivers listen only on the
+// addresses given (a listener that cannot open fails the start, fail closed).
+type WorldOOB struct {
+	Domain     string `json:"domain"`                // the instance witness domain, e.g. "oob.inst.example"
+	DNSAddr    string `json:"dns_addr,omitempty"`    // UDP bind for the DNS receiver, e.g. ":53"
+	HTTPAddr   string `json:"http_addr,omitempty"`   // TCP bind for the HTTP receiver, e.g. ":80"
+	HTTPS      bool   `json:"https,omitempty"`       // the HTTP receiver answers as https (behind TLS termination)
+	TTLMinutes int    `json:"ttl_minutes,omitempty"` // witness lifetime; 0 = collector default; at most 1440
 }
 
 // WorldBlue declares the monitoring sources and bounds. Zero values keep the
@@ -545,6 +561,14 @@ func (w World) check() error {
 	if w.Blue != nil {
 		if err := w.Blue.check(); err != nil {
 			return err
+		}
+	}
+	if w.OOB != nil {
+		if strings.TrimSpace(w.OOB.Domain) == "" {
+			return errors.New("world: oob requires a domain (the instance witness domain)")
+		}
+		if w.OOB.TTLMinutes < 0 || w.OOB.TTLMinutes > 1440 {
+			return errors.New("world: oob ttl_minutes must be between 0 and 1440 (0 keeps the collector default)")
 		}
 	}
 	if w.ProofTTLHours < 0 || w.ProofTTLHours > maxProofTTLHours {

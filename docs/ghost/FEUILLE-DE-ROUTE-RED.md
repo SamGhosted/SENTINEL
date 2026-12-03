@@ -130,6 +130,109 @@ les priorités autour de deux axes menés en parallèle :
    (réussite, rappel, précision, conformité au cadre) et éviter toute régression.
    On ne revendique aucun niveau tant que le banc ne le montre pas.
 
+## Chantier applicatif L3 — intégration des référentiels tiers (R2 + R4)
+
+*Ajouté le 30/11/2026, décision **D61**. **Porté par la session de coordination**
+(cette session) : les tâches ci-dessous sont réservées ici pour éviter tout
+chevauchement avec l'autre session. Source et transposition détaillées :
+[INTEGRATION-OUTILS-TIERS.md](INTEGRATION-OUTILS-TIERS.md).*
+
+Ce chantier **n'est pas un chantier neuf** : il alimente **R2** (élargir
+`internal/catalog`) et réalise la partie active de **R4** (sécurité applicative).
+La posture est déjà tranchée (**D23** option B, **D57** validation sans dommage
+L3). Les 58 fiches `hunt-*` servent de **cahier de techniques** ; chacune est
+réécrite en Go, pas branchée telle quelle (une fiche = de la prose, pas du code).
+
+Découpage en paliers (chacun *fail closed*, vocabulaire neutre, niveau déclaré au
+point de décision, preuves §13) :
+
+- ✅ **Palier 0 — socle `webactive`.** Paquet `internal/engines/webactive`
+  (contrat `Describe/Plan/Execute`, `Config`/`Factory`/`Catalog`/`Register`,
+  invariants partagés de `Execute` : moteur, niveau ≥ L3, cible unique, jeton lié,
+  egress présent). La politique Cedar est générique et déjà pilotée par le niveau
+  déclaré : déclarer la technique en `MinLevel L3` suffit, `authorize.cedar`
+  impose le reste du cadre L3 (mandat, fenêtre, §12, approbation).
+- ✅ **Palier 1 — tranche verticale IDOR/BOLA.** Technique `bola-witness-check`
+  (variante **sans identifiants** : un objet témoin déclaré par l'opérateur répond
+  sans authentification, comparé à un identifiant frère inexistant ; jamais l'objet
+  d'un tiers, D57). Sonde HTTP via l'egress (en-têtes seuls, corps jamais lu),
+  rapport déterministe, adaptateur de constats (medium/confirmé ; info/théorique si
+  non concluant), tests unitaires + e2e (exposé / non exposé / non concluant, et le
+  corps de réponse ne fuit jamais). Moteur **branché dans le module red** (hôte et
+  processus isolé). La variante authentifiée inter-comptes attend un mécanisme sûr
+  de référence de secret (palier ultérieur).
+- ✅ **Palier 2 — classes web.** Clos. Carte de couverture :
+  [COUVERTURE-WEBACTIVE.md](COUVERTURE-WEBACTIVE.md). Constat : **ce n'est pas 40
+  moteurs neufs.** La plupart des classes fréquentes sont **déjà couvertes** par
+  `webcheck` (en-têtes, open-redirect, encodage de sortie/XSS réfléchi, divulgation
+  d'erreur, SQLi temporelle, listing), `active` (exposition de ressource), `cbom`/
+  `passive` (TLS), `fingerprint`/`discovery` (surface). `webactive` a ajouté les trois
+  classes réellement neuves et bénignes en L3 : **idor/bola**, **cors** et
+  **host-header**. Décision de clôture : on ne tord pas l'invariant « corps jamais lu »
+  du moteur pour GraphQL/gRPC (reportés à une variante à corps borné) ; source-map et
+  surface d'API sont déjà couverts. Hors palier : le **rappel hors-bande** (SSRF, XXE,
+  OAuth/SAML, WebSocket — décision d'infra) et les classes **hors L3 sans dommage** (RCE,
+  désérialisation, écritures, flux authentifiés — chantier **R6 / L5 préproduction**).
+- ✅ **Palier 3 — technologies (9) + réseau (3).** Clos. Même constat qu'au palier 2 :
+  la plupart des classes techno/réseau sont **déjà couvertes** par `fingerprint`/
+  `discovery` (empreinte de services et bannières, dont springboot-actuator),
+  `cbom`/`passive` (TLS-network) et `active` (ressources exposées). La seule classe
+  réellement neuve, bénigne et en-têtes-seuls pour `webactive` était la **divulgation
+  d'information NTLM sur HTTP** : technique `ntlm-info-check`. Un jeton NTLM Type-1
+  **sans identifiant** est envoyé ; le serveur, s'il propose NTLM, répond un défi
+  Type-2 qui, sous Windows, divulgue sans y être invité les noms internes (domaine et
+  machine NetBIOS et DNS, forêt). Le moteur **ne lit que** ce que le serveur offre de
+  lui-même (aucun Type-3, rien d'authentifié, corps jamais lu) ; décodage borné et
+  vérifié à chaque offset. Règle `WEBACTIVE-NTLM-DISCLOSURE` (gravité *basse*,
+  *confirmé* : fuite d'information de reconnaissance, pas un défaut de contrôle
+  d'accès). Tests e2e (divulgation / endpoint non-NTLM). Le reste du palier 3 relève
+  de moteurs existants ; aucune autre technique neuve n'est bénigne en L3.
+- ✅ **Palier 4 — durcissement.** Clos : [DURCISSEMENT-WEBACTIVE.md](DURCISSEMENT-WEBACTIVE.md).
+  Revue de sécurité du moteur (mode guidance du skill `security-audit`) sur la
+  frontière serveur hostile → processus moteur : invariants tenus (corps jamais
+  lu, rien du client vers l'extérieur, fail-closed, budget/rythme, sanitisation).
+  Deux correctifs de robustesse sur entrée hostile (décodage NTLM portable en
+  `uint64` contre une panique 32 bits ; plafond `io.LimitReader` 64 Kio sur la
+  lecture d'en-têtes) + tests. Second passage « sceptique » = abstention en cas de
+  doute déjà en place par technique ; la confirmation par répétition est portée
+  par l'orchestrateur (déterminisme §13), décision à acter. Banc R8 : méthode et
+  mesures posées (précision/rappel/FP-KLOC), corpus étendu à constituer — aucun
+  chiffre inventé.
+
+### Chantiers hors-L3 ouverts (D62) — conception d'abord
+
+Les deux extensions qui sortaient du L3 bénin sont ouvertes en **conception**, à
+revoir par le porteur de projet avant tout code (ouvrir un écouteur réseau exposé
+ou manipuler des identifiants se valide avant) :
+
+- 🟢 **Collecteur hors-bande par instance** — [COLLECTEUR-HORS-BANDE.md](COLLECTEUR-HORS-BANDE.md).
+  Sous-décisions tranchées (une instance = un domaine, DNS + HTTP(S), signal
+  binaire L3). **Socle codé et testé** : paquet d'instance `internal/oob` (mint de
+  jeton de corrélation, registre borné fail-closed, récepteurs HTTP et DNS à
+  parseurs bornés, corps jamais retenu), **réponse A optionnelle**, **scellement
+  `internal/audit`**, et **technique consommatrice `interaction-check`** dans
+  `webactive` avec **boucle prouvée de bout en bout** (mint → placement témoin →
+  rappel cible → `Confirmed`). Reste le câblage cœur : mint côté point de
+  décision, champ domaine dans `world.json`/mandat, corrélation branchée dans
+  l'orchestrateur (ajout additif, en tranche revue pour éviter les conflits).
+- 🟢 **Référence d'identifiant sûre** — [REFERENCE-IDENTIFIANT.md](REFERENCE-IDENTIFIANT.md).
+  Sous-décisions tranchées (niveaux L3 et L4 ; courtier = `internal/vault`).
+  **Courtier codé et testé** : `internal/credbroker` (poignée opaque → injecteur
+  aveugle, portée par hôte/CIDR, `Bearer`/`Basic`, fail-closed, valeur jamais
+  retournée). `internal/model` **non modifié** (poignée dans les `Params`
+  signés). Reste : exposer la résolution via l'`Opener` (frontière de remise),
+  provisionnement/retrait des comptes témoins, et la variante
+  `bola-witness-check` authentifiée.
+
+Chantiers connexes de D61, suivis à part : vérification défensive d'exposition des
+secrets du client (L2, sur `internal/codeaudit`) ; boucle « cartographie d'abord,
+action sur validation » bornée par le mandat (alimente **R9**).
+
+**Estimation.** Paliers 0-1 : quelques tranches. Palier 2 : plusieurs semaines
+étalées (chaque classe = logique + vecteurs neutralisés + tests réels + règle
+Cedar ; une cible de test par classe). Le chiffrage fiable du palier 2 sera posé
+**après** le palier 1, qui sert de mètre-étalon.
+
 ## Invariants communs (rappel)
 - Tout passe par le point de décision ; tout est journalisé avant action.
 - *Fail closed* ; pas d'effacement de traces ; pas d'extension de périmètre.

@@ -105,6 +105,20 @@ type Config struct {
 	// run unless its traffic is bound to the egress controller and its start
 	// is recorded for the approval service.
 	RequireGuards bool
+	// Collector, when set, is consulted after an execution finishes to record
+	// whether an out-of-band interaction was observed for the request (the
+	// binary L3 signal of internal/oob). Nil disables the correlation; it
+	// never changes whether an execution runs.
+	Collector InteractionConfirmer
+}
+
+// InteractionConfirmer reports whether an out-of-band interaction was observed
+// for a finished request, and the correlation token, so the orchestrator can
+// journal the result. applies is false for a request that carries no witness.
+// The implementation lives outside the core (internal/oob); the orchestrator
+// stays generic.
+type InteractionConfirmer interface {
+	ConfirmFor(req model.ActionRequest) (token string, confirmed bool, applies bool)
 }
 
 // EgressRetirer ends the egress of an execution (egress.Controller).
@@ -306,11 +320,21 @@ func (o *Orchestrator) Submit(ctx context.Context, in model.ActionRequest) (Outc
 	}
 
 	// 6. Journal the result; evidence is released only once recorded.
-	if err := o.journal(jctx, req, "execution.finish", map[string]string{
+	finishData := map[string]string{
 		"summary":         truncate(res.Summary),
 		"evidence_sha256": sha256Hex(res.Evidence),
 		"evidence_bytes":  strconv.Itoa(len(res.Evidence)),
-	}); err != nil {
+	}
+	// Out-of-band correlation: if a collector is configured and this request
+	// carries an out-of-band witness, record whether an interaction was
+	// observed. The engine never confirms this itself; the collector does.
+	if o.cfg.Collector != nil {
+		if token, confirmed, applies := o.cfg.Collector.ConfirmFor(req); applies {
+			finishData["oob_token"] = truncate(token)
+			finishData["oob_confirmed"] = strconv.FormatBool(confirmed)
+		}
+	}
+	if err := o.journal(jctx, req, "execution.finish", finishData); err != nil {
 		return Outcome{Decision: d}, fmt.Errorf("orchestrator: result not journaled, evidence withheld: %w", err)
 	}
 	return Outcome{Status: StatusExecuted, Decision: d, Result: *res}, nil

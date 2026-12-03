@@ -20,11 +20,13 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/snmpaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/sshaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/udpdiscovery"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webactive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/skeptic"
 )
 
 // Module implements modules.Module.
@@ -40,7 +42,7 @@ func (Module) Name() modules.Name { return modules.Red }
 
 // Engines are the engine names owned by the module.
 func (Module) Engines() []string {
-	return []string{passive.Name, cbom.Name, discovery.Name, fingerprint.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name, sshaudit.Name, ldapaudit.Name, smbaudit.Name, dbaudit.Name, snmpaudit.Name, udpdiscovery.Name, webcheck.Name}
+	return []string{passive.Name, cbom.Name, discovery.Name, fingerprint.Name, active.Name, investigate.Name, detectcheck.Name, remediate.Name, sshaudit.Name, ldapaudit.Name, smbaudit.Name, dbaudit.Name, snmpaudit.Name, udpdiscovery.Name, webcheck.Name, webactive.Name}
 }
 
 func (Module) Activate() error { return nil }
@@ -62,6 +64,7 @@ func (Module) Register(stores *policy.MemStore) {
 	snmpaudit.Register(stores)
 	udpdiscovery.Register(stores)
 	webcheck.Register(stores)
+	webactive.Register(stores)
 }
 
 // Factories builds the red engines, in a fixed order.
@@ -74,6 +77,7 @@ func (m Module) Factories() []app.EngineFactory {
 		sshaudit.Factory(sshaudit.Config{}), ldapaudit.Factory(ldapaudit.Config{}),
 		smbaudit.Factory(smbaudit.Config{}), dbaudit.Factory(dbaudit.Config{}), snmpaudit.Factory(snmpaudit.Config{}), udpdiscovery.Factory(udpdiscovery.Config{}),
 		webcheck.Factory(webcheck.Config{}),
+		webactive.Factory(webactive.Config{}),
 	}
 	if m.Isolation != nil {
 		opts := make([]json.RawMessage, len(fs)) // per engine, in the order above
@@ -86,9 +90,13 @@ func (m Module) Factories() []app.EngineFactory {
 }
 
 // Findings maps each red engine to its conversion of evidence into findings
-// (§13). The findings adapters belong to the module, like the engines.
+// (§13). The findings adapters belong to the module, like the engines. Each
+// adapter is wrapped by the skeptic (researcher/skeptic/referee, D61): a
+// confidence is only lowered by a certain refutation, before any finding is
+// journaled or reported as "confirmed". The skeptic never raises confidence
+// and never adds or drops a finding.
 func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
-	return map[string]func([]byte) (finding.Batch, error){
+	raw := map[string]func([]byte) (finding.Batch, error){
 		passive.Name:      passive.Findings,
 		cbom.Name:         cbom.Findings,
 		discovery.Name:    discovery.Findings,
@@ -104,5 +112,20 @@ func (Module) Findings() map[string]func([]byte) (finding.Batch, error) {
 		snmpaudit.Name:    snmpaudit.Findings,
 		udpdiscovery.Name: udpdiscovery.Findings,
 		webcheck.Name:     webcheck.Findings,
+		webactive.Name:    webactive.Findings,
 	}
+	reviewer := skeptic.NewReviewer()
+	out := make(map[string]func([]byte) (finding.Batch, error), len(raw))
+	for name, adapt := range raw {
+		adapt := adapt
+		out[name] = func(ev []byte) (finding.Batch, error) {
+			b, err := adapt(ev)
+			if err != nil {
+				return b, err
+			}
+			b.Findings, _ = reviewer.Apply(b.Findings)
+			return b, nil
+		}
+	}
+	return out
 }

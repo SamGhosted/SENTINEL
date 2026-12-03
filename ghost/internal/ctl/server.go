@@ -325,6 +325,16 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		// verified against the approver's registered Ed25519 key.
 		acfg.ApproverKeys = approvalKeys
 	}
+	if world.OOB != nil {
+		// Out-of-band collector (opt-in): one shared registry feeds the
+		// witness minter injected into the engines and the orchestrator's
+		// interaction confirmer. The receivers listen only on the addresses
+		// given; a listener that cannot open fails the start (fail closed).
+		acfg.OOB = app.OOBConfig{
+			Domain: world.OOB.Domain, DNSAddr: world.OOB.DNSAddr, HTTPAddr: world.OOB.HTTPAddr,
+			HTTPS: world.OOB.HTTPS, TTL: time.Duration(world.OOB.TTLMinutes) * time.Minute,
+		}
+	}
 	a, err := app.New(acfg)
 	if err != nil {
 		return nil, err
