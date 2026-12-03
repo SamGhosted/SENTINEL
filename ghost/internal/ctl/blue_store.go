@@ -168,6 +168,7 @@ func (s *Server) runSilenceWatch(ctx context.Context) {
 	defer s.connWG.Done()
 	for sleepCtx(ctx, silenceCheck) {
 		_, _ = s.CheckSilence(ctx) // a pending alert is retried at the next check
+		_ = s.RecordHealth()       // a failed save is retried at the next check
 	}
 }
 

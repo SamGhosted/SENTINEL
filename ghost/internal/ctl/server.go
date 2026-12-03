@@ -147,7 +147,8 @@ type Server struct {
 	grants       grantBook                  // experts' time-limited access (E17)
 	analysts     map[string]map[string]bool // identity -> readable organizations (D8); nil: no restriction
 	connWG       sync.WaitGroup
-	sweeps       sweepBook // complete port sweeps (C11)
+	sweeps       sweepBook   // complete port sweeps (C11)
+	health       *healthBook // sources' health counters (A4); nil when blue is off
 	assessments  *investigate.Assessments
 	investigator *investigate.Investigator
 	clock        policy.Clock
@@ -540,7 +541,10 @@ func (s *Server) Close(ctx context.Context) error {
 	if s.notifier != nil {
 		s.notifier.Close()
 	}
-	var serr, herr error
+	var serr, herr, aerr error
+	if s.health != nil {
+		aerr = s.RecordHealth()
+	}
 	if s.store != nil {
 		serr = s.store.Close()
 	}
@@ -554,7 +558,7 @@ func (s *Server) Close(ctx context.Context) error {
 	if s.improve != nil {
 		ierr = s.improve.Close()
 	}
-	return errors.Join(s.app.Close(ctx), serr, herr, cerr, ierr)
+	return errors.Join(s.app.Close(ctx), serr, herr, cerr, ierr, aerr)
 }
 
 func (s *Server) journal(ctx context.Context, kind, mandateID, requestID, who string, data map[string]string) error {
@@ -899,6 +903,8 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueIngest(ctx, env.As, r)
 	case OpBlueStatus:
 		return s.blueStatus(ctx, env.As)
+	case OpBlueSourcesHealth:
+		return s.sourcesHealth(ctx, env.As)
 	case OpBlueResponses:
 		var r BlueResponsesRequest
 		if len(env.Data) > 0 {

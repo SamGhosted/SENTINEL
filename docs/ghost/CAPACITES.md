@@ -96,7 +96,8 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Capacité | État | Mode | Commande ou écran | Rôle | Preuve | Limites |
 |---|---|---|---|---|---|---|
 | Ingestion d'évènements, détection, alertes | ✅ réel | — | `ghostd blue ingest`, Surveiller › Alertes | lecteur | campagne Blue 28/11 (60 échecs → 2 alertes) | — |
-| Connecteurs (syslog TLS, Windows via Winlogbeat ou NXLog, CloudTrail, Zeek, NetFlow) | 🧪 tests | — | [BLUE-CONNECTEURS.md](BLUE-CONNECTEURS.md) | — | tests `connect` | reprise et pertes : A4, B9 |
+| Connecteurs (syslog TLS, Windows via Winlogbeat ou NXLog, CloudTrail, Zeek, NetFlow) | 🧪 tests | — | [BLUE-CONNECTEURS.md](BLUE-CONNECTEURS.md) | — | tests `connect` | reprise générique : B9 ; rotation sans perte faite en A4 (voir ligne suivante) |
+| Santé et fraîcheur des sources (dernier évènement, retard, débit, refus, quarantaine, erreurs du connecteur ; source muette jamais couverte ; compteurs persistants) | ✅ réel | lecture | `ghostd blue sources`, `GET /api/blue/sources/health` (écran : C6) | lecteur | [rapport A4](rapports/A4.md) : ghostd réel, connecteur fichier, `logrotate`, silence, arrêt et redémarrage, 03/12 | coupure de 24 h simulée par horloge ; `copytruncate` peut perdre des lignes ; pas d'écran console avant C6 |
 | Astreinte (page, « Je prends ») | ✅ réel | — | Surveiller › Astreinte | analyste | campagne Blue 28/11 | exige un canal joignable |
 | Courriel d'alerte (STARTTLS obligatoire) | ✅ réel | — | — | — | relais STARTTLS, 28/11 | l'objet du courriel est peu parlant (C12) |
 | Webhook, Slack, Teams, Telegram, SMS, PagerDuty, Signal | 🧪 tests | — | [ASTREINTE.md](ASTREINTE.md) | — | tests `notify` | aucun essai réel (C7) |

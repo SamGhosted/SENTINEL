@@ -166,6 +166,7 @@ func newWebHandler(cfg webConfig) http.Handler {
 	mux.HandleFunc("/api/verify", relay(ctl.OpVerify, nil))
 	mux.HandleFunc("/api/blue/status", relay(ctl.OpBlueStatus, nil))
 	mux.HandleFunc("/api/blue/health", relay(ctl.OpBlueHealth, nil))
+	mux.HandleFunc("/api/blue/sources/health", relay(ctl.OpBlueSourcesHealth, nil))
 	mux.HandleFunc("/api/blue/series/list", relay(ctl.OpBlueSeriesList, func(r *http.Request) (any, error) {
 		return ctl.BlueSeriesListRequest{Org: r.URL.Query().Get("org")}, nil
 	}))

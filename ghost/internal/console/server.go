@@ -324,7 +324,7 @@ func (s *Server) daemon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ops := map[string]string{"mandates": ctl.OpMandateList, "engines": ctl.OpEngines, "modules": ctl.OpModules,
-		"blue/status": ctl.OpBlueStatus, "blue/health": ctl.OpBlueHealth, "blue/alerts": ctl.OpBlueAlerts, "verify": ctl.OpVerify}
+		"blue/status": ctl.OpBlueStatus, "blue/health": ctl.OpBlueHealth, "blue/sources/health": ctl.OpBlueSourcesHealth, "blue/alerts": ctl.OpBlueAlerts, "verify": ctl.OpVerify}
 	op, ok := ops[r.PathValue("op")]
 	if !ok {
 		fail(w, http.StatusNotFound, "opération inconnue")
