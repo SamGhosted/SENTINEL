@@ -104,7 +104,8 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Pont d'application : Nginx | ✅ réel | réel | `ghost-enforce` | — | 28/11 | piège `return` de Nginx ([BLUE-WAF.md](BLUE-WAF.md)) |
 | Pont d'application : nftables | ✅ réel | réel | `ghost-enforce` | — | rapport C3 (noyau réel, espace réseau jetable) | — |
 | Pont d'application : Cloudflare | 🧪 tests | réel | `ghost-enforce` | — | simulateur | compte de test à fournir |
-| Pont d'application : OPNsense, pfSense, Fortigate, MikroTik | ⬜ absent | — | — | — | — | A3 |
+| Pont d'application : MikroTik (RouterOS v7, liste d'adresses dédiée) | ✅ réel | réel | `ghost-enforce` | — | rapport A3 : vrai RouterOS CHR 7.16, 03/12 (blocage IPv4 et IPv6 confirmé par relecture, idempotence, levée sur demande et à l'échéance, mauvais mot de passe refusé au démarrage, appareil muet refusé) | RouterOS joint à travers un relais TLS de labo (sa propre configuration HTTPS non essayée) |
+| Pont d'application : OPNsense, pfSense (REST API v2), Fortigate | 🧪 tests | réel | `ghost-enforce` | — | rapport A3 : simulateurs des API documentées (relecture, idempotence, 401, liste absente, délai, appareil qui acquitte sans appliquer) | **essai réel en attente d'un équipement** (OPNsense en VM possible) |
 | Autres réponses (session, compte, isolation de poste) | 🟡 partiel | simulé par défaut | Surveiller › Réponses | — | tests `respond` | exécuteurs réels : B24, B25 |
 | Arrêt et reprise de toutes les réponses | ✅ réel | — | Surveiller › Réponses | analyste, admin | campagne Blue 28/11 | — |
 | Chasse, dossiers, investigation, recherche | 🧪 tests | — | Surveiller | analyste | docs BLUE-* | corrélation en incidents : B17, B18 |

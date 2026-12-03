@@ -52,7 +52,19 @@ type Order struct {
 	Subject    string    `json:"subject"`
 	BackendRef string    `json:"backend_ref"`
 	ExpiresAt  time.Time `json:"expires_at"`
+	// State: "confirmed" when the protection was read back and shows the
+	// block (drivers that implement Verifier, and nftables), "sent" when it
+	// only accepted it. A block that could not be applied or confirmed is
+	// not kept ("failed": refused to GHOST, logged).
+	State string `json:"state"`
 }
+
+// Order states.
+const (
+	StateSent      = "sent"
+	StateConfirmed = "confirmed"
+	StateFailed    = "failed"
+)
 
 // Config configures the bridge.
 type Config struct {
@@ -227,11 +239,15 @@ func (b *Bridge) apply(w http.ResponseWriter, r *http.Request) {
 	bref, err := b.cfg.Backend.Block(r.Context(), netip.PrefixFrom(addr, addr.BitLen()),
 		"GHOST "+in.Order+" until "+expires.Format(time.RFC3339))
 	if err != nil {
-		b.cfg.Log("order %q: %s refused by %s: %v", in.Order, addr, b.cfg.Backend.Name(), err)
-		http.Error(w, "the protection refused the block", http.StatusBadGateway)
+		b.cfg.Log("order %q: %s %s on %s: %v", in.Order, addr, StateFailed, b.cfg.Backend.Name(), err)
+		http.Error(w, "the protection refused or did not confirm the block", http.StatusBadGateway)
 		return
 	}
-	o := Order{Ref: newRef(), Order: in.Order, Subject: addr.String(), BackendRef: bref, ExpiresAt: expires}
+	state := StateSent
+	if _, ok := b.cfg.Backend.(Verifier); ok || b.cfg.Backend.Name() == "nftables" {
+		state = StateConfirmed // read back from the device before Block returned
+	}
+	o := Order{Ref: newRef(), Order: in.Order, Subject: addr.String(), BackendRef: bref, ExpiresAt: expires, State: state}
 	b.orders[o.Ref] = o
 	if err := b.save(); err != nil {
 		// Fail closed: a block whose term could be forgotten is lifted.
@@ -240,14 +256,14 @@ func (b *Bridge) apply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "state not saved", http.StatusInternalServerError)
 		return
 	}
-	b.cfg.Log("blocked %s on %s until %s (order %s, ref %s)", addr, b.cfg.Backend.Name(), expires.Format(time.RFC3339), in.Order, o.Ref)
+	b.cfg.Log("blocked %s on %s until %s (order %s, ref %s, %s)", addr, b.cfg.Backend.Name(), expires.Format(time.RFC3339), in.Order, o.Ref, o.State)
 	writeReceipt(w, o)
 }
 
 func writeReceipt(w http.ResponseWriter, o Order) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(map[string]string{"ref": o.Ref, "expires_at": o.ExpiresAt.Format(time.RFC3339)})
+	_ = json.NewEncoder(w).Encode(map[string]string{"ref": o.Ref, "expires_at": o.ExpiresAt.Format(time.RFC3339), "state": o.State})
 }
 
 func (b *Bridge) release(w http.ResponseWriter, r *http.Request, ref string) {
