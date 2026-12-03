@@ -23,6 +23,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/smbaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/snmpaudit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/sshaudit"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/udpdiscovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webactive"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/webcheck"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
@@ -82,6 +83,9 @@ func ChildRegistry() isolation.Registry {
 		},
 		snmpaudit.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return snmpaudit.New(snmpaudit.Config{Egress: o}), nil
+		},
+		udpdiscovery.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
+			return udpdiscovery.New(udpdiscovery.Config{Egress: o}), nil
 		},
 		sshaudit.Name: func(_ json.RawMessage, o egress.Opener) (orchestrator.Engine, error) {
 			return sshaudit.New(sshaudit.Config{Egress: o}), nil

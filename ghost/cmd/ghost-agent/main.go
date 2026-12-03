@@ -6,6 +6,8 @@
 //	ghost-agent baseline -config agent.json              record the integrity baseline
 //	ghost-agent check    -config agent.json              compare to the baseline now
 //	ghost-agent status   -config agent.json              queue, losses and health (A1)
+//	ghost-agent enroll   -url https://console:8771 -pin SHA256 -token T [-config agent.json]   enrollment (A9)
+//	ghost-agent install|uninstall|start|stop [-config agent.json]   Windows service (A9)
 //	ghost-agent pack     -config agent.json -in PACK.json      install a signed signature update
 //	ghost-agent order    -config agent.json -in ORDER.json     execute an approved order (quarantine, restore)
 //	ghost-agent sign-pack  -key KEY -version N -rules R.yar[,..] [-hashes H.txt] -out PACK.json   (console side)
@@ -53,6 +55,13 @@ import (
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	//lint:ignore SA1012 nil selects SIGINT/SIGTERM handling (see runWithContext)
+	return runWithContext(nil, args, stdout, stderr)
+}
+
+// runWithContext runs a subcommand. ctx, when not nil, ends "run" (the
+// Windows service stops the agent this way); nil: SIGINT or SIGTERM.
+func runWithContext(svcCtx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "usage: ghost-agent scan|run|baseline|check|status|pack|order|approvers|sign-pack|sign-approvers|order-draft|approve|sign-order ...")
 		return 2
@@ -60,7 +69,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	sub := args[0]
 	fs := flag.NewFlagSet(sub, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	cfgPath := fs.String("config", "/etc/ghost-agent/agent.json", "agent configuration")
+	cfgPath := fs.String("config", defaultConfigPath(), "agent configuration")
 	in := fs.String("in", "", "pack or order file")
 	key := fs.String("key", "", "signing key (console side)")
 	version := fs.Int64("version", 0, "pack version (strictly increasing)")
@@ -80,11 +89,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 	keyID := fs.String("key-id", "", "approver's key identifier (approve)")
 	signingKey := fs.String("signing-key", "", "approver's private key file, base64 Ed25519 as for ghostd approval sign (approve)")
 	ttl := fs.Duration("ttl", 24*time.Hour, "validity of the order or of the approval")
+	enrollURL := fs.String("url", "", "console agents' server, https://host:port (enroll)")
+	enrollPin := fs.String("pin", "", "SHA-256 fingerprint of its certificate, given by the console (enroll)")
+	enrollToken := fs.String("token", "", "one-time token given by the console (enroll)")
 	if fs.Parse(args[1:]) != nil {
 		return 2
 	}
 	fail := func(err error) int { fmt.Fprintln(stderr, "erreur :", err); return 1 }
 	switch sub {
+	case "install", "uninstall", "start", "stop", "service":
+		return serviceCommand(sub, *cfgPath, stdout, stderr)
+	case "enroll":
+		if err := enroll(*enrollURL, *enrollPin, *enrollToken, *cfgPath, stdout); err != nil {
+			return fail(err)
+		}
+		return 0
 	case "sign-pack":
 		priv, err := loadKey(*key)
 		if err != nil {
@@ -338,8 +357,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, msg)
 		return 0
 	case "run":
-		ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
-		defer stop()
+		if svcCtx != nil {
+			ctx = svcCtx
+		} else {
+			var stop context.CancelFunc
+			ctx, stop = signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+			defer stop()
+		}
 		lg.Printf("agent %s en service : dossiers surveillés %s, intégrité %s, analyse complète toutes les %d h", cfg.ID, strings.Join(cfg.Watch, ","), strings.Join(cfg.FIM, ","), cfg.ScanEveryHours)
 		a.Run(ctx)
 		return 0

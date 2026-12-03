@@ -326,10 +326,19 @@ func ParsePortRange(f string) (lo, hi int, err error) {
 var errNoPort = errors.New("policy: no port for a tcp or udp token")
 
 // tokenPorts reads the "ports" and "protocols" parameters (defaults: the
-// technique's declared ports, and tcp). A token for tcp or udp with no port
+// technique's declared ports, and its declared protocols, else tcp). A token for tcp or udp with no port
 // is refused: an empty list must never be read as "every port".
 func tokenPorts(req model.ActionRequest, info TechniqueInfo) ([]int, []string, error) {
 	protocols := []string{"tcp"}
+	if len(info.DefaultProtocols) > 0 {
+		protocols = append([]string(nil), info.DefaultProtocols...)
+		sort.Strings(protocols)
+		for _, p := range protocols {
+			if !knownProtocols[p] {
+				return nil, nil, fmt.Errorf("policy: technique declares invalid protocol %q", truncate(p))
+			}
+		}
+	}
 	if raw, ok := req.Params["protocols"]; ok {
 		set := map[string]bool{}
 		for _, f := range strings.Split(raw, ",") {

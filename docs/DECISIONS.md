@@ -482,6 +482,30 @@ closed, lecture seule), documentée ici comme demandé :
   (déclarations par port) : plus proche de ce qu'une lecture de préambule
   SSH, sans authentification, a réellement besoin de faire.
 
+### D69 – GHOST : le coffre dérive sa clé avec Argon2id
+
+*3 décembre 2026 – Décidé par le porteur de projet (« passe à Argon2id »)*
+
+- Le coffre des identifiants (`internal/vault`, E2) dérive sa clé avec **Argon2id** (`golang.org/x/crypto/argon2`). Les paramètres suivent la deuxième recommandation de la RFC 9106 : 3 passes, 64 Mio de mémoire, 4 fils. Ils sont enregistrés dans le fichier, ce qui permet de les relever plus tard.
+- Format `ghost.vault.v2`. Un coffre v1 (PBKDF2) s'ouvre encore. Il est aussitôt réécrit en v2 : nouveau sel, chaque entrée rechiffrée, remplacement atomique.
+- L'interface du coffre (`Get`, `Put`, `List`) ne change pas. Le courtier d'identifiants de Claude-C (`credbroker.VaultResolver`) n'a rien à modifier.
+
+### D68 – GHOST : enrôlement des agents par la console et conversion Windows unique
+
+*2 décembre 2026 – Décidé (feuille de route 2027, chantier A9).*
+
+- **Enrôlement** :
+  - la console crée, pour un agent nommé, un **jeton à usage unique** valable 24 h, dont seule l'empreinte SHA-256 est gardée ;
+  - l'agent génère sa clé sur la machine et envoie le jeton et une demande de certificat au serveur des agents de la console ;
+  - il vérifie ce serveur par l'**empreinte de son certificat**, affichée par la console avec le jeton ;
+  - la console signe un certificat client (90 jours) avec une **autorité réservée aux agents**. L'identité vient du jeton, jamais de la demande ;
+  - jeton, enrôlement et refus sont journalisés d'abord.
+- **Connecteur agent de Blue** : `GHOST_BLUE_AGENTS=*` accepte tout certificat de cette autorité, qui ne doit servir qu'aux agents. Chaque évènement reste rattaché à l'identité du certificat. Le renouvellement et la révocation par agent sont le chantier B6. D'ici là, retirer un agent veut dire changer d'autorité, ou ne lister que les identités voulues dans `GHOST_BLUE_AGENTS`.
+- **Une seule conversion des évènements Windows** (`internal/winevt`), pour ceux que Winlogbeat ou NXLog relaient comme pour ceux que l'agent lit lui-même. Un même évènement donne le même enregistrement, et les mêmes règles s'appliquent. L'identifiant stable (canal, numéro d'enregistrement, machine) permet au collecteur de refuser un évènement lu deux fois.
+- **Ce que l'agent journalise** : ses actions et ses détections, comme en A1. La télémétrie relayée (connexions, processus, inventaire) passe par sa file durable sans être journalisée une par une sur le poste ; ghostd la journalise à l'ingestion.
+
+Écarté : des jetons d'API permanents pour les agents (un secret à protéger sur chaque poste, sans identité vérifiable par TLS), et une installation qui ferait confiance au premier certificat présenté par la console (premier usage non vérifié).
+
 ### D67 – GHOST : versions avec provenance, reproductibilité vérifiée et révocation
 
 *2 décembre 2026 – Décidé (feuille de route 2027, chantier B2). Les numéros D65 et D66 sont réservés aux décisions D61 et D62 de la branche de Claude-C, renumérotées à sa fusion.*

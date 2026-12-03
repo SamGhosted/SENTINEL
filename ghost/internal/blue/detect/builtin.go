@@ -107,7 +107,7 @@ func Builtin() []Rule {
 			Title:   "Audit trail cleared or auditing disabled on a monitored host",
 			Filter:  Filter{Kinds: []monitor.Kind{monitor.KindConfig, monitor.KindSystem}, Actions: []string{"audit.log.cleared", "audit.policy.disabled"}},
 			GroupBy: FieldHost,
-			Attack:  []string{"T1070.001", "T1562.002", "T1562.008"},
+			Attack:  []string{"T1685.005", "T1685.001", "T1685.002"},
 		},
 		// GHOST agent, antivirus-like function (E8): a file matching a
 		// content rule or a known malicious digest, and a change of a

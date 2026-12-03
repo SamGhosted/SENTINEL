@@ -123,6 +123,22 @@ func (w *Workspace) redSave(r redRequest) error {
 	return f.Close()
 }
 
+// redLatestOfScope finds the latest recorded request whose engine,
+// technique and targets make the given remediation scope
+// ("engine|technique|target1,target2", targets sorted).
+func (w *Workspace) redLatestOfScope(scope string) (ctl.RequestJSON, bool) {
+	all, _ := w.redLoad()
+	for i := len(all) - 1; i >= 0; i-- {
+		q := all[i].Request
+		t := append([]string(nil), q.Targets...)
+		sort.Strings(t)
+		if q.Engine+"|"+q.Technique+"|"+strings.Join(t, ",") == scope {
+			return q, true
+		}
+	}
+	return ctl.RequestJSON{}, false
+}
+
 func (w *Workspace) redFind(id string) (redRequest, bool) {
 	all, _ := w.redLoad()
 	for _, r := range all {
@@ -206,26 +222,33 @@ func (s *Server) redSubmit(w http.ResponseWriter, r *http.Request) {
 	data := map[string]string{"mandate": in.Mandate, "engine": in.Engine, "technique": in.Technique,
 		"targets": strings.Join(in.Targets, ","), "level": levelString(in.Level)}
 	s.act(w, r, "red.submit", data, func() (any, error) {
-		raw, err := s.callDaemon(r.Context(), ctl.OpSubmit, user, in)
-		if err != nil {
-			return nil, err
-		}
-		var res ctl.SubmitResult
-		if err := json.Unmarshal(raw, &res); err != nil {
-			return nil, err
-		}
-		rec := redRequest{ID: res.Request.ID, At: time.Now().UTC(), By: user, Request: res.Request,
-			Status: res.Status, Reasons: res.Decision.Reasons, Approval: res.Approval}
-		if res.Result != nil {
-			rec.Summary = res.Result.Summary
-		}
-		if rec.ID != "" {
-			if err := s.w.redSave(rec); err != nil {
-				return nil, err
-			}
-		}
-		return res, nil
+		return s.redSubmitAs(r.Context(), user, in)
 	})
+}
+
+// redSubmitAs relays a request to ghostd under user's identity, records it
+// in the workspace and keeps the findings an execution returned.
+func (s *Server) redSubmitAs(ctx context.Context, user string, in ctl.RequestJSON) (ctl.SubmitResult, error) {
+	raw, err := s.callDaemon(ctx, ctl.OpSubmit, user, in)
+	if err != nil {
+		return ctl.SubmitResult{}, err
+	}
+	var res ctl.SubmitResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return ctl.SubmitResult{}, err
+	}
+	rec := redRequest{ID: res.Request.ID, At: time.Now().UTC(), By: user, Request: res.Request,
+		Status: res.Status, Reasons: res.Decision.Reasons, Approval: res.Approval}
+	if res.Result != nil {
+		rec.Summary = res.Result.Summary
+	}
+	if rec.ID != "" {
+		if err := s.w.redSave(rec); err != nil {
+			return ctl.SubmitResult{}, err
+		}
+	}
+	s.keepFindings(user, res)
+	return res, nil
 }
 
 // redExecute submits again, exactly as recorded, a request whose approvals
@@ -266,8 +289,26 @@ func (s *Server) redExecute(w http.ResponseWriter, r *http.Request) {
 		if err := s.w.redSave(next); err != nil {
 			return nil, err
 		}
+		s.keepFindings(user, res)
 		return res, nil
 	})
+}
+
+// keepFindings stores the findings set an execution returned, so that the
+// results and the remediation tracking see it (a retest proves a correction
+// this way: same request, same basis, the set is replaced). A failure is
+// journaled, never hidden; the execution itself already happened.
+func (s *Server) keepFindings(user string, res ctl.SubmitResult) {
+	if res.Result == nil || res.Result.Findings == nil {
+		return
+	}
+	raw, err := json.Marshal(res.Result.Findings)
+	if err == nil {
+		_, err = s.w.AddSet(raw)
+	}
+	if err != nil {
+		_ = s.w.Journal(user, "red.findings.unsaved", map[string]string{"request": res.Request.ID, "error": err.Error()})
+	}
 }
 
 func levelString(l ctl.LevelJSON) string {

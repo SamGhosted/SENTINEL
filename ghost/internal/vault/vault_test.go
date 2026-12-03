@@ -1,6 +1,10 @@
 package vault
 
 import (
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,3 +73,47 @@ func readFile(p string) (string, error) {
 }
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
+
+func TestNewVaultUsesArgon2idAndV1IsMigrated(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "v.json")
+	v, err := Open(p, "pass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(p)
+	if !strings.Contains(string(raw), `"name": "argon2id"`) || !strings.Contains(string(raw), "ghost.vault.v2") {
+		t.Fatalf("new vault not Argon2id: %s", raw)
+	}
+	_ = v
+
+	// A v1 (PBKDF2) vault written by hand with the standard library.
+	salt := []byte("0123456789abcdef")
+	key, _ := pbkdf2.Key(sha256.New, "old", salt, pbkdf2Iter, 32)
+	check, _ := encrypt(key, checkMarker)
+	sec, _ := json.Marshal(Secret{Username: "u", Password: "pw"})
+	ct, _ := encrypt(key, sec)
+	old := file{Format: vaultFormatV1, Salt: salt, Check: check, Entries: []storedEntry{{ID: "a", Kind: KindSSH, Label: "a", Scope: []string{"h"}, Cipher: ct}}}
+	b, _ := json.Marshal(old)
+	p1 := filepath.Join(dir, "v1.json")
+	if err := os.WriteFile(p1, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(p1, "wrong"); !errors.Is(err, ErrPassphrase) {
+		t.Fatalf("wrong passphrase on v1: %v", err)
+	}
+	v1, err := Open(p1, "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, err := v1.Get("a"); err != nil || e.Secret.Password != "pw" {
+		t.Fatalf("after migration: %v %+v", err, e)
+	}
+	raw, _ = os.ReadFile(p1)
+	if !strings.Contains(string(raw), "ghost.vault.v2") {
+		t.Fatal("v1 vault not rewritten as v2")
+	}
+	if v2, err := Open(p1, "old"); err != nil || len(v2.List()) != 1 {
+		t.Fatalf("reopen migrated: %v", err)
+	}
+}

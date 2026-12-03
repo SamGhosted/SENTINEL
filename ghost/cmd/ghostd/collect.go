@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/collect"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/vault"
 )
@@ -20,6 +21,9 @@ func cmdCollect(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	fs := newFlags("collect", stderr)
 	data := fs.String("data", "/var/lib/ghost", "data directory (holds vault.json, known-hosts.json, inventory/)")
 	script := fs.String("script", "/usr/local/share/ghost/collectors/collect-linux.sh", "Linux collector `file` run read-only over SSH")
+	winScript := fs.String("windows-script", "/usr/local/share/ghost/collectors/collect-windows.ps1", "Windows collector `file` run read-only over WinRM (HTTPS)")
+	operator := fs.String("operator", envOr("GHOST_OPERATOR", "ghost-collect"), "who runs the collection (journal)")
+	key := fs.String("key", envOr("GHOST_SIGNING_KEY_FILE", ""), "journal signing key `file`")
 	once := fs.Bool("once", false, "collect a single cycle and stop")
 	period := fs.Duration("period", time.Hour, "time between cycles when running as a service")
 	invPath := fs.String("inventory", "", "central inventory `file` to feed (default DATA/inventory/inventory.json); point it at the console workspace (…/console/inventory/inventory.json) for the Parc view")
@@ -43,9 +47,26 @@ func cmdCollect(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	if err != nil {
 		return fail(stderr, err)
 	}
+	ws, _ := os.ReadFile(*winScript) // #nosec G304 -- the installed collector; optional
+	led, _, err := openHostAuditLedger(*data, *key, false)
+	if err != nil {
+		return fail(stderr, fmt.Errorf("journal unavailable, nothing collected: %w", err))
+	}
+	defer led.Close()
 	kh.OnFirstSee = func(host, fp string) { fmt.Fprintf(stderr, "collect: clé d'hôte de %s mémorisée (%s)\n", host, fp) }
-	s := &collect.Scheduler{Vault: v, Known: kh, Script: sc, InvPath: inventoryPath(*data, *invPath), Period: *period,
+	s := &collect.Scheduler{Vault: v, Known: kh, Script: sc, WindowsScript: ws, InvPath: inventoryPath(*data, *invPath), Period: *period,
+		BeforeEach: func(t collect.Target) error {
+			// Journaled before any connection (fail closed).
+			_, err := led.Append(ctx, audit.Event{Time: time.Now().UTC(), Actor: *operator, Kind: "collect.start",
+				Data: map[string]string{"host": t.Host, "kind": t.Kind, "credential": t.CredentialID}})
+			return err
+		},
 		OnResult: func(host, dev string, err error) {
+			res := map[string]string{"host": host, "result": dev}
+			if err != nil {
+				res["error"] = err.Error()
+			}
+			_, _ = led.Append(ctx, audit.Event{Time: time.Now().UTC(), Actor: *operator, Kind: "collect.done", Data: res})
 			if err != nil {
 				fmt.Fprintf(stderr, "collect %s : %v\n", host, err)
 				return

@@ -230,7 +230,7 @@ Nouveaux chantiers, issus des essais de Samuel au labo le 28 novembre :
 |---|---|---|
 | C10 | **Formulaire Red de la console : plus d'échec après l'approbation** | (1) la ligne « Étape suivante » d'une carte de demande est en anglais et cite `ghostd approval approve…` : la remplacer par la marche à suivre dans la console, en français (« Un approbateur autre que X approuve dans Évaluer › Approbations, puis Exécuter maintenant ») ; (2) le formulaire laisse envoyer une demande sans les paramètres obligatoires du moteur (`ports` pour un jeton TCP, `paths` pour `active` et `webcheck`), qui échoue après l'approbation (« no port for a tcp or udp token », « active: paths is required ») : la console affiche les paramètres requis par moteur, propose des valeurs par défaut (ports 80,443) et refuse avant l'envoi ; ghostd refuse aussi dès la soumission, pour que la règle ne dépende pas de la console. |
 | C11 | **Ports : plages et balayage complet** | accepter les plages (`1-1024`, `1-65535`) dans `ports` (point de décision et moteurs) ; un « balayage complet » qui découpe les ports en lots respectant les limites (512 connexions, débit, durée du jeton) et les enchaîne sous la même autorisation, en L2 ; listes prêtes dans le formulaire (« ports courants », « 1 000 ports », « tous »). |
-| C12 | **Petits défauts relevés** | objet des courriels d'alerte sans titre (« [GHOST ÉLEVÉ]  (Labo …) ») dans `internal/blue/notify` ; piège Nginx (`return` court-circuite `deny`) à documenter dans `BLUE-WAF.md` en accord avec A3 ; la sonde `isolation.Available()` qui répond « disponible » sous la restriction AppArmor d'Ubuntu 24.04 alors que l'isolation réelle échoue (voir ISOLATION.md, fin) ; tout défaut du rapport de labo de Samuel (`docs/ghost/labo/RESULTATS-LABO.md`, branche `labo/resultats-2026-11`) quand il arrive. |
+| C12 | **Petits défauts relevés** | objet des courriels d'alerte sans titre (« [GHOST ÉLEVÉ]  (Labo …) ») dans `internal/blue/notify` ; piège Nginx (`return` court-circuite `deny`) à documenter dans `BLUE-WAF.md` en accord avec A3 ; le test `apicu.TestEndToEnd`, instable (un échec « sqli: 403 » le 02/12, non reproduit en 5 essais) ; la sonde `isolation.Available()` qui répond « disponible » sous la restriction AppArmor d'Ubuntu 24.04 alors que l'isolation réelle échoue (voir ISOLATION.md, fin) ; tout défaut du rapport de labo de Samuel (`docs/ghost/labo/RESULTATS-LABO.md`, branche `labo/resultats-2026-11`) quand il arrive. |
 
 | # | Chantier | Pourquoi Claude |
 |---|---|---|
@@ -347,6 +347,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B44 | **Collecteurs identité et cloud en lecture seule** sous mandat : Active Directory (en direct, pas seulement par script), Entra ID, AWS, Azure | essai sur le `dc` du labo et les comptes de test | comptes de test (comme B10, B11) |
 | B45 | **Bases de données** : PostgreSQL, MySQL, SQL Server (configuration, comptes, chiffrement), en lecture seule | essai sur `msf2` et `lnx` | — |
 | B46 | **Réseau étendu** : UDP (DNS, SNMP, NTP…), grandes plages découpées automatiquement | essai au labo | — |
+| B49 | **UDP dans l'isolation des moteurs** : relais de datagrammes par le processus parent, avec limitation de débit et journalisation, pour que `udpdiscovery` et `snmpaudit` tournent en mode isolé (production) | essai réel en `-engine-isolation required` | — |
 | B47 | **Nouveau test après correction** : une faiblesse corrigée est revérifiée automatiquement sous le même mandat, et le résultat clôt le constat (avec B28) | parcours complet au labo | — |
 | B48 | **Couverture ATT&CK datée et versionnée**, Red et Blue, publiée avec ses limites (jamais présentée comme une note de protection) | tableau publié à chaque version | — |
 
@@ -359,14 +360,14 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | S1 | Samuel | — | fait : dépôt public, CI verte le 02/12 (exécution 46916500853) | — |
 | A1 | Claude-B | `claude/A1-agent-journal` | fusionné | [A1](rapports/A1.md) |
 | A2 | Claude-B | `claude/A2-ordres-signes` | fusionné | [A2](rapports/A2.md) |
-| A9 | Claude-B | `claude/A9-agent-windows` | à faire | — |
-| A3 | Claude-B | `claude/A3-pilotes-parefeu` | à faire | — |
+| A9 | Claude-B | `claude/A9-agent-windows` | fusionné (essai Windows en attente de Samuel) | [A9](rapports/A9.md) |
+| A3 | Claude-B | `claude/A3-pilotes-parefeu` | en cours | — |
 | A4 | Claude-B | `claude/A4-sante-sources` | à faire | — |
 | A5 | Claude-A | `claude/A5-capacites` | fusionné | [A5](rapports/A5.md) |
 | A6 | Claude-B | `claude/A6-rgpd` | à faire | — |
 | A7 | Claude-B | `claude/A7-installation` | à faire | — |
 | A8 | Claude-B | `claude/A8-fiche-confiance` | à faire | — |
-| C1 | Claude-B | `claude/C1-labo-ci` | en cours (partie 2) | [C1](rapports/C1.md) |
+| C1 | Claude-B | `claude/C1-labo-ci-partie2` | fusionné | [C1](rapports/C1.md) |
 | C2 | Claude-B | `claude/C2-debit` | fusionné | [C2](rapports/C2.md) |
 | C3 | Claude-B | `claude/C3-nftables` | fusionné | [C3](rapports/C3.md) |
 | C4 | Claude-B | `claude/C4-approbation-cle` | à faire | — |
@@ -421,11 +422,12 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B41 | Claude-B | `claude/B41` | à faire | — |
 | B42 | Claude-B | `claude/B42` | à faire | — |
 | B43 | Claude-C | `claude/confident-meitner-ge6b7v` | en cours (Red applicatif L3) | — |
-| B44 | Claude-B | `claude/B44` | à faire | — |
-| B45 | Claude-B | `claude/B45` | à faire | — |
-| B46 | Claude-B | `claude/B46` | à faire | — |
-| B47 | Claude-B | `claude/B47` | à faire | — |
-| B48 | Claude-B | `claude/B48` | à faire | — |
+| B44 | Claude-A | `claude/B44` | en cours (partie 1 fusionnée) | [B44](rapports/B44.md) |
+| B45 | Claude-A | `claude/B45` | fusionné | [B45](rapports/B45.md) |
+| B46 | Claude-A | `claude/B46-udp-plages` | fusionné | [B46](rapports/B46.md) |
+| B49 | Claude-A | `claude/B49-udp-isolation` | à faire | — |
+| B47 | Claude-A | `claude/B47-retest` | fusionné | [B47](rapports/B47.md) |
+| B48 | Claude-A | `claude/B48-attack` | fusionné | [B48](rapports/B48.md) |
 
 
 Chaque IA met à jour sa ligne (colonne État : à faire / en cours / à relire / fusionné). Claude-B, puis Claude-A à partir de mercredi, tient la version de `main`.

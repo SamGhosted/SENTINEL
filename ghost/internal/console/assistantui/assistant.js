@@ -35,7 +35,8 @@ function renderActions(list) {
     for (const p of a.params || []) {
       let input;
       if (p.kind === 'bool') input = el('input', { type: 'checkbox', name: p.name });
-      else if (p.kind === 'file') input = el('input', { type: 'file', name: p.name, accept: '.json' });
+      else if (p.kind === 'file' || p.kind === 'optfile') input = el('input', { type: 'file', name: p.name, accept: p.kind === 'optfile' ? '.pem,.crt,.cer' : '.json' });
+      else if (p.kind === 'secret') input = el('input', { type: 'password', name: p.name, autocomplete: 'off' });
       else input = el('input', { name: p.name, placeholder: p.help || '' });
       form.append(el('label', { className: p.kind === 'bool' ? 'check' : '' }, input, ' ' + p.label));
     }
@@ -47,7 +48,8 @@ function renderActions(list) {
       for (const p of a.params || []) {
         const i = form.elements[p.name];
         if (p.kind === 'bool') params[p.name] = i.checked ? 'oui' : 'non';
-        else if (p.kind === 'file') { if (i.files[0]) params[p.name] = await i.files[0].text(); }
+        else if (p.kind === 'file' || p.kind === 'optfile') { if (i.files[0]) params[p.name] = await i.files[0].text(); }
+        else if (p.kind === 'secret') { if (i.value) params[p.name] = i.value; i.value = ''; }
         else if (i.value) params[p.name] = i.value.trim();
       }
       try {

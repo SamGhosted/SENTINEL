@@ -24,6 +24,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/addrslice"
 	"strconv"
 	"strings"
 	"time"
@@ -193,7 +194,8 @@ func New(spec Spec, cfg Config, probe Probe) *Engine {
 // Catalog is what the decision point must know about the engine's technique.
 func (e *Engine) Catalog() map[string]policy.TechniqueInfo {
 	return map[string]policy.TechniqueInfo{
-		e.spec.Technique: {MinLevel: e.spec.Level, FragileSafe: e.spec.FragileSafe, DefaultPorts: append([]int(nil), e.spec.DefaultPorts...)},
+		e.spec.Technique: {MinLevel: e.spec.Level, FragileSafe: e.spec.FragileSafe, DefaultPorts: append([]int(nil), e.spec.DefaultPorts...),
+			DefaultProtocols: []string{e.spec.Network}},
 	}
 }
 
@@ -287,7 +289,12 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	if !allowed {
 		return orchestrator.Result{}, fmt.Errorf("%s: token does not allow %s", e.spec.Name, e.spec.Network)
 	}
-	addrs, err := expand(tok.Addresses, e.cfg.MaxAddresses, e.spec.Name)
+	// A sweep batch may narrow the token's addresses to its slice (B46).
+	scope, err := addrslice.Apply(tok.Addresses, req.Params[addrslice.Param])
+	if err != nil {
+		return orchestrator.Result{}, err
+	}
+	addrs, err := expand(scope, e.cfg.MaxAddresses, e.spec.Name)
 	if err != nil {
 		return orchestrator.Result{}, err
 	}

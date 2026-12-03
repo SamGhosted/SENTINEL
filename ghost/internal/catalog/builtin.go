@@ -226,8 +226,9 @@ var builtin = []Technique{
 	},
 	{
 		ID: "udp-service-discovery", Title: "UDP service discovery", Domain: DomainNetwork, Level: model.L2,
-		Observable: "one UDP probe per address and port from a declared list of well-formed protocol queries; paced by the token",
-		Refs:       []Ref{{FrameworkATTCK, "T1046"}, {FrameworkPTES, "intelligence-gathering"}},
+		Observable: "one harmless protocol question per declared UDP port (DNS root NS query, NTP client request, NetBIOS node status, SNMPv3 engine discovery without credentials, SSDP search, mDNS query) or an empty datagram; no credential, no write",
+		Engine:     "udpdiscovery", EngineTechnique: "udp-service-discovery",
+		Refs: []Ref{{FrameworkATTCK, "T1046"}, {FrameworkPTES, "intelligence-gathering"}},
 	},
 	{
 		ID: "smtp-relay-check", Title: "Mail relay configuration check", Domain: DomainNetwork, Level: model.L3,
@@ -307,7 +308,7 @@ var builtin = []Technique{
 	{
 		ID: "cloud-logging-coverage-review", Title: "Cloud audit-logging coverage review", Domain: DomainCloud, Level: model.L2,
 		Observable: "read-only review of whether audit logging is enabled, retained and protected, through a provided read role",
-		Refs:       []Ref{{FrameworkATTCK, "T1562.008"}, {FrameworkPTES, "vulnerability-analysis"}},
+		Refs:       []Ref{{FrameworkATTCK, "T1685.002"}, {FrameworkPTES, "vulnerability-analysis"}},
 	},
 	{
 		ID: "ssh-crypto-inventory", Title: "SSH algorithm inventory", Domain: DomainCrypto, Level: model.L2,

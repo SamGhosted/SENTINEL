@@ -172,7 +172,7 @@ func TestBlueCoverage(t *testing.T) {
 	for _, tc := range cov.Techniques {
 		found[tc.ID] = true
 	}
-	if !found["T1110"] || !found["T1071"] || len(cov.Tactics) != 14 {
+	if !found["T1110"] || !found["T1071"] || len(cov.Tactics) != 15 { // ATT&CK v20: 15 tactics
 		t.Fatalf("%+v", cov)
 	}
 	if !r.ledgerHas(s, `"attack_techniques"`) {

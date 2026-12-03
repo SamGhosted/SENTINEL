@@ -1,0 +1,83 @@
+# GHOST permanent laboratory (roadmap C1, docs/ghost/LABO-CI.md): real
+# Keycloak, an SMTP relay requiring STARTTLS and an Nginx website in
+# Docker, GHOST's programs built from the commit, and the console's
+# journeys replayed in a real browser behind Apicu: directory login, Red L2
+# to L5, Blue alert -> response -> release, an Apicu agent installed from
+# the console, then the failure bench (B3, needs sudo for tmpfs).
+#
+# Heavier than the unit checks: it runs every night, on demand, and on the
+# pushes to main that touch GHOST.
+name: GHOST labo
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "ghost/**"
+      - ".github/workflows/ghost-labo.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghost-labo-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+  PLAYWRIGHT_VERSION: 1.63.0
+
+jobs:
+  labo:
+    name: laboratory scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghost-setup-go
+
+      - name: Browser (Playwright, pinned)
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/pw" "playwright@${PLAYWRIGHT_VERSION}"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+
+      - name: Allow unprivileged user namespaces (engine isolation)
+        # Ubuntu 24.04 restricts unprivileged user namespaces through
+        # AppArmor; ghostd runs unprivileged here and isolates each engine in
+        # "userns+netns" mode (docs/ghost/ISOLATION.md). Without this, ghostd
+        # correctly refuses to run an engine it cannot isolate and every Red
+        # execution of the laboratory is refused (seen on the first run).
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Laboratory images
+        run: docker pull -q keycloak/keycloak:26.0.7 && docker pull -q axllent/mailpit:v1.21 && docker pull -q nginx:1.27-alpine
+
+      - name: Run the laboratory
+        env:
+          LABO_WORK: ${{ runner.temp }}/labo
+          LABO_RESULTS: ${{ runner.temp }}/labo-checks.jsonl
+        run: ghost/labo/ci/run.sh
+
+      - name: Keep the results
+        if: always()
+        # actions/upload-artifact v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ghost-labo-results
+          path: |
+            ${{ runner.temp }}/labo-checks.jsonl
+            ${{ runner.temp }}/labo/results/
+            ${{ runner.temp }}/labo/console/serve.log
+            ${{ runner.temp }}/labo/enforce/log
+            ${{ runner.temp }}/labo/redblue/ghostd.log
+            ${{ runner.temp }}/labo/redblue/console.log
+            ${{ runner.temp }}/labo/redblue/scenario.log
+          if-no-files-found: warn
+          retention-days: 14

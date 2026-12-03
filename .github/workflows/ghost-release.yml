@@ -80,6 +80,13 @@ jobs:
           "$(go env GOPATH)/bin/cyclonedx-gomod" mod -json -licenses \
             -output "../dist/ghost-${GITHUB_REF_NAME#ghost-}.cdx.json" .
 
+      - name: Dated ATT&CK coverage, checked against the official bundle
+        run: |
+          set -eu
+          v="${GITHUB_REF_NAME#ghost-}"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/enterprise-attack.json" https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json
+          ./dist/ghostd-"$v"-linux-amd64 attack-coverage -stix "$RUNNER_TEMP/enterprise-attack.json" -out "dist/ghost-$v-attack-coverage.json"
+
       - name: Build provenance (SLSA v1, signed through SHA256SUMS)
         run: |
           set -eu

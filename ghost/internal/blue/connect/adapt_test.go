@@ -121,7 +121,7 @@ func TestWindowsAdapter(t *testing.T) {
 	if ev := decoded(t, adaptWindows, nx, Context{}); ev.Action != "group.member.add" || ev.Attrs["group"] != "domain admins" || ev.Attrs["by"] != "admin" {
 		t.Fatalf("%+v", ev)
 	}
-	for id, action := range map[int]string{1102: "audit.log.cleared", 4720: "account.create", 4688: "process.start", 7045: "service.install", 4740: "windows.event"} {
+	for id, action := range map[int]string{1102: "audit.log.cleared", 4720: "account.create", 4688: "process.start", 7045: "service.install", 4740: "account.lockout", 4799: "windows.event"} {
 		if ev := decoded(t, adaptWindows, wlb(id, `"SubjectUserName":"x","NewProcessName":"C:\\w\\a.exe","ServiceName":"svc"`), Context{}); ev.Action != action {
 			t.Errorf("%d -> %s", id, ev.Action)
 		}

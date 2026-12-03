@@ -537,6 +537,9 @@ func (a *Agent) Run(ctx context.Context) {
 	defer full.Stop()
 	done := make(chan struct{})
 	go func() { defer close(done); a.Deliver(ctx, time.Minute) }()
+	if what := a.startNative(ctx); what != "" {
+		a.logf("collecte native : %s", what)
+	}
 	defer func() { <-done }()
 	a.logErr("surveillance", func() error { _, err := a.WatchOnce(ctx); return err })
 	for {
@@ -552,6 +555,13 @@ func (a *Agent) Run(ctx context.Context) {
 			a.logErr("analyse complète", func() error { _, err := a.ScanNow(ctx, a.Cfg.ScanRoots); return err })
 		}
 	}
+}
+
+// memMiB is the memory the Go runtime holds for the agent.
+func memMiB() uint64 {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return m.Sys >> 20
 }
 
 func (a *Agent) logErr(what string, f func() error) {
@@ -632,6 +642,9 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		"lost": fmt.Sprint(st.Queue.LostTotal()), "degraded": fmt.Sprint(st.Health.Degraded),
 		"journal_errors": fmt.Sprint(st.Health.JournalErrors), "send_errors": fmt.Sprint(st.Health.SendErrors),
 		"acknowledged": fmt.Sprint(st.Acknowledged),
+		"cpu_seconds":  fmt.Sprintf("%.1f", cpuSeconds()),
+		"memory_mib":   fmt.Sprint(memMiB()),
+		"os":           runtime.GOOS,
 	}
 	for k, v := range st.Queue.Lost {
 		attrs["lost_"+k] = fmt.Sprint(v)

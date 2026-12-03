@@ -161,12 +161,19 @@ func (inv *Inventory) Apply(o Observation) string {
 	}
 	// An observation that newly learns a machine-id reconciles an earlier
 	// device keyed by MAC or IP.
-	if o.MachineID != "" {
-		for _, alt := range append(macKeys(o.MACs), ipKeys(o.Addresses)...) {
-			if d, ok := inv.Devices[alt]; ok && d.ID != id {
-				inv.merge(id, d)
-				delete(inv.Devices, alt)
-			}
+	// Likewise an observation keyed by MAC absorbs an earlier device known
+	// only by one of its addresses.
+	var alts []string
+	switch {
+	case o.MachineID != "":
+		alts = append(macKeys(o.MACs), ipKeys(o.Addresses)...)
+	case len(o.MACs) > 0:
+		alts = ipKeys(o.Addresses)
+	}
+	for _, alt := range alts {
+		if d, ok := inv.Devices[alt]; ok && d.ID != id {
+			inv.merge(id, d)
+			delete(inv.Devices, alt)
 		}
 	}
 	d := inv.Devices[id]

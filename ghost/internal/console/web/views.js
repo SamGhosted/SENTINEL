@@ -163,7 +163,8 @@ V.assistant = async (ctx) => {
     const f = el("form", { id: "act-" + a.id, class: "card" }, el("div", "t", icon("play"), a.title), el("p", "note", a.explain + (a.network ? " (accès Internet requis)" : "")));
     for (const p of a.params || []) {
       if (p.kind === "bool") f.append(el("label", null, el("input", { type: "checkbox", name: p.name }), " " + p.label));
-      else if (p.kind === "file") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "file", name: p.name, accept: ".json" })));
+      else if (p.kind === "file" || p.kind === "optfile") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "file", name: p.name, accept: p.kind === "optfile" ? ".pem,.crt,.cer" : ".json" })));
+      else if (p.kind === "secret") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "password", name: p.name, autocomplete: "off" })));
       else f.append(el("label", "field", el("span", null, p.label), el("input", { name: p.name, placeholder: p.help || "" })));
     }
     const out = el("pre", { class: "out", hidden: true });
@@ -174,9 +175,11 @@ V.assistant = async (ctx) => {
       for (const p of a.params || []) {
         const i = f.elements[p.name];
         if (p.kind === "bool") params[p.name] = i.checked ? "oui" : "non";
-        else if (p.kind === "file") { if (i.files[0]) params[p.name] = await i.files[0].text(); }
+        else if (p.kind === "file" || p.kind === "optfile") { if (i.files[0]) params[p.name] = await i.files[0].text(); }
+        else if (p.kind === "secret") { if (i.value) params[p.name] = i.value; }
         else if (i.value) params[p.name] = i.value.trim();
       }
+      for (const p of a.params || []) if (p.kind === "secret") f.elements[p.name].value = "";
       try { const r = await api("/api/actions/" + a.id, { method: "POST", json: params }); out.hidden = false; out.textContent = r.install ? r.note + "\n\n" + r.install : "Lancé : " + r.id; toast("Action lancée"); }
       catch (e) { out.hidden = false; out.textContent = "Refusé : " + e.message; }
     });
@@ -594,11 +597,24 @@ V.corrections = async (ctx) => {
     try { await api("/api/remediation/" + encodeURIComponent(a.id), { method: "POST", json: { owner: r.owner, status: r.status, justification: r.justification || undefined } }); toast("Action mise à jour"); ctx.refresh(); }
     catch (e) { toast(e.message, true); }
   };
-  g.append(panel("Actions", "c12", el("p", "note", "Une correction n'est considérée comme faite que lorsqu'une nouvelle évaluation ne retrouve plus le constat. Cliquez sur une ligne pour la modifier."),
-    table(["Gravité", "Constat", "Cible", "Responsable", "Échéance", "État"], acts, (a) => {
+  // Nouveau test (B47) : rejoue l'évaluation d'origine ; elle repasse par le
+  // point de décision et ses approbations, puis prouve ou non la correction.
+  const retest = async (a) => {
+    if (!(await confirmDlg("Retester « " + a.title + " » ?", "GHOST relance la même évaluation (même mandat, cible et paramètres). Elle repasse par le point de décision : une évaluation L3 ou plus attend ses approbations.", "Retester"))) return;
+    toast("Nouveau test envoyé à ghostd…");
+    try {
+      const r = await api("/api/remediation/" + encodeURIComponent(a.id) + "/retest", { method: "POST", json: {} });
+      toast(r.status === "executed" ? "Nouveau test exécuté : le suivi est à jour" : r.status === "awaiting_approval" ? "Nouveau test en attente d'approbation (Évaluer › Approbations)" : "Nouveau test : " + r.status);
+      ctx.refresh();
+    } catch (e) { toast(e.message, true); }
+  };
+  g.append(panel("Actions", "c12", el("p", "note", "Une correction n'est considérée comme faite que lorsqu'une nouvelle évaluation ne retrouve plus le constat. Cliquez sur une ligne pour la modifier ; « Retester » relance l'évaluation d'origine."),
+    table(["Gravité", "Constat", "Cible", "Responsable", "Échéance", "État", ""], acts, (a) => {
       const late = a.status !== "fixed" && a.status !== "accepted" && new Date(a.due) < new Date();
       return [sevPill(a.severity), el("b", null, a.title), el("span", "mono", a.target || "—"), a.owner || el("span", "dim", "non attribuée"),
-        el("span", late ? "c-red" : "", fmtDate(a.due) + (late ? " · en retard" : "")), pill(stFR[a.status] || a.status, a.status === "fixed" ? "done" : a.status === "accepted" ? "info" : late ? "late" : "due")];
+        el("span", late ? "c-red" : "", fmtDate(a.due) + (late ? " · en retard" : "")), pill(stFR[a.status] || a.status, a.status === "fixed" ? "done" : a.status === "accepted" ? "info" : late ? "late" : "due"),
+        can("analyste") && ["declared_fixed", "in_progress", "todo"].includes(a.status)
+          ? el("button", { class: "btn small" + (a.status === "declared_fixed" ? "" : " ghost"), type: "button", onclick: (ev) => { ev.stopPropagation(); retest(a); } }, "Retester") : ""];
     }, { onRow: edit, search: true })));
   return g;
 };
@@ -843,6 +859,29 @@ V.apicu = async (ctx) => {
     g.append(panel("Adresses bannies (dernière heure)", "c12", table(["Agent", "Adresse", "Refus", "Dernier", ""], a.banned, (b) => [b.agent, el("span", "mono", b.client), String(b.count), fmtDate(b.last),
       admin ? el("button", { class: "btn small ghost", type: "button", onclick: async () => { try { const r = await api("/api/apicu/unban", { method: "POST", json: { Agent: b.agent, Address: b.client } }); toast(r.message || "Bannissement levé"); ctx.refresh(); } catch (e) { toast(e.message, true); } } }, "Lever") : ""])));
   }
+  return g;
+};
+
+// Agents des postes (A9) : jeton d'enrôlement à usage unique et commande
+// PowerShell d'installation, affichés une seule fois.
+V.agents = async () => {
+  const g = el("div", "grid");
+  const out = el("div");
+  const form = el("form", "toolbar", el("label", null, "Nom de l'agent", el("input", { name: "id", placeholder: "pc-compta-1", required: true, pattern: "[a-z0-9][a-z0-9.-]{0,62}" })),
+    el("button", { class: "btn small", type: "submit" }, "Préparer l'installation"));
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      const r = await api("/api/agents/enroll", { method: "POST", json: { id: form.id.value.trim() } });
+      out.replaceChildren(
+        alertBox("warn", "Jeton à usage unique, valable " + r.expires_hours + " h, affiché une seule fois. Il donne le droit d'obtenir un certificat d'agent : ne le transmettez que par un canal sûr."),
+        el("p", "note", "Sur le poste Windows, en administrateur : copier ghost-agent.exe dans C:\\Program Files\\GHOST (après avoir vérifié sa signature), puis lancer dans PowerShell :"),
+        el("pre", { class: "secret mono" }, r.command),
+        el("div", "toolbar", el("button", { class: "btn small", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(r.command); toast("Commande copiée"); } catch (_) { toast("Copie impossible : sélectionner la commande à la main", true); } } }, "Copier la commande")),
+        el("p", "note", "Empreinte du serveur des agents, vérifiée par l'agent : " + r.pin));
+    } catch (e) { toast(e.message, true); }
+  });
+  g.append(panel("Installer un agent sur un poste Windows", "c12", el("p", "note", "L'agent lit les journaux d'évènements de Windows, fait l'inventaire du poste, analyse les fichiers et surveille leur intégrité. Il envoie tout à GHOST Blue par un canal chiffré et authentifié, avec accusé de réception. Ce n'est pas un EDR : il complète Microsoft Defender."), form, out));
   return g;
 };
 

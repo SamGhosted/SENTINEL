@@ -1,0 +1,32 @@
+# GHOST permanent laboratory (roadmap C1): the outside systems GHOST works
+# with, real and pinned. GHOST itself runs as native binaries next to them
+# (run.sh). Secrets are generated at each run in $LABO_WORK, never in Git.
+name: ghost-labo
+services:
+  keycloak:
+    image: keycloak/keycloak:26.0.7
+    command: ["start-dev", "--import-realm", "--https-port=8443", "--http-enabled=false",
+              "--https-certificate-file=/certs/server.crt", "--https-certificate-key-file=/certs/server.key",
+              "--hostname=https://127.0.0.1:18443"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: labo-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
+    volumes:
+      - ${LABO_WORK}/certs:/certs:ro
+      - ${LABO_WORK}/keycloak:/opt/keycloak/data/import:ro
+    ports: ["127.0.0.1:18443:8443"]
+  mail:
+    image: axllent/mailpit:v1.21
+    environment:
+      MP_SMTP_TLS_CERT: /certs/server.crt
+      MP_SMTP_TLS_KEY: /certs/server.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+    volumes:
+      - ${LABO_WORK}/certs:/certs:ro
+    ports: ["127.0.0.1:11025:1025", "127.0.0.1:18025:8025"]
+  target:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./nginx/target.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${LABO_WORK}/nginx-ghost:/etc/nginx/ghost
+    ports: ["127.0.0.1:18080:80"]

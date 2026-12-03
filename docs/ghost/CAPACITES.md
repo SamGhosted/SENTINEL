@@ -30,7 +30,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Capacité | État | Mode | Commande ou écran | Rôle | Preuve | Limites |
 |---|---|---|---|---|---|---|
 | Point de décision (Cedar), mandats signés par le client | ✅ réel | réel | `ghostd`, Évaluer › Mandats | admin publie | campagne Red du 28/11 | — |
-| Niveaux L1 à L5, campagne annoncée, L5 réservé à la préproduction (D57) | ✅ réel | réel | Évaluer › Campagnes | analyste | campagne Red du 28/11 (L5 production refusé) | clause D57 à faire relire par un avocat |
+| Niveaux L1 à L5, campagne annoncée, L5 réservé à la préproduction (D57) | ✅ réel | réel | Évaluer › Campagnes | analyste | labo permanent, 02/12 (L2 à L5 au navigateur, rapport C1) ; campagne Red du 28/11 (L5 production refusé) | clause D57 à faire relire par un avocat |
 | Demande incomplète refusée à la soumission (D61) | ✅ réel | — | Évaluer › Campagnes | analyste | rapport C10, essai du 02/12 | message de refus encore en anglais |
 | Approbations : 1 en L3 ; 2 signées hors ligne en L4 et L5, dont le client | ✅ réel | — | Évaluer › Approbations, `ghostd approval sign` | approbateur | campagne Red du 28/11 | signature en ligne de commande (C4 : clé physique) |
 | Jetons d'exécution à usage unique, débit borné (D60, D62) | ✅ réel | — | — | — | rapports C2, C11 ; blocage Nginx du 28/11 | — |
@@ -73,6 +73,8 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Évaluation des API (OpenAPI) | 🧪 tests | réel | `ghostd apispec` | analyste | [VALIDATION-ACTIVE.md](VALIDATION-ACTIVE.md) | — |
 | Tests applicatifs L3 (accès aux données d'autrui, CORS, en-tête Host, NTLM, interactions hors bande) | 🔬 expérimental | réel | moteur `webactive` | — | branche de Claude-C : se fusionne, tests verts (02/12) | non relue ; collecteur hors bande à examiner (THREAT-MODEL 5.13) |
 | Import d'outils tiers (Trivy, ZAP, Nuclei) | 🧪 tests | — | `ghost-toolimport` | analyste | [INTEGRATIONS-OUTILS.md](INTEGRATIONS-OUTILS.md) | — |
+| Découverte UDP (DNS, NTP, NetBIOS, SNMPv3 sans identifiant, SSDP, mDNS) | 🟡 partiel | réel | moteur `udpdiscovery` (L2) | analyste | essai réel du 02/12, sans isolation (rapport B46) | **pas encore en mode isolé (production)** : B49 |
+| Balayage de grandes plages d'adresses (tranches de 64) | ✅ réel | réel | balayage par lots | analyste | `/23` en deux tranches, 02/12 (rapport B46) | — |
 | Évaluation web connectée, collecteurs AD/Entra/cloud, bases de données | ⬜ absent | — | — | — | — | B43, B44, B45 |
 
 ## 4. Audits
@@ -98,7 +100,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Astreinte (page, « Je prends ») | ✅ réel | — | Surveiller › Astreinte | analyste | campagne Blue 28/11 | exige un canal joignable |
 | Courriel d'alerte (STARTTLS obligatoire) | ✅ réel | — | — | — | relais STARTTLS, 28/11 | l'objet du courriel est peu parlant (C12) |
 | Webhook, Slack, Teams, Telegram, SMS, PagerDuty, Signal | 🧪 tests | — | [ASTREINTE.md](ASTREINTE.md) | — | tests `notify` | aucun essai réel (C7) |
-| Réponse « bloquer une adresse » : soumettre, 2 approbations signées, appliquer, lever | ✅ réel | réel | Surveiller › Réponses | analyste, approbateurs | 28/11 : vrai Nginx par `ghost-enforce` (403 pour l'attaquant, 200 pour les autres, levée) | — |
+| Réponse « bloquer une adresse » : soumettre, 2 approbations signées, appliquer, lever | ✅ réel | réel | Surveiller › Réponses | analyste, approbateurs | 28/11 : vrai Nginx par `ghost-enforce` ; **rejoué au navigateur dans le labo permanent le 02/12** (rapport C1 : alerte, réponse, 403, levée, 200) | — |
 | Pont d'application : Nginx | ✅ réel | réel | `ghost-enforce` | — | 28/11 | piège `return` de Nginx ([BLUE-WAF.md](BLUE-WAF.md)) |
 | Pont d'application : nftables | ✅ réel | réel | `ghost-enforce` | — | rapport C3 (noyau réel, espace réseau jetable) | — |
 | Pont d'application : Cloudflare | 🧪 tests | réel | `ghost-enforce` | — | simulateur | compte de test à fournir |
@@ -106,6 +108,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Autres réponses (session, compte, isolation de poste) | 🟡 partiel | simulé par défaut | Surveiller › Réponses | — | tests `respond` | exécuteurs réels : B24, B25 |
 | Arrêt et reprise de toutes les réponses | ✅ réel | — | Surveiller › Réponses | analyste, admin | campagne Blue 28/11 | — |
 | Chasse, dossiers, investigation, recherche | 🧪 tests | — | Surveiller | analyste | docs BLUE-* | corrélation en incidents : B17, B18 |
+| Couverture MITRE ATT&CK datée, vérifiée contre la version publiée | ✅ réel | — | `ghostd attack-coverage -stix` | — | ATT&CK v20.1, 02/12 (rapport B48) | correspondance, pas mesure de détection (B16) |
 | Assistant d'explication (sans action) | 🧪 tests | — | console | — | [BLUE-ASSISTANT.md](BLUE-ASSISTANT.md) | — |
 
 ## 6. Agents et protection
@@ -113,12 +116,13 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Capacité | État | Mode | Commande ou écran | Rôle | Preuve | Limites |
 |---|---|---|---|---|---|---|
 | Apicu : protection d'un site web (8 couches, WAF) | ✅ réel | réel | `ghost-apicu` | — | 28/11 : 5 attaques bloquées, trafic normal admis, attaquant banni | — |
-| Apicu : création et installation depuis la console | ✅ réel | réel | action « Créer et installer un agent Apicu » | admin | 28/11 (deux défauts corrigés le même jour) | — |
+| Apicu : création et installation depuis la console | ✅ réel | réel | action « Créer et installer un agent Apicu » | admin | labo permanent, 02/12 (agent créé dans la console, politique signée, injection refusée, évènement remonté) ; 28/11 (deux défauts corrigés le même jour) | — |
 | Apicu : passerelle réseau, filtre DNS | 🧪 tests | réel | [APICU-PASSERELLE.md](APICU-PASSERELLE.md) | — | tests `apicu` | — |
 | Agent de poste : analyse de fichiers, intégrité | 🧪 tests | réel | `ghost-agent` | — | [AGENT-ANALYSE.md](AGENT-ANALYSE.md) | Linux essayé ; Windows : compilation seulement |
 | Agent : aucune détection sans trace, file durable (D63) | ✅ réel | — | `ghost-agent` | — | rapport A1 (disque plein essayé) | — |
 | Agent : ordres vérifiés par les signatures des approbateurs (D64) | 🧪 tests | réel | `ghost-agent order` | — | rapport A2 | ordres préparés à la main (pas depuis la console) |
-| Agent Windows installable, journaux d'évènements natifs | ⬜ absent | — | — | — | — | A9 |
+| Enrôlement des agents depuis la console (jeton à usage unique, certificat client, D68) | ✅ réel | — | Administration › Agents des postes, `ghost-agent enroll` | admin | rapport A9 : essai Linux du 02/12 (jeton créé au navigateur, enrôlement, rejeu refusé, détection reçue par Blue sous l'identité enrôlée) | renouvellement et révocation : B6 |
+| Agent Windows : service, journaux d'évènements natifs, inventaire sans PowerShell (A9) | 🧪 tests | — | `ghost-agent install`, `deploy/windows/install-agent.ps1` | admin du poste | rapport A9 : conversion testée sur des évènements types, compilation Windows | **essai réel en attente du poste Windows de Samuel** (procédure dans le rapport A9) |
 | Télémétrie de poste (processus, réseau), intégration EDR | ⬜ absent | — | — | — | — | B5, B25 |
 
 ## 7. Conformité, rapports, exploitation
@@ -128,14 +132,15 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Rapports scellés, rapport cabinet, horodatage RFC 3161 | 🧪 tests | — | Conformité | lecteur | [RAPPORT-SCELLE.md](RAPPORT-SCELLE.md) | — |
 | Rapports PDF, tableaux de direction, tendances | 🧪 tests | — | Conformité | lecteur | [RAPPORTS-DIRECTION.md](RAPPORTS-DIRECTION.md) | — |
 | NIS2, DORA, SOC 2, gouvernance | 🟡 partiel | — | `ghost-nis2`, Conformité | analyste | docs | preuves par contrôle : B33 |
-| Suivi des corrections | 🟡 partiel | — | Agir | analyste | [CORRECTIONS-SUIVI.md](CORRECTIONS-SUIVI.md) | nouveau test automatique : B28, B47 |
+| Suivi des corrections, nouveau test après correction | 🧪 tests | — | Agir › « Retester » | analyste | `TestRetestProvesACorrection` (rapport B47) | essai réel à faire ; le cycle complet (échéances, exceptions) : B28 |
 | Multi-clients (analystes par organisation) | 🟡 partiel | — | [EQUIPE-MULTICLIENTS.md](EQUIPE-MULTICLIENTS.md) | — | tests `ctl` | isolation complète : B36 |
 | Mise à jour signée des bases | 🧪 tests | — | `ghost-updater` | — | tests `updater` | — |
 | Sauvegarde et test de restauration | 🧪 tests | — | `ghost-backup.sh`, `ghost-restore-test.sh` | — | [EXPLOITATION-REPRISE.md](EXPLOITATION-REPRISE.md) | — |
 | Installation sur une VM Linux (services systemd) | ✅ réel | — | `scripts/install-ghost-labo.sh` | — | VM de Samuel, 25 et 28/11 | installation en une commande : A7 |
 | Labo automatique (Keycloak, relais, Nginx) | 🔬 expérimental | — | `ghost/labo/ci` | — | rapport C1 (11 contrôles sur 11) | branche non fusionnée ; GitHub Actions bloqué |
 | Banc de pannes | ✅ réel | — | `ghost/labo/pannes/run.sh` | — | rapport B3 (16 sur 16) | exige root |
-| Intégration continue (vet, tests -race, fuzzing, staticcheck, gosec, govulncheck) | ✅ réel | — | `.github/workflows/ghost-ci.yml` | — | verte sur GitHub le 02/12 (exécution 46916500853) | labo permanent (C1) et banc de pannes pas encore dans la CI |
+| Labo permanent : Keycloak, relais STARTTLS, Nginx, ghostd, console, Red L2 à L5, Blue, Apicu, banc de pannes (C1) | ✅ réel | réel | `ghost/labo/ci/run.sh`, `.github/workflows/ghost-labo.yml` | — | 57/57 dans le conteneur et **sur GitHub Actions** le 02/12 (exécution 46965522315, [LABO-CI.md](LABO-CI.md)) | voir le rapport C1 |
+| Intégration continue (vet, tests -race, fuzzing, staticcheck, gosec, govulncheck) | ✅ réel | — | `.github/workflows/ghost-ci.yml` | — | verte sur GitHub le 02/12 (exécution 46916500853) | — |
 
 ## Mettre ce registre à jour
 

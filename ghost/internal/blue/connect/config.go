@@ -162,7 +162,7 @@ func FromEnv(getenv func(string) string) ([]Spec, error) {
 		s.TLSCert, s.TLSKey, s.TLSClientCA = getenv(EnvAgentTLSCert), getenv(EnvAgentTLSKey), getenv(EnvAgentClientCA)
 		for _, id := range strings.Split(getenv(EnvAgentNames), ",") {
 			if id = strings.TrimSpace(id); id != "" {
-				if !sensorRE.MatchString(id) {
+				if id != "*" && !sensorRE.MatchString(id) {
 					return nil, fmt.Errorf("connect: %s: invalid agent identity %q", EnvAgentNames, id)
 				}
 				s.Sensors = append(s.Sensors, id)

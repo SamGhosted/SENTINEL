@@ -71,16 +71,17 @@ type agentBatch struct {
 // AgentListener receives agents' batches. It is a monitor.Source whose
 // batches are acknowledged with Ack.
 type AgentListener struct {
-	cfg     AgentConfig
-	agents  map[string]bool
-	ch      chan *agentBatch
-	srv     *http.Server
-	ln      net.Listener
-	c       counters
-	mu      sync.Mutex
-	current *agentBatch
-	closed  chan struct{}
-	once    sync.Once
+	cfg      AgentConfig
+	agents   map[string]bool
+	anyAgent bool
+	ch       chan *agentBatch
+	srv      *http.Server
+	ln       net.Listener
+	c        counters
+	mu       sync.Mutex
+	current  *agentBatch
+	closed   chan struct{}
+	once     sync.Once
 }
 
 // ListenAgents starts the agent connector.
@@ -96,6 +97,13 @@ func ListenAgents(cfg AgentConfig) (*AgentListener, error) {
 	}
 	l := &AgentListener{cfg: cfg, agents: map[string]bool{}, ch: make(chan *agentBatch, agentQueue), closed: make(chan struct{})}
 	for _, a := range cfg.Agents {
+		if a == "*" {
+			// Any agent whose certificate the agents' authority issued
+			// (console enrollment, A9): that authority must issue for
+			// GHOST agents only. Each event still carries the identity.
+			l.anyAgent = true
+			continue
+		}
 		if !sensorRE.MatchString(a) {
 			return nil, fmt.Errorf("connect: invalid agent identity %q", a)
 		}
@@ -132,7 +140,7 @@ func (l *AgentListener) handle(w http.ResponseWriter, r *http.Request) {
 	if r.TLS != nil {
 		agent, ok = sensorOf(*r.TLS)
 	}
-	if !ok || !l.agents[agent] {
+	if !ok || !(l.agents[agent] || l.anyAgent) {
 		l.c.refusedSender.Add(1)
 		http.Error(w, "agent not declared", http.StatusForbidden)
 		return

@@ -52,6 +52,12 @@ func probe(ctx context.Context, d netinv.Dialer, host string, port int, env neti
 		err = mysqlGreeting(conn, &svc)
 	case KindPostgres:
 		err = postgresSSLRequest(conn, &svc)
+	case KindMSSQL:
+		err = mssqlPrelogin(conn, &svc)
+	case KindElastic:
+		err = elasticRoot(conn, host, &svc)
+	case KindMongo:
+		err = mongoHello(conn, &svc)
 	default:
 		err = redisPing(conn, &svc)
 	}

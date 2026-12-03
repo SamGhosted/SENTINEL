@@ -345,7 +345,7 @@ func TestAttackCoverage(t *testing.T) {
 	if strings.Join(cov.Unmapped, ",") != "custom.unmapped" {
 		t.Fatalf("unmapped %v", cov.Unmapped)
 	}
-	if len(cov.Tactics) != 14 || cov.Tactics[0].ID != "TA0043" {
+	if len(cov.Tactics) != 15 || cov.Tactics[0].ID != "TA0043" { // ATT&CK v20: 15 tactics (TA0112 added)
 		t.Fatalf("%d tactics", len(cov.Tactics))
 	}
 	for _, ta := range cov.Tactics {

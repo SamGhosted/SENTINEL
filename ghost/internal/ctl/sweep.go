@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/addrslice"
 	"net/netip"
 	"sort"
 	"strconv"
@@ -100,6 +101,7 @@ type sweepBook struct {
 type sweepRun struct {
 	view    SweepJSON
 	batches []string
+	groups  []SweepGroup // targets and address slice of each batch (same index)
 	req     RequestJSON
 	stop    context.CancelFunc
 }
@@ -165,6 +167,73 @@ func countAddresses(targets []string) (int, error) {
 	return n, nil
 }
 
+// maxSweepBatches bounds one sweep (a /16 over every port would be millions
+// of connections: such a survey is cut into several declared sweeps).
+const maxSweepBatches = 4096
+
+// SweepMaxAddresses is the most addresses one batch reaches: the smallest
+// default address bound of the L2 engines (netinv-based engines such as
+// udpdiscovery: 64; discovery: 256), so a batch is never refused for its
+// size.
+const SweepMaxAddresses = 64
+
+// SweepGroup is the targets of one group of batches and, when a declared
+// range was cut, the slice of it the batches probe (address_slice).
+type SweepGroup struct {
+	Targets []string
+	Slice   string
+	size    int
+}
+
+// SplitTargets cuts the targets into groups of at most max addresses. A
+// range larger than max stays the target of its batches, so the decision
+// point checks the declared asset exactly; each group carries a slice of it
+// (sub-ranges of max addresses, inside the range) that the engine alone
+// narrows to. Names and small targets are grouped as they are.
+func SplitTargets(targets []string, max int) ([]SweepGroup, error) {
+	if max < 1 {
+		return nil, errors.New("invalid group size")
+	}
+	bits := 0
+	for 1<<(bits+1) <= max {
+		bits++
+	}
+	var groups []SweepGroup
+	cur := SweepGroup{}
+	for _, t := range targets {
+		t = strings.TrimSpace(t)
+		p, err := netip.ParsePrefix(t)
+		if err != nil || p.Addr().BitLen()-p.Bits() <= bits {
+			k, err := countAddresses([]string{t})
+			if err != nil {
+				return nil, err
+			}
+			if cur.size+k > max && len(cur.Targets) > 0 {
+				groups, cur = append(groups, cur), SweepGroup{}
+			}
+			cur.Targets, cur.size = append(cur.Targets, t), cur.size+k
+			continue
+		}
+		if _, err := countAddresses([]string{t}); err != nil {
+			return nil, err
+		}
+		m := p.Masked()
+		step := 1 << bits
+		n := 1 << (m.Addr().BitLen() - m.Bits() - bits)
+		a := m.Addr()
+		for i := 0; i < n; i++ {
+			groups = append(groups, SweepGroup{Targets: []string{t}, Slice: netip.PrefixFrom(a, m.Addr().BitLen()-bits).String(), size: step})
+			for j := 0; j < step; j++ {
+				a = a.Next()
+			}
+		}
+	}
+	if len(cur.Targets) > 0 {
+		groups = append(groups, cur)
+	}
+	return groups, nil
+}
+
 // PlanSweep cuts ports into batches: each batch, times the addresses, stays
 // within SweepMaxConnections, and at rate fits sweepTimeShare of ttl.
 func PlanSweep(ports []int, addresses, rate int, ttl time.Duration) (size int, batches []string, err error) {
@@ -207,17 +276,34 @@ func (s *Server) sweepStart(ctx context.Context, in SweepRequest) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	addrs, err := countAddresses(r.Targets)
-	if err != nil {
+	if _, err := countAddresses(r.Targets); err != nil {
 		return nil, err
 	}
 	rate, err := strconv.Atoi(strings.TrimSpace(r.Params["rate_rps"]))
 	if err != nil {
 		return nil, errors.New("a sweep needs a declared rate (rate_rps)")
 	}
-	size, batches, err := PlanSweep(ports, addrs, rate, policy.DefaultTokenTTL)
+	// Large address ranges are cut into groups the engines accept (B46);
+	// every group is then swept over the ports, batch by batch.
+	groups, err := SplitTargets(r.Targets, SweepMaxAddresses)
 	if err != nil {
 		return nil, err
+	}
+	var batches []string
+	var batchGroups []SweepGroup
+	size := 0
+	for _, g := range groups {
+		sz, bs, err := PlanSweep(ports, g.size, rate, policy.DefaultTokenTTL)
+		if err != nil {
+			return nil, err
+		}
+		size = max(size, sz)
+		for _, b := range bs {
+			batches, batchGroups = append(batches, b), append(batchGroups, g)
+		}
+	}
+	if len(batches) > maxSweepBatches {
+		return nil, fmt.Errorf("%d batches: too large for one sweep (at most %d); narrow the targets or the ports", len(batches), maxSweepBatches)
 	}
 	id := newSweepID()
 	view := SweepJSON{
@@ -250,7 +336,7 @@ func (s *Server) sweepStart(ctx context.Context, in SweepRequest) (any, error) {
 		b.ctx, b.cancel = context.WithCancel(context.Background())
 	}
 	rctx, stop := context.WithCancel(b.ctx)
-	run := &sweepRun{view: view, batches: batches, req: r, stop: stop}
+	run := &sweepRun{view: view, batches: batches, groups: batchGroups, req: r, stop: stop}
 	b.list = append(b.list, run)
 	if len(b.list) > maxSweeps { // forget the oldest finished ones
 		kept := b.list[:0]
@@ -287,6 +373,12 @@ func (s *Server) sweepRun(ctx context.Context, run *sweepRun) {
 			req.Params = map[string]string{}
 		}
 		req.Params["ports"] = ports
+		if i < len(run.groups) {
+			req.Targets = append([]string(nil), run.groups[i].Targets...)
+			if run.groups[i].Slice != "" {
+				req.Params[addrslice.Param] = run.groups[i].Slice
+			}
+		}
 		req.Params[ParamSweep] = run.view.ID
 		req.Params[ParamSweepBatch] = strconv.Itoa(i+1) + "/" + strconv.Itoa(len(run.batches))
 		// Like an operation, a batch holds the shared lock: "verify" never
