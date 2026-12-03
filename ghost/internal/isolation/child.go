@@ -5,7 +5,9 @@ package isolation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"sync"
@@ -251,7 +253,51 @@ func (d *remoteDialer) DialContext(ctx context.Context, network, address string)
 	file := rep.files[0]
 	conn, err := net.FileConn(file)
 	_ = file.Close()
-	return conn, err
+	if err != nil {
+		return nil, err
+	}
+	switch network {
+	case "udp", "udp4", "udp6": // the parent relays the datagrams (B49)
+		return &datagramConn{Conn: conn}, nil
+	}
+	return conn, nil
+}
+
+// datagramConn is the engine's view of a relayed UDP socket: the parent
+// prefixes each datagram it delivers with one byte (egress.DatagramData or
+// egress.DatagramRefused, the ICMP "port unreachable").
+type datagramConn struct {
+	net.Conn
+	buf []byte
+}
+
+func (c *datagramConn) Read(b []byte) (int, error) {
+	if len(c.buf) < len(b)+1 {
+		c.buf = make([]byte, len(b)+1)
+	}
+	n, err := c.Conn.Read(c.buf[:len(b)+1])
+	if err != nil {
+		return 0, err
+	}
+	if n == 0 {
+		return 0, io.EOF
+	}
+	if c.buf[0] == egress.DatagramRefused {
+		return 0, &net.OpError{Op: "read", Net: "udp", Err: os.NewSyscallError("recvfrom", syscall.ECONNREFUSED)}
+	}
+	return copy(b, c.buf[1:n]), nil
+}
+
+func (c *datagramConn) Write(b []byte) (int, error) {
+	if len(b) > 65535 {
+		return 0, errors.New("datagram too large")
+	}
+	msg := make([]byte, len(b)+1) // egress.DatagramData, then the payload
+	copy(msg[1:], b)
+	if _, err := c.Conn.Write(msg); err != nil {
+		return 0, err
+	}
+	return len(b), nil
 }
 
 // failure rebuilds the egress error the engines test with errors.Is.

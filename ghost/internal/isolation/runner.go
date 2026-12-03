@@ -579,7 +579,15 @@ func (x *execution) onDial(f frame) error {
 			delete(x.dials, f.ID)
 			x.mu.Unlock()
 		}()
-		file, err := sess.DialHandoff(dctx, d.Network, d.Address)
+		var file *os.File
+		var err error
+		switch d.Network {
+		case "udp", "udp4", "udp6":
+			// The parent keeps the UDP socket and meters each datagram (B49).
+			file, err = sess.DialDatagramRelay(dctx, d.Network, d.Address)
+		default:
+			file, err = sess.DialHandoff(dctx, d.Network, d.Address)
+		}
 		if err != nil {
 			if e := x.answerFailed(f.ID, err); e != nil {
 				x.violation(e)

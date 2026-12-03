@@ -17,12 +17,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/cbom"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/discovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/passive"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/engines/udpdiscovery"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/isolation"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
 )
@@ -165,5 +167,52 @@ func TestDiscoveryEngineBehindIsolation(t *testing.T) {
 	}
 	if srv.accepted.Load() < 1 {
 		t.Fatal("the target saw no connection")
+	}
+}
+
+// B49: a UDP engine runs behind the isolation; the parent relays and meters
+// its datagrams, and still reports "port unreachable".
+func TestUDPDiscoveryEngineBehindIsolation(t *testing.T) {
+	if !isolation.Available() {
+		t.Skip("isolation not available here")
+	}
+	pc, err := net.ListenPacket("udp", net.JoinHostPort(testHost, "0"))
+	if err != nil {
+		t.Skipf("cannot listen on %s: %v", testHost, err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, a, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			r := append([]byte(nil), buf[:n]...)
+			if len(r) > 3 {
+				r[2] |= 0x80 // a DNS response to whatever question came
+			}
+			_, _ = pc.WriteTo(r, a)
+		}
+	}()
+	open := pc.LocalAddr().(*net.UDPAddr).Port
+	gone, _ := net.ListenPacket("udp", net.JoinHostPort(testHost, "0"))
+	closed := gone.LocalAddr().(*net.UDPAddr).Port
+	_ = gone.Close()
+	e := newEnv(t, isolation.Config{})
+	out := e.submit(udpdiscovery.New(udpdiscovery.Config{}), orchestrator.Objective{
+		Targets: []string{testHost + "/32"},
+		Params:  map[string]string{"ports": strconv.Itoa(open) + "," + strconv.Itoa(closed), "rate_rps": "20", "run_id": "1"},
+	})
+	if out[0].Result.Evidence == nil {
+		t.Fatalf("no evidence: %+v", out[0])
+	}
+	ev := string(out[0].Result.Evidence)
+	sq := strings.Join(strings.Fields(ev), "")
+	if !strings.Contains(sq, `"no_response":0`) || !strings.Contains(sq, `"closed":1`) {
+		t.Fatalf("expected one answering port and one closed (ICMP) port through the relay: %s", ev)
+	}
+	if ks := kinds(e.ledger(), ""); !slices.Contains(ks, "egress.connect") {
+		t.Fatalf("no datagram journaled: %v", ks)
 	}
 }

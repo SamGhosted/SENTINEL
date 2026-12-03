@@ -425,7 +425,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B44 | Claude-A | `claude/B44` | en cours (partie 1 fusionnée) | [B44](rapports/B44.md) |
 | B45 | Claude-A | `claude/B45` | fusionné | [B45](rapports/B45.md) |
 | B46 | Claude-A | `claude/B46-udp-plages` | fusionné | [B46](rapports/B46.md) |
-| B49 | Claude-A | `claude/B49-udp-isolation` | à faire | — |
+| B49 | Claude-A | `claude/B49-udp-isolation` | fusionné | [B49](rapports/B49.md) |
 | B47 | Claude-A | `claude/B47-retest` | fusionné | [B47](rapports/B47.md) |
 | B48 | Claude-A | `claude/B48-attack` | fusionné | [B48](rapports/B48.md) |
 

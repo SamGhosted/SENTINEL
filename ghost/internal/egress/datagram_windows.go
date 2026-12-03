@@ -1,0 +1,21 @@
+package egress
+
+import (
+	"context"
+	"errors"
+	"os"
+)
+
+// ErrDatagramNetwork: only UDP goes through the datagram relay.
+var ErrDatagramNetwork = errors.New("egress: only udp datagrams are relayed")
+
+// Datagram relay message kinds (see datagram.go).
+const (
+	DatagramData    byte = 0
+	DatagramRefused byte = 1
+)
+
+// DialDatagramRelay is not available on Windows (engine isolation is Linux).
+func (s *Session) DialDatagramRelay(ctx context.Context, network, address string) (*os.File, error) {
+	return nil, s.deny(ctx, network, address, errors.New("egress: datagram relay needs Linux"))
+}
