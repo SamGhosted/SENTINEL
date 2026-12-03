@@ -419,7 +419,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B38 | Claude-B | `claude/B38` | à faire | — |
 | B39 | Claude-B | `claude/B39` | à faire | — |
 | B40 | Claude-B | `claude/B40` | à faire | — |
-| B41 | Claude-B | `claude/B41` | à faire | — |
+| B41 | Claude-A | main | ✅ fait | rapports/B41.md |
 | B42 | Claude-B | `claude/B42` | à faire | — |
 | B43 | Claude-C | `claude/confident-meitner-ge6b7v` | en cours (Red applicatif L3) | — |
 | B44 | Claude-A | `claude/B44` | en cours (partie 1 fusionnée) | [B44](rapports/B44.md) |

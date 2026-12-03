@@ -374,6 +374,12 @@ func Prove(dir string, seq uint64) (InclusionProof, error) {
 	if err != nil {
 		return InclusionProof{}, err
 	}
+	return proveFromState(st, target, seq)
+}
+
+// proveFromState builds the proof of target (entry seq) from an already
+// scanned ledger.
+func proveFromState(st *state, target Entry, seq uint64) (InclusionProof, error) {
 	if seq == 0 || seq > st.count {
 		return InclusionProof{}, fmt.Errorf("audit: no entry with seq %d", seq)
 	}

@@ -8,6 +8,12 @@
 //	ghost-verify -key pub.pem [-anchor anchors.jsonl] -dump [-mandate ID] LEDGER_DIR
 //	ghost-verify -key pub.pem [-anchor anchors.jsonl] -prove SEQ LEDGER_DIR
 //	ghost-verify -key pub.pem -proof proof.json
+//	ghost-verify -key pub.pem [-anchor anchors.jsonl] -chain REQUEST_ID LEDGER_DIR
+//	ghost-verify -key pub.pem -bundle chain.json
+//
+// -chain exports the whole story of one request (receipt, decision,
+// execution, result), each step with its inclusion proof; -bundle verifies
+// such an export offline (B41).
 //
 // -dump writes the verified entries (JSON Lines) to standard output, only
 // those of one mandate with -mandate; -prove writes an inclusion proof for
@@ -71,6 +77,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	anchorPath := fs.String("anchor", "", "file of externally anchored checkpoints (JSON Lines) the ledger must contain")
 	dump := fs.Bool("dump", false, "write the verified entries as JSON Lines to standard output")
 	mandate := fs.String("mandate", "", "with -dump, only the entries of this mandate")
+	chainID := fs.String("chain", "", "write the verified chain of request `ID` to standard output")
+	bundlePath := fs.String("bundle", "", "verify this chain export (JSON) instead of a ledger directory")
 	prove := fs.Uint64("prove", 0, "write an inclusion proof for entry `SEQ` to standard output")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: ghost-verify -key pub.pem [-anchor anchors.jsonl] [-dump [-mandate ID] | -prove SEQ] LEDGER_DIR\n       ghost-verify -key pub.pem -proof proof.json")
@@ -79,10 +87,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
-	dirMode := *proofPath == ""
+	if *proofPath != "" && *bundlePath != "" {
+		fs.Usage()
+		return exitUsage
+	}
+	dirMode := *proofPath == "" && *bundlePath == ""
+	modes := 0
+	for _, on := range []bool{*dump, *prove != 0, *chainID != ""} {
+		if on {
+			modes++
+		}
+	}
 	if *keyPath == "" || dirMode == (fs.NArg() != 1) ||
-		(!dirMode && (*anchorPath != "" || *dump || *prove != 0)) ||
-		(*dump && *prove != 0) || (*mandate != "" && !*dump) {
+		(!dirMode && (*anchorPath != "" || modes > 0)) ||
+		modes > 1 || (*mandate != "" && !*dump) {
 		fs.Usage()
 		return exitUsage
 	}
@@ -100,6 +118,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *proofPath != "" {
 		return verifyProof(*proofPath, keys, stdout, stderr)
 	}
+	if *bundlePath != "" {
+		return verifyBundle(*bundlePath, keys, stdout, stderr)
+	}
 	var anchors []audit.Checkpoint
 	if *anchorPath != "" {
 		b, err := readBounded(*anchorPath)
@@ -113,7 +134,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	// In the data modes standard output carries only data.
 	out := stdout
-	if *dump || *prove != 0 {
+	if modes > 0 {
 		out = stderr
 	}
 	dir := fs.Arg(0)
@@ -145,7 +166,68 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return code
 		}
 	}
+	if *chainID != "" {
+		if code := writeChain(dir, *chainID, keys, stdout, stderr); code != exitValid {
+			return code
+		}
+	}
 	report(rep, out)
+	return exitValid
+}
+
+// writeChain exports the chain of id from an already verified ledger and
+// checks it once more before writing it.
+func writeChain(dir, id string, keys []ed25519.PublicKey, stdout, stderr io.Writer) int {
+	c, err := audit.ProveRequest(dir, id)
+	if err == nil {
+		_, err = audit.VerifyChain(c, keys)
+	}
+	if err != nil {
+		return fail(err, stderr, stderr)
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return exitUsage
+	}
+	if _, err := fmt.Fprintf(stdout, "%s\n", b); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return exitUsage
+	}
+	return exitValid
+}
+
+func verifyBundle(path string, keys []ed25519.PublicKey, stdout, stderr io.Writer) int {
+	b, err := audit.ReadBoundedChain(path)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return exitUsage
+	}
+	var c audit.Chain
+	if err := json.Unmarshal(b, &c); err != nil {
+		fmt.Fprintln(stdout, "INVALID: cannot read chain:", err)
+		return exitInvalid
+	}
+	rep, err := audit.VerifyChain(c, keys)
+	if err != nil {
+		return fail(err, stdout, stderr)
+	}
+	fmt.Fprintf(stdout, "VALID: request %s (mandate %s), %d steps, each included in a signed checkpoint\n",
+		rep.RequestID, rep.MandateID, len(rep.Steps))
+	for i, p := range c.Proofs {
+		ev, err := json.Marshal(p.Entry.Event)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return exitUsage
+		}
+		fmt.Fprintf(stdout, "STEP %d (seq %d): %s\n", i+1, p.Entry.Seq, ev)
+	}
+	if !rep.Complete {
+		fmt.Fprintln(stdout, "WARNING: the chain does not run from request.received to a final step;\n"+
+			"         steps may be missing or the request may still be in progress.")
+	}
+	fmt.Fprintln(stdout, "NOTE: proofs show each step is genuine, not that no step was left out;\n"+
+		"      completeness needs the ledger itself (-dump -mandate).")
 	return exitValid
 }
 
