@@ -2,7 +2,7 @@
 // GHOST so it can collect configuration without an agent (E2): SSH, WinRM,
 // SNMPv3, hypervisor and directory accounts. Each credential is encrypted at
 // rest (AES-256-GCM) under a key derived from the operator's secret
-// (PBKDF2-HMAC-SHA256, standard library), and carries a scope: the networks
+// with Argon2id (golang.org/x/crypto/argon2, decision D69), and carries a scope: the networks
 // or hosts it may be used against, never elsewhere. Only the component that
 // collects decrypts a credential; the console web layer never does.
 //
