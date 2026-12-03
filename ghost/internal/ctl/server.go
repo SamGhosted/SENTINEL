@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/capacity"
 	"io"
 	"net"
 	"os"
@@ -122,8 +123,11 @@ type Server struct {
 	mods        modules.Set
 	registry    modules.Registry
 	modState    map[modules.Name]error
-	adapters    map[string]adapter         // findings adapters of the enabled modules
-	blue        *blue.Monitor              // monitoring base, set when the blue module runs
+	adapters    map[string]adapter // findings adapters of the enabled modules
+	blue        *blue.Monitor      // monitoring base, set when the blue module runs
+	capTracker  *capacity.Tracker  // capability probes (B40), nil when none
+	capProbes   []capacity.Probe
+	capPeriod   time.Duration
 	guard       *respond.Guard             // emergency stop of the responses
 	respSet     *respond.Settings          // validated response choices, nil when none
 	simulated   *respond.SimulatedExecutor // set when the administrator chose it
@@ -621,6 +625,11 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 		// line (§10.1, scenario 4).
 		s.connWG.Add(1)
 		go s.runSilenceWatch(ctx)
+	}
+	if s.capTracker != nil && len(s.capProbes) > 0 {
+		// Capability probes on their period (weekly by default, B40).
+		s.connWG.Add(1)
+		go s.runCapacity(ctx)
 	}
 	if s.store != nil {
 		// Retention and sealing also run when no event arrives (D1).

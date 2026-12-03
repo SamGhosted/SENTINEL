@@ -3,6 +3,7 @@ package capacity
 import (
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"sync"
 	"testing"
@@ -110,6 +111,29 @@ func TestReportRegressions(t *testing.T) {
 	for _, want := range []string{"2026-12-03", "RÉGRESSIONS : a", "reçue mais non détectée", "Rétablies : b"} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("missing %q in\n%s", want, txt)
+		}
+	}
+}
+
+func TestSyslogTrigger(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	tr := SyslogTrigger{Network: "udp", Addr: pc.LocalAddr().String(), Host: "web-1.acme.example"}
+	if err := tr.Fire(context.Background(), "ghost-canary-abc"); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 512)
+	_ = pc.SetReadDeadline(time.Now().Add(2 * time.Second))
+	n, _, err := pc.ReadFrom(buf)
+	if err != nil || !strings.HasPrefix(string(buf[:n]), "<13>1 ") || !strings.Contains(string(buf[:n]), "web-1.acme.example ghost-capacity - - - GHOST capacity probe ghost-canary-abc") {
+		t.Fatalf("%q %v", buf[:n], err)
+	}
+	for _, bad := range []SyslogTrigger{{Network: "icmp", Addr: "a:1", Host: "h"}, {Network: "udp", Addr: "nope", Host: "h"}, {Network: "udp", Addr: "a:1", Host: "h h"}} {
+		if bad.Check() == nil {
+			t.Errorf("accepted %+v", bad)
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/capacity"
 	"strconv"
 	"strings"
 	"time"
@@ -156,6 +157,18 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		closeStore()
 		return fmt.Errorf("ctl: blue module: %w", err)
 	}
+	capProbes, capPeriod, err := buildCapacity(cfg.Capacity, sourceIDs(cfg))
+	if err != nil {
+		closeStore()
+		return fmt.Errorf("ctl: blue module: %w", err)
+	}
+	var capTracker *capacity.Tracker
+	sinks := []monitor.Sink{series}
+	if len(capProbes) > 0 {
+		capTracker = capacity.NewTracker(func() time.Time { return s.clock.Now() })
+		sinks = append(sinks, capTracker)
+		emitters = append(emitters, capTracker) // last: sees alerts once journaled and delivered
+	}
 	silenceAfter, silenceBySrc := cfg.silence()
 	mon, err := blue.Module{}.NewMonitor(blue.MonitorConfig{
 		SilenceAfter: silenceAfter, SilenceBySource: silenceBySrc,
@@ -172,7 +185,7 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 			Kill:     anyEngaged{s.app.ApprovalData, s.app.Stores},
 			Journal:  s.blueJournal,
 			Sources:  cfg.specs(),
-			Sinks:    []monitor.Sink{series},
+			Sinks:    sinks,
 		},
 		Correlation: monitor.CorrelatorConfig{Window: minutes(cfg.CorrelationWindowMinutes)},
 	})
@@ -274,6 +287,7 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		closeAll()
 		return fmt.Errorf("ctl: blue module: %w", err)
 	}
+	s.capTracker, s.capProbes, s.capPeriod = capTracker, capProbes, capPeriod
 	s.blue, s.store, s.hunts, s.cases, s.improve, s.notifier, s.series, s.health = mon, st, hunts, caseBook, imp, notifier, series, health
 	s.investigator = &investigate.Investigator{
 		Correlator: mon.Correlator, Alerts: mon.Alerts, Responder: mon.Responder, Assessments: s.assessments,
@@ -414,4 +428,13 @@ func (s *Server) storeStats() *store.Stats {
 	}
 	st := s.store.Stats()
 	return &st
+}
+
+// sourceIDs lists the declared blue sources.
+func sourceIDs(cfg *WorldBlue) []string {
+	out := make([]string, 0, len(cfg.Sources))
+	for _, src := range cfg.Sources {
+		out = append(out, src.ID)
+	}
+	return out
 }

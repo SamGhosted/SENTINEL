@@ -143,6 +143,8 @@ type WorldBlue struct {
 	// OnCall is the on-call rota (E9); the console may replace it (kept in
 	// the data directory).
 	OnCall *notify.Rota `json:"oncall,omitempty"`
+	// Capacity declares the continuous capability probes (B40).
+	Capacity *WorldCapacity `json:"capacity,omitempty"`
 }
 
 // WorldBlueNotify lists the notification routes.

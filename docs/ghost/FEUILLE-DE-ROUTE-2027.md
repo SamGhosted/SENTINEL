@@ -418,11 +418,11 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B37 | Claude-A | main | ✅ fait (contact : signalement privé GitHub) | SECURITY.md |
 | B38 | Samuel | — | reporté, non bloquant (décision de Samuel du 03/12) : prestataires choisis avant la mise en production | — |
 | B39 | Claude-A | main | ✅ moteur et outil faits, alimentation automatique à brancher | rapports/B39.md |
-| B40 | Claude-A | main | ✅ moteur fait, planification hebdomadaire dans ghostd à brancher | rapports/B40.md |
+| B40 | Claude-A | main | ✅ fait, branché dans ghostd (rapport hebdomadaire daté) | rapports/B40.md |
 | B41 | Claude-A | main | ✅ fait | rapports/B41.md |
 | B42 | Claude-B | `claude/B42` | à faire | — |
 | B43 | Claude-C | `claude/confident-meitner-ge6b7v` | clos par Claude-C (moteur webactive L3 fusionné ; reste éventuel repris par Claude-A/B) | [C5](rapports/C5-relecture-claudeC.md) |
-| B44 | Claude-A | `claude/B44` | en cours (partie 1 fusionnée) | [B44](rapports/B44.md) |
+| B44 | Claude-A | main | ✅ AD en direct fait (ghostd adlive) ; Entra ID, AWS, Azure attendent les comptes de test | [B44](rapports/B44.md) |
 | B45 | Claude-A | `claude/B45` | fusionné | [B45](rapports/B45.md) |
 | B46 | Claude-A | `claude/B46-udp-plages` | fusionné | [B46](rapports/B46.md) |
 | B49 | Claude-A | `claude/B49-udp-isolation` | fusionné | [B49](rapports/B49.md) |
