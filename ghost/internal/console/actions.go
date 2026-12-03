@@ -55,7 +55,9 @@ type ActionEnv struct {
 	Data   string // ghostd's data directory
 	Sock   string // ghostd's socket
 	JobDir string // this run's directory (inputs written, outputs read)
-	User   string
+	// Inventory is the console's central inventory file (Parc view).
+	Inventory string
+	User      string
 }
 
 // Runner runs a program (exec in production, a fake in tests).
@@ -208,6 +210,42 @@ var Actions = []Action{
 			}
 			return "ghostd", base("autorun", "-data", a.Data, "-sock", a.Sock, "-as", a.User, "-resume", strings.Join(files, ","), "-out", filepath.Join(a.JobDir, "autorun.md")), nil
 		}},
+	{ID: "vault.add", Title: "Confier un accès en lecture (coffre)", Role: RoleAdmin,
+		Explain: "Enregistre un compte en lecture seule dans le coffre chiffré (Argon2id, AES-256-GCM), limité aux réseaux indiqués. Le secret n'est ni journalisé ni conservé par la console : il est remis au démon puis effacé.",
+		Params: []Param{pm("id", "Nom de l'accès", "text", reID, "ex. ssh-serveurs"), pm("kind", "Type", "text", `^(ssh|winrm|snmpv3|hypervisor|directory|api_token)$`, "ssh, winrm, snmpv3, hypervisor, directory ou api_token"),
+			pm("scope", "Réseaux autorisés", "network", reNetworks, "ex. 10.0.0.0/24"), pm("user", "Compte", "text", `^[A-Za-z0-9][A-Za-z0-9._@\\-]{0,79}$|^$`, "vide pour un jeton"),
+			pm("platform", "Plateforme (hyperviseur)", "text", `^(proxmox|vsphere)?$`, "proxmox ou vsphere"),
+			pm("secret", "Secret (mot de passe, jeton ; SNMPv3 : clé d'authentification:clé de chiffrement)", "secret", "", ""),
+			pm("ca", "Autorité du serveur (PEM, WinRM et hyperviseurs)", "optfile", "", "")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			args := base("vault", "add", "-path", filepath.Join(a.Data, "vault.json"), "-id", p["id"], "-kind", p["kind"], "-scope", p["scope"], "-label", p["id"], "-secret-file", filepath.Join(a.JobDir, "secret"))
+			if p["user"] != "" {
+				args = append(args, "-user", p["user"])
+			}
+			if p["platform"] != "" {
+				args = append(args, "-platform", p["platform"])
+			}
+			if p["ca"] != "" {
+				args = append(args, "-ca-file", filepath.Join(a.JobDir, "ca"))
+			}
+			return "ghostd", args, nil
+		}},
+	{ID: "vault.list", Title: "Lister les accès du coffre", Role: RoleAdmin,
+		Explain: "Noms, types et portées des accès enregistrés ; jamais les secrets.",
+		build: func(a ActionEnv, _ map[string]string) (string, []string, error) {
+			return "ghostd", base("vault", "list", "-path", filepath.Join(a.Data, "vault.json")), nil
+		}},
+	{ID: "collect.run", Title: "Relever les machines avec les accès du coffre", Role: RoleAnalyst,
+		Explain: "Un cycle de collecte en lecture seule (SSH, WinRM, SNMPv3, hyperviseurs) sur les machines de l'inventaire couvertes par un accès ; chaque connexion est journalisée avant d'être ouverte.",
+		build: func(a ActionEnv, _ map[string]string) (string, []string, error) {
+			return "ghostd", base("collect", "-data", a.Data, "-once", "-operator", a.User, "-inventory", a.Inventory), nil
+		}},
+	{ID: "listen.run", Title: "Écouter le réseau local (passif)", Role: RoleAnalyst,
+		Explain: "Apprend les machines du segment en écoutant seulement ARP, DHCP, mDNS et LLDP : aucune trame envoyée. Le démon doit avoir le droit CAP_NET_RAW.",
+		Params:  []Param{pm("iface", "Interface", "text", `^[A-Za-z0-9][A-Za-z0-9._@-]{0,15}$`, "ex. eth0"), pm("duration", "Durée", "text", `^([1-9]|[1-5][0-9]|60)m$`, "1m à 60m")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			return "ghostd", base("listen", "-data", a.Data, "-iface", p["iface"], "-duration", p["duration"], "-operator", a.User, "-inventory", a.Inventory), nil
+		}},
 	{ID: "agent.install", Title: "Créer et installer un agent Apicu", Role: RoleAdmin,
 		Explain: "Enregistre un agent, publie sa politique de protection initiale et génère la commande d'installation avec son jeton (affiché une seule fois, à copier).",
 		Params:  []Param{pm("id", "Nom de l'agent", "text", `^[a-z0-9][a-z0-9-]{1,40}$`, "ex. web-labo"), pm("upstream", "Service protégé", "text", `^https?://[A-Za-z0-9.:-]+(/.*)?$`, "ex. http://127.0.0.1:8080"), pm("hub", "Adresse du hub", "text", `^https://[A-Za-z0-9.:-]+$`, "ex. https://192.168.48.129:8443")},
@@ -301,6 +339,12 @@ func (a Action) validate(p map[string]string) error {
 		if x.Kind == "file" {
 			if v == "" || len(v) > 4<<20 {
 				return fmt.Errorf("%s : fichier requis (4 Mo au plus)", x.Label)
+			}
+			continue
+		}
+		if x.Kind == "secret" || x.Kind == "optfile" {
+			if len(v) > 64<<10 {
+				return fmt.Errorf("%s : trop long", x.Label)
 			}
 			continue
 		}

@@ -299,10 +299,12 @@ func (s *Server) actionRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	jobID := fmt.Sprintf("%s-%d", strings.ReplaceAll(a.ID, ".", "-"), s.cfg.Now().UnixNano())
-	env := ActionEnv{Data: s.ghostdData(), Sock: s.cfg.DaemonSock, JobDir: s.w.path("jobs", jobID), User: ss.User}
+	env := ActionEnv{Data: s.ghostdData(), Sock: s.cfg.DaemonSock, JobDir: s.w.path("jobs", jobID), User: ss.User, Inventory: s.w.path("inventory", "inventory.json")}
 	journalParams := map[string]string{"action": a.ID, "job": jobID}
 	for _, x := range a.Params {
-		if x.Kind == "file" {
+		if x.Kind == "secret" {
+			journalParams[x.Name] = "(non journalisé)"
+		} else if x.Kind == "file" || x.Kind == "optfile" {
 			sum := sha256.Sum256([]byte(p[x.Name]))
 			journalParams[x.Name] = "sha256:" + hex.EncodeToString(sum[:])
 		} else {
@@ -343,7 +345,7 @@ func (s *Server) actionRun(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		for _, x := range a.Params {
-			if x.Kind == "file" {
+			if x.Kind == "file" || ((x.Kind == "secret" || x.Kind == "optfile") && p[x.Name] != "") {
 				if err := os.WriteFile(filepath.Join(env.JobDir, x.Name), []byte(p[x.Name]), 0o600); err != nil {
 					return nil, err
 				}
@@ -356,13 +358,19 @@ func (s *Server) actionRun(w http.ResponseWriter, r *http.Request) {
 		}
 		s.jobs.m[jobID] = j
 		s.jobs.mu.Unlock()
+		snapshot := *j // the response must not read the job while runJob updates it
 		go s.runJob(j, a, prog, args, env)
-		return j, nil
+		return snapshot, nil
 	})
 }
 
 func (s *Server) runJob(j *Job, a Action, prog string, args []string, env ActionEnv) {
 	out, errb, code, err := s.cfg.Assistant.Runner.Run(context.Background(), prog, args, env.JobDir)
+	for _, x := range a.Params {
+		if x.Kind == "secret" { // handed over: never kept by the console
+			_ = os.Remove(filepath.Join(env.JobDir, x.Name))
+		}
+	}
 	s.jobs.mu.Lock()
 	defer s.jobs.mu.Unlock()
 	j.Ended, j.Code = s.cfg.Now().UTC().Format(time.RFC3339), code

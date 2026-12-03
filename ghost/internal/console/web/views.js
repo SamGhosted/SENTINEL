@@ -163,7 +163,8 @@ V.assistant = async (ctx) => {
     const f = el("form", { id: "act-" + a.id, class: "card" }, el("div", "t", icon("play"), a.title), el("p", "note", a.explain + (a.network ? " (accès Internet requis)" : "")));
     for (const p of a.params || []) {
       if (p.kind === "bool") f.append(el("label", null, el("input", { type: "checkbox", name: p.name }), " " + p.label));
-      else if (p.kind === "file") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "file", name: p.name, accept: ".json" })));
+      else if (p.kind === "file" || p.kind === "optfile") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "file", name: p.name, accept: p.kind === "optfile" ? ".pem,.crt,.cer" : ".json" })));
+      else if (p.kind === "secret") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "password", name: p.name, autocomplete: "off" })));
       else f.append(el("label", "field", el("span", null, p.label), el("input", { name: p.name, placeholder: p.help || "" })));
     }
     const out = el("pre", { class: "out", hidden: true });
@@ -174,9 +175,11 @@ V.assistant = async (ctx) => {
       for (const p of a.params || []) {
         const i = f.elements[p.name];
         if (p.kind === "bool") params[p.name] = i.checked ? "oui" : "non";
-        else if (p.kind === "file") { if (i.files[0]) params[p.name] = await i.files[0].text(); }
+        else if (p.kind === "file" || p.kind === "optfile") { if (i.files[0]) params[p.name] = await i.files[0].text(); }
+        else if (p.kind === "secret") { if (i.value) params[p.name] = i.value; }
         else if (i.value) params[p.name] = i.value.trim();
       }
+      for (const p of a.params || []) if (p.kind === "secret") f.elements[p.name].value = "";
       try { const r = await api("/api/actions/" + a.id, { method: "POST", json: params }); out.hidden = false; out.textContent = r.install ? r.note + "\n\n" + r.install : "Lancé : " + r.id; toast("Action lancée"); }
       catch (e) { out.hidden = false; out.textContent = "Refusé : " + e.message; }
     });

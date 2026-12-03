@@ -10,9 +10,9 @@ Légende : ✅ fait sur `main` · 🔄 en cours sur une branche · 🟡 en parti
 
 | Branche | Contenu | État |
 |---|---|---|
-| `claude/ghost-e2-e3-inventaire` | E2/E3 : coffre, inventaire central, collecte SSH, carte, découverte continue | 10 commits, non fusionnée |
-| `claude/ghost-e20-self-security` | E20 : empreinte d'intégrité, SBOM, fuzzing de l'import d'API, test de restauration, `SECURITY.md` | 3 commits, non fusionnée |
-| `claude/ghost-e20-securite` | E20 : deux correctifs de la CI (fuzzing relancé, exécution annulée) | 2 commits, non fusionnée |
+| `claude/ghost-e2-e3-inventaire` | E2/E3 : coffre, inventaire central, collecte SSH, carte, découverte continue | fusionnée |
+| `claude/ghost-e20-self-security` | E20 : empreinte d'intégrité, SBOM, fuzzing de l'import d'API, test de restauration, `SECURITY.md` | fusionnée |
+| `claude/ghost-e20-securite` | E20 : deux correctifs de la CI (fuzzing relancé, exécution annulée) | fusionnée |
 | `claude/ghost-e4-surveillance` | E4 : ce document, flux v9/IPFIX/sFlow, détection saisonnière, séries temporelles | poussée, non fusionnée |
 
 Les deux branches E20 se complètent sans se recouvrir : l'une touche la CI, l'autre le code.
@@ -21,7 +21,7 @@ Les deux branches E20 se complètent sans se recouvrir : l'une touche la CI, l'a
 
 | E | Sujet | État | Ce qui existe / ce qui manque |
 |---|---|---|---|
-| E1 | Tout depuis l'interface, assistants | 🟡 | Console unifiée et assistant d'explication (E33). Manquent : assistant du premier lancement, assistants par objectif, commandes du labo en actions de console. |
+| E1 | Tout depuis l'interface, assistants | ✅ | Assistant du premier lancement et assistants par objectif (auditer un serveur, protéger un site, surveiller le réseau, préparer NIS2) ; commandes du labo en actions de la console : bases, évaluation, autorité, mandats, contrôles web, agents, et depuis le 3 décembre coffre (secret jamais journalisé ni conservé), collecte et écoute passive. |
 | E2 | Collecte automatique, coffre | ✅ | Coffre (AES-256-GCM, clé Argon2id, D69) ; collecte SSH, WinRM (HTTPS, NTLMv2), SNMPv3 (authPriv SHA-2/AES seulement), hyperviseurs Proxmox et vCenter ; chaque collecte journalisée avant connexion (3 décembre). |
 | E3 | Inventaire, carte, fiches | ✅ | Inventaire central, vue Parc, carte, découverte continue ; écoute passive ARP/DHCP/mDNS/LLDP (`ghostd listen`, 3 décembre) ; table des fabricants IEEE embarquée (`internal/oui`). Séries temporelles : E4. |
 | E4 | Surveillance temps réel, anomalies | 🔄 | Branche `e4` ([BLUE-SURVEILLANCE.md](BLUE-SURVEILLANCE.md)) : NetFlow v9, IPFIX, sFlow ; lignes de base saisonnières ; volume sortant, nouvelle machine, nouveau service, nouveau port sortant, balayage interne, heures inhabituelles ; séries temporelles. Manquent : interrogation SNMP (à faire avec la collecte SNMP d'E2), métriques d'agent, graphiques dans la console, essai en laboratoire. |
@@ -43,7 +43,7 @@ Les deux branches E20 se complètent sans se recouvrir : l'une touche la CI, l'a
 | E17 | Vue multi-clients | 🟡 | Rattachement des analystes par organisation (D8). Manquent : vue prestataire, file d'alertes, accès d'expert limité dans le temps. |
 | E18 | SSO, WebAuthn | ⬜ | TOTP seulement. |
 | E19 | Plusieurs langues | ⬜ | — |
-| E20 | Sécurité de GHOST (complète E7) | 🔄 | Deux branches (voir plus haut). La CI fait déjà tourner `govulncheck`, `gosec`, `staticcheck` et le fuzzing. |
+| E20 | Sécurité de GHOST (complète E7) | ✅ | Branches fusionnées : empreinte d'intégrité, SBOM, fuzzing, test de restauration, `SECURITY.md` ; CI `govulncheck`, `gosec`, `staticcheck`, fuzzing. Coffre en Argon2id (D69). Signature et révocation des versions : B2. |
 | E21 | Mise à jour automatique des bases | 🟡 | `ghostd cve update` et `ghost-pkgvuln update`, manuels. Manque le service planifié et signé. |
 
 E12 et E15 ne sont définis nulle part.

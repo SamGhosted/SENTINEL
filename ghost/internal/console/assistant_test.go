@@ -137,3 +137,83 @@ func credOf(pw, uri string) [2]string {
 	}
 	return [2]string{pw, sec}
 }
+
+// secretRunner records whether the secret file existed during the run.
+type secretRunner struct {
+	fakeRunner
+	sawSecret string
+}
+
+func (f *secretRunner) Run(ctx context.Context, prog string, args []string, dir string) ([]byte, []byte, int, error) {
+	for i, a := range args {
+		if a == "-secret-file" {
+			b, _ := os.ReadFile(args[i+1])
+			f.mu.Lock()
+			f.sawSecret = string(b)
+			f.mu.Unlock()
+		}
+	}
+	return f.fakeRunner.Run(ctx, prog, args, dir)
+}
+
+// TestVaultCollectListenActions: credentials, collection and passive
+// listening from the console; the secret reaches ghostd, is never journaled
+// and is not kept.
+func TestVaultCollectListenActions(t *testing.T) {
+	dir := t.TempDir()
+	w, err := OpenWorkspace(dir, "Labo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { w.Close() })
+	pw, uri, _ := w.Accounts.Create("sam", RoleAdmin)
+	fr := &secretRunner{}
+	h := New(Config{Workspace: w, Assistant: AssistantConfig{Runner: fr, GhostdData: t.TempDir()}})
+	admin := login(t, h, "sam", credOf(pw, uri))
+	r := admin.do("POST", "/api/actions/vault.add", map[string]string{"id": "sw", "kind": "snmpv3", "scope": "10.0.0.0/24", "user": "ghostro", "secret": "Auth-Key1:Priv-Key1"})
+	if r.Code != 200 {
+		t.Fatalf("vault.add: %d %s", r.Code, r.Body)
+	}
+	saw := func() string { fr.mu.Lock(); defer fr.mu.Unlock(); return fr.sawSecret }
+	for i := 0; i < 100 && saw() == ""; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if saw() != "Auth-Key1:Priv-Key1" {
+		t.Fatalf("secret not handed over: %q", saw())
+	}
+	leaked := false
+	_ = filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			if b, _ := os.ReadFile(p); strings.Contains(string(b), "Priv-Key1") {
+				leaked = true
+				t.Logf("secret found in %s", p)
+			}
+		}
+		return nil
+	})
+	if leaked {
+		t.Fatal("the secret was kept or journaled by the console")
+	}
+	if r := admin.do("POST", "/api/actions/listen.run", map[string]string{"iface": "eth0;rm", "duration": "5m"}); r.Code != 400 {
+		t.Fatalf("bad interface accepted: %d", r.Code)
+	}
+	if r := admin.do("POST", "/api/actions/listen.run", map[string]string{"iface": "eth0", "duration": "5m"}); r.Code != 200 {
+		t.Fatalf("listen: %d %s", r.Code, r.Body)
+	}
+	if r := admin.do("POST", "/api/actions/collect.run", map[string]string{}); r.Code != 200 {
+		t.Fatalf("collect: %d %s", r.Code, r.Body)
+	}
+	time.Sleep(100 * time.Millisecond)
+	fr.mu.Lock()
+	defer fr.mu.Unlock()
+	all := ""
+	for _, c := range fr.calls {
+		all += strings.Join(c, " ") + "\n"
+	}
+	for _, want := range []string{"ghostd vault add", "-kind snmpv3", "ghostd listen", "-iface eth0", "ghostd collect", "-once"} {
+		if !strings.Contains(all, want) {
+			t.Fatalf("missing %q in\n%s", want, all)
+		}
+	}
+}

@@ -32,6 +32,7 @@ func cmdVault(args []string, stdout, stderr io.Writer) int {
 	scope := fs.String("scope", "", "comma-separated CIDRs or host identifiers the credential may be used against (required for add)")
 	user := fs.String("user", "", "username (add)")
 	keyFile := fs.String("key-file", "", "SSH private key file (add)")
+	secretFile := fs.String("secret-file", "", "file holding the secret (written by the console, 0600); SNMPv3: authkey:privkey")
 	caFile := fs.String("ca-file", "", "server CA certificate, PEM (winrm, hypervisor)")
 	platform := fs.String("platform", "", "hypervisor platform: proxmox or vsphere")
 	authProto := fs.String("auth-proto", "SHA-256", "SNMPv3 authentication: SHA, SHA-224, SHA-256, SHA-384, SHA-512")
@@ -65,7 +66,29 @@ func cmdVault(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "vault add needs -id and -scope")
 			return exitUsage
 		}
-		s := vault.Secret{Username: *user, Password: os.Getenv("GHOST_VAULT_SECRET"), Platform: *platform}
+		secret := os.Getenv("GHOST_VAULT_SECRET")
+		if *secretFile != "" {
+			b, err := os.ReadFile(*secretFile) // #nosec G304 -- the console job's own file
+			if err != nil {
+				return fail(stderr, err)
+			}
+			secret = strings.TrimRight(string(b), "\r\n")
+			if *kind == vault.KindSNMPv3 {
+				a, p, ok := strings.Cut(secret, ":")
+				if !ok {
+					fmt.Fprintln(stderr, "snmpv3 : secret attendu « clé d'authentification:clé de chiffrement »")
+					return exitUsage
+				}
+				_ = os.Setenv("GHOST_VAULT_AUTH_KEY", a)
+				_ = os.Setenv("GHOST_VAULT_PRIV_KEY", p)
+			} else if *kind == vault.KindHypervisor || *kind == vault.KindAPIToken {
+				_ = os.Setenv("GHOST_VAULT_TOKEN", secret)
+				if *user != "" {
+					_ = os.Setenv("GHOST_VAULT_TOKEN", "")
+				}
+			}
+		}
+		s := vault.Secret{Username: *user, Password: secret, Platform: *platform}
 		switch *kind {
 		case vault.KindSNMPv3:
 			s.Password = ""
