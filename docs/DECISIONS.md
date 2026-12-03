@@ -823,3 +823,11 @@ Ces points sont suivis comme des prérequis de mise en production, pas comme du 
 8. Modèle de mandat (lettre d'autorisation), à faire valider par un juriste, pays par pays.
 9. Cible de qualification : PASSI (ANSSI) pour l'audit en France, exigences de type SecNumCloud pour l'hébergement des instances.
 10. ~~Volet défense continue (blue team) dans GHOST.~~ — **tranché, voir D18** (surveillance + réponse en cas d'attaque ; GHOST propose les niveaux, l'administrateur choisit ; GHOST remplace un centre de sécurité). Restent à détailler lors de la construction : les réponses que GHOST peut déclencher seul une fois le niveau choisi, et l'articulation avec SENTINEL.
+
+### D68 – GHOST : le coffre dérive sa clé avec Argon2id
+
+*3 décembre 2026 – Décidé par le porteur de projet (« passe à Argon2id »)*
+
+- Le coffre des identifiants (`internal/vault`, E2) dérive sa clé avec **Argon2id** (`golang.org/x/crypto/argon2`). Les paramètres suivent la deuxième recommandation de la RFC 9106 : 3 passes, 64 Mio de mémoire, 4 fils. Ils sont enregistrés dans le fichier, ce qui permet de les relever plus tard.
+- Format `ghost.vault.v2`. Un coffre v1 (PBKDF2) s'ouvre encore. Il est aussitôt réécrit en v2 : nouveau sel, chaque entrée rechiffrée, remplacement atomique.
+- L'interface du coffre (`Get`, `Put`, `List`) ne change pas. Le courtier d'identifiants de Claude-C (`credbroker.VaultResolver`) n'a rien à modifier.
