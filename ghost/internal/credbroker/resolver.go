@@ -29,6 +29,12 @@ func RequestResolver(r Resolver, handleParam, hostParam string) func(model.Actio
 		if handle == "" {
 			return "", "", false // the request references no credential
 		}
+		// Decision (L5 preproduction, witness-vs-witness): a credential is
+		// only given to a level-5 request, which the decision point allows
+		// only on assets marked preproduction with signed approvals (D57).
+		if req.Level != model.L5 {
+			return "", "", false
+		}
 		host := strings.TrimSpace(req.Params[hostParam])
 		if host == "" && len(req.Targets) > 0 {
 			host = strings.TrimSpace(req.Targets[0])
@@ -39,6 +45,17 @@ func RequestResolver(r Resolver, handleParam, hostParam string) func(model.Actio
 		inj, err := r.Resolve(handle, host)
 		if err != nil || inj == nil {
 			return "", "", false // fail closed: unknown handle, out of scope, ...
+		}
+		// The header goes to every address the request targets, not only to
+		// the host named in the request: each target must be in the
+		// credential's scope too, or no credential is given (fail closed).
+		if len(req.Targets) == 0 {
+			return "", "", false
+		}
+		for _, t := range req.Targets {
+			if _, err := r.Resolve(handle, strings.TrimSpace(t)); err != nil {
+				return "", "", false
+			}
 		}
 		var name, value string
 		inj.Apply(func(n, v string) { name, value = n, v })

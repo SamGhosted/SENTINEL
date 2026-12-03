@@ -418,7 +418,10 @@ func startOOBListeners(cfg OOBConfig, reg *oob.Registry) ([]io.Closer, error) {
 		}
 	}
 	if cfg.HTTPAddr != "" {
-		srv := &http.Server{Addr: cfg.HTTPAddr, Handler: oob.NewHTTPReceiver(reg, cfg.Domain, cfg.HTTPS)}
+		// The receiver faces the Internet: slow or idle clients are cut off.
+		srv := &http.Server{Addr: cfg.HTTPAddr, Handler: oob.NewHTTPReceiver(reg, cfg.Domain, cfg.HTTPS),
+			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second,
+			IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 		ln, err := net.Listen("tcp", cfg.HTTPAddr)
 		if err != nil {
 			stop()

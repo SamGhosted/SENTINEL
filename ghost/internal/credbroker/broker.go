@@ -117,6 +117,21 @@ func (i *injector) Describe() Descriptor { return i.desc }
 // a host the operator did not declare.
 func hostInScope(scope []string, host string) bool {
 	h := strings.ToLower(strings.TrimSpace(host))
+	// A target may be a range: it is covered only if a scope prefix holds
+	// all of it (a /32 or /128 is a single address).
+	if tp, err := netip.ParsePrefix(h); err == nil {
+		tp = tp.Masked()
+		for _, s := range scope {
+			if sp, err := netip.ParsePrefix(strings.TrimSpace(s)); err == nil && sp.Bits() <= tp.Bits() && sp.Contains(tp.Addr()) {
+				return true
+			}
+		}
+		if tp.IsSingleIP() {
+			h = tp.Addr().String()
+		} else {
+			return false
+		}
+	}
 	ip, ipErr := netip.ParseAddr(h)
 	for _, s := range scope {
 		s = strings.ToLower(strings.TrimSpace(s))
