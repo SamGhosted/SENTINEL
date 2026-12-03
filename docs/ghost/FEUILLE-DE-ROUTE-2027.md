@@ -361,8 +361,8 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | A1 | Claude-B | `claude/A1-agent-journal` | fusionné | [A1](rapports/A1.md) |
 | A2 | Claude-B | `claude/A2-ordres-signes` | fusionné | [A2](rapports/A2.md) |
 | A9 | Claude-B | `claude/A9-agent-windows` | fusionné (essai Windows en attente de Samuel) | [A9](rapports/A9.md) |
-| A3 | Claude-B | `claude/A3-pilotes-parefeu` | en cours | — |
-| A4 | Claude-B | `claude/A4-sante-sources` | à faire | — |
+| A3 | Claude-B | `claude/A3-pilotes-parefeu` | fusionné (OPNsense, pfSense, Fortigate : essai réel en attente) | [A3](rapports/A3.md) |
+| A4 | Claude-B | `claude/A4-sante-sources` | en cours | — |
 | A5 | Claude-A | `claude/A5-capacites` | fusionné | [A5](rapports/A5.md) |
 | A6 | Claude-B | `claude/A6-rgpd` | à faire | — |
 | A7 | Claude-B | `claude/A7-installation` | à faire | — |
