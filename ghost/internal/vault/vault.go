@@ -7,7 +7,7 @@
 // collects decrypts a credential; the console web layer never does.
 //
 // No homemade cryptography: AES-GCM comes from the standard library, Argon2id
-// from golang.org/x/crypto (CLAUDE.md). A vault written before D68 (PBKDF2,
+// from golang.org/x/crypto (CLAUDE.md). A vault written before D69 (PBKDF2,
 // format v1) still opens and is rewritten with Argon2id on the spot.
 package vault
 
