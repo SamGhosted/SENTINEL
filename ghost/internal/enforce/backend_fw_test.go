@@ -51,8 +51,11 @@ func newSim(list string, auth func(*http.Request) bool) *fwSim {
 }
 
 func (s *fwSim) gate(w http.ResponseWriter, r *http.Request) bool {
-	if s.slow > 0 {
-		time.Sleep(s.slow)
+	s.mu.Lock()
+	slow := s.slow
+	s.mu.Unlock()
+	if slow > 0 {
+		time.Sleep(slow)
 	}
 	s.mu.Lock()
 	s.record(r)
@@ -446,13 +449,17 @@ func TestFirewallDrivers(t *testing.T) {
 			}
 
 			// No answer in time.
+			sim.mu.Lock()
 			sim.slow = 300 * time.Millisecond
+			sim.mu.Unlock()
 			slow, _ := dc.build(cfgFor(srv, 100*time.Millisecond), true)
 			_, err = slow.Block(ctx, netip.MustParsePrefix("203.0.113.13/32"), "")
 			if err == nil || !strings.Contains(err.Error(), "in time") {
 				t.Fatalf("timeout: %v", err)
 			}
+			sim.mu.Lock()
 			sim.slow = 0
+			sim.mu.Unlock()
 		})
 	}
 }
