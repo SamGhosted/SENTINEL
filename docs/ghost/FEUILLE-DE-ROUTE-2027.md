@@ -360,7 +360,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | S1 | Samuel | — | fait : dépôt public, CI verte le 02/12 (exécution 46916500853) | — |
 | A1 | Claude-B | `claude/A1-agent-journal` | fusionné | [A1](rapports/A1.md) |
 | A2 | Claude-B | `claude/A2-ordres-signes` | fusionné | [A2](rapports/A2.md) |
-| A9 | Claude-B | `claude/A9-agent-windows` | fusionné (essai Windows en attente de Samuel) | [A9](rapports/A9.md) |
+| A9 | Claude-B | `claude/A9-agent-windows` | fusionné (essai Windows reporté, non bloquant : décision de Samuel du 03/12) | [A9](rapports/A9.md) |
 | A3 | Claude-B | `claude/A3-pilotes-parefeu` | fusionné (OPNsense, pfSense, Fortigate : essai réel en attente) | [A3](rapports/A3.md) |
 | A4 | Claude-B | `claude/A4-sante-sources` | fusionné | [A4](rapports/A4.md) |
 | A5 | Claude-A | `claude/A5-capacites` | fusionné | [A5](rapports/A5.md) |
@@ -415,13 +415,13 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B34 | Claude-B | `claude/B34` | à faire | — |
 | B35 | Claude-B | `claude/B35` | à faire | — |
 | B36 | Claude-B | `claude/B36` | à faire | — |
-| B37 | Claude-A | main | ✅ fait (adresse de contact à fournir par Samuel) | SECURITY.md |
-| B38 | Claude-B | `claude/B38` | à faire | — |
+| B37 | Claude-A | main | ✅ fait (contact : signalement privé GitHub) | SECURITY.md |
+| B38 | Samuel | — | reporté, non bloquant (décision de Samuel du 03/12) : prestataires choisis avant la mise en production | — |
 | B39 | Claude-A | main | ✅ moteur et outil faits, alimentation automatique à brancher | rapports/B39.md |
 | B40 | Claude-A | main | ✅ moteur fait, planification hebdomadaire dans ghostd à brancher | rapports/B40.md |
 | B41 | Claude-A | main | ✅ fait | rapports/B41.md |
 | B42 | Claude-B | `claude/B42` | à faire | — |
-| B43 | Claude-C | `claude/confident-meitner-ge6b7v` | en cours (Red applicatif L3) | — |
+| B43 | Claude-C | `claude/confident-meitner-ge6b7v` | clos par Claude-C (moteur webactive L3 fusionné ; reste éventuel repris par Claude-A/B) | [C5](rapports/C5-relecture-claudeC.md) |
 | B44 | Claude-A | `claude/B44` | en cours (partie 1 fusionnée) | [B44](rapports/B44.md) |
 | B45 | Claude-A | `claude/B45` | fusionné | [B45](rapports/B45.md) |
 | B46 | Claude-A | `claude/B46-udp-plages` | fusionné | [B46](rapports/B46.md) |

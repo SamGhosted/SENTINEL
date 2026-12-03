@@ -15,7 +15,7 @@ Merci d'indiquer : le composant concerné, la description de la faille, son impa
 
 ### Contact
 - Canal privilégié : onglet *Security* du dépôt → « Report a vulnerability » (avis de sécurité privé GitHub).
-- Adresse électronique : **à définir par le porteur du projet** (boîte dédiée, par ex. `security@<domaine>`), avec une clé OpenPGP publiée ici.
+- C'est le canal officiel. Aucune adresse électronique n'est utilisée pour l'instant : une boîte dédiée, avec sa clé OpenPGP, sera ajoutée ici avant la première version publique.
 
 ### Versions prises en charge
 | Version | Correctifs de sécurité |
