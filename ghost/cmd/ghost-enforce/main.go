@@ -12,12 +12,20 @@
 //	                          GHOST_BLUE_ENFORCE_TOKEN_ADDRESS_BLOCK), ≥ 32 chars
 //	GHOST_ENFORCE_STATE       state file (orders in force), e.g. /var/lib/ghost-enforce/state.json
 //	GHOST_ENFORCE_PROTECTED   addresses or ranges never blocked, comma-separated
-//	GHOST_ENFORCE_BACKEND     cloudflare | nftables | nginx | plain
+//	GHOST_ENFORCE_BACKEND     cloudflare | nftables | nginx | plain | opnsense | pfsense | fortigate | mikrotik
 //	  cloudflare: GHOST_ENFORCE_CF_ZONE, GHOST_ENFORCE_CF_TOKEN
 //	  nftables: GHOST_ENFORCE_NFT_TABLE (optional, default ghost_enforce;
 //	            Linux, CAP_NET_ADMIN)
 //	  nginx|plain: GHOST_ENFORCE_DENYLIST (file), GHOST_ENFORCE_RELOAD
 //	               (optional command, words separated by spaces, no shell)
+//	  firewalls (A3): GHOST_ENFORCE_FW_URL (https://device[:port]),
+//	            GHOST_ENFORCE_FW_LIST (the alias, group or address list
+//	            dedicated to GHOST), GHOST_ENFORCE_FW_CA (optional: the
+//	            device's authority), and the credentials:
+//	    opnsense:  GHOST_ENFORCE_OPNSENSE_KEY, GHOST_ENFORCE_OPNSENSE_SECRET
+//	    pfsense:   GHOST_ENFORCE_PFSENSE_KEY (pfSense-pkg-RESTAPI v2)
+//	    fortigate: GHOST_ENFORCE_FORTIGATE_TOKEN, GHOST_ENFORCE_FORTIGATE_VDOM (optional)
+//	    mikrotik:  GHOST_ENFORCE_MIKROTIK_USER, GHOST_ENFORCE_MIKROTIK_PASSWORD
 package main
 
 import (
@@ -58,8 +66,33 @@ func backend() (enforce.Backend, error) {
 			reload = strings.Fields(r)
 		}
 		return enforce.NewDenyList(os.Getenv("GHOST_ENFORCE_DENYLIST"), b, reload)
+	case "opnsense", "pfsense", "fortigate", "mikrotik":
+		c := enforce.APIConfig{Base: os.Getenv("GHOST_ENFORCE_FW_URL"), List: os.Getenv("GHOST_ENFORCE_FW_LIST"), CAFile: os.Getenv("GHOST_ENFORCE_FW_CA")}
+		var be enforce.Backend
+		var err error
+		switch b {
+		case "opnsense":
+			be, err = enforce.NewOPNsense(c, os.Getenv("GHOST_ENFORCE_OPNSENSE_KEY"), os.Getenv("GHOST_ENFORCE_OPNSENSE_SECRET"))
+		case "pfsense":
+			be, err = enforce.NewPfSense(c, os.Getenv("GHOST_ENFORCE_PFSENSE_KEY"))
+		case "fortigate":
+			be, err = enforce.NewFortigate(c, os.Getenv("GHOST_ENFORCE_FORTIGATE_TOKEN"), os.Getenv("GHOST_ENFORCE_FORTIGATE_VDOM"))
+		default:
+			be, err = enforce.NewMikroTik(c, os.Getenv("GHOST_ENFORCE_MIKROTIK_USER"), os.Getenv("GHOST_ENFORCE_MIKROTIK_PASSWORD"))
+		}
+		if err != nil {
+			return nil, err
+		}
+		// The dedicated list must be readable with these credentials before
+		// the bridge accepts any order (a documentation address is looked up).
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, err := be.(enforce.Verifier).Holds(ctx, netip.MustParseAddr("192.0.2.1")); err != nil {
+			return nil, fmt.Errorf("%s: the dedicated list cannot be read: %w", b, err)
+		}
+		return be, nil
 	default:
-		return nil, fmt.Errorf("GHOST_ENFORCE_BACKEND must be cloudflare, nftables, nginx or plain (got %q)", b)
+		return nil, fmt.Errorf("GHOST_ENFORCE_BACKEND must be cloudflare, nftables, nginx, plain, opnsense, pfsense, fortigate or mikrotik (got %q)", b)
 	}
 }
 
