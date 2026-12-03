@@ -11,6 +11,44 @@ Si vous découvrez une faille dans le code ou la conception (y compris dans les 
 
 Merci d'indiquer : le composant concerné, la description de la faille, son impact estimé et, si possible, les étapes pour la reproduire.
 
+## Divulgation coordonnée (GHOST et SENTINEL)
+
+### Contact
+- Canal privilégié : onglet *Security* du dépôt → « Report a vulnerability » (avis de sécurité privé GitHub).
+- Adresse électronique : **à définir par le porteur du projet** (boîte dédiée, par ex. `security@<domaine>`), avec une clé OpenPGP publiée ici.
+
+### Versions prises en charge
+| Version | Correctifs de sécurité |
+|---|---|
+| dernière version publiée | oui |
+| version précédente | oui, pendant 90 jours après la publication de la suivante |
+| plus anciennes, branches de développement | non |
+
+### Délais engagés
+| Étape | Délai |
+|---|---|
+| Accusé de réception | 3 jours ouvrés |
+| Première évaluation (validité, gravité CVSS 4.0, versions touchées) | 10 jours ouvrés |
+| Correctif publié | 30 jours pour une gravité critique ou élevée, 90 jours sinon |
+| Publication de l'avis | à la sortie du correctif, ou 90 jours après le signalement au plus tard, sauf accord avec la personne qui a signalé la faiblesse |
+
+Si une faiblesse est exploitée activement, le correctif et l'avis sont publiés sans attendre.
+
+### Identifiants CVE
+Les identifiants sont demandés par l'avis de sécurité GitHub (GitHub est autorité de numérotation, CNA). L'avis indique le composant, les versions touchées et corrigées, la gravité, les contournements et les remerciements (avec l'accord de la personne).
+
+### Avis publiés avec chaque version
+Chaque version publiée contient la liste des avis qu'elle corrige dans `docs/ghost/avis/`, sur le modèle `docs/ghost/avis/MODELE.md`. Une version sans avis l'indique explicitement (« aucun avis »).
+
+### Cadre de bonne foi
+Une recherche faite de bonne foi, signalée en privé, est bienvenue : nous n'engagerons pas de poursuites contre elle. Une recherche de bonne foi :
+- se limite à vos propres instances ou à un environnement de test ;
+- n'accède pas aux données d'un tiers et ne les conserve pas ;
+- ne dégrade aucun service ;
+- laisse un délai raisonnable avant toute publication.
+
+Les réseaux des clients audités par GHOST sont hors de ce cadre.
+
 ## Avant toute ouverture au public
 
 Conformément à la décision [D13](docs/DECISIONS.md#d13--validation-fonctionnelle-et-validation-externe-sont-distinctes), un audit cryptographique externe de la messagerie, du réseau maillé et des alertes signées est obligatoire avant toute ouverture au public.

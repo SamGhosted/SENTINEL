@@ -415,7 +415,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B34 | Claude-B | `claude/B34` | à faire | — |
 | B35 | Claude-B | `claude/B35` | à faire | — |
 | B36 | Claude-B | `claude/B36` | à faire | — |
-| B37 | Claude-B | `claude/B37` | à faire | — |
+| B37 | Claude-A | main | ✅ fait (adresse de contact à fournir par Samuel) | SECURITY.md |
 | B38 | Claude-B | `claude/B38` | à faire | — |
 | B39 | Claude-A | main | ✅ moteur et outil faits, alimentation automatique à brancher | rapports/B39.md |
 | B40 | Claude-A | main | ✅ moteur fait, planification hebdomadaire dans ghostd à brancher | rapports/B40.md |
