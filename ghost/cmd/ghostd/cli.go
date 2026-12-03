@@ -107,6 +107,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd advisories match|web|sync ...   vendor CSAF and CERT-FR advisories, lifecycles, firmware and web technologies (offline)
   ghostd confimport -platform P -host NAME -in CONFIG [-out EXPORT.json]   equipment backup (mikrotik, pfsense, cisco-ios, fortigate, nginx, postgresql) → export for confaudit
   ghostd codeaudit -dir SRC | -archive SRC.zip -operator NAME [-history] [-osv DIR] [-sarif F] [-reviews F] [-format text|json|findings|cyclonedx]   source code audit, never run; codeaudit review -id ID -status S   auditor decision
+  ghostd listen -iface IF -inventory FILE -operator NAME [-duration 5m]   learns the local segment by listening only (ARP, DHCP, mDNS, LLDP), sends nothing
   ghostd forensics collect|register|list|analyse|verify -case C ...   digital investigation: read-only collection, chain of custody, timeline, sealed file
   ghostd mockaudit grid|evidence-add|evidence-get|run -audit AUDIT.json ...   ISO 27001 mock audit: evidence, interviews, gaps, action plan, sealed report and SoA
   ghostd orgaudit -template -org NAME | -in ANSWERS.json [-format text|json|findings]   organisational review (ISO 27001 / ANSSI)
@@ -125,7 +126,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "attack-coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
-	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true, "archaudit": true, "confimport": true, "codeaudit": true, "forensics": true, "mockaudit": true,
+	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true, "archaudit": true, "confimport": true, "codeaudit": true, "forensics": true, "mockaudit": true, "listen": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -223,6 +224,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdAPISpec(rest, stdout, stderr)
 	case "vault":
 		return cmdVault(rest, stdout, stderr)
+	case "listen":
+		return cmdListen(ctx, rest, stdout, stderr)
 	case "collect":
 		return cmdCollect(ctx, rest, stdout, stderr)
 	default: // verify
