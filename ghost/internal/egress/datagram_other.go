@@ -1,3 +1,5 @@
+//go:build !linux
+
 package egress
 
 import (
@@ -15,7 +17,7 @@ const (
 	DatagramRefused byte = 1
 )
 
-// DialDatagramRelay is not available on Windows (engine isolation is Linux).
+// DialDatagramRelay is only available on Linux (engine isolation is Linux).
 func (s *Session) DialDatagramRelay(ctx context.Context, network, address string) (*os.File, error) {
 	return nil, s.deny(ctx, network, address, errors.New("egress: datagram relay needs Linux"))
 }
