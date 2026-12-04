@@ -70,6 +70,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Ressources exposées L3 (`active`) | 🧪 tests | réel | Évaluer › Campagnes | analyste + 1 approbation | tests moteurs ; essai C10 (refus à la soumission) | — |
 | Contrôles web L3 (`webcheck`) | ✅ réel | réel | Évaluer › Campagnes | analyste + 1 approbation | campagne Red 28/11 (8 constats) | sans session connectée (B43) |
 | Preuve sans dommage L5 (injection SQL par délai) | ✅ réel | réel | `sqltime_params=…` | 2 approbations signées | campagne Red 28/11, préproduction | sans session connectée (B43) |
+| Modification réversible L5 (`remediate`) depuis la console | ✅ réel | réel | Évaluer › Campagnes, moteur `remediate` | 2 approbations signées | labo permanent, 04/12 (rapport C12) : demande au navigateur, plan de retour arrière rédigé par ghostd, double approbation, exécution contre le Nginx du labo | le labo ne contient pas de cible qui accepte la modification : seul le refus (405) est essayé en réel |
 | Évaluation des API (OpenAPI) | 🧪 tests | réel | `ghostd apispec` | analyste | [VALIDATION-ACTIVE.md](VALIDATION-ACTIVE.md) | — |
 | Tests applicatifs L3 (accès aux données d'autrui, CORS, en-tête Host, NTLM, interactions hors bande) | 🔬 expérimental | réel | moteur `webactive` | — | branche de Claude-C : se fusionne, tests verts (02/12) | non relue ; collecteur hors bande à examiner (THREAT-MODEL 5.13) |
 | Import d'outils tiers (Trivy, ZAP, Nuclei) | 🧪 tests | — | `ghost-toolimport` | analyste | [INTEGRATIONS-OUTILS.md](INTEGRATIONS-OUTILS.md) | — |
