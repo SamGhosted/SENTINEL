@@ -366,7 +366,9 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	}
 	sum := sha256.Sum256(data)
 	return orchestrator.Result{
-		Summary: fmt.Sprintf("webcheck L3 web-exposure-check: %d address(es), %d request(s), %d defect(s) detected, evidence sha256:%s",
+		// The level of the request (an engine of level L3 also runs
+		// under a request of a higher level): C12.
+		Summary: fmt.Sprintf("webcheck %s web-exposure-check: %d address(es), %d request(s), %d defect(s) detected, evidence sha256:%s", req.Level,
 			stats.Addresses, stats.Attempts, stats.Defects, hex.EncodeToString(sum[:])),
 		Evidence: data,
 	}, nil

@@ -3,7 +3,10 @@
 package isolation
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -31,6 +34,47 @@ func TestProbeIsStable(t *testing.T) {
 	for i := range 100 {
 		if !probeOnce(path, mode) {
 			t.Fatalf("probe %d answered no isolation", i)
+		}
+	}
+}
+
+// C12: the probe must exercise the whole confinement. A host that grants
+// the namespaces but refuses a later step (Ubuntu 24.04's AppArmor refuses
+// chroot and the user change inside an unprivileged user namespace) must
+// read as "not available". The refusal is reproduced here by steps the
+// kernel refuses whatever the host: a root that is not a directory, a user
+// the namespace does not map.
+func TestConfinementProbeSeesLaterRefusals(t *testing.T) {
+	granted := ""
+	for _, m := range defaultModes {
+		if confinementWorks(m) {
+			granted = m
+			break
+		}
+	}
+	if Available() != (granted != "") {
+		t.Fatalf("Available()=%v but confinement granted in %q", Available(), granted)
+	}
+	if granted == "" {
+		t.Skip("no isolation on this host")
+	}
+	file := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	attr, err := sysProcAttr(granted, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if startErrIsAbsentProgram(attr) {
+		t.Fatal("a refused chroot was taken for a granted confinement")
+	}
+	attr, _ = sysProcAttr(granted, t.TempDir())
+	attr.Credential = &syscall.Credential{Uid: 4242, Gid: 4242}
+	if granted == modeUserNetNS {
+		// Only id 1 is mapped in the namespace: 4242 is refused.
+		if startErrIsAbsentProgram(attr) {
+			t.Fatal("a refused user change was taken for a granted confinement")
 		}
 	}
 }

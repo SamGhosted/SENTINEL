@@ -77,7 +77,7 @@ async function redRequest(o) {
   await p.fill("textarea[aria-label=Justification]", o.why);
   await p.fill("input[data-param=ports]", "80");
   for (const [k, v] of Object.entries(o.fields || {})) await p.fill(`input[data-param=${k}]`, v);
-  if (o.level >= 5) await p.fill("textarea[aria-label='Plan de retour arrière']", "Rien n'est modifié : lecture seule ; aucune remise en état nécessaire, vérifiée par le journal.");
+  if (o.level >= 5 && o.engine !== "remediate") await p.fill("textarea[aria-label='Plan de retour arrière']", "Rien n'est modifié : lecture seule ; aucune remise en état nécessaire, vérifiée par le journal.");
   await clearToasts(p);
   await p.click(o.level >= 4 ? "button:has-text(\"Demander l'approbation\")" : "button:has-text('Lancer')");
   await dlgOK(p, o.level >= 4 ? "Envoyer pour approbation" : "Lancer");
@@ -138,6 +138,19 @@ async function red() {
   check("red.L5.approved", /approuvée/.test(t), t);
   t = await executeRed();
   check("red.L5.executed", /Évaluation exécutée/.test(t), t);
+
+  // C12: remediate (L5) from the console. Its rollback plan text is written
+  // by ghostd from the structured rollback; before C12 the request was
+  // refused at submission. Nginx refuses the DELETE (405): the engine
+  // reports it, nothing is changed.
+  t = await redRequest({ level: 5, engine: "remediate", why: "retirer le témoin de configuration laissé en préproduction",
+    fields: { endpoint: "/ghost-witness", method: "DELETE", rollback_method: "DELETE", rollback_endpoint: "/ghost-witness", scheme: "http" } });
+  check("red.L5.remediate.awaiting", /attente d'approbation/.test(t), t);
+  await approveRed("bob", 5);
+  t = await approveRed("carol", 5);
+  check("red.L5.remediate.approved", /approuvée/.test(t), t);
+  t = await executeRed();
+  check("red.L5.remediate.executed", /Évaluation exécutée/.test(t), t);
 }
 
 // ---------------- Blue ----------------

@@ -33,6 +33,7 @@ Aucun n'est dans Git.
 | `enforce.before`, `enforce.block`, `enforce.others`, `enforce.release` | un ordre de blocage envoyé à `ghost-enforce` (TLS, jeton) fait refuser l'adresse par Nginx (403) ; les autres adresses restent servies ; la levée la rétablit (200) |
 | `enforce.token` | un mauvais jeton est refusé (401) |
 | `smtp.starttls` | une alerte part par le canal mél de Blue, tel que ghostd l'utilise, et arrive au relais par STARTTLS |
+| `smtp.subject` | l'objet du courriel dit ce qui s'est passé (ici le titre) : jamais vide (C12) |
 | `smtp.untrusted-refused` | sans l'autorité du labo, le certificat du relais est refusé : rien n'est envoyé |
 | `apicu.front` | une tentative d'injection SQL sur la console est refusée par Apicu (403) |
 | `sso.analyst` | au navigateur, à travers Apicu, l'analyste se connecte par Keycloak et obtient le rôle `analyste` |
@@ -57,6 +58,7 @@ Chaque étape est jouée **au navigateur**, avec le compte de la personne qui la
 | `red.L3.*` | demande `active` en attente, approuvée par `bob`, exécutée par `ana` (« Exécuter maintenant ») |
 | `red.L4.*` | demande `investigate` en attente, approuvée et **signée** par `bob` puis `carol`, exécutée |
 | `red.L5.*` | demande en préproduction avec plan de retour arrière, deux approbations signées, exécutée |
+| `red.L5.remediate.*` | modification réversible (`remediate`) demandée depuis la console : ghostd rédige le plan de retour arrière à partir des champs structurés (C12), deux approbations signées, exécutée (le Nginx du labo refuse le `DELETE` : rien n'est modifié) |
 | `blue.alert`, `blue.proposed` | 25 échecs de connexion d'une même adresse lèvent l'alerte `auth.failures.source`, et le playbook propose un blocage |
 | `blue.submitted` … `blue.applied` | soumission, deux approbations signées, application |
 | `blue.blocked`, `blue.others-served` | Nginx refuse l'adresse (403) et sert les autres |

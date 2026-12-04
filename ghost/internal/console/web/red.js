@@ -229,7 +229,8 @@ function campaignForm(ctx, mandates, engines, owned) {
       el("div", "toolbar", el("label", null, "Campagne annoncée au SOC du client" + (lv >= 3 ? " (obligatoire dès L3)" : " (facultatif)"), campaign),
         el("label", null, "Débit maximal (requêtes par seconde)", rate)),
       el("label", "field", el("span", null, "6 · Justification (obligatoire)"), just),
-      lv >= 5 ? el("label", "field", el("span", null, "7 · Plan de retour arrière (obligatoire en L5)"), rollback) : null,
+      lv >= 5 && derivedRollback() ? el("p", "note", "7 · Plan de retour arrière : GHOST le rédige à partir des champs du retour arrière ci-dessous (méthode, point d'accès, corps) ; les approbateurs lisent ce texte exact.")
+        : lv >= 5 ? el("label", "field", el("span", null, "7 · Plan de retour arrière (obligatoire en L5)"), rollback) : null,
       el("div", null, el("div", "note", "Paramètres de la technique"), ...techFields),
       el("details", "fx", el("summary", null, "Paramètres avancés"), params),
       el("div", "toolbar", submit, sweep)].filter(Boolean));
@@ -239,6 +240,10 @@ function campaignForm(ctx, mandates, engines, owned) {
   draw();
   return wrap;
 }
+
+// Engines whose rollback plan text GHOST writes from the structured
+// rollback (remediate, C12): a text typed by hand could not match it.
+function derivedRollback() { return draft.engine === "remediate"; }
 
 async function submitRequest(ctx, mandate, tech, asSweep) {
   const all = [...draft.targets, ...(draft.extra || "").split(",").map((x) => x.trim()).filter(Boolean)];
@@ -252,7 +257,7 @@ async function submitRequest(ctx, mandate, tech, asSweep) {
   const lv = levelNum(draft.level);
   if (draft.campaign.trim()) params.campaign = params.campaign || draft.campaign.trim();
   if (draft.rate) params.rate_rps = params.rate_rps || String(draft.rate);
-  if (lv >= 5) {
+  if (lv >= 5 && !derivedRollback()) {
     if (draft.rollback.trim().length < 10) { toast("L5 : décrivez le plan de retour arrière (ce qui sera retiré après la preuve)", true); return; }
     params.rollback_plan = params.rollback_plan || draft.rollback.trim();
   }

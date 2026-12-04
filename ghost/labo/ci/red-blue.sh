@@ -75,7 +75,7 @@ cat > "$D/world.json" <<JSON
  "approval_keys": [{"subject": "bob", "key_id": "bob-labo", "public_key": "$(cat "$RB/keys/bob.pub")"},
                    {"subject": "carol", "key_id": "carol-labo", "public_key": "$(cat "$RB/keys/carol.pub")"}],
  "notifications": [
-   {"mandate": "m-labo", "campaign": "c-labo", "techniques": ["exposed-resource-check", "resource-characterization", "web-exposure-check"], "not_before": "$NB", "not_after": "$NA"},
+   {"mandate": "m-labo", "campaign": "c-labo", "techniques": ["exposed-resource-check", "resource-characterization", "web-exposure-check", "reversible-config-change"], "not_before": "$NB", "not_after": "$NA"},
    {"mandate": "m-labo", "campaign": "blue-response", "techniques": ["address-block", "response-release"], "not_before": "$NB", "not_after": "$NA"}],
  "presence": [], "resolve": {},
  "blue": {

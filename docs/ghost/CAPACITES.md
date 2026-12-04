@@ -40,7 +40,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Registre altéré détecté, ghostd refuse de démarrer | ✅ réel | — | `ghost-verify`, `ghostd serve` | — | banc de pannes P3 (02/12) | — |
 | Identités liées aux comptes Linux (`local_users`) | 🧪 tests | — | `world.json` | — | `TestServerAuthenticatesLocalUsersOnSharedSocket` | sans `local_users`, identités déclarées (labo) |
 | Délégation de la console à ghostd (`console_delegates`) | 🧪 tests | — | `world.json` | — | tests `ctl` | — |
-| Isolation des moteurs (processus sans réseau) | 🧪 tests | — | `ghostd serve` | — | [ISOLATION.md](ISOLATION.md) | mode `degraded` sans isolation (labo) |
+| Isolation des moteurs (processus sans réseau) | 🧪 tests | — | `ghostd serve` | — | [ISOLATION.md](ISOLATION.md) ; sonde de disponibilité corrigée en C12 (confinement complet) | mode `degraded` sans isolation (labo) ; sonde non essayée sous AppArmor (Ubuntu 24.04) : **essai réel en attente d'une machine Ubuntu 24.04** |
 | Auto-vérification et empreinte d'intégrité | ✅ réel | — | `ghostd selfcheck`, `ghostd integrity` | — | VM de Samuel le 28/11 | — |
 | Versions signées, provenance, reconstruction identique, révocation (D67) | ✅ réel | — | `ghostd release …` | propriétaire | rapport B2 (flux rejoué localement le 02/12) | flux jamais exécuté sur GitHub (S1) |
 | Compilation pour Windows (console, Apicu, hub, enforce, ghostd, agent) | 🧪 tests | — | — | — | rapports C9, C5 | lancement réel sous Windows non fait |
@@ -99,7 +99,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Connecteurs (syslog TLS, Windows via Winlogbeat ou NXLog, CloudTrail, Zeek, NetFlow) | 🧪 tests | — | [BLUE-CONNECTEURS.md](BLUE-CONNECTEURS.md) | — | tests `connect` | reprise générique : B9 ; rotation sans perte faite en A4 (voir ligne suivante) |
 | Santé et fraîcheur des sources (dernier évènement, retard, débit, refus, quarantaine, erreurs du connecteur ; source muette jamais couverte ; compteurs persistants) | ✅ réel | lecture | `ghostd blue sources`, `GET /api/blue/sources/health` (écran : C6) | lecteur | [rapport A4](rapports/A4.md) : ghostd réel, connecteur fichier, `logrotate`, silence, arrêt et redémarrage, 03/12 | coupure de 24 h simulée par horloge ; `copytruncate` peut perdre des lignes ; pas d'écran console avant C6 |
 | Astreinte (page, « Je prends ») | ✅ réel | — | Surveiller › Astreinte | analyste | campagne Blue 28/11 | exige un canal joignable |
-| Courriel d'alerte (STARTTLS obligatoire) | ✅ réel | — | — | — | relais STARTTLS, 28/11 | l'objet du courriel est peu parlant (C12) |
+| Courriel d'alerte (STARTTLS obligatoire) | ✅ réel | — | — | — | relais STARTTLS, 28/11 ; objet vérifié par le labo (`smtp.subject`), 04/12 (rapport C12) | — |
 | Webhook, Slack, Teams, Telegram, SMS, PagerDuty, Signal | 🧪 tests | — | [ASTREINTE.md](ASTREINTE.md) | — | tests `notify` | aucun essai réel (C7) |
 | Réponse « bloquer une adresse » : soumettre, 2 approbations signées, appliquer, lever | ✅ réel | réel | Surveiller › Réponses | analyste, approbateurs | 28/11 : vrai Nginx par `ghost-enforce` ; **rejoué au navigateur dans le labo permanent le 02/12** (rapport C1 : alerte, réponse, 403, levée, 200) | — |
 | Pont d'application : Nginx | ✅ réel | réel | `ghost-enforce` | — | 28/11 | piège `return` de Nginx ([BLUE-WAF.md](BLUE-WAF.md)) |

@@ -89,6 +89,13 @@ if SSL_CERT_FILE="$C/ca.crt" SMTP_ADDR=127.0.0.1:11025 RUN_ID="$RUN_ID" "$LABO_W
   if curl -fsS http://127.0.0.1:18025/api/v1/messages | grep -q "Labo $RUN_ID"; then
     record smtp.starttls ok "alert received by the relay over STARTTLS"
   else record smtp.starttls fail "sent but not found in the relay"; fi
+  # C12: the subject names what happened (here the title), never empty.
+  SUBJ=$(curl -fsS http://127.0.0.1:18025/api/v1/messages | python3 -c 'import json,sys
+r=sys.argv[1]
+for m in json.load(sys.stdin).get("messages",[]):
+    if ("Labo "+r) in m.get("Subject",""): print(m["Subject"]); break' "$RUN_ID")
+  if [ "$SUBJ" = "[GHOST ÉLEVÉ] Essai du labo $RUN_ID (Labo $RUN_ID)" ]; then record smtp.subject ok "subject: $SUBJ"
+  else record smtp.subject fail "subject: '$SUBJ'"; fi
 else record smtp.starttls fail "$(cat "$RESULTS/smtp.log")"; fi
 # The relay's certificate is not trusted without the laboratory authority:
 if SSL_CERT_FILE=/dev/null SMTP_ADDR=127.0.0.1:11025 RUN_ID=x "$LABO_WORK/bin/smtpcheck" >/dev/null 2>&1; then

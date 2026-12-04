@@ -351,7 +351,9 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	}
 	sum := sha256.Sum256(data)
 	return orchestrator.Result{
-		Summary: fmt.Sprintf("investigate L4 resource-characterization: %d address(es), %d path(s) read, %d matched a declared marker, evidence sha256:%s",
+		// The level of the request (an engine of level L4 also runs
+		// under a request of a higher level): C12.
+		Summary: fmt.Sprintf("investigate %s resource-characterization: %d address(es), %d path(s) read, %d matched a declared marker, evidence sha256:%s", req.Level,
 			stats.Addresses, stats.Attempts, stats.Matched, hex.EncodeToString(sum[:])),
 		Evidence: data,
 	}, nil

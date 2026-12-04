@@ -82,3 +82,15 @@ type Engine interface {
 type RequestChecker interface {
 	CheckRequest(req model.ActionRequest) error
 }
+
+// RequestCompleter is implemented by an engine some of whose parameters are
+// derived from others, such as the exact text of a rollback plan computed
+// from the structured rollback (C12). CompleteRequest fills a derived
+// parameter only when the request leaves it empty, never overwrites one,
+// and returns the request unchanged when it cannot derive it (the request
+// check then refuses it). It reads the request only. It is applied before
+// the request is digested, shown to approvers and journaled: what they read
+// is what runs.
+type RequestCompleter interface {
+	CompleteRequest(req model.ActionRequest) model.ActionRequest
+}

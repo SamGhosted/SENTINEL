@@ -36,7 +36,11 @@ const (
 // shortText is the text of a short message (SMS, chat preview): severity,
 // what happened, what to do; at most max runes.
 func shortText(m Message, max int) string {
-	s := fmt.Sprintf("GHOST %s (%s) : %s Que faire : %s", severityFR(m.Severity), m.Org, m.Explain.What, m.Explain.Action)
+	p := m.plain()
+	s := fmt.Sprintf("GHOST %s (%s) : %s", severityFR(m.Severity), m.Org, p.What)
+	if p.Action != "" {
+		s += " Que faire : " + p.Action
+	}
 	if m.Link != "" {
 		s += " " + m.Link
 	}
@@ -82,13 +86,21 @@ func (t *Teams) Send(ctx context.Context, m Message) error {
 	if s := strings.ToLower(m.Severity); s == "high" || s == "critical" {
 		color = "Attention"
 	}
-	body := []any{
-		block(fmt.Sprintf("GHOST — risque %s, à traiter %s", severityFR(m.Severity), m.Explain.Urgency), map[string]any{"weight": "Bolder", "size": "Medium", "color": color}),
-		block("Ce qui s'est passé : "+m.Explain.What, nil),
-		block("Pourquoi c'est important : "+m.Explain.Consequence, nil),
-		block("Que faire : "+m.Explain.Action, nil),
-		block(fmt.Sprintf("Organisation %s — %d évènement(s) — règle %s — alerte %s", m.Org, m.Count, m.Rule, m.Alert), map[string]any{"isSubtle": true, "size": "Small"}),
+	p := m.plain()
+	head := "GHOST — risque " + severityFR(m.Severity)
+	if p.Urgency != "" {
+		head += ", à traiter " + p.Urgency
 	}
+	body := []any{block(head, map[string]any{"weight": "Bolder", "size": "Medium", "color": color}),
+		block("Ce qui s'est passé : "+p.What, nil)}
+	if p.Consequence != "" {
+		body = append(body, block("Pourquoi c'est important : "+p.Consequence, nil))
+	}
+	if p.Action != "" {
+		body = append(body, block("Que faire : "+p.Action, nil))
+	}
+	body = append(body,
+		block(fmt.Sprintf("Organisation %s — %d évènement(s) — règle %s — alerte %s", m.Org, m.Count, m.Rule, m.Alert), map[string]any{"isSubtle": true, "size": "Small"}))
 	card := map[string]any{
 		"type": "message",
 		"attachments": []any{map[string]any{

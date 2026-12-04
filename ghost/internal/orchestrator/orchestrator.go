@@ -554,3 +554,17 @@ func cloneToken(t model.ExecutionToken) model.ExecutionToken {
 	t.Signature = slices.Clone(t.Signature)
 	return t
 }
+
+// Complete fills the parameters the request's engine derives from others
+// (RequestCompleter); any other request is returned unchanged.
+func (o *Orchestrator) Complete(req model.ActionRequest) model.ActionRequest {
+	eng, ok := o.engines[req.Engine]
+	if !ok {
+		return req
+	}
+	rc, ok := eng.(RequestCompleter)
+	if !ok {
+		return req
+	}
+	return rc.CompleteRequest(cloneRequest(req))
+}

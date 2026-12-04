@@ -408,6 +408,30 @@ func (e *Engine) CheckRequest(req model.ActionRequest) error {
 	return err
 }
 
+// CompleteRequest implements orchestrator.RequestCompleter: a request built
+// by hand (the console) gives the structured rollback, and GHOST writes the
+// rollback plan and the impact texts the approvers sign, exactly as Plan
+// does. A text already given is left alone (CheckRequest refuses it when it
+// does not match).
+func (e *Engine) CompleteRequest(req model.ActionRequest) model.ActionRequest {
+	sp, err := parseSpec(req.Params, req.Justification)
+	if err != nil {
+		return req
+	}
+	params := make(map[string]string, len(req.Params)+2)
+	for k, v := range req.Params {
+		params[k] = v
+	}
+	if strings.TrimSpace(params[ParamRollbackPlan]) == "" {
+		params[ParamRollbackPlan] = sp.rollbackText()
+	}
+	if strings.TrimSpace(params[ParamImpact]) == "" {
+		params[ParamImpact] = sp.impactText()
+	}
+	req.Params = params
+	return req
+}
+
 // requestParams reads and validates the parameters Execute uses:
 // justification, rollback plan, methods, paths, scheme, host. It reads the
 // request only.
