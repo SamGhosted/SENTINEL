@@ -365,7 +365,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | A4 | Claude-B | `claude/A4-sante-sources` | fusionné | [A4](rapports/A4.md) |
 | A5 | Claude-A | `claude/A5-capacites` | fusionné | [A5](rapports/A5.md) |
 | A6 | Claude-B | `claude/A6-rgpd` | à faire | — |
-| A7 | Claude-B | `claude/A7-installation` | à faire | — |
+| A7 | Claude-B | `claude/A7-installation` | en cours | — |
 | A8 | Claude-B | `claude/A8-fiche-confiance` | à faire | — |
 | C1 | Claude-B | `claude/C1-labo-ci-partie2` | fusionné | [C1](rapports/C1.md) |
 | C2 | Claude-B | `claude/C2-debit` | fusionné | [C2](rapports/C2.md) |
@@ -377,7 +377,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | C9 | Claude-B | `claude/C9-windows` | fusionné | [C9](rapports/C9.md) |
 | C10 | Claude-B | `claude/C10-formulaire-red` | fusionné | [C10](rapports/C10.md) |
 | C11 | Claude-B | `claude/C11-ports` | fusionné | [C11](rapports/C11.md) |
-| C12 | Claude-B | `claude/C12-petits-defauts` | en cours | — |
+| C12 | Claude-B | `claude/C12-petits-defauts` | fusionné | [C12](rapports/C12.md) |
 | C5 | Claude-A | — | relecture du 2 décembre faite | [C5](rapports/C5.md) |
 | B1 | Claude-A | `claude/B1-menace` | fusionné (relecture indépendante à faire) | [B1](rapports/B1.md) |
 | B2 | Claude-A | `claude/B2-versions` | fusionné | [B2](rapports/B2.md) |
