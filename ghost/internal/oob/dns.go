@@ -84,11 +84,11 @@ func buildAddressResponse(req []byte, qEnd int, ip netip.Addr) []byte {
 		rtype = 28 // AAAA
 	}
 	ans := make([]byte, 0, 12+len(rdata))
-	ans = append(ans, 0xC0, 0x0C) // NAME: pointer to the question name at offset 12
-	ans = appendU16(ans, rtype)   // TYPE
-	ans = appendU16(ans, 1)       // CLASS IN
-	ans = appendU16(ans, 0)       // TTL high
-	ans = appendU16(ans, 30)      // TTL low (30s)
+	ans = append(ans, 0xC0, 0x0C)            // NAME: pointer to the question name at offset 12
+	ans = appendU16(ans, rtype)              // TYPE
+	ans = appendU16(ans, 1)                  // CLASS IN
+	ans = appendU16(ans, 0)                  // TTL high
+	ans = appendU16(ans, 30)                 // TTL low (30s)
 	ans = appendU16(ans, uint16(len(rdata))) // #nosec G115 -- rdata is a short record built here (< 512 bytes)
 	ans = append(ans, rdata...)
 	return append(out, ans...)
