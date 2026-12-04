@@ -414,7 +414,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B33 | Claude-B | `claude/B33` | à faire | — |
 | B34 | Claude-B | `claude/B34` | à faire | — |
 | B35 | Claude-B | `claude/B35` | à faire | — |
-| B36 | Claude-A | main | en cours | — |
+| B36 | Claude-A | main | ✅ isolation croisée testée, export par client ; retrait d instance à outiller | rapports/B36.md |
 | B37 | Claude-A | main | ✅ fait (contact : signalement privé GitHub) | SECURITY.md |
 | B38 | Samuel | — | reporté, non bloquant (décision de Samuel du 03/12) : prestataires choisis avant la mise en production | — |
 | B39 | Claude-A | main | ✅ moteur et outil faits, alimentation automatique à brancher | rapports/B39.md |
