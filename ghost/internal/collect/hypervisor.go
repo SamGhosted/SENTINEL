@@ -151,7 +151,7 @@ func (h HypervisorCollector) vsphere(ctx context.Context, c *http.Client, host s
 		return nil, err
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	var session string
 	if resp.StatusCode/100 != 2 || json.Unmarshal(raw, &session) != nil || session == "" {
 		return nil, fmt.Errorf("hypervisor: vCenter session refused (HTTP %d)", resp.StatusCode)
@@ -162,7 +162,7 @@ func (h HypervisorCollector) vsphere(ctx context.Context, c *http.Client, host s
 		if err == nil {
 			r.Header = hdr
 			if resp, err := c.Do(r); err == nil { // #nosec G704 -- same server
-				resp.Body.Close()
+				_ = resp.Body.Close()
 			}
 		}
 	}()

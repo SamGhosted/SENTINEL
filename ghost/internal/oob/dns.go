@@ -89,12 +89,12 @@ func buildAddressResponse(req []byte, qEnd int, ip netip.Addr) []byte {
 	ans = appendU16(ans, 1)       // CLASS IN
 	ans = appendU16(ans, 0)       // TTL high
 	ans = appendU16(ans, 30)      // TTL low (30s)
-	ans = appendU16(ans, uint16(len(rdata)))
+	ans = appendU16(ans, uint16(len(rdata))) // #nosec G115 -- rdata is a short record built here (< 512 bytes)
 	ans = append(ans, rdata...)
 	return append(out, ans...)
 }
 
-func appendU16(b []byte, v uint16) []byte { return append(b, byte(v>>8), byte(v)) }
+func appendU16(b []byte, v uint16) []byte { return append(b, byte(v>>8), byte(v)) } // #nosec G115 -- byte split of a uint16
 
 // parseFirstQName extracts the first question's name (lowercased, dot-joined)
 // and the byte offset just past that question, with every length and offset

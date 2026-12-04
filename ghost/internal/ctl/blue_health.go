@@ -206,7 +206,7 @@ func (h *healthBook) save(totals map[string]healthTotals) error {
 		return err
 	}
 	tmp := h.path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) // #nosec G304 -- GHOST's own data directory
 	if err != nil {
 		return err
 	}

@@ -64,8 +64,10 @@ func TestRecordPerTokenCap(t *testing.T) {
 	r := NewRegistry(fixedClock(now))
 	r.maxPerToken = 2
 	tok, _ := r.Mint("m", "req", time.Hour)
-	if !r.Record(Interaction{Token: tok}) || !r.Record(Interaction{Token: tok}) {
-		t.Fatal("first two within cap should record")
+	for i := 0; i < 2; i++ {
+		if !r.Record(Interaction{Token: tok}) {
+			t.Fatalf("record %d within cap refused", i+1)
+		}
 	}
 	if r.Record(Interaction{Token: tok}) {
 		t.Fatal("third beyond the per-token cap must be refused (fail closed)")
