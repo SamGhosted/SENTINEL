@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -214,5 +215,42 @@ func TestHeartbeat(t *testing.T) {
 	env[EnvHeartbeatMinutes] = "0"
 	if _, _, err := HeartbeatFromEnv(func(k string) string { return env[k] }); !errors.Is(err, ErrConfig) {
 		t.Fatalf("bad interval accepted: %v", err)
+	}
+}
+
+// C12: a message without explanation (console notices) takes its title as
+// "what happened": the subject and the short text are never empty.
+func TestSubjectNeverEmpty(t *testing.T) {
+	e, err := NewEmail("127.0.0.1:1", "", "", "soc@example.com", "a@example.com", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		m    Message
+		want string
+	}{
+		{Message{Alert: "x", Rule: "remediation.overdue", Title: "Correctif en retard", Severity: "high", Org: "Labo"}, "Correctif en retard (Labo)"},
+		{Message{Alert: "x", Rule: "ghost.heartbeat", Severity: "info"}, "Notification GHOST (ghost.heartbeat)."},
+	} {
+		raw := string(e.compose(tc.m))
+		head, body, _ := strings.Cut(raw, "\r\n\r\n")
+		dec := new(mime.WordDecoder)
+		var subject string
+		for _, line := range strings.Split(head, "\r\n") {
+			if v, ok := strings.CutPrefix(line, "Subject: "); ok {
+				if subject, err = dec.DecodeHeader(v); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if !strings.Contains(subject, tc.want) || strings.Contains(subject, "]  ") {
+			t.Errorf("subject %q, want %q", subject, tc.want)
+		}
+		if strings.Contains(body, "Que faire : \r\n") || strings.Contains(body, "Pourquoi c'est important : \r\n") {
+			t.Errorf("empty lines in the body:\n%s", body)
+		}
+		if s := shortText(tc.m, 300); strings.Contains(s, ":  ") || strings.HasSuffix(s, ": ") {
+			t.Errorf("short text %q", s)
+		}
 	}
 }

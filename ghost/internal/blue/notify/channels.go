@@ -285,7 +285,7 @@ func oneLineKeepNL(s string) string {
 // compose builds the message (headers on one line each, UTF-8 body).
 func (e *Email) compose(m Message) []byte {
 	var b strings.Builder
-	subject := oneLine(fmt.Sprintf("[GHOST %s] %s (%s)", severityFR(m.Severity), m.Explain.What, m.Org))
+	subject := oneLine(fmt.Sprintf("[GHOST %s] %s (%s)", severityFR(m.Severity), m.plain().What, m.Org))
 	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n",
 		e.from, strings.Join(e.to, ", "), mimeWord(subject), e.now().UTC().Format(time.RFC1123Z))
 	body, _ := json.MarshalIndent(m, "", "  ")

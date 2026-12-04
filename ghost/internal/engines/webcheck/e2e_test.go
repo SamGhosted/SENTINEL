@@ -354,6 +354,10 @@ func TestEndToEnd(t *testing.T) {
 	if out.Status != orchestrator.StatusExecuted {
 		t.Fatalf("status = %s (%v), want executed", out.Status, out.Decision.Reasons)
 	}
+	// The summary names the level of the request (C12).
+	if want := "webcheck " + req.Level.String() + " web-exposure-check:"; !strings.HasPrefix(out.Result.Summary, want) {
+		t.Fatalf("summary %q, want prefix %q", out.Result.Summary, want)
+	}
 	var rep webcheck.Report
 	if err := json.Unmarshal(out.Result.Evidence, &rep); err != nil {
 		t.Fatal(err)

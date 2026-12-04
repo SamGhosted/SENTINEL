@@ -57,3 +57,5 @@ func socketPair() (parent, child *os.File, err error) {
 	syscall.CloseOnExec(fds[1])
 	return os.NewFile(uintptr(fds[0]), "parent"), os.NewFile(uintptr(fds[1]), "child"), nil
 }
+
+func confinementWorks(string) bool { return false }

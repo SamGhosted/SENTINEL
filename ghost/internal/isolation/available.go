@@ -20,7 +20,9 @@ var (
 // its namespace is read: with a program that exits at once ("true", before
 // the lab correction C16), the read could come after its exit and fail,
 // which was taken for "no isolation" and refused a whole assessment now and
-// then. Each mode is also tried a few times before it is given up.
+// then. Each mode is also tried a few times before it is given up. A mode
+// counts only if the whole confinement of a real child (empty root,
+// unprivileged user) is granted too: see confinementWorks.
 func Available() bool {
 	availOnce.Do(func() {
 		path, err := exec.LookPath("cat")
@@ -31,6 +33,9 @@ func Available() bool {
 			for try := 0; try < 3 && !availOK; try++ {
 				availOK = probeOnce(path, mode)
 			}
+			// The namespace alone is not enough: the real child is also
+			// put in an empty root under an unprivileged user (C12).
+			availOK = availOK && confinementWorks(mode)
 			if availOK {
 				return
 			}

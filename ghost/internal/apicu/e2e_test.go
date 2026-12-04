@@ -88,7 +88,11 @@ func TestEndToEnd(t *testing.T) {
 	if code, body, h := get("/", browser); code != 200 || !strings.Contains(body, "bonjour") || h.Get("Server") != "" || h.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("normal visit: %d %q %v", code, body, h)
 	}
-	if code, body, _ := get("/produits?id="+url.QueryEscape("1' OR '1'='1' -- "), browser); code != 403 || !strings.Contains(body, "Référence") || strings.Contains(body, "942") {
+	// The block page names no rule (942xxx is the SQL family). Its reference
+	// is random hexadecimal and may itself contain "942" (about once in 300
+	// runs: the instability seen on 2 December, C12), so it is left out of
+	// the check.
+	if code, body, _ := get("/produits?id="+url.QueryEscape("1' OR '1'='1' -- "), browser); code != 403 || !strings.Contains(body, "Référence") || strings.Contains(withoutReference(body), "942") {
 		t.Fatalf("sqli: %d %q", code, body)
 	}
 	if code, _, _ := get("/fuite", browser); code != 502 {
@@ -199,4 +203,15 @@ func TestNoEscalationOnResponseOrPlainHTTP(t *testing.T) {
 	if b, _ := bans.Banned(netip.MustParseAddr("198.51.100.7"), time.Now()); b {
 		t.Fatal("visitor banned for the server's listing or for plain HTTP")
 	}
+}
+
+// withoutReference drops the "Référence : <id>" line of a block page.
+func withoutReference(body string) string {
+	var keep []string
+	for _, l := range strings.Split(body, "\n") {
+		if !strings.HasPrefix(l, "Référence") {
+			keep = append(keep, l)
+		}
+	}
+	return strings.Join(keep, "\n")
 }

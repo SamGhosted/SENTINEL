@@ -312,6 +312,9 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request, kind string, data m
 	}
 	v, err := f()
 	if err != nil {
+		if failRefusal(w, err) {
+			return
+		}
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}

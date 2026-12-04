@@ -125,6 +125,17 @@ func (e *Engine) CheckRequest(req model.ActionRequest) error {
 	return nil
 }
 
+// CompleteRequest relays the engine's completion of derived parameters
+// (orchestrator.RequestCompleter, C12): it reads the request only, so it
+// runs in the host process like Plan. Without this relay, an isolated
+// engine's requests were never completed (found by the laboratory).
+func (e *Engine) CompleteRequest(req model.ActionRequest) model.ActionRequest {
+	if rc, ok := e.inner.(orchestrator.RequestCompleter); ok {
+		return rc.CompleteRequest(req)
+	}
+	return req
+}
+
 // SetWitnessFunc forwards an out-of-band witness minter to the inner engine
 // when it accepts one. Plan runs in the host process on the inner engine, so
 // the minter set here is the one that places the witness; the child that

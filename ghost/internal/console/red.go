@@ -231,7 +231,7 @@ func (s *Server) redSubmit(w http.ResponseWriter, r *http.Request) {
 func (s *Server) redSubmitAs(ctx context.Context, user string, in ctl.RequestJSON) (ctl.SubmitResult, error) {
 	raw, err := s.callDaemon(ctx, ctl.OpSubmit, user, in)
 	if err != nil {
-		return ctl.SubmitResult{}, err
+		return ctl.SubmitResult{}, daemonRefusal(err)
 	}
 	var res ctl.SubmitResult
 	if err := json.Unmarshal(raw, &res); err != nil {

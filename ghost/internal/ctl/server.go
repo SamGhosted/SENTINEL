@@ -1052,6 +1052,12 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 // submit takes the request through app.Submit, the one authorized path.
 func (s *Server) submit(ctx context.Context, in RequestJSON) (any, error) {
 	req := in.Action(s.clock.Now(), newID)
+	// Derived parameters (the rollback plan text of remediate) are written
+	// by the engine before anything reads the request: the request returned,
+	// approved and executed is the completed one (C12).
+	if s.app.Orchestrator != nil {
+		req = s.app.Orchestrator.Complete(req)
+	}
 	out := SubmitResult{Request: RequestOf(req)}
 	if err := s.gate(ctx, req, req.RequestedBy); err != nil {
 		out.Status = "error"

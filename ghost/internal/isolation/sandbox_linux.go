@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -157,4 +158,43 @@ func socketPair() (parent, child *os.File, err error) {
 		return nil, nil, err
 	}
 	return os.NewFile(uintptr(fds[0]), "parent"), os.NewFile(uintptr(fds[1]), "child"), nil
+}
+
+// confinementWorks tries, for mode, the whole confinement of a real child
+// (namespaces, empty root, unprivileged user) up to the exec, and execs a
+// program that does not exist in the empty root. ENOENT from exec proves
+// every earlier step was granted; any other error (EPERM from chroot or
+// setuid, as under Ubuntu 24.04's AppArmor restriction of unprivileged user
+// namespaces) means the real isolation would fail (C12: the witness alone,
+// started without chroot nor user change, answered "available" there).
+func confinementWorks(mode string) bool {
+	root, err := os.MkdirTemp("", "ghost-probe-")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(root) }()
+	if err := os.Chmod(root, 0o755); err != nil { // #nosec G302 -- an empty directory, as for a real child
+		return false
+	}
+	attr, err := sysProcAttr(mode, root)
+	if err != nil {
+		return false
+	}
+	return startErrIsAbsentProgram(attr)
+}
+
+// startErrIsAbsentProgram starts "/ghost-probe-absent" with attr and reports
+// whether the start failed only because that program does not exist.
+func startErrIsAbsentProgram(attr *syscall.SysProcAttr) bool {
+	cmd := exec.Command("/ghost-probe-absent") // #nosec G204 -- a fixed path that exists nowhere
+	cmd.Env = []string{}
+	cmd.SysProcAttr = attr
+	err := cmd.Start()
+	if err == nil {
+		// Something answered to that name: not the expected outcome.
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return false
+	}
+	return errors.Is(err, syscall.ENOENT)
 }

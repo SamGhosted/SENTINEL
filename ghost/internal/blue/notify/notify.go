@@ -64,16 +64,45 @@ func (n *Notifier) link(alert string) string {
 	return n.cfg.ConsoleURL + "/#/alertes/" + url.PathEscape(alert)
 }
 
+// plain is the explanation shown to people. The messages that do not come
+// from a detection rule (console notices: emergency access, remediation,
+// monthly report, bases, deadlines, exposure, escalation, heartbeat) carry
+// no explanation but a title: it stands for "what happened", so that no
+// subject or text is ever empty (C12: an alert e-mail had the subject
+// "[GHOST ÉLEVÉ]  (Labo …)").
+func (m Message) plain() Plain {
+	p := m.Explain
+	if strings.TrimSpace(p.What) == "" {
+		switch {
+		case strings.TrimSpace(m.Title) != "":
+			p.What = m.Title
+		case m.Rule != "":
+			p.What = "Notification GHOST (" + m.Rule + ")."
+		default:
+			p.What = "Notification GHOST."
+		}
+	}
+	return p
+}
+
 // Body is the multi-line, plain-language text of an e-mail or chat
 // message: what happened, why it matters, what to do and how soon, then
 // the technical reference for specialists.
 func (m Message) Body() string {
-	p := m.Explain
+	p := m.plain()
 	var b strings.Builder
-	fmt.Fprintf(&b, "Niveau de risque : %s — à traiter %s\n\n", severityFR(m.Severity), p.Urgency)
+	if p.Urgency != "" {
+		fmt.Fprintf(&b, "Niveau de risque : %s — à traiter %s\n\n", severityFR(m.Severity), p.Urgency)
+	} else {
+		fmt.Fprintf(&b, "Niveau de risque : %s\n\n", severityFR(m.Severity))
+	}
 	fmt.Fprintf(&b, "Ce qui s'est passé : %s\n", p.What)
-	fmt.Fprintf(&b, "Pourquoi c'est important : %s\n", p.Consequence)
-	fmt.Fprintf(&b, "Que faire : %s\n", p.Action)
+	if p.Consequence != "" {
+		fmt.Fprintf(&b, "Pourquoi c'est important : %s\n", p.Consequence)
+	}
+	if p.Action != "" {
+		fmt.Fprintf(&b, "Que faire : %s\n", p.Action)
+	}
 	if m.Entity != nil {
 		fmt.Fprintf(&b, "Concerné : %s %s\n", m.Entity.Kind, m.Entity.Value)
 	}
