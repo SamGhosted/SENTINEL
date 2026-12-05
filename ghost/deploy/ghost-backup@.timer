@@ -1,0 +1,11 @@
+# Daily backup of GHOST instance %i (deploy/install.sh).
+[Unit]
+Description=Daily verified backup of GHOST instance %i
+
+[Timer]
+OnCalendar=*-*-* 02:47:00
+RandomizedDelaySec=20m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

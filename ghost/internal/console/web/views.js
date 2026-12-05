@@ -402,7 +402,7 @@ V.alertes = async () => {
     try {
       const a = await api("/api/daemon/blue/alerts");
       const list = Array.isArray(a) ? a : a.alerts || [];
-      blue = table(["Gravité", "Règle", "Entité", "Vu"], list.slice(0, 50), (x) => [sevPill(x.severity || "info"), x.rule || x.title || "", el("span", "mono", x.entity || x.host || ""), fmtDate(x.last_seen || x.time)], { empty: "Aucune alerte de détection" });
+      blue = table(["Gravité", "Règle", "Entité", "Vu"], list.slice(0, 50), (x) => [sevPill(x.severity || "info"), x.rule || x.title || "", el("span", "mono", (x.entity && typeof x.entity === "object" ? x.entity.value : x.entity) || x.host || ""), fmtDate(x.last_seen || x.time)], { empty: "Aucune alerte de détection" });
     } catch (e) { blue = alertBox("warn", "Détection : " + e.message); }
   }
   g.append(panel("Alertes de détection", "c12", blue));

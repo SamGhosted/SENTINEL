@@ -59,7 +59,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghost-console init|user-add|instance-user-add|break-glass|serve|manifest ...")
+		fmt.Fprintln(stderr, "usage: ghost-console init|user-add|instance-user-add|break-glass|serve|demo|manifest ...")
 		return 2
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -110,6 +110,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fail := func(err error) int { fmt.Fprintln(stderr, "erreur :", err); return 1 }
 	if args[0] == "manifest" {
 		return manifestCmd(*signKey, *version, *out, fs.Args(), stdout, fail)
+	}
+	// A7: the demonstration workspace stays apart from real data. "demo"
+	// builds it only in an empty directory; no other command opens it.
+	if args[0] == "demo" {
+		wsSet := false
+		fs.Visit(func(f *flag.Flag) { wsSet = wsSet || f.Name == "workspace" })
+		if !wsSet {
+			*ws = filepath.Join(os.TempDir(), "ghost-console-demo")
+		}
+		*org = console.DemoOrg
+		if err := console.PrepareDemo(*ws, time.Now()); err != nil {
+			return fail(err)
+		}
+	} else if console.IsDemo(*ws) {
+		return fail(errors.New("espace de démonstration : seule la commande « demo » l'ouvre (données fictives, tenues à part)"))
 	}
 	if *org == "" && args[0] != "user-add" && args[0] != "instance-user-add" {
 		return fail(errors.New("-org requis"))
@@ -187,6 +202,28 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "%s est le compte de secours : chaque connexion sera journalisée et signalée.\n", *name)
 		return 0
+	case "demo":
+		fresh, err := console.FillDemo(w, time.Now())
+		if err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(stdout, "DÉMONSTRATION : espace %s, données fictives ; aucune action n'est exécutée, rien n'est envoyé.\n", *ws)
+		if fresh {
+			if code := newUser("demo", console.RoleAdmin); code != 0 {
+				return code
+			}
+		} else {
+			fmt.Fprintln(stdout, "Compte « demo » : identifiants affichés à la création de l'espace (pour repartir de zéro, supprimer le répertoire).")
+		}
+		tc, err := tlsConfig(*ws, *cert, *key, *addr)
+		if err != nil {
+			return fail(err)
+		}
+		lg := log.New(stderr, "ghost-console: ", log.LstdFlags)
+		srv := apicu.HardenedServer(*addr, console.New(console.Config{Workspace: w, Secure: true}), lg)
+		srv.TLSConfig = tc
+		lg.Printf("console de DÉMONSTRATION : https://%s", *addr)
+		return fail(srv.ListenAndServeTLS("", ""))
 	case "serve":
 		tc, err := tlsConfig(*ws, *cert, *key, *addr, *agents, *instAddr)
 		if err != nil {
@@ -322,7 +359,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		lg.Printf("console : https://%s", *addr)
 		return fail(srv.ListenAndServeTLS("", ""))
 	}
-	fmt.Fprintln(stderr, "usage: ghost-console init|user-add|instance-user-add|break-glass|serve|manifest ...")
+	fmt.Fprintln(stderr, "usage: ghost-console init|user-add|instance-user-add|break-glass|serve|demo|manifest ...")
 	return 2
 }
 

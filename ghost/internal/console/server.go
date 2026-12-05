@@ -72,6 +72,7 @@ type Server struct {
 	mux      *http.ServeMux
 	busy     sync.Mutex // one heavy action at a time (report, domain check)
 	surf     surfaceState
+	demo     bool // demonstration workspace (A7): fictitious data, no change, no daemon
 }
 
 // New builds the console.
@@ -79,7 +80,11 @@ func New(cfg Config) *Server {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	s := &Server{cfg: cfg, w: cfg.Workspace, mux: http.NewServeMux()}
+	demo := cfg.Workspace != nil && IsDemo(cfg.Workspace.Dir)
+	if demo {
+		cfg.DaemonSock = "" // a demonstration never reaches ghostd
+	}
+	s := &Server{cfg: cfg, w: cfg.Workspace, mux: http.NewServeMux(), demo: demo}
 	if k, err := newKeys(cfg.Workspace, cfg.Keys); err != nil {
 		// A bad key configuration refuses the logins that would need a key
 		// rather than letting them through without one (fail closed).
@@ -92,6 +97,7 @@ func New(cfg Config) *Server {
 	sub, _ := fs.Sub(webFS, "web")
 	s.mux.Handle("GET /", http.FileServerFS(sub))
 	s.mux.HandleFunc("POST /api/login", s.login)
+	s.mux.HandleFunc("GET /api/demo", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]bool{"demo": s.demo}) })
 	s.mux.HandleFunc("POST /api/logout", s.logout)
 	s.mux.HandleFunc("GET /api/me", s.need(RoleReader, s.me))
 	s.mux.HandleFunc("GET /api/overview", s.need(RoleReader, s.overview))
@@ -163,7 +169,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// E19: the messages follow the browser's language until the session
 	// gives the user's own choice.
-	s.mux.ServeHTTP(&langWriter{ResponseWriter: w, lang: i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))}, r)
+	lw := &langWriter{ResponseWriter: w, lang: i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))}
+	if s.demo && !demoWriteAllowed(r) {
+		fail(lw, http.StatusForbidden, "Démonstration : aucune action n'est exécutée, les données sont fictives")
+		return
+	}
+	s.mux.ServeHTTP(lw, r)
 }
 
 // langWriter carries the language of the answer to fail.
@@ -300,7 +311,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	if lang == "" {
 		lang = i18n.Default
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": ss.User, "role": ss.Role, "csrf": ss.CSRF, "org": s.w.Org, "daemon": s.cfg.DaemonSock != "",
+	writeJSON(w, http.StatusOK, map[string]any{"user": ss.User, "role": ss.Role, "csrf": ss.CSRF, "org": s.w.Org, "daemon": s.cfg.DaemonSock != "" || s.demo, "demo": s.demo,
 		"lang": lang, "languages": i18n.Languages, "country": s.w.Authorities()})
 }
 
@@ -322,6 +333,11 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request, kind string, data m
 }
 
 func (s *Server) daemon(w http.ResponseWriter, r *http.Request) {
+	if s.demo {
+		ops := map[string]string{"blue/status": ctl.OpBlueStatus, "blue/health": ctl.OpBlueHealth, "blue/sources/health": ctl.OpBlueSourcesHealth, "blue/alerts": ctl.OpBlueAlerts}
+		s.demoDaemon(w, ops[r.PathValue("op")])
+		return
+	}
 	if s.cfg.DaemonSock == "" {
 		fail(w, http.StatusServiceUnavailable, "démon GHOST non relié (option -ghostd-sock)")
 		return

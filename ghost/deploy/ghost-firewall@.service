@@ -1,0 +1,16 @@
+# Host firewall rules of GHOST instance %i (deploy/install.sh): one nftables
+# table of its own that only restricts the console port to the allowed
+# networks. It never touches the other rules of the host (SSH stays as it is).
+[Unit]
+Description=GHOST host firewall rules of instance %i
+Before=ghost-console@%i.service
+After=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/ghost/%i/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet ghost_%i
+
+[Install]
+WantedBy=multi-user.target

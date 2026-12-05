@@ -90,5 +90,7 @@
  "aucune évaluation de cette portée n'a été lancée depuis la console : relancez-la depuis Évaluer": "nessuna valutazione di questo perimetro è stata avviata dalla console: riavviatela da Valutare",
  "un nouveau test se demande pour une correction déclarée ou en cours": "un nuovo test si richiede per una correzione dichiarata o in corso",
  "Demande incomplète : un paramètre obligatoire manque": "Richiesta incompleta: manca un parametro obbligatorio",
- "moteur": "motore"
+ "moteur": "motore",
+ "Démonstration : aucune action n'est exécutée, les données sont fictives": "Dimostrazione: nessuna azione viene eseguita, i dati sono fittizi",
+ "pas un espace de démonstration": "non è uno spazio dimostrativo"
 }

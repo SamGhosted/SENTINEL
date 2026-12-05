@@ -1,0 +1,15 @@
+# Daily verified backup of GHOST instance %i (deploy/install.sh,
+# DEPLOIEMENT.md §10). The ledger is verified inside the archive before it is
+# kept; set AGE_RECIPIENT in /etc/ghost/backup.env to encrypt it.
+[Unit]
+Description=Verified backup of GHOST instance %i
+After=ghost@%i.service
+
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=-/etc/ghost/backup.env
+ExecStartPre=/usr/bin/install -d -m 0700 /var/backups/ghost/%i
+ExecStart=/usr/local/lib/ghost/ghost-backup.sh %i /var/backups/ghost/%i
+# Verified archives older than 30 days are removed; failed ones (FAILED/) are kept for review.
+ExecStartPost=/usr/bin/find /var/backups/ghost/%i -maxdepth 1 -type f -name ghost-%i-* -mtime +30 -delete

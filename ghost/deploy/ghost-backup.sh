@@ -21,7 +21,13 @@ trap 'rm -rf "$work"' EXIT
 umask 077
 
 if [ -S "$sock" ]; then
-	ghostd checkpoint -sock "$sock" -anchors "$anchors"
+	# Run by root (the daily timer), the checkpoint is asked by the "ghost"
+	# account: with local_users, the socket only answers registered accounts.
+	if [ "$(id -u)" -eq 0 ] && id ghost >/dev/null 2>&1; then
+		runuser -u ghost -- ghostd checkpoint -sock "$sock" -anchors "$anchors"
+	else
+		ghostd checkpoint -sock "$sock" -anchors "$anchors"
+	fi
 fi
 tar -C / -czf "$work/ghost-$inst-$stamp.tar.gz" "${data#/}" "${anchors#/}"
 

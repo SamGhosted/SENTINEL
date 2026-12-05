@@ -15,6 +15,10 @@ import (
 // (journaled by ghostd: acknowledgements, rota changes).
 
 func (s *Server) relayDaemon(w http.ResponseWriter, r *http.Request, op string, payload any) {
+	if s.demo {
+		s.demoDaemon(w, op)
+		return
+	}
 	if s.cfg.DaemonSock == "" {
 		fail(w, http.StatusServiceUnavailable, "démon GHOST non relié (option -ghostd-sock)")
 		return

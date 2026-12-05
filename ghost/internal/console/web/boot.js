@@ -22,8 +22,22 @@ $("open-palette-m").addEventListener("click", openPalette);
 $("user-btn").addEventListener("click", (e) => userMenu(e.currentTarget));
 $("kill").addEventListener("click", killDialog);
 
+// A7 : un espace de démonstration est signalé sur chaque écran, dès la page
+// de connexion ; ses données sont fictives et la console y refuse tout changement.
+function demoBanner() {
+  if ($("demo-banner")) return;
+  const b = document.createElement("div");
+  b.id = "demo-banner"; b.setAttribute("role", "status");
+  b.textContent = "DÉMONSTRATION — données fictives : aucune action n'est exécutée, rien n'est envoyé.";
+  document.body.prepend(b);
+  document.body.classList.add("demo");
+  document.title = "DÉMONSTRATION · " + document.title;
+}
+fetch("/api/demo", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.demo) demoBanner(); }).catch(() => {});
+
 async function boot() {
   me = await api("/api/me");
+  if (me.demo) demoBanner();
   $("login").hidden = true; $("app").hidden = false;
   $("org").textContent = me.org || "—";
   $("who").textContent = me.user + " · " + me.role;
