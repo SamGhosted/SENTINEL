@@ -90,5 +90,7 @@
  "aucune évaluation de cette portée n'a été lancée depuis la console : relancez-la depuis Évaluer": "no evaluation of this scope was run from the console: run it again from Evaluate",
  "un nouveau test se demande pour une correction déclarée ou en cours": "a new test is requested for a correction declared or in progress",
  "Demande incomplète : un paramètre obligatoire manque": "Incomplete request: a required parameter is missing",
- "moteur": "engine"
+ "moteur": "engine",
+ "Démonstration : aucune action n'est exécutée, les données sont fictives": "Demonstration: no action is carried out, the data is fictitious",
+ "pas un espace de démonstration": "not a demonstration workspace"
 }

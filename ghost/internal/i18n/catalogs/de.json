@@ -90,5 +90,7 @@
  "aucune évaluation de cette portée n'a été lancée depuis la console : relancez-la depuis Évaluer": "keine Bewertung dieses Umfangs wurde über die Konsole gestartet: starten Sie sie erneut unter Bewerten",
  "un nouveau test se demande pour une correction déclarée ou en cours": "ein neuer Test wird für eine gemeldete oder laufende Korrektur angefordert",
  "Demande incomplète : un paramètre obligatoire manque": "Unvollständige Anfrage: ein Pflichtparameter fehlt",
- "moteur": "Modul"
+ "moteur": "Modul",
+ "Démonstration : aucune action n'est exécutée, les données sont fictives": "Demonstration: Es wird keine Aktion ausgeführt, die Daten sind fiktiv",
+ "pas un espace de démonstration": "kein Demonstrationsbereich"
 }

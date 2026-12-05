@@ -1,0 +1,44 @@
+# GHOST console of instance %i, under its own account (docs/ghost/GUIDE-DEPLOIEMENT.md).
+# Installed by deploy/install.sh. Settings in /etc/ghost/%i/console.env (no secret).
+# The account ghost-console is a member of the group ghost: it reaches the
+# control socket of ghostd, where world.json console_delegates says which
+# people it may act for.
+[Unit]
+Description=GHOST console of instance %i
+After=network-online.target ghost@%i.service
+Wants=network-online.target ghost@%i.service
+
+[Service]
+Type=simple
+User=ghost-console
+Group=ghost-console
+SupplementaryGroups=ghost
+EnvironmentFile=/etc/ghost/%i/console.env
+ExecStart=/usr/local/bin/ghost-console serve -workspace /var/lib/ghost-console/%i -org ${GHOST_ORG} -addr ${GHOST_CONSOLE_ADDR} -cert ${GHOST_CONSOLE_CERT} -key ${GHOST_CONSOLE_KEY} -ghostd-sock /run/ghost/%i/ghost.sock
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ghost-console/%i
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

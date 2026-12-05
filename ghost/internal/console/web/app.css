@@ -414,3 +414,7 @@ dialog.dlg.danger { border-color: var(--red); }
 .panel > header .tools select { width: auto; min-height: 34px; padding: .35em .6em; font-size: .82rem; }
 .topbar .crumb { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 900px) { .topbar .crumb { display: none; } }
+
+/* A7 : bandeau de l'espace de démonstration, toujours visible. */
+#demo-banner { position: sticky; top: 0; z-index: 1000; padding: 6px 16px; text-align: center; font-weight: 700; letter-spacing: .04em;
+  background: var(--amber); color: #1a1000; border-bottom: 2px solid var(--red); }

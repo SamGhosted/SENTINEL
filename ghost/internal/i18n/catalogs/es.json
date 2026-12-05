@@ -90,5 +90,7 @@
  "aucune évaluation de cette portée n'a été lancée depuis la console : relancez-la depuis Évaluer": "ninguna evaluación de este alcance se lanzó desde la consola: vuelva a lanzarla desde Evaluar",
  "un nouveau test se demande pour une correction déclarée ou en cours": "se solicita una nueva prueba para una corrección declarada o en curso",
  "Demande incomplète : un paramètre obligatoire manque": "Solicitud incompleta: falta un parámetro obligatorio",
- "moteur": "motor"
+ "moteur": "motor",
+ "Démonstration : aucune action n'est exécutée, les données sont fictives": "Demostración: no se ejecuta ninguna acción, los datos son ficticios",
+ "pas un espace de démonstration": "no es un espacio de demostración"
 }
