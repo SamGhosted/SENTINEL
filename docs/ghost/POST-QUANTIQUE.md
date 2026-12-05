@@ -1,0 +1,55 @@
+# GHOST et l'ère quantique : feuille de route
+
+Statut : proposition (P9 dans `docs/DECISIONS.md`), accord de principe du propriétaire le 2026-12-05.
+Objectif : GHOST doit avoir **un coup d'avance**. Il doit traiter dès aujourd'hui les problèmes que posera l'arrivée des calculateurs quantiques, à la fois pour sa propre sécurité et pour celle des organisations qu'il évalue.
+
+## 1. Pourquoi maintenant
+
+- **« Récolter maintenant, déchiffrer plus tard »** : un trafic chiffré enregistré aujourd'hui pourra être déchiffré quand un calculateur quantique suffisant existera. Les données à longue durée de vie (santé, juridique, secrets industriels, preuves d'audit) sont déjà exposées.
+- **Inégalité de Mosca** : si *durée de confidentialité + durée de migration > délai avant le calculateur quantique*, il est déjà trop tard. Une migration cryptographique prend des années dans une organisation.
+- **Échéances publiques** : l'ANSSI, le NIST (retrait de RSA et ECC prévu vers 2030-2035) et la CNSA 2.0 imposent l'hybride ou le post-quantique sur cette période.
+- **Bibliothèque standard de Go (1.27, version du dépôt)** : elle fournit déjà ML-KEM (FIPS 203), ML-DSA (FIPS 204), HPKE post-quantique, TLS hybride (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) et les certificats X.509 ML-DSA. `x/crypto/ssh` fournit `mlkem768x25519-sha256`. On peut donc avancer **sans cryptographie maison ni nouvelle dépendance**.
+
+## 2. Axe A : GHOST bien protégé
+
+| # | Chantier | Contenu | État |
+|---|---|---|---|
+| A1 | Signature hybride | `internal/pqsig` : Ed25519 + ML-DSA-65, valide seulement si les deux composantes sont valides, avec séparation de domaine | **fait** |
+| A2 | Agilité cryptographique | Chaque format signé porte `alg` et `key_id` ; vérification centralisée avec une liste d'algorithmes autorisés et une liste d'algorithmes retirés ; rotation des clés | à faire |
+| A3 | Registre d'audit | Points de contrôle signés en hybride (preuve à longue durée de vie : priorité 1) ; les anciens points restent vérifiables | à faire |
+| A4 | Mises à jour, paquets de renseignement, scellés de rapport | Passage à l'hybride | à faire |
+| A5 | Jetons du point de décision, approbations, mandats | Passage à l'hybride (durée de vie courte : en dernier) | à faire |
+| A6 | PKI interne | AC racine ML-DSA-87 (ou double chaîne ECDSA + ML-DSA, selon la compatibilité des clients) ; feuilles mTLS des agents | à faire |
+| A7 | TLS de GHOST | Échange de clés hybride **imposé** entre composants GHOST (pas de repli classique) ; préféré sinon | à faire |
+| A8 | SSH de GHOST | `mlkem768x25519-sha256` en tête de liste ; refus de `ssh-rsa` | à faire |
+| A9 | Données au repos | AES-256-GCM et Argon2id, déjà résistants (Grover) ; vérifier qu'aucune clé n'est transportée en RSA ou ECDH seul | à vérifier |
+| A10 | HSM | Exiger le support de ML-DSA des HSM retenus (D11) | à intégrer à l'appel d'offres |
+
+## 3. Axe B : GHOST protège mieux (le coup d'avance pour les clients)
+
+GHOST dispose déjà d'une base : moteur `cbom` (inventaire cryptographique au format CycloneDX), test X25519MLKEM768 dans `trust/inventory.go`, détection de `mlkem` dans `sshaudit`.
+
+| # | Capacité | Ce que GHOST apporte |
+|---|---|---|
+| B1 | Score de préparation quantique | Une note par actif et par organisation : échange de clés hybride ou non, type de signature des certificats, durée de validité, SSH, VPN |
+| B2 | Exposition « récolter maintenant » | Croiser la sensibilité et la durée de vie des données (inventaire, classification) avec les flux encore classiques ; c'est ce risque qu'il faut traiter en premier |
+| B3 | Calcul de Mosca par actif | Durée de confidentialité déclarée + délai de migration estimé, comparés à des scénarios d'arrivée du quantique ; l'urgence est datée |
+| B4 | Couverture élargie | IKEv2 et IPsec (RFC 9370), OpenVPN et WireGuard, SSH, S/MIME, signature de code, jetons JWT et SAML, DNSSEC, HSM et cartes |
+| B5 | Analyse de code (`codeaudit`) | Règles « non agile » : algorithmes codés en dur, RSA et ECDH sans hybride, tailles de clé figées ; correction proposée |
+| B6 | Plan de migration | Ordre recommandé, dépendances, fournisseurs à relancer, conforme aux guides ANSSI et NIST |
+| B7 | Suivi dans le temps | Tendance de la préparation (module `trends`), alertes lors d'un retour à un algorithme classique |
+| B8 | Veille | Paquet de renseignement signé (lui-même en hybride) : nouvelles normes, algorithmes dépréciés, avancées cryptanalytiques ; la liste des algorithmes retirés se met à jour sans nouvelle version |
+| B9 | Banc d'essai | Scénarios de laboratoire hybride, classique et mixte pour vérifier que les détections sont justes |
+
+## 4. « Quantique » au sens strict
+
+- **Distribution quantique de clés (QKD)** : elle demande du matériel et des liaisons dédiés (fibre, satellite), et l'ANSSI la juge aujourd'hui complémentaire, pas suffisante seule. GHOST ne la met pas en œuvre ; il peut en **auditer** la configuration si un client en possède (B4, plus tard).
+- **Générateur quantique d'aléa (QRNG)** : optionnel, comme source d'entropie **mélangée** à `crypto/rand`, jamais seule. À envisager pour les cérémonies de clés.
+- La protection face au quantique repose donc sur le **post-quantique** (logiciel normalisé) et sur l'**agilité**.
+
+## 5. Ordre proposé
+
+1. A2 + A3 : agilité et registre d'audit hybride.
+2. B1 + B2 : score de préparation et exposition « récolter maintenant », à partir de `cbom` et `trust`.
+3. A6 + A7 + A8 : PKI et transports.
+4. B3 à B9, A4, A5.
