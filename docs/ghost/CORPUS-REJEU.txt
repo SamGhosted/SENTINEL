@@ -1,0 +1,26 @@
+Corpus de rejeu – règles 5e26106d0d744bcb31786de30a919554f4a778bfbc16636787cf066175f88d22
+
+- brute-force (Brute force SSH sur un compte) : détecté
+- password-spray (Pulvérisation de mots de passe) : détecté
+- valid-account (Succès après échecs répétés) : détecté
+- lateral-movement (Mouvement latéral : nouvel hôte puis balayage interne) : détecté
+- persistence (Persistance : ajout à un groupe privilégié et service modifié) : détecté
+- exfiltration (Exfiltration : volume inhabituel vers Internet) : détecté
+- impact (Impact : journal effacé puis chiffrement massif) : détecté
+- benign-day (Journée ordinaire (aucune alerte attendue)) : détecté
+
+règle | version | précision | rappel | FP | latence P50 | P95
+account.privileged-group-add | 1 | 1.00 | 1.00 | 0 | 0s | 0s
+agent.fim.changed | 1 | 1.00 | 1.00 | 0 | 1m0s | 1m0s
+audit.trail-cleared | 1 | 1.00 | 1.00 | 0 | 0s | 0s
+auth.failures.account | 2 | 1.00 | 1.00 | 0 | 45s | 45s
+auth.failures.source | 1 | 1.00 | 1.00 | 0 | 1m35s | 1m35s
+auth.many-accounts.source | 2 | 1.00 | 1.00 | 0 | 1m10s | 1m10s
+auth.new-host.account | 2 | 1.00 | 1.00 | 0 | 0s | 0s
+auth.success-after-failures | 2 | 1.00 | 1.00 | 0 | 1m0s | 1m0s
+file.mass-change.host | 1 | 1.00 | 1.00 | 0 | 19.9s | 19.9s
+network.internal-scan.source | 1 | 1.00 | 1.00 | 0 | 1m28s | 1m28s
+network.new-device.sensor | 1 | 1.00 | 0.00 | 0 | 30s | 30s
+network.outbound-volume.source | 1 | 1.00 | 1.00 | 0 | 4m0s | 4m0s
+
+Méthode : TP: alerte dont la preuve contient un évènement d'attaque du scénario ; FP: toute autre alerte. Rappel : part des scénarios attendant la règle où elle a donné un vrai positif. Latence : temps des évènements, du premier évènement d'attaque au dernier évènement de l'alerte.
