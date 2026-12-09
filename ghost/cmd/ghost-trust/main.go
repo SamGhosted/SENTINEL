@@ -19,9 +19,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/cryptoinv"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/trust"
 )
 
@@ -56,7 +58,7 @@ var levelFR = map[trust.Level]string{trust.High: "ÉLEVÉ", trust.Medium: "MOYEN
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghost-trust scan|inventory|ct|stamp|verify|ca ...")
+		fmt.Fprintln(stderr, "usage: ghost-trust scan|inventory|agility|ct|stamp|verify|ca ...")
 		return 2
 	}
 	cmd := args[0]
@@ -90,6 +92,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	host := fs.Bool("host", false, "SSH host certificate (default: user)")
 	hours := fs.Int("hours", 8, "SSH certificate lifetime in hours")
 	files := fs.String("files", "", "directory of PEM certificates to inventory")
+	src := fs.String("src", "", "source tree to inventory the cryptography of")
+	asset := fs.String("asset", "", "asset name of -src")
 	if fs.Parse(rest) != nil {
 		return 2
 	}
@@ -187,6 +191,53 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(&b, "%s · %s · expire le %s (%d j) · %s\n", d.Subject, owner, d.NotAfter.Format("2006-01-02"), d.DaysLeft, strings.Join(d.Locations, ", "))
 			for _, i := range d.Issues {
 				fmt.Fprintf(&b, "  [%s] %s — %s\n         → %s\n", levelFR[i.Level], i.Title, i.Detail, i.Fix)
+			}
+		}
+		return write([]byte(b.String()))
+	case "agility":
+		// B32: cryptography per asset, from the certificate book and code.
+		var us []cryptoinv.Usage
+		if *state != "" {
+			book, err := trust.OpenBook(*state)
+			if err != nil {
+				return fail(err)
+			}
+			var cs []trust.CertInfo
+			for _, e := range book.Certs {
+				for _, l := range e.Locations {
+					ci := e.CertInfo
+					ci.Endpoint = l
+					cs = append(cs, ci)
+				}
+			}
+			us = append(us, cryptoinv.FromCerts(cs)...)
+		}
+		if *src != "" {
+			name := *asset
+			if name == "" {
+				name = filepath.Base(*src)
+			}
+			cu, err := cryptoinv.FromCode(*src, name)
+			if err != nil {
+				return fail(err)
+			}
+			us = append(us, cu...)
+		}
+		if *state == "" && *src == "" {
+			return fail(errors.New("-state ou -src requis"))
+		}
+		rep := cryptoinv.Report(us)
+		if *format == "json" {
+			b, _ := json.MarshalIndent(rep, "", "  ")
+			return write(append(b, '\n'))
+		}
+		var b strings.Builder
+		fmt.Fprintln(&b, "Inventaire de crypto-agilité (estimation à faire relire par un cryptographe avant tout engagement)")
+		stFR := map[cryptoinv.Status]string{cryptoinv.Broken: "cassé", cryptoinv.Quantum: "vulnérable au quantique", cryptoinv.Acceptable: "acceptable", cryptoinv.PostQuant: "post-quantique"}
+		for _, a := range rep {
+			fmt.Fprintf(&b, "%s · coût de migration %d · %s\n", a.Asset, a.Cost, a.Summary)
+			for _, u := range a.Usages {
+				fmt.Fprintf(&b, "  [%s] %s — %s (%s, effort %s)\n", stFR[u.Status], u.Algorithm, u.Where, u.Kind, u.Effort)
 			}
 		}
 		return write([]byte(b.String()))
@@ -321,6 +372,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return write(c)
 	}
-	fmt.Fprintln(stderr, "usage: ghost-trust scan|inventory|ct|stamp|verify|ca ...")
+	fmt.Fprintln(stderr, "usage: ghost-trust scan|inventory|agility|ct|stamp|verify|ca ...")
 	return 2
 }
