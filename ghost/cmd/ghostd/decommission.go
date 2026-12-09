@@ -98,16 +98,23 @@ func decommission(data, instance, confirm, out string, retainDays int, now time.
 	sort.Strings(secrets)
 	rec := &decommissionRecord{Schema: "ghost.decommission.v1", Instance: instance, At: now,
 		RetainUntil: now.AddDate(0, 0, retainDays), Ledger: v, Archive: map[string]string{}}
+	if err := os.MkdirAll(out, 0o700); err != nil {
+		return nil, err
+	}
+	dst, err := os.OpenRoot(out)
+	if err != nil {
+		return nil, err
+	}
+	defer dst.Close()
 	for _, p := range files {
 		b, err := root.ReadFile(p)
 		if err != nil {
 			return nil, err
 		}
-		dst := filepath.Join(out, p)
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		if err := dst.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(dst, b, 0o600); err != nil {
+		if err := dst.WriteFile(p, b, 0o600); err != nil {
 			return nil, err
 		}
 		s := sha256.Sum256(b)
