@@ -1,6 +1,7 @@
 package store
 
 import (
+	"os"
 	"testing"
 	"time"
 )
@@ -9,8 +10,10 @@ import (
 // per hour): the query and the stacking stay within the cost bounds and
 // answer in seconds.
 func TestB19ThirtyDays(t *testing.T) {
-	if testing.Short() {
-		t.Skip("load test")
+	// Timing is only meaningful without the race detector (CI runs -race,
+	// about 20 times slower): run with GHOST_LOAD_TEST=1.
+	if testing.Short() || os.Getenv("GHOST_LOAD_TEST") == "" {
+		t.Skip("load test: set GHOST_LOAD_TEST=1")
 	}
 	s, err := Open(ctx, Config{Dir: t.TempDir() + "/events", Journal: (&ledger{fail: map[string]bool{}}).fn, Clock: &clock{t: t0}})
 	if err != nil {
