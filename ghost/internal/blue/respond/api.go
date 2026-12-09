@@ -67,6 +67,9 @@ type Endpoint struct {
 	// account-disable only, BindDN the response account).
 	Protocol string `json:"protocol,omitempty"`
 	BindDN   string `json:"bind_dn,omitempty"`
+	// Group is the privileged group of privilege-remove: its object ID
+	// (graph) or DN (ldap).
+	Group string `json:"group,omitempty"`
 }
 
 type endpoint struct {
@@ -78,6 +81,7 @@ type endpoint struct {
 	tokenFile string
 	proto     string
 	bindDN    string
+	group     string
 }
 
 // parseEndpoint checks an endpoint URL for action a, whose enforcement
@@ -118,11 +122,19 @@ func parseEndpoint(e Endpoint, enforce string) (endpoint, error) {
 		if _, err := ldap.ParseDN(e.BindDN); err != nil || e.BindDN == "" || len(e.BindDN) > 512 {
 			return endpoint{}, errors.New("an ldap endpoint needs a valid bind_dn")
 		}
-		return endpoint{host: host, port: port, base: dn, proto: e.Protocol, bindDN: e.BindDN}, nil
+		if e.Group != "" {
+			if _, err := ldap.ParseDN(e.Group); err != nil || len(e.Group) > 512 {
+				return endpoint{}, errors.New("an ldap group must be a DN")
+			}
+		}
+		return endpoint{host: host, port: port, base: dn, proto: e.Protocol, bindDN: e.BindDN, group: e.Group}, nil
 	default:
 		return endpoint{}, fmt.Errorf("unknown protocol %q", e.Protocol)
 	}
-	return endpoint{host: host, port: port, base: base, proto: e.Protocol}, nil
+	if e.Group != "" && !graphIDRE.MatchString(e.Group) {
+		return endpoint{}, errors.New("a graph group must be an object ID")
+	}
+	return endpoint{host: host, port: port, base: base, proto: e.Protocol, group: e.Group}, nil
 }
 
 // port returns the API port of action a (DefaultAPIPort without endpoint).

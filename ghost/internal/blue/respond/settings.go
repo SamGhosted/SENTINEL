@@ -200,14 +200,20 @@ func (s Settings) Validate(knownRules map[string]bool) (Settings, error) {
 		if err != nil {
 			return Settings{}, fmt.Errorf("respond: endpoint of %q: %w", a, err)
 		}
-		if ep.proto == ProtocolLDAP && a != ActionAccountDisable {
-			return Settings{}, fmt.Errorf("respond: endpoint of %q: Active Directory applies only account-disable", a)
+		if ep.proto == ProtocolLDAP && a != ActionAccountDisable && a != ActionPrivilegeRemove {
+			return Settings{}, fmt.Errorf("respond: endpoint of %q: Active Directory applies account-disable and privilege-remove", a)
 		}
-		if (ep.proto == ProtocolDefender) != (a == ActionEDRIsolate) {
-			return Settings{}, fmt.Errorf("respond: endpoint of %q: Defender for Endpoint applies edr-isolate, and edr-isolate needs it", a)
+		if (a == ActionPrivilegeRemove) != (ep.group != "") {
+			return Settings{}, fmt.Errorf("respond: endpoint of %q: privilege-remove needs the group, and only it takes one", a)
+		}
+		if a == ActionPrivilegeRemove && ep.proto != ProtocolGraph && ep.proto != ProtocolLDAP {
+			return Settings{}, fmt.Errorf("respond: privilege-remove is applied through graph or ldap")
+		}
+		if (ep.proto == ProtocolDefender) != (a == ActionEDRIsolate || a == ActionFileQuarantine) {
+			return Settings{}, fmt.Errorf("respond: endpoint of %q: Defender for Endpoint applies edr-isolate and file-quarantine, and they need it", a)
 		}
 		if ep.proto == ProtocolGraph && !graphActions[a] {
-			return Settings{}, fmt.Errorf("respond: endpoint of %q: Microsoft Graph applies only session-revoke and account-disable", a)
+			return Settings{}, fmt.Errorf("respond: endpoint of %q: Microsoft Graph applies session-revoke, account-disable and privilege-remove", a)
 		}
 		if len(e.CAFile) > 4096 {
 			return Settings{}, fmt.Errorf("respond: endpoint of %q: CA file path too long", a)

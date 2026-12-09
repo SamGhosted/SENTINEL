@@ -19,6 +19,8 @@ const (
 	// EntityDomain is a DNS name (alerts grouped by domain, B26); events
 	// are not correlated on it.
 	EntityDomain EntityKind = "domain"
+	// EntityFile is a file's SHA-256 (alerts grouped by file, B25).
+	EntityFile EntityKind = "sha256"
 )
 
 // Key identifies an entity within one organization: events of two

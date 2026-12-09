@@ -26,7 +26,54 @@ import (
 // ProtocolGraph is the Microsoft Graph protocol of an endpoint.
 const ProtocolGraph = "graph"
 
-var graphActions = map[Action]bool{ActionAccountDisable: true, ActionSessionRevoke: true}
+var graphActions = map[Action]bool{ActionAccountDisable: true, ActionSessionRevoke: true, ActionPrivilegeRemove: true}
+
+var graphIDRE = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
+
+// graphMemberID resolves the account to its object ID (membership
+// references need it).
+func (x *APIExecutor) graphMemberID(ctx context.Context, o Order, user string) (string, error) {
+	status, body, err := x.call(ctx, o, http.MethodGet, user+"?$select=id", nil)
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK {
+		return "", fmt.Errorf("%w: Graph status %d", ErrAPI, status)
+	}
+	var u struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(body, &u) != nil || !graphIDRE.MatchString(u.ID) {
+		return "", fmt.Errorf("%w: unreadable account ID", ErrAPI)
+	}
+	return u.ID, nil
+}
+
+// graphMembership removes (or, add, puts back) the account in the group.
+func (x *APIExecutor) graphMembership(ctx context.Context, o Order, user string, add bool) error {
+	id, err := x.graphMemberID(ctx, o, user)
+	if err != nil {
+		return err
+	}
+	g := "/groups/" + x.eps[o.Action].group + "/members"
+	var status int
+	if add {
+		body, _ := json.Marshal(map[string]string{"@odata.id": "https://graph.microsoft.com/v1.0/directoryObjects/" + id})
+		status, _, err = x.call(ctx, o, http.MethodPost, g+"/$ref", body)
+	} else {
+		status, _, err = x.call(ctx, o, http.MethodDelete, g+"/"+id+"/$ref", nil)
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case status == http.StatusNoContent || status == http.StatusOK:
+		return nil
+	case !add && status == http.StatusNotFound, add && status == http.StatusBadRequest:
+		return nil // already out / already in
+	}
+	return fmt.Errorf("%w: Graph status %d", ErrAPI, status)
+}
 
 // graphSubjectRE accepts an object ID or a user principal name.
 var graphSubjectRE = regexp.MustCompile(`^[A-Za-z0-9._'+-]{1,64}(@[A-Za-z0-9.-]{1,190})?$`)
@@ -50,6 +97,11 @@ func (x *APIExecutor) graphApply(ctx context.Context, o Order) (Receipt, error) 
 		status, _, err = x.call(ctx, o, http.MethodPatch, user, []byte(`{"accountEnabled":false}`))
 	case ActionSessionRevoke:
 		status, _, err = x.call(ctx, o, http.MethodPost, user+"/revokeSignInSessions", nil)
+	case ActionPrivilegeRemove:
+		if err := x.graphMembership(ctx, o, user, false); err != nil {
+			return Receipt{}, err
+		}
+		status = http.StatusNoContent
 	default:
 		return Receipt{}, fmt.Errorf("%w: %s is not a Graph response", ErrAPI, o.Action)
 	}
@@ -70,6 +122,9 @@ func (x *APIExecutor) graphRelease(ctx context.Context, o Order) error {
 	if err != nil {
 		return err
 	}
+	if o.Action == ActionPrivilegeRemove {
+		return x.graphMembership(ctx, o, user, true)
+	}
 	status, _, err := x.call(ctx, o, http.MethodPatch, user, []byte(`{"accountEnabled":true}`))
 	if err != nil {
 		return err
@@ -85,6 +140,20 @@ func (x *APIExecutor) graphVerify(ctx context.Context, o Order, rc Receipt) (boo
 	user, err := graphUser(o)
 	if err != nil {
 		return false, err
+	}
+	if o.Action == ActionPrivilegeRemove {
+		// memberOf/{group} answers 404 once the account is out of it.
+		status, _, err := x.call(ctx, o, http.MethodGet, user+"/memberOf/"+x.eps[o.Action].group+"?$select=id", nil)
+		if err != nil {
+			return false, err
+		}
+		switch status {
+		case http.StatusNotFound:
+			return true, nil
+		case http.StatusOK:
+			return false, nil
+		}
+		return false, fmt.Errorf("%w: Graph status %d", ErrAPI, status)
 	}
 	status, body, err := x.call(ctx, o, http.MethodGet, user+"?$select=accountEnabled,signInSessionsValidFromDateTime", nil)
 	if err != nil {

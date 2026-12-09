@@ -51,6 +51,12 @@ const (
 	// ActionDomainBlock blocks the resolution of one domain at the
 	// client's DNS resolver (B26).
 	ActionDomainBlock Action = "domain-block"
+	// ActionPrivilegeRemove removes an account from the privileged group
+	// its endpoint names (B24); put back at the term.
+	ActionPrivilegeRemove Action = "privilege-remove"
+	// ActionFileQuarantine blocks a file by its SHA-256 through the EDR:
+	// running processes of it are stopped and copies quarantined (B25).
+	ActionFileQuarantine Action = "file-quarantine"
 )
 
 // Mode is how much GHOST does by itself for one playbook entry.
@@ -108,6 +114,16 @@ func Catalog() []Proposal {
 			Action: ActionEDRIsolate, Level: model.L5, Subject: monitor.EntityHost, Param: "host",
 			Modes: all, Default: ModePropose, MaxDuration: MaxDuration,
 			Impact: "Isolates one host through the client's EDR (Microsoft Defender for Endpoint), keeping the EDR's own channel, for a bounded time; released automatically.",
+		},
+		{
+			Action: ActionPrivilegeRemove, Level: model.L5, Subject: monitor.EntityUser, Param: "account",
+			Modes: []Mode{ModeOff, ModePropose}, Default: ModePropose, MaxDuration: MaxDuration,
+			Impact: "Removes one account from the privileged group named by the administrator, for a bounded time; put back automatically.",
+		},
+		{
+			Action: ActionFileQuarantine, Level: model.L5, Subject: monitor.EntityFile, Param: "sha256",
+			Modes: all, Default: ModePropose, MaxDuration: MaxDuration,
+			Impact: "Blocks one file everywhere through the client's EDR: its processes are stopped and its copies quarantined, for a bounded time; the block is lifted automatically (quarantined copies are restored by the EDR's console).",
 		},
 		{
 			Action: ActionDomainBlock, Level: model.L5, Subject: monitor.EntityDomain, Param: "domain",

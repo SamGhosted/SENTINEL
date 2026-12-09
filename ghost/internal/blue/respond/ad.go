@@ -126,6 +126,33 @@ func setUAC(d adDir, dn string, uac int) error {
 	return nil
 }
 
+// adMember reports whether the account dn is a direct member of the group.
+func (x *APIExecutor) adMember(d adDir, o Order, dn string) (bool, error) {
+	g := x.eps[o.Action].group
+	res, err := d.Search(ldap.NewSearchRequest(g, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 30, false,
+		"(member="+ldap.EscapeFilter(dn)+")", []string{"cn"}, nil))
+	if err != nil {
+		if ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject) {
+			return false, fmt.Errorf("%w: group not found", ErrAPI)
+		}
+		return false, fmt.Errorf("%w: search: %v", ErrAPI, err)
+	}
+	return len(res.Entries) == 1, nil
+}
+
+func (x *APIExecutor) setMember(d adDir, o Order, dn string, add bool) error {
+	m := ldap.NewModifyRequest(x.eps[o.Action].group, nil)
+	if add {
+		m.Add("member", []string{dn})
+	} else {
+		m.Delete("member", []string{dn})
+	}
+	if err := d.Modify(m); err != nil {
+		return fmt.Errorf("%w: modify: %v", ErrAPI, err)
+	}
+	return nil
+}
+
 func (x *APIExecutor) adApply(ctx context.Context, o Order) (Receipt, error) {
 	d, err := adDial(ctx, x, o)
 	if err != nil {
@@ -137,6 +164,18 @@ func (x *APIExecutor) adApply(ctx context.Context, o Order) (Receipt, error) {
 		return Receipt{}, err
 	}
 	ref := "ad:" + o.RequestID[len(o.RequestID)-min(len(o.RequestID), 40):]
+	if o.Action == ActionPrivilegeRemove {
+		in, err := x.adMember(d, o, dn)
+		if err != nil {
+			return Receipt{}, err
+		}
+		if !in {
+			ref += ":was" // not a member: nothing to put back
+		} else if err := x.setMember(d, o, dn, false); err != nil {
+			return Receipt{}, err
+		}
+		return Receipt{Ref: ref, ExpiresAt: x.clock.Now().UTC().Add(o.Duration)}, nil
+	}
 	if uac&uacDisabled != 0 {
 		ref += ":was"
 	} else if err := setUAC(d, dn, uac|uacDisabled); err != nil {
@@ -158,6 +197,13 @@ func (x *APIExecutor) adRelease(ctx context.Context, o Order) error {
 	if err != nil {
 		return err
 	}
+	if o.Action == ActionPrivilegeRemove {
+		in, err := x.adMember(d, o, dn)
+		if err != nil || in {
+			return err
+		}
+		return x.setMember(d, o, dn, true)
+	}
 	if uac&uacDisabled == 0 {
 		return nil
 	}
@@ -170,9 +216,13 @@ func (x *APIExecutor) adVerify(ctx context.Context, o Order, _ Receipt) (bool, e
 		return false, err
 	}
 	defer func() { _ = d.Close() }()
-	_, uac, err := x.adUser(d, o)
+	dn, uac, err := x.adUser(d, o)
 	if err != nil {
 		return false, err
+	}
+	if o.Action == ActionPrivilegeRemove {
+		in, err := x.adMember(d, o, dn)
+		return !in, err
 	}
 	return uac&uacDisabled != 0, nil
 }
