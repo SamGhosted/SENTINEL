@@ -200,6 +200,9 @@ func (s Settings) Validate(knownRules map[string]bool) (Settings, error) {
 		if ep.proto == ProtocolLDAP && a != ActionAccountDisable {
 			return Settings{}, fmt.Errorf("respond: endpoint of %q: Active Directory applies only account-disable", a)
 		}
+		if (ep.proto == ProtocolDefender) != (a == ActionEDRIsolate) {
+			return Settings{}, fmt.Errorf("respond: endpoint of %q: Defender for Endpoint applies edr-isolate, and edr-isolate needs it", a)
+		}
 		if ep.proto == ProtocolGraph && !graphActions[a] {
 			return Settings{}, fmt.Errorf("respond: endpoint of %q: Microsoft Graph applies only session-revoke and account-disable", a)
 		}

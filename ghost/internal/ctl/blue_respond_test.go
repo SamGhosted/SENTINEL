@@ -227,7 +227,7 @@ func TestBlueEmergencyStop(t *testing.T) {
 	raw, _ = r.op(s, OpBlueStatus, "alice", nil)
 	var bs BlueStatus
 	_ = json.Unmarshal(raw, &bs)
-	if bs.Response.Guard.Halted || !bs.Response.Configured || bs.Response.Executor != "simulated" || len(bs.Response.Catalog) != 4 || bs.Response.Stats.Held != 1 {
+	if bs.Response.Guard.Halted || !bs.Response.Configured || bs.Response.Executor != "simulated" || len(bs.Response.Catalog) != len(respond.Catalog()) || bs.Response.Stats.Held != 1 {
 		t.Fatalf("%+v", bs.Response)
 	}
 }

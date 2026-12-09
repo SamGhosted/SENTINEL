@@ -45,6 +45,9 @@ const (
 	ActionSessionRevoke  Action = "session-revoke"
 	ActionAccountDisable Action = "account-disable"
 	ActionHostIsolate    Action = "host-isolate"
+	// ActionEDRIsolate isolates a host through the client's EDR (B25):
+	// the order goes to the EDR's API, not to the host.
+	ActionEDRIsolate Action = "edr-isolate"
 )
 
 // Mode is how much GHOST does by itself for one playbook entry.
@@ -97,6 +100,11 @@ func Catalog() []Proposal {
 			Action: ActionHostIsolate, Level: model.L5, Subject: monitor.EntityHost, Param: "host", OnHost: true,
 			Modes: all, Default: ModePropose, MaxDuration: MaxDuration,
 			Impact: "Isolates one monitored host from the network, keeping the management channel, for a bounded time.",
+		},
+		{
+			Action: ActionEDRIsolate, Level: model.L5, Subject: monitor.EntityHost, Param: "host",
+			Modes: all, Default: ModePropose, MaxDuration: MaxDuration,
+			Impact: "Isolates one host through the client's EDR (Microsoft Defender for Endpoint), keeping the EDR's own channel, for a bounded time; released automatically.",
 		},
 	}
 }

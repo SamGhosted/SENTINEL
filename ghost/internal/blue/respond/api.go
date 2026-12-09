@@ -108,7 +108,7 @@ func parseEndpoint(e Endpoint, enforce string) (endpoint, error) {
 		return endpoint{}, errors.New("invalid path")
 	}
 	switch e.Protocol {
-	case "", ProtocolGraph:
+	case "", ProtocolGraph, ProtocolDefender:
 	case ProtocolLDAP:
 		dn := strings.TrimPrefix(u.Path, "/")
 		if _, err := ldap.ParseDN(dn); err != nil || dn == "" {
@@ -271,6 +271,9 @@ type apiReceipt struct {
 
 // Apply sends the order and returns the enforcement point's receipt.
 func (x *APIExecutor) Apply(ctx context.Context, o Order) (Receipt, error) {
+	if x.eps[o.Action].proto == ProtocolDefender {
+		return x.mdeApply(ctx, o)
+	}
 	if x.eps[o.Action].proto == ProtocolLDAP {
 		return x.adApply(ctx, o)
 	}
@@ -310,6 +313,9 @@ func (x *APIExecutor) Apply(ctx context.Context, o Order) (Receipt, error) {
 
 // Release lifts an order by its reference.
 func (x *APIExecutor) Release(ctx context.Context, o Order) error {
+	if x.eps[o.Action].proto == ProtocolDefender {
+		return x.mdeRelease(ctx, o)
+	}
 	if x.eps[o.Action].proto == ProtocolLDAP {
 		return x.adRelease(ctx, o)
 	}
@@ -418,6 +424,9 @@ func scrub(msg, token string) string {
 // order is in force, 404 when it is not. An enforcement point that does
 // not offer the read-back (405, 501) cannot be verified (ErrCannotVerify).
 func (x *APIExecutor) Verify(ctx context.Context, o Order, rc Receipt) (bool, error) {
+	if x.eps[o.Action].proto == ProtocolDefender {
+		return x.mdeVerify(ctx, o, rc)
+	}
 	if x.eps[o.Action].proto == ProtocolLDAP {
 		return x.adVerify(ctx, o, rc)
 	}
