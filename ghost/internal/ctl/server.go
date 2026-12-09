@@ -949,6 +949,7 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 			return decode(env.Data, v)
 		})
 	case OpBlueCaseOpen, OpBlueCaseList, OpBlueCaseShow, OpBlueCaseLink, OpBlueCaseNote, OpBlueCaseStatus,
+		OpBlueCaseAssign, OpBlueCasePriority, OpBlueCaseTask, OpBlueCaseHypothesis, OpBlueCaseMerge, OpBlueCaseSplit, OpBlueCaseSLA,
 		OpBlueCaseCollect, OpBlueCaseVerify, OpBlueCaseTimeline, OpBlueCaseExport,
 		OpBlueCasePlaybooks, OpBlueCasePlaybook, OpBlueCaseStep, OpBlueCaseEvidence, OpBlueCaseIncident:
 		var r BlueCaseRequest

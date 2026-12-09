@@ -75,6 +75,10 @@ func startFakeDaemon(t *testing.T) (string, *fakeDaemon) {
 					data = ctl.ApprovalJSON{RequiredTotal: 2, Granted: 2, Satisfied: true, ApprovedBy: []string{env.As}}
 				case ctl.OpRefuse:
 					data = ctl.ApprovalJSON{Refused: true}
+				case ctl.OpBlueIncidents:
+					data = []map[string]any{{"id": "inc-1", "alerts": []string{"a1", "a2"}}}
+				case ctl.OpBlueCaseShow, ctl.OpBlueCaseAssign, ctl.OpBlueCasePriority, ctl.OpBlueCaseTask, ctl.OpBlueCaseSLA:
+					data = map[string]any{"op": env.Op, "as": env.As}
 				case ctl.OpKill:
 					data = map[string]string{"stopped": "mandate"}
 				default:

@@ -122,6 +122,7 @@ func New(cfg Config) *Server {
 	s.redRoutes()
 	s.agentRoutes()
 	s.blueResponseRoutes()
+	s.incidentRoutes()
 	s.gatewayRoutes()
 	s.codeRoutes()
 	s.mux.HandleFunc("POST /api/hosts/retire", s.need(RoleAdmin, s.hostRetire))

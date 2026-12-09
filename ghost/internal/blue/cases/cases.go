@@ -122,6 +122,7 @@ type Case struct {
 	History   []Entry    `json:"history"`
 	// Playbook is the incident response guide followed (E16), if any.
 	Playbook *PlaybookState `json:"playbook,omitempty"`
+	Workflow
 }
 
 // Bounds.
@@ -291,7 +292,9 @@ func (b *Book) apply(e Entry) error {
 		}
 		c.Playbook.Steps[e.Data["step"]] = StepState{State: e.Data["state"], By: e.By, At: e.At, Comment: e.Data["comment"]}
 	default:
-		return fmt.Errorf("unknown kind %q", e.Kind)
+		if err := b.applyWorkflow(c, e); err != nil {
+			return err
+		}
 	}
 	c.History = append(c.History, e)
 	c.Updated = e.At
@@ -805,6 +808,8 @@ func cloneCase(c *Case) Case {
 		x.Playbook = &pb
 	}
 	x.Alerts = append([]string{}, c.Alerts...)
+	x.Tasks = append([]Task{}, c.Tasks...)
+	x.Hypotheses = append([]Hypothesis{}, c.Hypotheses...)
 	x.Notes = append([]Note{}, c.Notes...)
 	x.Artifacts = append([]Artifact{}, c.Artifacts...)
 	x.History = make([]Entry, len(c.History))

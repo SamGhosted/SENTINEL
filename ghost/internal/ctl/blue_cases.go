@@ -32,6 +32,14 @@ const (
 	OpBlueCaseStep      = "blue.case.step"      // tick a step
 	OpBlueCaseEvidence  = "blue.case.evidence"  // freeze an element read on a machine
 	OpBlueCaseIncident  = "blue.case.incident"  // incident view, report and authority drafts
+	// Incident workflow (B18).
+	OpBlueCaseAssign     = "blue.case.assign"
+	OpBlueCasePriority   = "blue.case.priority"
+	OpBlueCaseTask       = "blue.case.task"
+	OpBlueCaseHypothesis = "blue.case.hypothesis"
+	OpBlueCaseMerge      = "blue.case.merge"
+	OpBlueCaseSplit      = "blue.case.split"
+	OpBlueCaseSLA        = "blue.case.sla"
 
 	// JournalCaseViewed: someone read a case (notes, artifacts, timeline):
 	// client data shown, journaled before.
@@ -65,6 +73,12 @@ type BlueCaseRequest struct {
 	Origin   string `json:"origin,omitempty"`
 	Tool     string `json:"tool,omitempty"`
 	Content  []byte `json:"content,omitempty"`
+	// Incident workflow (B18).
+	To       string `json:"to,omitempty"`       // assignee
+	Priority string `json:"priority,omitempty"` // P1 … P4 (Reason: why)
+	Task     string `json:"task,omitempty"`     // existing task; empty: Text is a new one
+	Hyp      string `json:"hypothesis,omitempty"`
+	Into     string `json:"into,omitempty"` // merge target
 }
 
 // BlueIncident is the incident view of a case.
@@ -142,6 +156,35 @@ func (s *Server) blueCase(ctx context.Context, op, who string, r BlueCaseRequest
 		return s.linkAlert(ctx, mon.Alerts, r.ID, r.Alert, who)
 	case OpBlueCaseNote:
 		return b.AddNote(ctx, r.ID, r.Text, who)
+	case OpBlueCaseAssign:
+		return b.Assign(ctx, r.ID, r.To, who)
+	case OpBlueCasePriority:
+		return b.SetPriority(ctx, r.ID, r.Priority, r.Reason, who)
+	case OpBlueCaseTask:
+		if r.Task == "" {
+			return b.AddTask(ctx, r.ID, r.Text, r.To, who)
+		}
+		return b.SetTask(ctx, r.ID, r.Task, r.State, r.To, who)
+	case OpBlueCaseHypothesis:
+		if r.Hyp == "" {
+			return b.AddHypothesis(ctx, r.ID, r.Text, who)
+		}
+		return b.SetHypothesis(ctx, r.ID, r.Hyp, r.State, who)
+	case OpBlueCaseMerge:
+		if c, ok := b.Get(r.Into); ok {
+			if err := s.mayRead(ctx, who, c.Org); err != nil {
+				return nil, err
+			}
+		}
+		return b.Merge(ctx, r.ID, r.Into, who)
+	case OpBlueCaseSplit:
+		return b.Split(ctx, r.ID, r.Alerts, r.Title, who)
+	case OpBlueCaseSLA:
+		c, ok := b.Get(r.ID)
+		if !ok {
+			return nil, cases.ErrUnknownCase
+		}
+		return cases.SLAOf(c, s.clock.Now()), nil
 	case OpBlueCaseStatus:
 		return b.SetStatus(ctx, r.ID, r.Status, r.Reason, who)
 	case OpBlueCaseVerify:

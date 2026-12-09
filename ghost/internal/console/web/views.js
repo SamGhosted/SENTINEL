@@ -503,6 +503,60 @@ function rotaEditor(ctx, rota) {
     el("p", "note", "Personnes, créneaux, chaîne par défaut et délai de prise en charge. La modification est journalisée."), ta, el("div", "toolbar", save)));
 }
 
+// Incidents (B17, B18) : alertes regroupées par entité commune, puis
+// dossiers d'incident (assignation, priorité justifiée, tâches, hypothèses,
+// SLA). La console relaie à ghostd, qui journalise.
+const DOMAIN_FR = { identity: "identité", endpoint: "poste", network: "réseau", cloud: "cloud", mail: "messagerie", application: "application", other: "autre" };
+V.incidents = async (ctx) => {
+  const g = el("div", "grid");
+  if (!me.daemon) { g.append(panel(null, "c12", emptyState({ icon: "shield", title: "Démon GHOST non relié", text: "Les incidents sont construits par ghostd (option -ghostd-sock)." }))); return g; }
+  const call = (a, body) => api("/api/blue/case/" + a, { method: "POST", json: body });
+  let incs = [], cases = [];
+  try { incs = await api("/api/blue/incidents"); } catch (e) { g.append(panel("Incidents", "c12", alertBox("warn", e.message))); }
+  try { cases = await call("list", {}); } catch (e) { /* cases module may be off */ }
+  incs = Array.isArray(incs) ? incs : []; cases = Array.isArray(cases) ? cases : [];
+  const openCase = async (i) => {
+    const x = await ask({ title: "Ouvrir un dossier d'incident", ok: "Ouvrir", fields: [{ name: "title", label: "Titre", required: true }] });
+    if (!x) return;
+    try { await call("open", { org: i.org, title: x.title, severity: i.severity === "critical" || i.severity === "high" || i.severity === "medium" || i.severity === "low" ? i.severity : "medium", alerts: i.alerts }); toast("Dossier ouvert"); ctx.refresh(); } catch (e) { toast(e.message, true); }
+  };
+  g.append(panel("Incidents (alertes regroupées)", "c12", el("p", "note", "Les alertes qui partagent un compte, un hôte ou une adresse dans la fenêtre de corrélation forment un incident. Les alertes d'origine restent toutes listées."),
+    table(["Gravité", "Domaines", "Règles", "Entités", "Alertes", "Début", ""], incs, (i) => [pill(i.severity || "—", i.severity === "critical" || i.severity === "high" ? "late" : "info"),
+      (i.domains || []).map((d) => DOMAIN_FR[d] || d).join(", "), (i.rules || []).join(", "), (i.entities || []).slice(0, 4).map((k) => k.kind + "=" + k.value).join(", "),
+      String((i.alerts || []).length) + ((i.suppressed || []).length ? " (" + i.suppressed.length + " atténuée(s))" : ""), fmtDate(i.first),
+      can("analyste") ? el("button", { class: "btn small", type: "button", onclick: () => openCase(i) }, "Ouvrir un dossier") : ""], { empty: "Aucun incident" })));
+  const detail = async (c) => {
+    let full, sla;
+    try { full = await call("show", { id: c.id }); sla = await call("sla", { id: c.id }); } catch (e) { toast(e.message, true); return; }
+    const w = (a, fields, body) => async () => { const x = fields ? await ask({ title: a, ok: "Enregistrer", fields }) : {}; if (!x) return;
+      try { await call(body.action, Object.assign({ id: c.id }, body.map(x))); toast("Enregistré"); detail(c); } catch (e) { toast(e.message, true); } };
+    const btns = can("analyste") ? [
+      el("button", { class: "btn small", type: "button", onclick: w("Assigner", [{ name: "to", label: "Analyste", required: true }], { action: "assign", map: (x) => ({ to: x.to }) }) }, "Assigner"),
+      el("button", { class: "btn small", type: "button", onclick: w("Priorité", [{ name: "priority", label: "P1, P2, P3 ou P4", required: true }, { name: "reason", label: "Justification", required: true }], { action: "priority", map: (x) => ({ priority: x.priority, reason: x.reason }) }) }, "Priorité"),
+      el("button", { class: "btn ghost small", type: "button", onclick: w("Nouvelle tâche", [{ name: "text", label: "Tâche", required: true }], { action: "task", map: (x) => ({ text: x.text }) }) }, "Tâche"),
+      el("button", { class: "btn ghost small", type: "button", onclick: w("Nouvelle hypothèse", [{ name: "text", label: "Hypothèse", type: "textarea", required: true }], { action: "hypothesis", map: (x) => ({ text: x.text }) }) }, "Hypothèse"),
+      el("button", { class: "btn ghost small", type: "button", onclick: w("Commentaire", [{ name: "text", label: "Commentaire", type: "textarea", required: true }], { action: "note", map: (x) => ({ text: x.text }) }) }, "Commentaire"),
+      el("button", { class: "btn ghost small", type: "button", onclick: w("Fusionner dans un autre dossier", [{ name: "into", label: "Dossier cible", required: true }], { action: "merge", map: (x) => ({ into: x.into }) }) }, "Fusionner"),
+    ] : [];
+    const tasks = (full.tasks || []).map((t) => el("li", null, pill(t.state, t.state === "done" ? "ok" : "waiting"), " ", t.title, " ",
+      can("analyste") && t.state !== "done" ? el("button", { class: "btn ghost small", type: "button", onclick: async () => { try { await call("task", { id: c.id, task: t.id, state: "done" }); detail(c); } catch (e) { toast(e.message, true); } } }, "Fait") : ""));
+    const hyps = (full.hypotheses || []).map((h) => el("li", null, pill(h.state, h.state === "confirmed" ? "late" : "info"), " ", h.text));
+    box.replaceChildren(panel(full.title, "c12",
+      dl([["Organisation", full.org], ["Statut", full.status], ["Assigné à", full.assignee || "personne"], ["Priorité", full.priority ? full.priority + " — " + full.priority_why : "non fixée"],
+        ["Prise en charge", sla.ack_met === undefined ? "avant " + fmtDate(sla.ack_due) : (sla.ack_met ? "dans le délai" : "EN RETARD")],
+        ["Confinement", sla.contain_met === undefined ? "avant " + fmtDate(sla.contain_due) : (sla.contain_met ? "dans le délai" : "EN RETARD")],
+        ["Alertes", String((full.alerts || []).length)], ["Fusionné dans", full.merged_into || null]]),
+      el("h3", null, "Tâches"), tasks.length ? el("ul", null, ...tasks) : el("p", "note", "Aucune tâche"),
+      el("h3", null, "Hypothèses"), hyps.length ? el("ul", null, ...hyps) : el("p", "note", "Aucune hypothèse"),
+      el("h3", null, "Commentaires"), (full.notes || []).length ? el("ul", null, ...full.notes.map((n) => el("li", null, el("b", null, n.by), " : ", n.text))) : el("p", "note", "Aucun commentaire"),
+      btns.length ? el("div", "toolbar", ...btns) : null));
+  };
+  const box = el("div", "c12");
+  g.append(panel("Dossiers d'incident", "c12", table(["Titre", "Organisation", "Gravité", "Statut", "Mis à jour"], cases,
+    (c) => [c.title, c.org, c.severity, c.status, fmtDate(c.updated)], { empty: "Aucun dossier", onRow: detail })), box);
+  return g;
+};
+
 // Réponses Blue : préparées par ghostd à partir d'une détection, soumises,
 // approuvées (L5 : deux approbations signées hors ligne, dont une du client),
 // appliquées, levées. La console relaie, ghostd décide et journalise.
