@@ -393,14 +393,14 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B12 | Claude-B | `claude/B12` | à faire | — |
 | B13 | Claude-B | `claude/B13` | à faire | — |
 | B14 | Claude-B | `claude/B14` | à faire | — |
-| B15 | Claude-B | `claude/B15` | à faire | — |
-| B16 | Claude-B | `claude/B16` | à faire | — |
-| B17 | Claude-B | `claude/B17` | à faire | — |
-| B18 | Claude-B | `claude/B18` | à faire | — |
-| B19 | Claude-B | `claude/B19` | à faire | — |
-| B20 | Claude-B | `claude/B20` | à faire | — |
-| B21 | Claude-B | `claude/B21` | à faire | — |
-| B22 | Claude-B | `claude/B22` | à faire | — |
+| B15 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B15](rapports/B15.md) |
+| B16 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B16](rapports/B16.md) |
+| B17 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B17](rapports/B17.md) |
+| B18 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B18](rapports/B18.md) |
+| B19 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B19](rapports/B19.md) |
+| B20 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B20](rapports/B20.md) |
+| B21 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B21](rapports/B21.md) |
+| B22 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B22](rapports/B22.md) |
 | B23 | Claude-A | main | fait (09/12) | rapports/B23.md |
 | B24 | Claude-A | main | code fait, essai réel en attente du locataire (09/12) | rapports/B24.md |
 | B25 | Claude-A | main | code fait, essai réel en attente de la licence Defender (09/12) | rapports/B25.md |
@@ -411,16 +411,16 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B30 | Claude-A | main | fait (09/12) | rapports/B30.md |
 | B31 | Claude-A | main | fait, rejeu labo C1 à faire (09/12) | rapports/B31.md |
 | B32 | Claude-A | main | inventaire fait, relecture cryptographe à faire (09/12) | rapports/B32.md |
-| B33 | Claude-B | `claude/B33` | à faire | — |
-| B34 | Claude-B | `claude/B34` | à faire | — |
-| B35 | Claude-B | `claude/B35` | à faire | — |
+| B33 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B33](rapports/B33.md) |
+| B34 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B34](rapports/B34.md) |
+| B35 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B35](rapports/B35.md) |
 | B36 | Claude-A | main | ✅ isolation croisée testée, export par client, retrait d instance outillé (`ghostd decommission`) | rapports/B36.md |
 | B37 | Claude-A | main | ✅ fait (contact : signalement privé GitHub) | SECURITY.md |
 | B38 | Samuel | — | reporté, non bloquant (décision de Samuel du 03/12) : prestataires choisis avant la mise en production | — |
 | B39 | Claude-A | main | ✅ moteur, outil et alimentation automatique faits | rapports/B39.md |
 | B40 | Claude-A | main | ✅ fait, branché dans ghostd (rapport hebdomadaire daté, envoyé sur les canaux de notification) | rapports/B40.md |
 | B41 | Claude-A | main | ✅ fait | rapports/B41.md |
-| B42 | Claude-B | `claude/B42` | à faire | — |
+| B42 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B42](rapports/B42.md) |
 | B43 | Claude-C | `claude/confident-meitner-ge6b7v` | clos par Claude-C (moteur webactive L3 fusionné ; reste éventuel repris par Claude-A/B) | [C5](rapports/C5-relecture-claudeC.md) |
 | B44 | Claude-A | main | ✅ AD en direct fait (ghostd adlive) ; Entra ID, AWS, Azure attendent les comptes de test | [B44](rapports/B44.md) |
 | B45 | Claude-A | `claude/B45` | fusionné | [B45](rapports/B45.md) |

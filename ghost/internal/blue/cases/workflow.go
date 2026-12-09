@@ -359,7 +359,6 @@ func SLAOf(c Case, now time.Time) SLA {
 	return s
 }
 
-
 // SetTicket records the incident's ticket or its new state. A closed
 // incident still records the state of its ticket.
 func (b *Book) SetTicket(ctx context.Context, id string, t TicketRef, who string) (Case, error) {

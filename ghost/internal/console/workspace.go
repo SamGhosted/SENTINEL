@@ -527,9 +527,9 @@ func (w *Workspace) ConformityReport(fw string, at time.Time) (conformite.Dated,
 	}
 	if b, err := os.ReadFile(w.path(ComplianceFile)); err == nil {
 		var c struct {
-			Owners     map[string]string              `json:"owners"`
-			Imported   map[string][]conformite.Proof  `json:"imported"`
-			PeriodDays int                            `json:"period_days"`
+			Owners     map[string]string             `json:"owners"`
+			Imported   map[string][]conformite.Proof `json:"imported"`
+			PeriodDays int                           `json:"period_days"`
 		}
 		if err := json.Unmarshal(b, &c); err != nil {
 			return conformite.Dated{}, fmt.Errorf("%s : %w", ComplianceFile, err)

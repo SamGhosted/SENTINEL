@@ -132,7 +132,9 @@ func Ask(q string, s Scope) Answer {
 		for k := range by {
 			keys = append(keys, k)
 		}
-		sort.Slice(keys, func(i, j int) bool { return len(by[keys[i]]) > len(by[keys[j]]) || (len(by[keys[i]]) == len(by[keys[j]]) && keys[i] < keys[j]) })
+		sort.Slice(keys, func(i, j int) bool {
+			return len(by[keys[i]]) > len(by[keys[j]]) || (len(by[keys[i]]) == len(by[keys[j]]) && keys[i] < keys[j])
+		})
 		label := map[string]string{"accounts": "Compte", "sources": "Adresse source", "hosts": "Machine"}[ans.Intent]
 		for _, k := range keys {
 			seqs := by[k]
