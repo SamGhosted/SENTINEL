@@ -153,14 +153,23 @@ type Deployed struct {
 // dir), without following symbolic links.
 func HashFiles(dir string) ([]Deployed, error) {
 	var out []Deployed
-	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	err = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !d.Type().IsRegular() {
 			return nil
 		}
 		if len(out) >= 100000 {
 			return errors.New("supply: too many files")
 		}
-		f, err := os.Open(path) // #nosec G304 -- directory chosen by the operator
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return nil
+		}
+		f, err := root.Open(rel) // confined to dir: no symbolic link escapes it
 		if err != nil {
 			return nil
 		}
@@ -169,7 +178,6 @@ func HashFiles(dir string) ([]Deployed, error) {
 		if _, err := io.Copy(h, f); err != nil {
 			return nil
 		}
-		rel, _ := filepath.Rel(dir, path)
 		out = append(out, Deployed{Name: filepath.ToSlash(rel), SHA256: hex.EncodeToString(h.Sum(nil)), Where: path})
 		return nil
 	})

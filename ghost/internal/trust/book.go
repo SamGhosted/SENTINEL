@@ -33,7 +33,12 @@ const (
 func ScanFiles(dir string) ([]CertInfo, error) {
 	var out []CertInfo
 	n := 0
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // unreadable directory: skipped
 		}
@@ -51,7 +56,11 @@ func ScanFiles(dir string) ([]CertInfo, error) {
 		if info, err := d.Info(); err != nil || info.Size() > maxCertFile {
 			return nil
 		}
-		raw, err := os.ReadFile(path) // #nosec G304 -- directory chosen by the operator
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return nil
+		}
+		raw, err := root.ReadFile(rel) // confined to dir: no symbolic link escapes it
 		if err != nil {
 			return nil
 		}

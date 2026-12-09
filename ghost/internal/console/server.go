@@ -97,7 +97,9 @@ func New(cfg Config) *Server {
 	sub, _ := fs.Sub(webFS, "web")
 	s.mux.Handle("GET /", http.FileServerFS(sub))
 	s.mux.HandleFunc("POST /api/login", s.login)
-	s.mux.HandleFunc("GET /api/demo", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]bool{"demo": s.demo}) })
+	s.mux.HandleFunc("GET /api/demo", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]bool{"demo": s.demo})
+	})
 	s.mux.HandleFunc("POST /api/logout", s.logout)
 	s.mux.HandleFunc("GET /api/me", s.need(RoleReader, s.me))
 	s.mux.HandleFunc("GET /api/overview", s.need(RoleReader, s.overview))

@@ -154,7 +154,9 @@ func demoWriteAllowed(r *http.Request) bool {
 func (s *Server) demoDaemon(w http.ResponseWriter, op string) {
 	now := s.cfg.Now().UTC()
 	ago := func(m int) time.Time { return now.Add(-time.Duration(m) * time.Minute) }
-	ent := func(kind, v string) map[string]string { return map[string]string{"org": DemoOrg, "kind": kind, "value": v} }
+	ent := func(kind, v string) map[string]string {
+		return map[string]string{"org": DemoOrg, "kind": kind, "value": v}
+	}
 	var v any
 	switch op {
 	case ctl.OpBlueAlerts:

@@ -133,7 +133,12 @@ var codeExt = map[string]bool{".go": true, ".py": true, ".js": true, ".ts": true
 func FromCode(dir, asset string) ([]Usage, error) {
 	var out []Usage
 	n := 0
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -150,11 +155,14 @@ func FromCode(dir, asset string) ([]Usage, error) {
 		if n++; n > 50000 {
 			return filepath.SkipAll
 		}
-		raw, err := os.ReadFile(path) // #nosec G304 -- directory chosen by the operator
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return nil
+		}
+		raw, err := root.ReadFile(rel) // confined to dir: no symbolic link escapes it
 		if err != nil || len(raw) > 2<<20 {
 			return nil
 		}
-		rel, _ := filepath.Rel(dir, path)
 		seen := map[string]bool{}
 		sc := bufio.NewScanner(bytes.NewReader(raw))
 		sc.Buffer(make([]byte, 64<<10), 1<<20)
