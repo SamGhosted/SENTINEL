@@ -60,6 +60,12 @@ var explanations = map[string]Plain{
 		Action:      "Approuver la mise en quarantaine du fichier proposée dans la console (réversible) et, si d'autres signes existent, l'isolement réseau de la machine ; chercher d'où vient le fichier.",
 		Urgency:     "immédiatement",
 	},
+	"trust.chain-break": {
+		What:        "La chaîne de confiance d'un déploiement s'est rompue : ce qui tourne ne correspond plus à l'artefact approuvé, ou son build, sa source, son SBOM, son identité, son certificat ou son propriétaire pose problème.",
+		Consequence: "Un programme non vérifié tourne peut-être en production, ou un maillon n'est plus sous la responsabilité de personne.",
+		Action:      "Ouvrir le graphe de confiance du déploiement, identifier le maillon rompu et redéployer depuis un artefact approuvé ou rétablir le maillon manquant.",
+		Urgency:     "dans la journée",
+	},
 	"agent.fim.changed": {
 		What:        "Un fichier surveillé (configuration, programme, tâche planifiée) a été modifié, ajouté ou supprimé.",
 		Consequence: "Si personne ne l'a changé volontairement, c'est peut-être une persistance installée par un attaquant.",

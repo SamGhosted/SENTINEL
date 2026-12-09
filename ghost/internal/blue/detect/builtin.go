@@ -112,6 +112,15 @@ func Builtin() []Rule {
 		// GHOST agent, antivirus-like function (E8): a file matching a
 		// content rule or a known malicious digest, and a change of a
 		// watched file.
+		// Trust graph (B39): a new break in a deployment's chain (artifact,
+		// build, source, SBOM, identity, certificate, owner).
+		{
+			ID: "trust.chain-break", Version: 1, Severity: SevHigh, Type: TypeMatch,
+			Title:   "New break in a deployment's chain of trust",
+			Filter:  Filter{Kinds: []monitor.Kind{monitor.KindConfig}, Actions: []string{"trustgraph.break"}},
+			GroupBy: FieldHost,
+			Attack:  []string{"T1195.002", "T1554"},
+		},
 		{
 			ID: "agent.malware.detected", Version: 1, Severity: SevHigh, Type: TypeMatch,
 			Title:   "Malicious file detected by the GHOST agent",
