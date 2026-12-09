@@ -404,7 +404,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B23 | Claude-A | main | fait (09/12) | rapports/B23.md |
 | B24 | Claude-A | main | code fait, essai réel en attente du locataire (09/12) | rapports/B24.md |
 | B25 | Claude-A | main | code fait, essai réel en attente de la licence Defender (09/12) | rapports/B25.md |
-| B26 | Claude-A | main | blocage DNS fait, clé d API/messagerie/ticket à faire (09/12) | rapports/B26.md |
+| B26 | Claude-A | main | fait, essais réels par action à passer (09/12) | rapports/B26.md |
 | B27 | Claude-A | main | fait, rejeu labo C1 à faire (09/12) | rapports/B27.md |
 | B28 | Claude-A | main | fait (09/12) | rapports/B28.md |
 | B29 | Claude-A | main | fait, inventaire du labo C1 à passer (09/12) | rapports/B29.md |

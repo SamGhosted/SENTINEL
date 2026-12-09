@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -26,7 +27,7 @@ import (
 // ProtocolGraph is the Microsoft Graph protocol of an endpoint.
 const ProtocolGraph = "graph"
 
-var graphActions = map[Action]bool{ActionAccountDisable: true, ActionSessionRevoke: true, ActionPrivilegeRemove: true}
+var graphActions = map[Action]bool{ActionAccountDisable: true, ActionSessionRevoke: true, ActionPrivilegeRemove: true, ActionMailRuleDisable: true}
 
 var graphIDRE = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
 
@@ -102,6 +103,21 @@ func (x *APIExecutor) graphApply(ctx context.Context, o Order) (Receipt, error) 
 			return Receipt{}, err
 		}
 		status = http.StatusNoContent
+	case ActionMailRuleDisable:
+		rules, err := x.graphForwardingRules(ctx, o, user, true)
+		if err != nil {
+			return Receipt{}, err
+		}
+		for _, id := range rules {
+			st, _, err := x.call(ctx, o, http.MethodPatch, user+"/mailFolders/inbox/messageRules/"+url.PathEscape(id), []byte(`{"isEnabled":false}`))
+			if err != nil {
+				return Receipt{}, err
+			}
+			if st != http.StatusOK && st != http.StatusNoContent {
+				return Receipt{}, fmt.Errorf("%w: Graph status %d", ErrAPI, st)
+			}
+		}
+		status = http.StatusNoContent
 	default:
 		return Receipt{}, fmt.Errorf("%w: %s is not a Graph response", ErrAPI, o.Action)
 	}
@@ -115,8 +131,8 @@ func (x *APIExecutor) graphApply(ctx context.Context, o Order) (Receipt, error) 
 }
 
 func (x *APIExecutor) graphRelease(ctx context.Context, o Order) error {
-	if o.Action == ActionSessionRevoke {
-		return nil // revoked sessions are not restored
+	if o.Action == ActionSessionRevoke || o.Action == ActionMailRuleDisable {
+		return nil // revoked sessions are not restored; a forwarding rule is re-enabled by a person
 	}
 	user, err := graphUser(o)
 	if err != nil {
@@ -140,6 +156,10 @@ func (x *APIExecutor) graphVerify(ctx context.Context, o Order, rc Receipt) (boo
 	user, err := graphUser(o)
 	if err != nil {
 		return false, err
+	}
+	if o.Action == ActionMailRuleDisable {
+		left, err := x.graphForwardingRules(ctx, o, user, true)
+		return err == nil && len(left) == 0, err
 	}
 	if o.Action == ActionPrivilegeRemove {
 		// memberOf/{group} answers 404 once the account is out of it.
@@ -184,4 +204,58 @@ func (x *APIExecutor) graphVerify(ctx context.Context, o Order, rc Receipt) (boo
 		return !t.Before(applied.Add(-2 * time.Minute)), nil // clock skew
 	}
 	return false, ErrCannotVerify
+}
+
+// graphForwardingRules lists the inbox rules (enabled only, when
+// enabledOnly) that forward or redirect outside the account's domain.
+func (x *APIExecutor) graphForwardingRules(ctx context.Context, o Order, user string, enabledOnly bool) ([]string, error) {
+	status, body, err := x.call(ctx, o, http.MethodGet, user+"/mailFolders/inbox/messageRules", nil)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("%w: Graph status %d", ErrAPI, status)
+	}
+	type addr struct {
+		EmailAddress struct {
+			Address string `json:"address"`
+		} `json:"emailAddress"`
+	}
+	var r struct {
+		Value []struct {
+			ID        string `json:"id"`
+			IsEnabled bool   `json:"isEnabled"`
+			Actions   struct {
+				ForwardTo             []addr `json:"forwardTo"`
+				ForwardAsAttachmentTo []addr `json:"forwardAsAttachmentTo"`
+				RedirectTo            []addr `json:"redirectTo"`
+			} `json:"actions"`
+		} `json:"value"`
+	}
+	if json.Unmarshal(body, &r) != nil {
+		return nil, fmt.Errorf("%w: unreadable Graph answer", ErrAPI)
+	}
+	home := ""
+	if i := strings.LastIndex(o.Subject, "@"); i >= 0 {
+		home = strings.ToLower(o.Subject[i+1:])
+	}
+	var out []string
+	for _, rule := range r.Value {
+		if enabledOnly && !rule.IsEnabled {
+			continue
+		}
+		external := false
+		for _, l := range [][]addr{rule.Actions.ForwardTo, rule.Actions.ForwardAsAttachmentTo, rule.Actions.RedirectTo} {
+			for _, a := range l {
+				d := strings.ToLower(a.EmailAddress.Address)
+				if i := strings.LastIndex(d, "@"); i < 0 || home == "" || d[i+1:] != home {
+					external = true
+				}
+			}
+		}
+		if external && rule.ID != "" && len(rule.ID) <= 512 {
+			out = append(out, rule.ID)
+		}
+	}
+	return out, nil
 }

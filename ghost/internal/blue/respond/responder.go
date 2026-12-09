@@ -23,6 +23,7 @@ const (
 	JournalPlanned   = "blue.response.planned"
 	JournalSubmitted = "blue.response.submitted"
 	JournalHeld      = "blue.response.held"    // not submitted: emergency stop
+	JournalTicket    = "blue.response.ticket"  // ITSM ticket opened for an applied response (B26)
 	JournalRefused   = "blue.response.refused" // not submitted: who asked may not
 	// JournalReleasePlanned: a person asked to lift an applied response
 	// (palier D5); the release then follows the same path.
@@ -75,8 +76,10 @@ type Response struct {
 	Org string `json:"org,omitempty"`
 	// B23: how the application is established (confirmed or sent), and
 	// every state the response went through, in order.
-	Confirmation string  `json:"confirmation,omitempty"`
-	History      []Stage `json:"history,omitempty"`
+	Confirmation string `json:"confirmation,omitempty"`
+	// Ticket is the ITSM ticket opened for the applied response (B26).
+	Ticket  string  `json:"ticket,omitempty"`
+	History []Stage `json:"history,omitempty"`
 
 	alert detect.Alert // kept to plan the follow-ups
 }
@@ -96,6 +99,9 @@ type Config struct {
 	// MaxTracked bounds the responses kept (default 10000); the oldest
 	// finished ones are forgotten first.
 	MaxTracked int
+	// Ticket opens a ticket in the client's ITSM for an applied response
+	// (B26); nil: no tickets. A failure is journaled, never blocking.
+	Ticket func(ctx context.Context, r Response) (string, error)
 }
 
 // Errors of the responder.
@@ -430,6 +436,17 @@ func (r *Responder) submit(ctx context.Context, id, who string) (Response, error
 	if done.Releases != "" {
 		r.update(done.Releases, func(x *Response) { x.Released = id })
 		return done, nil
+	}
+	if r.cfg.Ticket != nil {
+		key, terr := r.cfg.Ticket(ctx, done)
+		data := map[string]string{"response": id, "ticket": key}
+		if terr != nil {
+			data["error"] = truncate(terr.Error())
+		} else {
+			r.update(id, func(x *Response) { x.Ticket = key })
+			done.Ticket = key
+		}
+		_ = r.cfg.Journal(ctx, JournalTicket, req.MandateID, who, data)
 	}
 	// Applied: plan what the playbook chains after it. A follow-up that
 	// cannot be journaled is planned again at the next Handle.

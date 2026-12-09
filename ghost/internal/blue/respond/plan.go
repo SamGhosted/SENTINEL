@@ -131,6 +131,11 @@ func checkSubject(p Proposal, v string) (string, bool) {
 		return checkHost(v)
 	case "domain":
 		return checkDomain(v)
+	case "key_id":
+		if len(v) < 4 || len(v) > 128 || strings.Trim(v, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:-") != "" {
+			return "", false
+		}
+		return v, true
 	case "sha256":
 		h := strings.ToLower(v)
 		if len(h) != 64 || strings.Trim(h, "0123456789abcdef") != "" {

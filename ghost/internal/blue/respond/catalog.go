@@ -57,6 +57,12 @@ const (
 	// ActionFileQuarantine blocks a file by its SHA-256 through the EDR:
 	// running processes of it are stopped and copies quarantined (B25).
 	ActionFileQuarantine Action = "file-quarantine"
+	// ActionKeyDisable disables an API key at the service that issued it,
+	// through its gateway's order API (B26).
+	ActionKeyDisable Action = "api-key-disable"
+	// ActionMailRuleDisable disables a mailbox's inbox rules that forward
+	// or redirect mail outside the account's domain (Graph, B26).
+	ActionMailRuleDisable Action = "mail-rule-disable"
 )
 
 // Mode is how much GHOST does by itself for one playbook entry.
@@ -126,6 +132,16 @@ func Catalog() []Proposal {
 			Impact: "Blocks one file everywhere through the client's EDR: its processes are stopped and its copies quarantined, for a bounded time; the block is lifted automatically (quarantined copies are restored by the EDR's console).",
 		},
 		{
+			Action: ActionKeyDisable, Level: model.L5, Subject: monitor.EntityKey, Param: "key_id",
+			Modes: []Mode{ModeOff, ModePropose}, Default: ModePropose, MaxDuration: MaxDuration,
+			Impact: "Disables one API key at the service that issued it, for a bounded time; re-enabled automatically unless rotated meanwhile.",
+		},
+		{
+			Action: ActionMailRuleDisable, Level: model.L5, Subject: monitor.EntityUser, Param: "account",
+			Modes: []Mode{ModeOff, ModePropose}, Default: ModePropose, MaxDuration: MaxDuration,
+			Impact: "Disables the inbox rules of one mailbox that forward or redirect mail outside its domain; not re-enabled automatically (a person re-enables a legitimate rule).",
+		},
+		{
 			Action: ActionDomainBlock, Level: model.L5, Subject: monitor.EntityDomain, Param: "domain",
 			Modes: all, Default: ModePropose, MaxDuration: MaxDuration,
 			Impact: "Stops the client's DNS resolver from resolving one domain (and its subdomains), for a bounded time; released automatically.",
@@ -150,3 +166,6 @@ func (p Proposal) allows(m Mode) bool {
 	}
 	return false
 }
+
+// ProposalOf returns GHOST's proposal for action a.
+func ProposalOf(a Action) (Proposal, bool) { return proposal(a) }

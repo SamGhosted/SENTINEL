@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/capacity"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -17,9 +18,11 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/respond"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/store"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/finding"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/blue"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/remediation"
 )
 
 // Operations of the blue module.
@@ -112,10 +115,22 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 	respSettings := s.respSet
 	var responder *respond.Responder
 	if respSettings != nil {
-		responder, err = respond.NewResponder(respond.Config{
+		getenv := s.cfg.Getenv
+		if getenv == nil {
+			getenv = os.Getenv
+		}
+		tickets, terr := remediation.TicketsFromEnv(getenv, s.clock.Now)
+		if terr != nil {
+			return fmt.Errorf("ctl: blue module: %w", terr)
+		}
+		rc := respond.Config{
 			Settings: *respSettings, Journal: s.blueJournal, Submit: s.blueSubmit, Guard: s.guard, Clock: s.clock,
 			Authorize: s.blueMaySubmit,
-		})
+		}
+		if tickets != nil {
+			rc.Ticket = responseTicket(tickets)
+		}
+		responder, err = respond.NewResponder(rc)
 		if err != nil {
 			return fmt.Errorf("ctl: blue module: %w", err)
 		}
@@ -437,4 +452,29 @@ func sourceIDs(cfg *WorldBlue) []string {
 		out = append(out, src.ID)
 	}
 	return out
+}
+
+// responseTicket opens an ITSM ticket for an applied response (B26), with
+// what was done, on what, until when and how it is undone.
+func responseTicket(ts remediation.TicketSystem) func(context.Context, respond.Response) (string, error) {
+	return func(ctx context.Context, r respond.Response) (string, error) {
+		subject := ""
+		if p, ok := respond.ProposalOf(r.Action); ok {
+			subject = r.Request.Params[p.Param]
+		}
+		target := ""
+		if len(r.Request.Targets) > 0 {
+			target = r.Request.Targets[0]
+		}
+		t, err := ts.Create(ctx, remediation.Action{
+			ID: r.ID, Scope: "blue.response", Engine: respond.EngineName, Target: target, Rule: r.Rule,
+			Title: fmt.Sprintf("Réponse GHOST %s sur %s (alerte %s) — en vigueur jusqu'au %s, levée automatique",
+				r.Action, subject, r.Alert, r.ExpiresAt.Format("2006-01-02 15:04 MST")),
+			Severity: finding.High, Status: remediation.InProgress, Opened: r.Updated, Due: r.ExpiresAt,
+		})
+		if err != nil {
+			return "", err
+		}
+		return t.System + ":" + t.Key, nil
+	}
 }

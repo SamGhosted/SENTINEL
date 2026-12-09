@@ -77,6 +77,9 @@ const (
 	// (D3: what threat intelligence indicators are compared with).
 	FieldDomain Field = "domain"
 	FieldSHA256 Field = "sha256"
+	// FieldKeyID reads the "key_id" attribute: the identifier of an API
+	// key or access key seen in the event (B26).
+	FieldKeyID Field = "key_id"
 	// FieldTimeSlot is when the event happened, as a week slot: "weekday-14"
 	// or "weekend-03" (hour in the ruleset's time zone). A new_value rule on
 	// it learns the usual hours of an entity (E4: activity at unusual
@@ -86,7 +89,7 @@ const (
 
 func validField(f Field) bool {
 	switch f {
-	case FieldHost, FieldUser, FieldSrcIP, FieldDstIP, FieldDstPort, FieldProcess, FieldAction, FieldDomain, FieldSHA256, FieldTimeSlot:
+	case FieldHost, FieldUser, FieldSrcIP, FieldDstIP, FieldDstPort, FieldProcess, FieldAction, FieldDomain, FieldSHA256, FieldKeyID, FieldTimeSlot:
 		return true
 	}
 	return false
@@ -141,7 +144,7 @@ func inScope(a netip.Addr, scope string) bool {
 
 // groupable fields are entities (alerts name them).
 func groupable(f Field) bool {
-	return f == FieldHost || f == FieldUser || f == FieldSrcIP || f == FieldDstIP || f == FieldDomain || f == FieldSHA256
+	return f == FieldHost || f == FieldUser || f == FieldSrcIP || f == FieldDstIP || f == FieldDomain || f == FieldSHA256 || f == FieldKeyID
 }
 
 // value returns the field of ev in its comparison form, or false when the
@@ -169,6 +172,9 @@ func value(ev monitor.Event, f Field) (string, bool) {
 	case FieldSHA256:
 		h := strings.ToLower(ev.Attrs["sha256"])
 		return h, h != ""
+	case FieldKeyID:
+		k := ev.Attrs["key_id"]
+		return k, k != ""
 	}
 	return "", false
 }

@@ -21,6 +21,8 @@ const (
 	EntityDomain EntityKind = "domain"
 	// EntityFile is a file's SHA-256 (alerts grouped by file, B25).
 	EntityFile EntityKind = "sha256"
+	// EntityKey is an API or access key identifier (B26).
+	EntityKey EntityKind = "key_id"
 )
 
 // Key identifies an entity within one organization: events of two
