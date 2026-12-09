@@ -128,6 +128,7 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	if verr != nil {
 		ro := o
 		ro.Release = rc.Ref
+		time.Sleep(confirmPause)                           // the token's rate: one call per second
 		_ = e.exec.Release(context.WithoutCancel(ctx), ro) // best effort: the target's own term lifts it anyway
 		return orchestrator.Result{}, fmt.Errorf("respond: %s not confirmed by the target: %w", o.Action, verr)
 	}
@@ -274,8 +275,10 @@ func orderOf(tok model.ExecutionToken, req model.ActionRequest) (Order, error) {
 	return Order{RequestID: req.ID, Action: p.Action, Target: target, Subject: subject, Duration: time.Duration(secs) * time.Second}, nil
 }
 
-// confirmPause is the first pause between two read-backs (tests shorten it).
-var confirmPause = 200 * time.Millisecond
+// confirmPause separates two calls of one order: the token declares one
+// call per second (ResponseRate), so each read-back waits a little more
+// than a second after the previous call (tests shorten it).
+var confirmPause = 1100 * time.Millisecond
 
 // ErrNotConfirmed: the target acknowledged the order but does not show it.
 var ErrNotConfirmed = errors.New("the target does not show the response after applying it")
@@ -287,6 +290,11 @@ func confirm(ctx context.Context, exec Executor, o Order, rc Receipt) (string, e
 		return ConfirmSent, nil
 	}
 	for i := 0; i < 4; i++ {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(confirmPause):
+		}
 		in, err := v.Verify(ctx, o, rc)
 		switch {
 		case errors.Is(err, ErrCannotVerify):
@@ -295,11 +303,6 @@ func confirm(ctx context.Context, exec Executor, o Order, rc Receipt) (string, e
 			return "", err
 		case in:
 			return ConfirmConfirmed, nil
-		}
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-time.After(confirmPause * time.Duration(i+1)):
 		}
 	}
 	return ConfirmNotApplied, ErrNotConfirmed
