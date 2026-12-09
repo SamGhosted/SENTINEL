@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/vault"
 )
@@ -17,10 +18,11 @@ import (
 //
 //	ghostd vault add  -id lnx-ssh -kind ssh -scope 10.66.0.0/24 -label "SSH labo" -user roott
 //	ghostd vault list -path /var/lib/ghost/vault.json
+//	ghostd vault rotation -max-days 90
 //	ghostd vault del  -id lnx-ssh
 func cmdVault(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghostd vault add|list|del ...")
+		fmt.Fprintln(stderr, "usage: ghostd vault add|list|rotation|del ...")
 		return exitUsage
 	}
 	fs := flag.NewFlagSet("vault "+args[0], flag.ContinueOnError)
@@ -37,6 +39,7 @@ func cmdVault(args []string, stdout, stderr io.Writer) int {
 	platform := fs.String("platform", "", "hypervisor platform: proxmox or vsphere")
 	authProto := fs.String("auth-proto", "SHA-256", "SNMPv3 authentication: SHA, SHA-224, SHA-256, SHA-384, SHA-512")
 	privProto := fs.String("priv-proto", "AES", "SNMPv3 privacy: AES, AES-192, AES-256")
+	maxDays := fs.Int("max-days", 90, "rotation: secrets older than this are due")
 	if fs.Parse(args[1:]) != nil {
 		return exitUsage
 	}
@@ -53,6 +56,21 @@ func cmdVault(args []string, stdout, stderr io.Writer) int {
 	case "list":
 		for _, e := range v.List() {
 			fmt.Fprintf(stdout, "%-20s %-10s %-24s scope=%s\n", e.ID, e.Kind, e.Label, strings.Join(e.Scope, ","))
+		}
+		return exitOK
+	case "rotation":
+		// B30: which secrets are due for rotation.
+		if *maxDays < 1 || *maxDays > 3650 {
+			return fail(stderr, fmt.Errorf("-max-days entre 1 et 3650"))
+		}
+		now := time.Now()
+		due := v.Due(time.Duration(*maxDays)*24*time.Hour, now)
+		for _, e := range due {
+			fmt.Fprintf(stdout, "%-20s %-10s en service depuis %d jours : à renouveler (ghostd vault add -id %s ... remplace le secret)\n", e.ID, e.Kind, int(e.Age(now).Hours()/24), e.ID)
+		}
+		fmt.Fprintf(stdout, "%d secret(s) à renouveler sur %d (seuil %d jours)\n", len(due), len(v.List()), *maxDays)
+		if len(due) > 0 {
+			return 3
 		}
 		return exitOK
 	case "del":
@@ -125,6 +143,6 @@ func cmdVault(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "note : le secret vient de GHOST_VAULT_SECRET (mot de passe), GHOST_VAULT_TOKEN (jeton), GHOST_VAULT_AUTH_KEY et GHOST_VAULT_PRIV_KEY (SNMPv3) ou -key-file (clé), jamais d'un argument visible")
 		return exitOK
 	}
-	fmt.Fprintln(stderr, "usage: ghostd vault add|list|del ...")
+	fmt.Fprintln(stderr, "usage: ghostd vault add|list|rotation|del ...")
 	return exitUsage
 }

@@ -89,6 +89,9 @@ type Entry struct {
 	Label   string    `json:"label"`
 	Scope   []string  `json:"scope"` // CIDRs or host identifiers it may be used against
 	Created time.Time `json:"created"`
+	// Rotated is when the secret was last replaced (B30); zero: never
+	// since Created.
+	Rotated time.Time `json:"rotated,omitempty"`
 	// Secret is set only after Decrypt; empty on a listing.
 	Secret *Secret `json:"secret,omitempty"`
 }
@@ -122,6 +125,7 @@ type storedEntry struct {
 	Label   string    `json:"label"`
 	Scope   []string  `json:"scope"`
 	Created time.Time `json:"created"`
+	Rotated time.Time `json:"rotated,omitempty"`
 	Nonce   []byte    `json:"nonce"`
 	Cipher  []byte    `json:"cipher"`
 }
@@ -238,7 +242,7 @@ func create(path, passphrase string) (*Vault, error) {
 func (v *Vault) List() []Entry {
 	out := make([]Entry, 0, len(v.f.Entries))
 	for _, e := range v.f.Entries {
-		out = append(out, Entry{ID: e.ID, Kind: e.Kind, Label: e.Label, Scope: e.Scope, Created: e.Created})
+		out = append(out, Entry{ID: e.ID, Kind: e.Kind, Label: e.Label, Scope: e.Scope, Created: e.Created, Rotated: e.Rotated})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Label < out[j].Label })
 	return out
@@ -260,7 +264,7 @@ func (v *Vault) Put(e Entry, s Secret) error {
 	se := storedEntry{ID: e.ID, Kind: e.Kind, Label: e.Label, Scope: e.Scope, Created: time.Now().UTC(), Cipher: ct}
 	for i := range v.f.Entries {
 		if v.f.Entries[i].ID == e.ID {
-			se.Created = v.f.Entries[i].Created
+			se.Created, se.Rotated = v.f.Entries[i].Created, se.Created
 			v.f.Entries[i] = se
 			return v.save()
 		}
@@ -344,4 +348,26 @@ func decrypt(key, ct []byte) ([]byte, error) {
 	}
 	nonce, body := ct[:gcm.NonceSize()], ct[gcm.NonceSize():]
 	return gcm.Open(nil, nonce, body, nil)
+}
+
+// Age is how long the entry's secret has been in use.
+func (e Entry) Age(now time.Time) time.Duration {
+	since := e.Created
+	if e.Rotated.After(since) {
+		since = e.Rotated
+	}
+	return now.Sub(since)
+}
+
+// Due lists the credentials whose secret is older than maxAge (B30:
+// rotation), the oldest first.
+func (v *Vault) Due(maxAge time.Duration, now time.Time) []Entry {
+	var out []Entry
+	for _, e := range v.List() {
+		if e.Age(now) > maxAge {
+			out = append(out, e)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Age(now) > out[j].Age(now) })
+	return out
 }
