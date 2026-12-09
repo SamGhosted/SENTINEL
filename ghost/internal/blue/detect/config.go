@@ -36,6 +36,9 @@ type Settings struct {
 	// instance "Europe/Paris"): the hours of the time_slot field and of the
 	// seasonal baselines are read in it (E4). Empty: UTC.
 	Timezone string `json:"timezone,omitempty"`
+	// RequireReview (B15) refuses an administrator rule without a review
+	// (who, when) or whose generated positive and negative cases fail.
+	RequireReview bool `json:"require_review,omitempty"`
 }
 
 // IntelSpec declares an indicator list. The file is read by the instance
@@ -87,6 +90,8 @@ type AllowSpec struct {
 
 // RuleSpec is the configuration form of a Rule.
 type RuleSpec struct {
+	// Review is who reviewed the rule and when (B15).
+	Review          *Review  `json:"review,omitempty"`
 	ID              string   `json:"id"`
 	Version         int      `json:"version"`
 	Title           string   `json:"title"`
@@ -183,6 +188,14 @@ func (s Settings) Build() (Ruleset, error) {
 		}
 		if err := r.validate(false); err != nil {
 			return Ruleset{}, err
+		}
+		if s.RequireReview {
+			if err := spec.Review.check(); err != nil {
+				return Ruleset{}, fmt.Errorf("detect: rule %s: %w", r.ID, err)
+			}
+			if res := SelfTest(r); !res.OK() {
+				return Ruleset{}, fmt.Errorf("detect: rule %s fails its generated cases: %+v", r.ID, res)
+			}
 		}
 		if err := add(r); err != nil {
 			return Ruleset{}, err
