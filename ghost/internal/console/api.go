@@ -109,7 +109,9 @@ func (s *Server) conformityReport(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Query().Get("format") == "md" {
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		_, _ = w.Write([]byte(d.Markdown(s.w.Org)))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Disposition", `attachment; filename="conformite.md"`)
+		_, _ = w.Write([]byte(d.Markdown(s.w.Org))) // #nosec G705 -- served as a text/markdown download with nosniff, never rendered as HTML
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
