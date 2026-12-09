@@ -173,9 +173,7 @@ func Ask(q string, s Scope) Answer {
 	default: // summary
 		if len(als) > 0 {
 			first, last := als[0].FirstSeen, als[0].LastSeen
-			rules := []string{}
 			for _, a := range als {
-				rules = append(rules, a.Rule)
 				if a.LastSeen.After(last) {
 					last = a.LastSeen
 				}
