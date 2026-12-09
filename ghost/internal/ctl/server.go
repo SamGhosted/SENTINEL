@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/capacity"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/upgrade"
 	"io"
 	"net"
 	"os"
@@ -192,6 +193,9 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 	if err := checkPrivate(cfg.DataDir, true); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("ctl: data directory: %w", err)
+	}
+	if err := upgrade.Check(cfg.DataDir); err != nil {
+		return nil, err
 	}
 	world, err := LoadWorld(filepath.Join(cfg.DataDir, WorldFile))
 	if err != nil {
