@@ -1,6 +1,7 @@
 package console
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -39,7 +40,11 @@ type Overview struct {
 	Generated time.Time `json:"generated"`
 	Score     int       `json:"score"` // 0..100, higher is better
 	Risk      string    `json:"risk"`
-	Findings  struct {
+	// Factors explain the score (B20): each part averaged into it, with
+	// its value and its source; RiskWhy the reasons for the risk level.
+	Factors  []Factor `json:"score_factors"`
+	RiskWhy  []string `json:"risk_why"`
+	Findings struct {
 		Total    int               `json:"total"`
 		BySev    map[string]int    `json:"by_severity"`
 		ByEngine []kv              `json:"by_engine"`
@@ -138,6 +143,8 @@ func (w *Workspace) Snapshot(now time.Time) Overview {
 	}
 	if a, ok := avg(confScores); ok {
 		parts = append(parts, a)
+		o.Factors = append(o.Factors, Factor{Name: "Configuration des machines", Value: a, Source: "revue de configuration (confaudit)",
+			Detail: fmt.Sprintf("moyenne des scores de %d machine(s) : part des contrôles réussis", len(confScores))})
 	}
 	if org := w.OrgReport(); org != nil {
 		m := &struct {
@@ -149,6 +156,8 @@ func (w *Workspace) Snapshot(now time.Time) Overview {
 		}
 		o.Maturity = m
 		parts = append(parts, org.Score)
+		o.Factors = append(o.Factors, Factor{Name: "Maturité organisationnelle", Value: org.Score, Source: "questionnaire organisationnel (orgaudit)",
+			Detail: fmt.Sprintf("réponses pondérées sur %d domaine(s)", len(org.Domains))})
 	}
 	upd := map[string]int{}
 	for _, r := range w.VulnReports() {
@@ -172,6 +181,8 @@ func (w *Workspace) Snapshot(now time.Time) Overview {
 			v = 0
 		}
 		parts = append(parts, v)
+		o.Factors = append(o.Factors, Factor{Name: "Vulnérabilités", Value: v, Source: "inventaire des paquets et bases de vulnérabilités (vuln, KEV)",
+			Detail: fmt.Sprintf("100 − 20 par vulnérabilité exploitée (KEV : %d) − 4 par mise à jour à appliquer (%d)", o.Vulns.KEV, len(o.Vulns.Updates))})
 	}
 	o.Conformity = map[string]map[string]int{}
 	for _, fw := range []string{conformite.NIS2, conformite.Insurance} {
@@ -179,7 +190,10 @@ func (w *Workspace) Snapshot(now time.Time) Overview {
 		o.Conformity[fw] = r.Counts
 		total := len(r.Lines) - r.Counts[conformite.NotAssessed]
 		if total > 0 && fw == conformite.NIS2 {
-			parts = append(parts, (100*r.Counts[conformite.Covered]+50*r.Counts[conformite.Partial])/total)
+			nv := (100*r.Counts[conformite.Covered] + 50*r.Counts[conformite.Partial]) / total
+			parts = append(parts, nv)
+			o.Factors = append(o.Factors, Factor{Name: "Mesures NIS2 article 21", Value: nv, Source: "conformité (conformite)",
+				Detail: fmt.Sprintf("%d couvertes (100), %d partielles (50) sur %d évaluées", r.Counts[conformite.Covered], r.Counts[conformite.Partial], total)})
 		}
 	}
 	if reg, err := w.Register(); err == nil {
@@ -235,6 +249,22 @@ func (w *Workspace) Snapshot(now time.Time) Overview {
 		o.Score = s
 	}
 	high := o.Findings.BySev["high"]
+	if o.Factors == nil {
+		o.Factors = []Factor{}
+	}
+	o.RiskWhy = []string{}
+	if high > 0 {
+		o.RiskWhy = append(o.RiskWhy, fmt.Sprintf("%d constat(s) de gravité élevée", high))
+	}
+	if o.Vulns.KEV > 0 {
+		o.RiskWhy = append(o.RiskWhy, fmt.Sprintf("%d vulnérabilité(s) exploitée(s) dans la nature (KEV)", o.Vulns.KEV))
+	}
+	if o.NIS2.Late > 0 {
+		o.RiskWhy = append(o.RiskWhy, fmt.Sprintf("%d déclaration(s) NIS2 en retard", o.NIS2.Late))
+	}
+	if m := o.Findings.BySev["medium"]; m > 0 {
+		o.RiskWhy = append(o.RiskWhy, fmt.Sprintf("%d constat(s) de gravité moyenne", m))
+	}
 	switch {
 	case o.Findings.Total == 0 && len(parts) == 0:
 		o.Risk = "Non évalué"
@@ -248,4 +278,12 @@ func (w *Workspace) Snapshot(now time.Time) Overview {
 		o.Risk = "Faible"
 	}
 	return o
+}
+
+// Factor is one part of a score and where it comes from (B20).
+type Factor struct {
+	Name   string `json:"name"`
+	Value  int    `json:"value"`
+	Source string `json:"source"`
+	Detail string `json:"detail"`
 }

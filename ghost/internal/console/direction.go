@@ -77,6 +77,8 @@ type Direction struct {
 	Org        string            `json:"org"`
 	At         time.Time         `json:"at"`
 	Score      int               `json:"score"`
+	Factors    []Factor          `json:"score_factors"`
+	RiskWhy    []string          `json:"risk_why"`
 	Risk       string            `json:"risk"`
 	Evolution  trends.Curve      `json:"evolution"` // 12 months
 	TopRisks   []Risk            `json:"top_risks"` // the 5 main ones
@@ -98,7 +100,7 @@ func (w *Workspace) Direction(now time.Time) (Direction, error) {
 	}
 	ov := w.Snapshot(now)
 	st, _ := w.Trends()
-	d := Direction{Org: w.Org, At: now.UTC(), Score: ov.Score, Risk: ov.Risk, Evolution: st.Months(trends.What{}, 12, now), TopRisks: []Risk{}}
+	d := Direction{Org: w.Org, At: now.UTC(), Score: ov.Score, Factors: ov.Factors, RiskWhy: ov.RiskWhy, Risk: ov.Risk, Evolution: st.Months(trends.What{}, 12, now), TopRisks: []Risk{}}
 	var all []finding.Finding
 	for _, s := range w.Sets() {
 		all = append(all, s.Findings...)

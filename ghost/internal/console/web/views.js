@@ -8,6 +8,15 @@ const TYPE_FR = { router: "routeur", switch: "commutateur", firewall: "pare-feu"
   hypervisor: "hyperviseur", vm: "machine virtuelle", iot: "objet connecté", unknown: "inconnu" };
 const fv = (f) => (f && f.value ? f.value : "—");
 const devName = (d) => (fv(d.hostname) === "—" ? (d.addresses && d.addresses[0]) || d.id : fv(d.hostname));
+// whyScore (B20) : aucun score sans ses facteurs et leurs sources.
+function whyScore(factors, riskWhy) {
+  const f = factors || [], r = riskWhy || [];
+  return el("details", "fx why", el("summary", null, "Pourquoi ce score ?"),
+    f.length ? table(["Facteur", "Valeur", "Calcul", "Source"], f, (x) => [el("b", null, x.name), x.value + "/100", x.detail, el("span", "note", x.source)], { search: false })
+      : el("p", "note", "Aucune donnée évaluée : le score n'est pas calculé."),
+    f.length ? el("p", "note", "Le score est la moyenne de ces facteurs.") : null,
+    r.length ? el("p", "note", el("b", null, "Niveau de risque : "), r.join(" ; ")) : null);
+}
 const scoreTone = (s) => (s < 50 ? "red" : s < 75 ? "amber" : "green");
 
 async function apicuModes() {
@@ -51,10 +60,11 @@ V.synthese = async () => {
 
   const P_ = {
     posture: () => panel("Posture globale", "c5", el("div", "gauges", ring(evaluated ? o.score : null, { label: "Indice de sécurité", big: true })),
-      el("div", "gauges", el("span", { class: "risk " + o.risk }, "Risque " + o.risk))),
+      el("div", "gauges", el("span", { class: "risk " + o.risk }, "Risque " + o.risk)), whyScore(o.score_factors, o.risk_why)),
     priorites: () => panel("À faire maintenant", "c7", prioBox),
     indicateurs: () => panel("Indicateurs", "c12",
       el("div", "gauges", ring(o.maturity ? o.maturity.score : null, { label: "Maturité" }), ring(conf, { label: "Configuration" }), ring(nisPct, { label: "NIS2 art. 21" })),
+      whyScore(o.score_factors, []),
       el("div", "kpis", kpi(o.findings.total, "Constats", "", "resultats/constats"), kpi(o.vulns.Fixable, "Mises à jour", o.vulns.Fixable ? "c-amber" : "", "resultats/vulns"),
         kpi(o.vulns.KEV, "Exploitées (KEV)", o.vulns.KEV ? "c-red" : "", "resultats/vulns"), kpi(o.apicu.blocked_24h, "Requêtes bloquées 24 h", "c-cyan", "surveiller/alertes"),
         kpi(o.nis2.late, "Échéances NIS2 en retard", o.nis2.late ? "c-red" : "", "agir/incidents"))),
@@ -105,7 +115,7 @@ V.direction = async () => {
   const g = el("div", "grid");
   let d;
   try { d = await api("/api/direction"); } catch (e) { g.append(panel("Vue de direction", "c12", alertBox("warn", e.message))); return g; }
-  g.append(panel("Niveau de sécurité", "c4", el("div", "gauges", ring(d.score, { label: "sur 100", big: true })), el("p", "note", "Risque : " + (d.risk || "—"))));
+  g.append(panel("Niveau de sécurité", "c4", el("div", "gauges", ring(d.score, { label: "sur 100", big: true })), el("p", "note", "Risque : " + (d.risk || "—")), whyScore(d.score_factors, d.risk_why)));
   const pts = (d.evolution && d.evolution.points) || [], labels = (d.evolution && d.evolution.labels) || [];
   g.append(panel("Évolution sur 12 mois", "c8", pts.some((p) => p !== null)
     ? area(pts.map((p) => (p === null ? 0 : Math.round(p))), { labels: labels.map((l) => l.slice(5)) })
@@ -206,7 +216,8 @@ V.constats = async () => {
   const bySev = {}; fs.forEach((f) => (bySev[f.severity] = (bySev[f.severity] || 0) + 1));
   g.append(panel("Synthèse", "c12", el("div", "kpis", kpi(fs.length, "Constats"), kpi(bySev.high || 0, "Élevés", bySev.high ? "c-red" : ""), kpi(bySev.medium || 0, "Moyens", bySev.medium ? "c-amber" : ""),
     kpi(bySev.low || 0, "Faibles"), kpi(conf.length, "Hôtes évalués"))));
-  if (conf.length) g.append(panel("Conformité de configuration", "c12", bars(conf.map((r) => ({ label: r.host + (r.identity && r.identity.addresses && r.identity.addresses[0] ? " (" + r.identity.addresses[0] + ")" : "") + " · " + r.platform, value: r.score, tone: scoreTone(r.score) })), { max: 100, suffix: "/100" })));
+  if (conf.length) g.append(panel("Conformité de configuration", "c12", bars(conf.map((r) => ({ label: r.host + (r.identity && r.identity.addresses && r.identity.addresses[0] ? " (" + r.identity.addresses[0] + ")" : "") + " · " + r.platform, value: r.score, tone: scoreTone(r.score) })), { max: 100, suffix: "/100" }),
+    el("p", "note", "Score d'une machine : part des contrôles de configuration réussis parmi ceux évalués (source : revue de configuration). Le détail de chaque contrôle est ci-dessous.")));
   const sel = el("select", { "aria-label": "Gravité" }, el("option", { value: "" }, "Toutes gravités"), ...["high", "medium", "low", "info"].map((x) => el("option", { value: x }, sevFR[x])));
   const eng = el("select", { "aria-label": "Volet" }, el("option", { value: "" }, "Tous volets"), ...[...new Set(fs.map((f) => f.engine))].map((x) => el("option", { value: x }, engineFR[x] || x)));
   const box = el("div");
@@ -460,7 +471,8 @@ V.supervision = async (ctx) => {
   const form = el("form", "toolbar", el("label", null, "Domaine", el("input", { name: "d", placeholder: "exemple.fr", required: true })), el("button", { class: "btn small", type: "submit" }, "Contrôler"));
   form.addEventListener("submit", async (ev) => { ev.preventDefault(); try { await api("/api/domain", { method: "POST", json: { Domain: form.d.value } }); toast("Contrôle terminé"); ctx.refresh(); } catch (e) { toast(e.message, true); } });
   g.append(panel("Domaines et messagerie", "c4", can("analyste") ? form : null, (o.domains || []).length ? dom : el("div", "empty", "Aucun domaine contrôlé")));
-  g.append(panel("Hôtes surveillés (configuration)", "c6", bars((o.config || []).map((c) => ({ label: c.host + " · " + c.platform, value: c.score, tone: scoreTone(c.score) })), { max: 100, suffix: "/100" })));
+  g.append(panel("Hôtes surveillés (configuration)", "c6", bars((o.config || []).map((c) => ({ label: c.host + " · " + c.platform, value: c.score, tone: scoreTone(c.score) })), { max: 100, suffix: "/100" }),
+    el("p", "note", "Score : part des contrôles réussis ; " + (o.config || []).map((c) => c.host + " : " + c.fail + " en échec").join(", "))));
   let health = el("div", "empty", "Démon GHOST non relié");
   if (me.daemon) {
     try {
@@ -682,6 +694,7 @@ V.sauvegardes = async (ctx) => {
   try { d = await api("/api/ransomware"); } catch (e) { g.append(panel("Préparation aux rançongiciels", "c12", alertBox("warn", e.message))); return g; }
   const r = d.readiness || {}, b = d.backups || {};
   g.append(panel("Niveau de préparation", "c4", el("div", "gauges", ring(r.score || 0, { label: "sur 100", big: true })),
+    whyScore((r.items || []).map((i) => ({ name: i.name, value: i.weight ? Math.round(100 * i.points / i.weight) : 0, detail: i.points + " point(s) sur " + i.weight + (i.state ? " — " + i.state : ""), source: "sauvegardes, comptes et configuration lus" })), []),
     el("div", "layers", alertBox(b.any_isolated ? "ok" : "bad", b.any_isolated ? "Une copie isolée ou immuable existe" : "Aucune copie isolée ou immuable"),
       alertBox(b.all_recent ? "ok" : "warn", b.all_recent ? "Sauvegardes récentes" : "Des sauvegardes sont anciennes"),
       alertBox(b.all_encrypted ? "ok" : "warn", b.all_encrypted ? "Sauvegardes chiffrées" : "Toutes les sauvegardes ne sont pas chiffrées"))));
