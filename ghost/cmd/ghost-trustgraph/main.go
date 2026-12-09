@@ -6,18 +6,30 @@
 // Usage:
 //
 //	ghost-trustgraph [-policy policy.json] [-previous prev.json] [-json] snapshot.json
+//	ghost-trustgraph feed -provenance P1,P2 -keys keys.json [-book certbook.json]
+//	                 [-running running.json] [-extra client.json] -out snapshot.json
+//
+// feed builds a snapshot from GHOST's own records: signed provenance (B31),
+// the certificate book (B29) and what runs (running.json: a list of
+// {"ID","Name","Digest","Identity","Cert","Owner"}), merged with the
+// client's export (-extra).
 //
 // Exit codes: 0 no (new) break, 1 breaks found, 2 usage or input error.
 package main
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/supply"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/trust"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/trustgraph"
 )
 
@@ -47,6 +59,9 @@ func load(path string) (*trustgraph.Graph, error) {
 func main() { os.Exit(run(os.Args[1:], time.Now(), os.Stdout, os.Stderr)) }
 
 func run(args []string, now time.Time, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "feed" {
+		return feed(args[1:], stdout, stderr)
+	}
 	fs := flag.NewFlagSet("ghost-trustgraph", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	polPath := fs.String("policy", "", "policy file (approved workflows, SBOM required, certificate warning)")
@@ -96,5 +111,91 @@ func run(args []string, now time.Time, stdout, stderr io.Writer) int {
 	if len(appeared) > 0 {
 		return 1
 	}
+	return 0
+}
+
+func feed(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("ghost-trustgraph feed", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	prov := fs.String("provenance", "", "signed provenance files (DSSE), comma-separated")
+	keysPath := fs.String("keys", "", "trusted keys (key ID -> Ed25519 public key, base64)")
+	bookPath := fs.String("book", "", "certificate book (ghost-trust inventory -state)")
+	runPath := fs.String("running", "", "what runs (JSON list)")
+	extra := fs.String("extra", "", "client's snapshot to merge")
+	out := fs.String("out", "", "snapshot to write")
+	if fs.Parse(args) != nil || *out == "" {
+		fmt.Fprintln(stderr, "usage: ghost-trustgraph feed -provenance P -keys K [-book B] [-running R] [-extra S] -out snapshot.json")
+		return 2
+	}
+	fail := func(err error) int { fmt.Fprintln(stderr, "error:", err); return 2 }
+	var src trustgraph.Sources
+	if *prov != "" {
+		b, err := read(*keysPath)
+		if err != nil {
+			return fail(err)
+		}
+		var raw map[string]string
+		if err := json.Unmarshal(b, &raw); err != nil {
+			return fail(err)
+		}
+		keys := map[string]ed25519.PublicKey{}
+		for id, v := range raw {
+			k, err := base64.StdEncoding.DecodeString(v)
+			if err != nil || len(k) != ed25519.PublicKeySize {
+				return fail(fmt.Errorf("key %q invalid", id))
+			}
+			keys[id] = k
+		}
+		for _, p := range strings.Split(*prov, ",") {
+			b, err := read(strings.TrimSpace(p))
+			if err != nil {
+				return fail(err)
+			}
+			as, err := supply.ReadProvenance(b, keys)
+			if err != nil {
+				return fail(fmt.Errorf("%s: %w", p, err))
+			}
+			src.Approved = append(src.Approved, as...)
+		}
+	}
+	if *bookPath != "" {
+		bk, err := trust.OpenBook(*bookPath)
+		if err != nil {
+			return fail(err)
+		}
+		src.Certs = bk
+	}
+	if *runPath != "" {
+		b, err := read(*runPath)
+		if err == nil {
+			err = json.Unmarshal(b, &src.Deployments)
+		}
+		if err != nil {
+			return fail(err)
+		}
+	}
+	if *extra != "" {
+		b, err := read(*extra)
+		if err != nil {
+			return fail(err)
+		}
+		var s struct {
+			Nodes []trustgraph.Node `json:"nodes"`
+			Edges []trustgraph.Edge `json:"edges"`
+		}
+		if err := json.Unmarshal(b, &s); err != nil {
+			return fail(err)
+		}
+		src.Nodes, src.Edges = s.Nodes, s.Edges
+	}
+	nodes, edges := trustgraph.Feed(src)
+	if _, err := trustgraph.New(nodes, edges); err != nil {
+		return fail(err)
+	}
+	b, _ := json.MarshalIndent(map[string]any{"nodes": nodes, "edges": edges}, "", "  ")
+	if err := os.WriteFile(*out, append(b, '\n'), 0o600); err != nil {
+		return fail(err)
+	}
+	fmt.Fprintf(stdout, "%d nœud(s), %d lien(s) écrits dans %s\n", len(nodes), len(edges), *out)
 	return 0
 }
