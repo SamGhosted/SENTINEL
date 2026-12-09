@@ -47,6 +47,9 @@ type Settings struct {
 	// a workstation). It applies to the responses applied on the host
 	// itself (isolation): addresses and accounts are governed by Protected.
 	Criticality Criticality `json:"criticality,omitempty"`
+	// WaveSize (B23) bounds the responses of one type in force at once
+	// (0: no bound): a mass containment is deployed in waves.
+	WaveSize int `json:"wave_size,omitempty"`
 
 	endpoints map[Action]endpoint
 }
@@ -119,7 +122,10 @@ var ruleRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 // rules in use, and returns them normalized. Anything unknown, duplicated,
 // out of bounds or not offered by GHOST is refused.
 func (s Settings) Validate(knownRules map[string]bool) (Settings, error) {
-	out := Settings{Executor: s.Executor, Enforcement: map[Action]string{}, Endpoints: map[Action]Endpoint{}, endpoints: map[Action]endpoint{}}
+	if s.WaveSize < 0 || s.WaveSize > 1000 {
+		return Settings{}, errors.New("respond: wave_size must be between 0 and 1000")
+	}
+	out := Settings{WaveSize: s.WaveSize, Executor: s.Executor, Enforcement: map[Action]string{}, Endpoints: map[Action]Endpoint{}, endpoints: map[Action]endpoint{}}
 	n, ok := policy.NormalizeSubject(s.Responder)
 	if !ok {
 		return Settings{}, errors.New("respond: responder must be a valid identity (printable ASCII, no space)")

@@ -118,15 +118,25 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 	if !refRE.MatchString(ref) {
 		ref = "(invalid reference)"
 	}
+	// B23: the response is confirmed by the target, not hoped for. A
+	// target that acknowledges but does not show it is undone and the
+	// order fails; one that cannot be read back stays "sent".
+	state, verr := confirm(ctx, e.exec, o, rc)
+	if verr != nil {
+		ro := o
+		ro.Release = rc.Ref
+		_ = e.exec.Release(context.WithoutCancel(ctx), ro) // best effort: the target's own term lifts it anyway
+		return orchestrator.Result{}, fmt.Errorf("respond: %s not confirmed by the target: %w", o.Action, verr)
+	}
 	evidence, _ := json.Marshal(struct {
 		Order   Order   `json:"order"`
 		Receipt Receipt `json:"receipt"`
-	}{o, Receipt{Ref: ref, ExpiresAt: rc.ExpiresAt}})
+	}{o, Receipt{Ref: ref, ExpiresAt: rc.ExpiresAt, State: state}})
 	// The summary is journaled: it names the action and its bounds, never
 	// the subject (an address or an account stays in the evidence, of which
 	// only the digest reaches the ledger).
 	return orchestrator.Result{
-		Summary:  fmt.Sprintf("%s applied on the target for %d s (reference %s)", o.Action, int(o.Duration/time.Second), ref),
+		Summary:  fmt.Sprintf("%s applied on the target for %d s (reference %s, %s)", o.Action, int(o.Duration/time.Second), ref, state),
 		Evidence: evidence,
 	}, nil
 }
@@ -259,4 +269,35 @@ func orderOf(tok model.ExecutionToken, req model.ActionRequest) (Order, error) {
 		return fail("duration must be between 60 s and the response type's maximum")
 	}
 	return Order{RequestID: req.ID, Action: p.Action, Target: target, Subject: subject, Duration: time.Duration(secs) * time.Second}, nil
+}
+
+// confirmPause is the first pause between two read-backs (tests shorten it).
+var confirmPause = 200 * time.Millisecond
+
+// ErrNotConfirmed: the target acknowledged the order but does not show it.
+var ErrNotConfirmed = errors.New("the target does not show the response after applying it")
+
+// confirm reads the target back a few times (some apply asynchronously).
+func confirm(ctx context.Context, exec Executor, o Order, rc Receipt) (string, error) {
+	v, ok := exec.(Verifier)
+	if !ok {
+		return ConfirmSent, nil
+	}
+	for i := 0; i < 4; i++ {
+		in, err := v.Verify(ctx, o, rc)
+		switch {
+		case errors.Is(err, ErrCannotVerify):
+			return ConfirmSent, nil
+		case err != nil:
+			return "", err
+		case in:
+			return ConfirmConfirmed, nil
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(confirmPause * time.Duration(i+1)):
+		}
+	}
+	return ConfirmNotApplied, ErrNotConfirmed
 }

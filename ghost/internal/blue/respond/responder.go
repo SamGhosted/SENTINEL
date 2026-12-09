@@ -73,6 +73,10 @@ type Response struct {
 	// Org is the client organization of the alert (multi-client, palier
 	// D8): the control interface shows a response only to who may read it.
 	Org string `json:"org,omitempty"`
+	// B23: how the application is established (confirmed or sent), and
+	// every state the response went through, in order.
+	Confirmation string  `json:"confirmation,omitempty"`
+	History      []Stage `json:"history,omitempty"`
 
 	alert detect.Alert // kept to plan the follow-ups
 }
@@ -267,6 +271,7 @@ func (r *Responder) handleOne(ctx context.Context, a detect.Alert, after Action)
 		}
 		resp := &Response{ID: req.ID, Alert: a.ID, Rule: a.Rule, Action: p.Action, Mode: mode, After: p.After, Org: a.Org,
 			Status: StatusProposed, Request: req, Updated: r.cfg.Clock.Now().UTC(), alert: a}
+		resp.record(PhaseProposed, resp.Updated)
 		r.mu.Lock()
 		delete(r.plan, req.ID)
 		r.byID[req.ID] = resp
@@ -388,6 +393,13 @@ func (r *Responder) submit(ctx context.Context, id, who string) (Response, error
 		_ = r.cfg.Journal(ctx, JournalHeld, req.MandateID, who, map[string]string{"response": id})
 		return r.copyOf(id), ErrHalted
 	}
+	// B23, waves: at most WaveSize responses of one type in force at once;
+	// the next ones wait until earlier ones end or are confirmed harmless.
+	if resp.Releases == "" && r.cfg.Settings.WaveSize > 0 && r.inForceCount(resp.Action) >= r.cfg.Settings.WaveSize {
+		r.update(id, func(x *Response) { x.Status, x.Reasons = StatusHeld, []string{ErrWaveFull.Error()} })
+		_ = r.cfg.Journal(ctx, JournalHeld, req.MandateID, who, map[string]string{"response": id, "reason": "wave"})
+		return r.copyOf(id), ErrWaveFull
+	}
 	if err := r.cfg.Journal(ctx, JournalSubmitted, req.MandateID, who, map[string]string{"response": id}); err != nil {
 		return r.copyOf(id), fmt.Errorf("%w: %w", errJournal, err)
 	}
@@ -402,7 +414,7 @@ func (r *Responder) submit(ctx context.Context, id, who string) (Response, error
 			x.Status, x.Reasons = StatusFailed, []string{truncate(err.Error())}
 		case out.Status == orchestrator.StatusExecuted:
 			x.Status, x.Summary, x.Reasons = StatusExecuted, out.Result.Summary, nil
-			x.Ref, x.ExpiresAt = receiptOf(out.Result.Evidence)
+			x.Ref, x.ExpiresAt, x.Confirmation = receiptOf(out.Result.Evidence)
 		case out.Status == orchestrator.StatusDenied:
 			x.Status, x.Reasons = StatusDenied, append([]string(nil), out.Decision.Reasons...)
 		case out.Status == orchestrator.StatusAwaitingApproval:
@@ -446,14 +458,18 @@ func (r *Responder) followUps(ctx context.Context, id string) ([]Response, error
 }
 
 // receiptOf reads the executor's receipt from the result evidence.
-func receiptOf(evidence []byte) (string, time.Time) {
+func receiptOf(evidence []byte) (string, time.Time, string) {
 	var e struct {
 		Receipt Receipt `json:"receipt"`
 	}
 	if json.Unmarshal(evidence, &e) != nil || !refRE.MatchString(e.Receipt.Ref) {
-		return "", time.Time{}
+		return "", time.Time{}, ""
 	}
-	return e.Receipt.Ref, e.Receipt.ExpiresAt.UTC()
+	state := e.Receipt.State
+	if state != ConfirmConfirmed {
+		state = ConfirmSent
+	}
+	return e.Receipt.Ref, e.Receipt.ExpiresAt.UTC(), state
 }
 
 // Release asks to lift an applied response before its term, on behalf of
@@ -510,8 +526,10 @@ func (r *Responder) Release(ctx context.Context, id, who string) (Response, erro
 				r.mu.Unlock()
 				return o, ErrFull
 			}
-			r.byID[relID] = &Response{ID: relID, Alert: o.Alert, Rule: o.Rule, Action: o.Action, Mode: ModePropose, Org: o.Org,
+			rel := &Response{ID: relID, Alert: o.Alert, Rule: o.Rule, Action: o.Action, Mode: ModePropose, Org: o.Org,
 				Status: StatusProposed, Request: req, Releases: o.ID, Updated: r.cfg.Clock.Now().UTC()}
+			rel.record(PhaseProposed, rel.Updated)
+			r.byID[relID] = rel
 			r.order = append(r.order, relID)
 			r.stats.Releases++
 		}
@@ -544,8 +562,12 @@ func (r *Responder) update(id string, f func(*Response)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if x, ok := r.byID[id]; ok {
+		before := x.Status
 		f(x)
 		x.Updated = r.cfg.Clock.Now().UTC()
+		if x.Status != before {
+			x.record(string(x.Status), x.Updated)
+		}
 	}
 }
 
@@ -626,4 +648,21 @@ func truncate(s string) string {
 		return strings.ToValidUTF8(s[:300], "") + "…"
 	}
 	return s
+}
+
+// ErrWaveFull holds a response while its wave is full (B23).
+var ErrWaveFull = errors.New("respond: the wave of this response type is full; earlier responses must end first")
+
+// inForceCount counts the responses of action a in force now.
+func (r *Responder) inForceCount(a Action) int {
+	now := r.cfg.Clock.Now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, x := range r.byID {
+		if x.Action == a && x.inForce(now) {
+			n++
+		}
+	}
+	return n
 }

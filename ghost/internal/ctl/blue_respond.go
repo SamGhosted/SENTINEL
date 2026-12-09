@@ -20,6 +20,9 @@ const (
 	OpBlueResume    = "blue.response.resume"
 	// OpBlueRelease lifts an applied response before its term (D5).
 	OpBlueRelease = "blue.response.release"
+	// OpBluePreview is the dry run of a response (B23): what it would do,
+	// for how long and how it is undone, without reaching anything.
+	OpBluePreview = "blue.response.preview"
 )
 
 // BlueResponsesRequest selects responses (most recent first).
@@ -59,6 +62,10 @@ type ResponseJSON struct {
 	Releases    string         `json:"releases,omitempty"`
 	Released    string         `json:"released,omitempty"`
 	Org         string         `json:"org,omitempty"`
+	// Phase, Confirmation and History are the lifecycle (B23).
+	Phase        string          `json:"phase"`
+	Confirmation string          `json:"confirmation,omitempty"`
+	History      []respond.Stage `json:"history,omitempty"`
 }
 
 func responseOf(r respond.Response) ResponseJSON {
@@ -67,7 +74,7 @@ func responseOf(r respond.Response) ResponseJSON {
 		Reasons: r.Reasons, Summary: r.Summary, Submissions: r.Submissions, Updated: r.Updated,
 		Request: RequestOf(r.Request),
 		After:   r.After, Ref: r.Ref, ExpiresAt: r.ExpiresAt, Releases: r.Releases, Released: r.Released,
-		Org: r.Org,
+		Org: r.Org, Phase: r.Phase(time.Now().UTC()), Confirmation: r.Confirmation, History: r.History,
 	}
 }
 
@@ -256,4 +263,17 @@ func (s *Server) blueResponseStatus(who string) BlueResponseStatus {
 		st.Playbook = s.blue.Responder.Plays()
 	}
 	return st
+}
+
+// bluePreview returns the dry run of a response its reader may see.
+func (s *Server) bluePreview(ctx context.Context, who string, r BlueResponseID) (any, error) {
+	rp, err := s.responder(ctx, who)
+	if err != nil {
+		return nil, err
+	}
+	resp, ok := rp.Get(r.ID)
+	if !ok || len(s.readableResponses(who, []respond.Response{resp}, 0)) == 0 {
+		return nil, errors.New("blue.response.preview: unknown response")
+	}
+	return rp.Preview(r.ID)
 }

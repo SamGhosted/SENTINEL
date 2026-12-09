@@ -18,6 +18,7 @@ import (
 func (s *Server) blueResponseRoutes() {
 	s.mux.HandleFunc("GET /api/blue/responses", s.need(RoleReader, s.blueResponses))
 	s.mux.HandleFunc("POST /api/blue/respond", s.need(RoleAnalyst, s.blueAct(ctl.OpBlueRespond, "blue.respond")))
+	s.mux.HandleFunc("POST /api/blue/preview", s.need(RoleReader, s.blueAct(ctl.OpBluePreview, "blue.preview")))
 	s.mux.HandleFunc("POST /api/blue/release", s.need(RoleAnalyst, s.blueAct(ctl.OpBlueRelease, "blue.release")))
 	s.mux.HandleFunc("POST /api/blue/approval", s.need(RoleAnalyst, s.blueApproval))
 	s.mux.HandleFunc("POST /api/blue/halt", s.need(RoleAnalyst, s.blueHalt))

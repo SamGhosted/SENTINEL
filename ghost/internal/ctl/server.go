@@ -998,6 +998,12 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 			return nil, err
 		}
 		return s.blueRelease(ctx, env.As, r)
+	case OpBluePreview:
+		var r BlueResponseID
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.bluePreview(ctx, env.As, r)
 	case OpBlueQuery:
 		var q BlueQueryRequest
 		if err := decode(env.Data, &q); err != nil {

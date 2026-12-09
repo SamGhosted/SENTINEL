@@ -352,3 +352,25 @@ func scrub(msg, token string) string {
 	}
 	return truncate(msg)
 }
+
+// Verify reads an order back: GET <base>/orders/<ref> answers 200 while the
+// order is in force, 404 when it is not. An enforcement point that does
+// not offer the read-back (405, 501) cannot be verified (ErrCannotVerify).
+func (x *APIExecutor) Verify(ctx context.Context, o Order, rc Receipt) (bool, error) {
+	if !refRE.MatchString(rc.Ref) {
+		return false, fmt.Errorf("%w: invalid reference", ErrAPI)
+	}
+	status, _, err := x.call(ctx, o, http.MethodGet, "/orders/"+url.PathEscape(rc.Ref), nil)
+	if err != nil {
+		return false, err
+	}
+	switch status {
+	case http.StatusOK:
+		return true, nil
+	case http.StatusNotFound:
+		return false, nil
+	case http.StatusMethodNotAllowed, http.StatusNotImplemented:
+		return false, ErrCannotVerify
+	}
+	return false, fmt.Errorf("%w: status %d", ErrAPI, status)
+}

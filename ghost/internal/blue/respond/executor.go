@@ -32,6 +32,9 @@ type Order struct {
 type Receipt struct {
 	Ref       string    `json:"ref"`        // the executor's reference, for release and audit
 	ExpiresAt time.Time `json:"expires_at"` // automatic release
+	// State is how far the application is established (B23): confirmed
+	// by reading the target back, or only sent.
+	State string `json:"state,omitempty"`
 }
 
 // Executor applies orders on the client's systems (an EDR agent, a firewall,
@@ -64,6 +67,7 @@ type SimulatedExecutor struct {
 	clock  interface{ Now() time.Time }
 	orders []Order
 	fail   error
+	lie    bool
 	n      int
 }
 
@@ -110,3 +114,34 @@ func (s *SimulatedExecutor) Orders() []Order {
 	defer s.mu.Unlock()
 	return append([]Order(nil), s.orders...)
 }
+
+// Confirmation states of an applied response (B23).
+const (
+	ConfirmConfirmed  = "confirmed"   // the target shows the response in force
+	ConfirmSent       = "sent"        // the target accepted it but cannot be read back
+	ConfirmNotApplied = "not_applied" // read back: the target does not show it
+)
+
+// Verifier is implemented by an executor that can read the target back:
+// Verify reports whether the response of receipt rc is in force there.
+// ErrCannotVerify means the target offers no read-back (state "sent").
+type Verifier interface {
+	Verify(ctx context.Context, o Order, rc Receipt) (bool, error)
+}
+
+// ErrCannotVerify: the target accepts orders but cannot be read back.
+var ErrCannotVerify = errors.New("respond: the target cannot be read back")
+
+// Verify implements Verifier: a recorded order is in force unless Lie is set.
+func (s *SimulatedExecutor) Verify(ctx context.Context, o Order, rc Receipt) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.lie, nil
+}
+
+// Lie makes the simulated target acknowledge orders without applying them
+// (the read-back then shows nothing): for tests of the confirmation.
+func (s *SimulatedExecutor) Lie(v bool) { s.mu.Lock(); s.lie = v; s.mu.Unlock() }
