@@ -39,6 +39,8 @@
  "exécution des actions non configurée (option -bin de la console)": "running actions is not configured (console option -bin)",
  "fournisseur d'identité inconnu": "unknown identity provider",
  "fw : nis2, assurance, dora, soc2 ou iso": "fw: nis2, assurance, dora, soc2 or iso",
+ "fw : nis2, assurance, dora, soc2, csf ou iso27001": "fw: nis2, assurance, dora, soc2, csf or iso27001",
+ "at : AAAA-MM-JJ": "at: YYYY-MM-DD",
  "identifiant de balayage attendu": "sweep identifier expected",
  "identifiant déjà utilisé": "identifier already used",
  "identifiant et titre requis": "identifier and title required",

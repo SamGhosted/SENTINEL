@@ -8,7 +8,7 @@ import (
 )
 
 func TestRequirementsReferToRealQuestions(t *testing.T) {
-	for _, fw := range []string{NIS2, Insurance} {
+	for _, fw := range []string{NIS2, Insurance, DORA, SOC2, CSF, ISO27001} {
 		for _, r := range Requirements(fw) {
 			for _, q := range r.Questions {
 				if _, ok := orgaudit.Lookup(q); !ok {

@@ -39,6 +39,8 @@
  "exécution des actions non configurée (option -bin de la console)": "esecuzione delle azioni non configurata (opzione -bin della console)",
  "fournisseur d'identité inconnu": "fornitore di identità sconosciuto",
  "fw : nis2, assurance, dora, soc2 ou iso": "fw: nis2, assurance, dora, soc2 o iso",
+ "fw : nis2, assurance, dora, soc2, csf ou iso27001": "fw: nis2, assurance, dora, soc2, csf o iso27001",
+ "at : AAAA-MM-JJ": "at: AAAA-MM-GG",
  "identifiant de balayage attendu": "identificativo della scansione atteso",
  "identifiant déjà utilisé": "identificativo già utilizzato",
  "identifiant et titre requis": "identificativo e titolo richiesti",

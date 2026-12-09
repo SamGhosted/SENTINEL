@@ -39,6 +39,8 @@
  "exécution des actions non configurée (option -bin de la console)": "ejecución de acciones no configurada (opción -bin de la consola)",
  "fournisseur d'identité inconnu": "proveedor de identidad desconocido",
  "fw : nis2, assurance, dora, soc2 ou iso": "fw: nis2, assurance, dora, soc2 o iso",
+ "fw : nis2, assurance, dora, soc2, csf ou iso27001": "fw: nis2, assurance, dora, soc2, csf o iso27001",
+ "at : AAAA-MM-JJ": "at: AAAA-MM-DD",
  "identifiant de balayage attendu": "se espera el identificador del barrido",
  "identifiant déjà utilisé": "identificador ya utilizado",
  "identifiant et titre requis": "se requieren identificador y título",

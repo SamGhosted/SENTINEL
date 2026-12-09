@@ -37,6 +37,46 @@ var nis2 = []Requirement{
 	{"NIS2-21-2-j", "Authentification multifacteur et communications sécurisées", []string{"ORG-IAM-MFA", "ORG-NET-REMOTE"}, []string{"network"}},
 }
 
+// NIST CSF 2.0: the six functions, by category (B33).
+var csf = []Requirement{
+	{"CSF-GV.PO", "Gouverner : politique de cybersécurité établie et communiquée", []string{"ORG-GOV-POLICY", "ORG-HR-CHARTER"}, nil},
+	{"CSF-GV.RM", "Gouverner : stratégie de gestion des risques", []string{"ORG-GOV-RISK"}, nil},
+	{"CSF-GV.RR", "Gouverner : rôles et responsabilités", []string{"ORG-GOV-ROLES"}, nil},
+	{"CSF-GV.SC", "Gouverner : risque de la chaîne d'approvisionnement", []string{"ORG-GOV-SUPPLIERS"}, nil},
+	{"CSF-ID.AM", "Identifier : gestion des actifs", []string{"ORG-ASSET-INVENTORY", "ORG-ASSET-CLASSIFY", "ORG-ASSET-SHADOW"}, nil},
+	{"CSF-ID.RA", "Identifier : évaluation des risques et des vulnérabilités", []string{"ORG-GOV-RISK", "ORG-OPS-OBSOLETE"}, []string{"patching"}},
+	{"CSF-PR.AA", "Protéger : gestion des identités, authentification et contrôle d'accès", []string{"ORG-IAM-MFA", "ORG-IAM-PRIV", "ORG-IAM-PASSWORD", "ORG-IAM-REVIEW", "ORG-PHYS-ACCESS"}, []string{"identity"}},
+	{"CSF-PR.AT", "Protéger : sensibilisation et formation", []string{"ORG-HR-AWARENESS"}, nil},
+	{"CSF-PR.DS", "Protéger : sécurité des données", []string{"ORG-DATA-CRYPTO", "ORG-DATA-BACKUP"}, []string{"data"}},
+	{"CSF-PR.PS", "Protéger : sécurité des plateformes", []string{"ORG-OPS-PATCH", "ORG-OPS-HARDEN", "ORG-OPS-CHANGE", "ORG-DEV-SECURE"}, []string{"hardening", "patching"}},
+	{"CSF-PR.IR", "Protéger : résilience de l'infrastructure", []string{"ORG-NET-SEGMENT", "ORG-NET-REMOTE"}, []string{"network"}},
+	{"CSF-DE.CM", "Détecter : surveillance continue", []string{"ORG-LOG-CENTRAL", "ORG-OPS-ANTIMALWARE"}, []string{"logging"}},
+	{"CSF-RS.MA", "Répondre : gestion des incidents", []string{"ORG-INC-PLAN", "ORG-INC-REPORT"}, nil},
+	{"CSF-RC.RP", "Rétablir : exécution du plan de reprise", []string{"ORG-BCP-PLAN", "ORG-DATA-BACKUP"}, nil},
+}
+
+// ISO/IEC 27001:2022, annex A, grouped by theme (B33). The detailed
+// statement of applicability is gouvernance.BuildSoA.
+var iso27001 = []Requirement{
+	{"ISO-A.5.1", "Politiques de sécurité de l'information", []string{"ORG-GOV-POLICY"}, nil},
+	{"ISO-A.5.2", "Rôles et responsabilités", []string{"ORG-GOV-ROLES"}, nil},
+	{"ISO-A.5.9", "Inventaire des informations et des actifs", []string{"ORG-ASSET-INVENTORY", "ORG-ASSET-CLASSIFY"}, nil},
+	{"ISO-A.5.15", "Contrôle d'accès et droits d'accès", []string{"ORG-IAM-PRIV", "ORG-IAM-REVIEW"}, []string{"identity"}},
+	{"ISO-A.5.19", "Sécurité dans les relations avec les fournisseurs", []string{"ORG-GOV-SUPPLIERS"}, nil},
+	{"ISO-A.5.24", "Planification et préparation de la gestion des incidents", []string{"ORG-INC-PLAN", "ORG-INC-REPORT"}, nil},
+	{"ISO-A.5.30", "Préparation des TIC à la continuité d'activité", []string{"ORG-BCP-PLAN"}, nil},
+	{"ISO-A.6.3", "Sensibilisation, enseignement et formation", []string{"ORG-HR-AWARENESS", "ORG-HR-CHARTER"}, nil},
+	{"ISO-A.7.2", "Accès physique", []string{"ORG-PHYS-ACCESS"}, nil},
+	{"ISO-A.8.5", "Authentification sécurisée", []string{"ORG-IAM-MFA", "ORG-IAM-PASSWORD"}, []string{"identity"}},
+	{"ISO-A.8.8", "Gestion des vulnérabilités techniques", []string{"ORG-OPS-PATCH", "ORG-OPS-OBSOLETE"}, []string{"patching"}},
+	{"ISO-A.8.9", "Gestion de la configuration", []string{"ORG-OPS-HARDEN", "ORG-OPS-CHANGE"}, []string{"hardening"}},
+	{"ISO-A.8.13", "Sauvegarde des informations", []string{"ORG-DATA-BACKUP"}, nil},
+	{"ISO-A.8.15", "Journalisation", []string{"ORG-LOG-CENTRAL"}, []string{"logging"}},
+	{"ISO-A.8.20", "Sécurité des réseaux", []string{"ORG-NET-SEGMENT", "ORG-NET-REMOTE"}, []string{"network"}},
+	{"ISO-A.8.24", "Utilisation de la cryptographie", []string{"ORG-DATA-CRYPTO"}, []string{"data"}},
+	{"ISO-A.8.25", "Cycle de développement sécurisé", []string{"ORG-DEV-SECURE"}, nil},
+}
+
 // Controls commonly asked by cyber insurers (wording varies by insurer).
 var insurance = []Requirement{
 	{"ASSUR-MFA", "Double authentification sur la messagerie, les accès distants et les comptes d'administration", []string{"ORG-IAM-MFA", "ORG-NET-REMOTE"}, nil},
@@ -83,6 +123,8 @@ const (
 	Insurance = "assurance"
 	DORA      = "dora"
 	SOC2      = "soc2"
+	CSF       = "csf"      // NIST Cybersecurity Framework 2.0
+	ISO27001  = "iso27001" // ISO/IEC 27001:2022, annex A themes
 )
 
 // Requirements returns a framework's items.
@@ -96,6 +138,10 @@ func Requirements(framework string) []Requirement {
 		return dora
 	case SOC2:
 		return soc2
+	case CSF:
+		return csf
+	case ISO27001:
+		return iso27001
 	}
 	return nil
 }

@@ -85,6 +85,36 @@ func (s *Server) conformity(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// conformityReport is the dated report of a framework with its proofs
+// (B33): ?fw=nis2|dora|soc2|csf|iso27001|assurance&at=YYYY-MM-DD&format=md.
+func (s *Server) conformityReport(w http.ResponseWriter, r *http.Request) {
+	fw := r.URL.Query().Get("fw")
+	if len(conformite.Requirements(fw)) == 0 {
+		fail(w, http.StatusBadRequest, "fw : nis2, assurance, dora, soc2, csf ou iso27001")
+		return
+	}
+	at := s.cfg.Now()
+	if v := r.URL.Query().Get("at"); v != "" {
+		t, err := time.Parse("2006-01-02", v)
+		if err != nil {
+			fail(w, http.StatusBadRequest, "at : AAAA-MM-JJ")
+			return
+		}
+		at = t
+	}
+	d, err := s.w.ConformityReport(fw, at)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if r.URL.Query().Get("format") == "md" {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		_, _ = w.Write([]byte(d.Markdown(s.w.Org)))
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
 func (s *Server) governance(w http.ResponseWriter, r *http.Request) {
 	var doc string
 	switch r.PathValue("doc") {

@@ -786,8 +786,10 @@ function segTabs(items, curv, onPick) {
 }
 V.referentiels = async (ctx) => {
   const g = el("div", "grid");
-  const r = await api("/api/conformity?fw=" + confTab);
-  g.append(el("div", "c12 toolbar", segTabs([["nis2", "NIS2 · art. 21"], ["assurance", "Assurance cyber"], ["iso", "ISO 27001 · DdA"]], confTab, (k) => { confTab = k; ctx.refresh(); })));
+  const r = confTab === "csf" ? await api("/api/conformity/report?fw=csf") : await api("/api/conformity?fw=" + confTab);
+  const fwRep = confTab === "iso" ? "iso27001" : confTab;
+  g.append(el("div", "c12 toolbar", segTabs([["nis2", "NIS2 · art. 21"], ["assurance", "Assurance cyber"], ["dora", "DORA"], ["soc2", "SOC 2"], ["csf", "NIST CSF 2.0"], ["iso", "ISO 27001 · DdA"]], confTab, (k) => { confTab = k; ctx.refresh(); }),
+    el("span", "sp"), el("a", { class: "btn ghost small", href: "/api/conformity/report?format=md&fw=" + fwRep, download: "conformite-" + fwRep + ".md" }, "Rapport daté avec preuves")));
   if (confTab === "iso") {
     const c = r.Counts || {};
     g.append(panel("Déclaration d'applicabilité · 93 contrôles", "c4", donut([
@@ -798,11 +800,11 @@ V.referentiels = async (ctx) => {
       el("span", "note", [...(l.Evidence || []), ...(l.Gaps || []).map((x) => "✖ " + x)].join(" · "))])));
   } else {
     const c = r.counts || {};
-    g.append(panel(confTab === "nis2" ? "Mesures NIS2" : "Exigences des assureurs", "c4", donut([
+    g.append(panel(({ nis2: "Mesures NIS2", assurance: "Exigences des assureurs", dora: "Exigences DORA", soc2: "Critères SOC 2", csf: "NIST CSF 2.0" })[confTab] || "Exigences", "c4", donut([
       { label: "couvert", value: c["couvert"] || 0, color: C.green }, { label: "partiel", value: c["partiel"] || 0, color: C.amber },
       { label: "écart", value: c["écart"] || 0, color: C.red }, { label: "non évalué", value: c["non évalué"] || 0, color: C.fg2 }], { sub: "exigences" })));
     g.append(panel("Détail", "c8", table(["Exigence", "État", "Preuves", "Écarts"], r.lines || [], (l) => [el("div", null, el("b", "mono", l.id), el("div", null, l.title)),
-      pill(l.status, l.status === "non évalué" ? "info" : l.status), el("span", "note c-green", (l.evidence || []).join(" · ")), el("span", "note c-red", (l.gaps || []).join(" · "))])));
+      pill(l.status, l.status === "non évalué" ? "info" : l.status), el("span", "note c-green", (l.evidence || (l.proofs || []).filter((p) => p.supports).map((p) => "[" + p.kind + "] " + p.text)).join(" · ")), el("span", "note c-red", (l.gaps || []).join(" · "))])));
   }
   return g;
 };

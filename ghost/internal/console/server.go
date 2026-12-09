@@ -108,6 +108,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/vulns", s.need(RoleReader, s.vulns))
 	s.mux.HandleFunc("GET /api/inventory", s.need(RoleReader, s.inventory))
 	s.mux.HandleFunc("GET /api/conformity", s.need(RoleReader, s.conformity))
+	s.mux.HandleFunc("GET /api/conformity/report", s.need(RoleReader, s.conformityReport))
 	s.mux.HandleFunc("GET /api/governance/{doc}", s.need(RoleReader, s.governance))
 	s.mux.HandleFunc("GET /api/nis2", s.need(RoleReader, s.nis2Get))
 	s.mux.HandleFunc("POST /api/nis2", s.need(RoleAnalyst, s.nis2Post))

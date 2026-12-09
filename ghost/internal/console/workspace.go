@@ -516,6 +516,31 @@ func (w *Workspace) Conformity(fw string) conformite.Result {
 	return conformite.Evaluate(fw, w.OrgReport(), w.ConfigReports(), extra)
 }
 
+// ComplianceFile holds the client's owners and third-party proofs (B33).
+const ComplianceFile = "conformite.json"
+
+// ConformityReport is the dated, reproducible report of a framework (B33).
+func (w *Workspace) ConformityReport(fw string, at time.Time) (conformite.Dated, error) {
+	opt := conformite.Options{At: at, Extra: map[string]bool{}}
+	for _, d := range w.DomainReports() {
+		opt.Extra["email"] = d.EmailOK
+	}
+	if b, err := os.ReadFile(w.path(ComplianceFile)); err == nil {
+		var c struct {
+			Owners     map[string]string              `json:"owners"`
+			Imported   map[string][]conformite.Proof  `json:"imported"`
+			PeriodDays int                            `json:"period_days"`
+		}
+		if err := json.Unmarshal(b, &c); err != nil {
+			return conformite.Dated{}, fmt.Errorf("%s : %w", ComplianceFile, err)
+		}
+		opt.Owners, opt.Imported, opt.PeriodDays = c.Owners, c.Imported, c.PeriodDays
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return conformite.Dated{}, err
+	}
+	return conformite.Report(fw, w.OrgReport(), w.ConfigReports(), opt), nil
+}
+
 // tailLines reads the last max lines of a file (bounded read).
 func tailLines(path string, max int) []string {
 	f, err := os.Open(path) // #nosec G304 -- inside the console's own workspace directory
