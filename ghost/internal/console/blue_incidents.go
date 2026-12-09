@@ -29,6 +29,16 @@ func (s *Server) incidentRoutes() {
 		s.relayDaemon(w, r, ctl.OpBlueIncidents, nil)
 	}))
 	s.mux.HandleFunc("POST /api/blue/case/{action}", s.need(RoleReader, s.blueCase))
+	s.mux.HandleFunc("POST /api/blue/ask", s.need(RoleReader, func(w http.ResponseWriter, r *http.Request) {
+		var in ctl.BlueAskRequest
+		if err := readJSON(r, 4096, &in); err != nil {
+			fail(w, http.StatusBadRequest, "requête invalide")
+			return
+		}
+		s.act(w, r, "blue.ask", map[string]string{"alert": in.Alert}, func() (any, error) {
+			return s.callDaemon(r.Context(), ctl.OpBlueAsk, sessionOf(r).User, in)
+		})
+	}))
 }
 
 func (s *Server) blueCase(w http.ResponseWriter, r *http.Request) {

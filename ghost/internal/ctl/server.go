@@ -1048,6 +1048,12 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 		return s.blueOrgExport(ctx, env.As, r)
 	case OpBlueIncidents:
 		return s.blueIncidents(ctx, env.As)
+	case OpBlueAsk:
+		var r BlueAskRequest
+		if err := decode(env.Data, &r); err != nil {
+			return nil, err
+		}
+		return s.blueAsk(ctx, env.As, r)
 	case OpBlueAlerts:
 		var r BlueAlertsRequest
 		if len(env.Data) > 0 {

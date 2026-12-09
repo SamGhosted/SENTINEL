@@ -536,7 +536,22 @@ V.incidents = async (ctx) => {
     table(["Gravité", "Domaines", "Règles", "Entités", "Alertes", "Début", ""], incs, (i) => [pill(i.severity || "—", i.severity === "critical" || i.severity === "high" ? "late" : "info"),
       (i.domains || []).map((d) => DOMAIN_FR[d] || d).join(", "), (i.rules || []).join(", "), (i.entities || []).slice(0, 4).map((k) => k.kind + "=" + k.value).join(", "),
       String((i.alerts || []).length) + ((i.suppressed || []).length ? " (" + i.suppressed.length + " atténuée(s))" : ""), fmtDate(i.first),
-      can("analyste") ? el("button", { class: "btn small", type: "button", onclick: () => openCase(i) }, "Ouvrir un dossier") : ""], { empty: "Aucun incident" })));
+      el("span", null, can("analyste") ? el("button", { class: "btn small", type: "button", onclick: () => openCase(i) }, "Ouvrir un dossier") : "",
+        el("button", { class: "btn ghost small", type: "button", onclick: () => askBox(i) }, "Questions"))], { empty: "Aucun incident" })));
+  const askOut = el("div", "c12");
+  const askBox = async (i) => {
+    const x = await ask({ title: "Question sur l'incident", ok: "Demander", fields: [{ name: "q", label: "Par exemple : que s'est-il passé ? quels comptes ? d'où ? quelle chronologie ? quelles requêtes lancer ?", required: true }] });
+    if (!x) return;
+    try {
+      const a = await api("/api/blue/ask", { method: "POST", json: { alert: i.alerts[0], question: x.q } });
+      const cite = (c) => c.rule ? "règle " + c.rule : "évènement n° " + c.event;
+      askOut.replaceChildren(panel("Copilote d'enquête : " + a.question, "c12",
+        el("ul", null, ...(a.statements || []).map((st) => el("li", null, st.text, " ", el("span", "note mono", "[" + (st.cites || []).map(cite).join(", ") + "]")))),
+        (a.proposed_queries || []).length ? el("p", "note", "Requêtes proposées (à lancer depuis Recherche, jamais lancées par le copilote) : " + a.proposed_queries.length) : null,
+        el("p", "note", a.note)));
+    } catch (e) { toast(e.message, true); }
+  };
+  g.append(askOut);
   const detail = async (c) => {
     let full, sla;
     try { full = await call("show", { id: c.id }); sla = await call("sla", { id: c.id }); } catch (e) { toast(e.message, true); return; }
