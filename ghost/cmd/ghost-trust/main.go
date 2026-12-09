@@ -56,7 +56,7 @@ var levelFR = map[trust.Level]string{trust.High: "ÉLEVÉ", trust.Medium: "MOYEN
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghost-trust scan|ct|stamp|verify|ca ...")
+		fmt.Fprintln(stderr, "usage: ghost-trust scan|inventory|ct|stamp|verify|ca ...")
 		return 2
 	}
 	cmd := args[0]
@@ -89,6 +89,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	principals := fs.String("principals", "", "SSH principals")
 	host := fs.Bool("host", false, "SSH host certificate (default: user)")
 	hours := fs.Int("hours", 8, "SSH certificate lifetime in hours")
+	files := fs.String("files", "", "directory of PEM certificates to inventory")
 	if fs.Parse(rest) != nil {
 		return 2
 	}
@@ -139,6 +140,53 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			}
 			if len(r.Issues) == 0 {
 				fmt.Fprintln(&b, "  conforme")
+			}
+		}
+		return write([]byte(b.String()))
+	case "inventory":
+		// B29: endpoints and files into the certificate book (-state).
+		if *state == "" || (*endpoints == "" && *files == "") {
+			return fail(errors.New("-state et -endpoints ou -files requis"))
+		}
+		book, err := trust.OpenBook(*state)
+		if err != nil {
+			return fail(err)
+		}
+		var scan []trust.CertInfo
+		p := &trust.Prober{}
+		for _, e := range list(*endpoints) {
+			scan = append(scan, p.Probe(ctx, e))
+		}
+		if *files != "" {
+			fc, err := trust.ScanFiles(*files)
+			if err != nil {
+				return fail(err)
+			}
+			scan = append(scan, fc...)
+		}
+		now := time.Now()
+		renewals := book.Update(scan, now)
+		if err := book.Save(*state); err != nil {
+			return fail(err)
+		}
+		due := book.Review(now)
+		if *format == "json" {
+			b, _ := json.MarshalIndent(map[string]any{"renewals": renewals, "due": due, "certificates": len(book.Certs)}, "", "  ")
+			return write(append(b, '\n'))
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "%d certificat(s) au registre, %d renouvellement(s) prouvé(s) par ce passage\n", len(book.Certs), len(renewals))
+		for _, r := range renewals {
+			fmt.Fprintf(&b, "  renouvelé : %s (expire désormais le %s, avant le %s)\n", r.Location, r.NewNotAfter.Format("2006-01-02"), r.OldNotAfter.Format("2006-01-02"))
+		}
+		for _, d := range due {
+			owner := d.Owner
+			if owner == "" {
+				owner = "sans propriétaire"
+			}
+			fmt.Fprintf(&b, "%s · %s · expire le %s (%d j) · %s\n", d.Subject, owner, d.NotAfter.Format("2006-01-02"), d.DaysLeft, strings.Join(d.Locations, ", "))
+			for _, i := range d.Issues {
+				fmt.Fprintf(&b, "  [%s] %s — %s\n         → %s\n", levelFR[i.Level], i.Title, i.Detail, i.Fix)
 			}
 		}
 		return write([]byte(b.String()))
@@ -273,6 +321,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return write(c)
 	}
-	fmt.Fprintln(stderr, "usage: ghost-trust scan|ct|stamp|verify|ca ...")
+	fmt.Fprintln(stderr, "usage: ghost-trust scan|inventory|ct|stamp|verify|ca ...")
 	return 2
 }

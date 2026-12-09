@@ -54,6 +54,11 @@ type CertInfo struct {
 	// (RSA key exchange, CBC with SHA-1, 3DES, RC4); empty: all refused.
 	WeakCipher string `json:"weak_cipher,omitempty"`
 	Error      string `json:"error,omitempty"`
+	// B29: what the certificate is for and how it is revoked.
+	Usages []string `json:"usages,omitempty"` // server, client, code_signing, ca…
+	IsCA   bool     `json:"is_ca,omitempty"`
+	OCSP   []string `json:"ocsp,omitempty"`
+	CRL    []string `json:"crl,omitempty"`
 }
 
 func keyName(pub any) string {
@@ -82,7 +87,23 @@ func Describe(c *x509.Certificate) CertInfo {
 	for _, ip := range c.IPAddresses {
 		ci.Names = append(ci.Names, ip.String())
 	}
+	ci.IsCA = c.IsCA
+	ci.OCSP, ci.CRL = c.OCSPServer, c.CRLDistributionPoints
+	for _, u := range c.ExtKeyUsage {
+		if n, ok := ekuNames[u]; ok {
+			ci.Usages = append(ci.Usages, n)
+		}
+	}
+	if c.IsCA {
+		ci.Usages = append(ci.Usages, "ca")
+	}
 	return ci
+}
+
+var ekuNames = map[x509.ExtKeyUsage]string{
+	x509.ExtKeyUsageServerAuth: "server", x509.ExtKeyUsageClientAuth: "client", x509.ExtKeyUsageCodeSigning: "code_signing",
+	x509.ExtKeyUsageEmailProtection: "email", x509.ExtKeyUsageTimeStamping: "timestamping", x509.ExtKeyUsageOCSPSigning: "ocsp",
+	x509.ExtKeyUsageAny: "any",
 }
 
 // Prober reads certificates of endpoints.
@@ -265,6 +286,10 @@ func Assess(ci CertInfo, now time.Time) []Issue {
 	}
 	if ci.SelfSigned {
 		add("CERT-SELF-SIGNED", Medium, "Certificat auto-signé", ci.Subject, "Utiliser un certificat d'une autorité publique (sites) ou de l'autorité interne (usage interne).")
+	}
+	if !ci.SelfSigned && len(ci.OCSP) == 0 && len(ci.CRL) == 0 && strings.HasPrefix(ci.Endpoint, "file:") {
+		add("CERT-NO-REVOCATION", Low, "Aucun moyen de révocation annoncé", "ni OCSP ni liste de révocation (CRL)",
+			"Émettre depuis une autorité qui publie une CRL ou un service OCSP, sinon une clé compromise reste valide jusqu'à l'expiration.")
 	}
 	if strings.HasPrefix(ci.Key, "RSA-") {
 		if n, _ := strconv.Atoi(strings.TrimPrefix(ci.Key, "RSA-")); n < 2048 {
