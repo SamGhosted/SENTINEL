@@ -563,6 +563,7 @@ V.incidents = async (ctx) => {
       el("button", { class: "btn ghost small", type: "button", onclick: w("Nouvelle tâche", [{ name: "text", label: "Tâche", required: true }], { action: "task", map: (x) => ({ text: x.text }) }) }, "Tâche"),
       el("button", { class: "btn ghost small", type: "button", onclick: w("Nouvelle hypothèse", [{ name: "text", label: "Hypothèse", type: "textarea", required: true }], { action: "hypothesis", map: (x) => ({ text: x.text }) }) }, "Hypothèse"),
       el("button", { class: "btn ghost small", type: "button", onclick: w("Commentaire", [{ name: "text", label: "Commentaire", type: "textarea", required: true }], { action: "note", map: (x) => ({ text: x.text }) }) }, "Commentaire"),
+      el("button", { class: "btn ghost small", type: "button", onclick: async () => { try { await call("ticket", { id: c.id }); toast("Ticket ouvert"); detail(c); } catch (e) { toast(e.message, true); } } }, full.ticket ? "Ticket " + full.ticket.key + " (" + full.ticket.state + ")" : "Ouvrir un ticket"),
       el("button", { class: "btn ghost small", type: "button", onclick: w("Fusionner dans un autre dossier", [{ name: "into", label: "Dossier cible", required: true }], { action: "merge", map: (x) => ({ into: x.into }) }) }, "Fusionner"),
     ] : [];
     const tasks = (full.tasks || []).map((t) => el("li", null, pill(t.state, t.state === "done" ? "ok" : "waiting"), " ", t.title, " ",
@@ -579,7 +580,9 @@ V.incidents = async (ctx) => {
       btns.length ? el("div", "toolbar", ...btns) : null));
   };
   const box = el("div", "c12");
-  g.append(panel("Dossiers d'incident", "c12", table(["Titre", "Organisation", "Gravité", "Statut", "Mis à jour"], cases,
+  const sync = can("analyste") ? [el("button", { class: "btn ghost small", type: "button", onclick: async () => {
+    try { const r = await call("ticket-sync", {}); toast("Tickets : " + r.solved.length + " résolu(s) par GHOST, " + r.resolved.length + " résolu(s) dans l'outil"); ctx.refresh(); } catch (e) { toast(e.message, true); } } }, "Synchroniser les tickets")] : [];
+  g.append(panelT("Dossiers d'incident", "c12", sync, table(["Titre", "Organisation", "Gravité", "Statut", "Mis à jour"], cases,
     (c) => [c.title, c.org, c.severity, c.status, fmtDate(c.updated)], { empty: "Aucun dossier", onRow: detail })), box);
   return g;
 };

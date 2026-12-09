@@ -809,6 +809,10 @@ func cloneCase(c *Case) Case {
 	}
 	x.Alerts = append([]string{}, c.Alerts...)
 	x.Tasks = append([]Task{}, c.Tasks...)
+	if c.Ticket != nil {
+		t := *c.Ticket
+		x.Ticket = &t
+	}
 	x.Hypotheses = append([]Hypothesis{}, c.Hypotheses...)
 	x.Notes = append([]Note{}, c.Notes...)
 	x.Artifacts = append([]Artifact{}, c.Artifacts...)

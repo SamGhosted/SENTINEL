@@ -22,6 +22,7 @@ var caseOps = map[string]struct {
 	"status": {ctl.OpBlueCaseStatus, true}, "assign": {ctl.OpBlueCaseAssign, true}, "priority": {ctl.OpBlueCasePriority, true},
 	"task": {ctl.OpBlueCaseTask, true}, "hypothesis": {ctl.OpBlueCaseHypothesis, true}, "merge": {ctl.OpBlueCaseMerge, true},
 	"split": {ctl.OpBlueCaseSplit, true}, "export": {ctl.OpBlueCaseExport, true},
+	"ticket": {ctl.OpBlueCaseTicket, true}, "ticket-sync": {ctl.OpBlueCaseTicketSync, true},
 }
 
 func (s *Server) incidentRoutes() {

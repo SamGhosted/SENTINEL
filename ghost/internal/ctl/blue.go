@@ -129,6 +129,7 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		}
 		if tickets != nil {
 			rc.Ticket = responseTicket(tickets)
+			s.tickets = tickets
 		}
 		responder, err = respond.NewResponder(rc)
 		if err != nil {

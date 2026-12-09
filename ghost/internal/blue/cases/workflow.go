@@ -20,7 +20,18 @@ const (
 	KindMerged     = "merged"   // this case was merged into another
 	KindAbsorbed   = "absorbed" // alerts received from a merged or split case
 	KindUnlinked   = "alert.unlinked"
+	KindTicket     = "ticket" // ITSM ticket of the incident (B22)
 )
+
+// TicketRef is the incident's ticket in the client's tool.
+type TicketRef struct {
+	System string `json:"system"`
+	Key    string `json:"key"`
+	URL    string `json:"url,omitempty"`
+	State  string `json:"state"` // open, resolved (in the tool), solved (by GHOST)
+}
+
+var ticketStates = map[string]bool{"open": true, "resolved": true, "solved": true}
 
 // Workflow is the incident part of a case.
 type Workflow struct {
@@ -31,6 +42,7 @@ type Workflow struct {
 	Tasks      []Task       `json:"tasks"`
 	Hypotheses []Hypothesis `json:"hypotheses"`
 	MergedInto string       `json:"merged_into,omitempty"`
+	Ticket     *TicketRef   `json:"ticket,omitempty"`
 }
 
 // Task is a piece of work in an incident.
@@ -110,6 +122,11 @@ func (b *Book) applyWorkflow(c *Case, e Entry) error {
 			}
 		}
 		c.Alerts = append(c.Alerts, d["alert"])
+	case KindTicket:
+		if !ticketStates[d["state"]] || d["system"] == "" || d["key"] == "" || !printable(d["key"], 128, false) || !printable(d["url"], 500, false) {
+			return errors.New("invalid ticket")
+		}
+		c.Ticket = &TicketRef{System: d["system"], Key: d["key"], URL: d["url"], State: d["state"]}
 	case KindUnlinked:
 		kept := c.Alerts[:0]
 		for _, a := range c.Alerts {
@@ -342,3 +359,22 @@ func SLAOf(c Case, now time.Time) SLA {
 	return s
 }
 
+
+// SetTicket records the incident's ticket or its new state. A closed
+// incident still records the state of its ticket.
+func (b *Book) SetTicket(ctx context.Context, id string, t TicketRef, who string) (Case, error) {
+	if who == "" || t.System == "" || t.Key == "" || !ticketStates[t.State] {
+		return Case{}, fmt.Errorf("%w: a ticket system, key and state", ErrInvalid)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	c, err := b.caseFor(id, false)
+	if err != nil {
+		return Case{}, err
+	}
+	if err := b.record(ctx, b.entry(c, id, KindTicket, who, map[string]string{"system": t.System, "key": t.Key, "url": t.URL, "state": t.State}),
+		map[string]string{"system": t.System, "key": t.Key, "state": t.State}); err != nil {
+		return Case{}, err
+	}
+	return cloneCase(c), nil
+}

@@ -40,6 +40,9 @@ const (
 	OpBlueCaseMerge      = "blue.case.merge"
 	OpBlueCaseSplit      = "blue.case.split"
 	OpBlueCaseSLA        = "blue.case.sla"
+	// ITSM (B22): open the incident's ticket; synchronise both ways.
+	OpBlueCaseTicket     = "blue.case.ticket"
+	OpBlueCaseTicketSync = "blue.case.ticket.sync"
 
 	// JournalCaseViewed: someone read a case (notes, artifacts, timeline):
 	// client data shown, journaled before.
@@ -116,7 +119,7 @@ func (s *Server) blueCase(ctx context.Context, op, who string, r BlueCaseRequest
 	// Multi-client isolation: a case is read and changed only by who may
 	// read its organization.
 	switch op {
-	case OpBlueCaseList, OpBlueCasePlaybooks:
+	case OpBlueCaseList, OpBlueCasePlaybooks, OpBlueCaseTicketSync:
 	case OpBlueCaseOpen:
 		if err := s.mayRead(ctx, who, r.Org); err != nil {
 			return nil, err
@@ -179,6 +182,10 @@ func (s *Server) blueCase(ctx context.Context, op, who string, r BlueCaseRequest
 		return b.Merge(ctx, r.ID, r.Into, who)
 	case OpBlueCaseSplit:
 		return b.Split(ctx, r.ID, r.Alerts, r.Title, who)
+	case OpBlueCaseTicket:
+		return s.caseTicket(ctx, b, r.ID, who)
+	case OpBlueCaseTicketSync:
+		return s.caseTicketSync(ctx, b, who)
 	case OpBlueCaseSLA:
 		c, ok := b.Get(r.ID)
 		if !ok {

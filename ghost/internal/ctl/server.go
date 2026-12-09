@@ -39,6 +39,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/modules/red"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/orchestrator"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/remediation"
 )
 
 const (
@@ -129,6 +130,7 @@ type Server struct {
 	capProbes   []capacity.Probe
 	capPeriod   time.Duration
 	capChannels []notify.Channel           // report delivery (B40)
+	tickets     remediation.TicketSystem   // ITSM of incidents (B22), nil when none
 	guard       *respond.Guard             // emergency stop of the responses
 	respSet     *respond.Settings          // validated response choices, nil when none
 	simulated   *respond.SimulatedExecutor // set when the administrator chose it
@@ -949,7 +951,7 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 			return decode(env.Data, v)
 		})
 	case OpBlueCaseOpen, OpBlueCaseList, OpBlueCaseShow, OpBlueCaseLink, OpBlueCaseNote, OpBlueCaseStatus,
-		OpBlueCaseAssign, OpBlueCasePriority, OpBlueCaseTask, OpBlueCaseHypothesis, OpBlueCaseMerge, OpBlueCaseSplit, OpBlueCaseSLA,
+		OpBlueCaseAssign, OpBlueCasePriority, OpBlueCaseTask, OpBlueCaseHypothesis, OpBlueCaseMerge, OpBlueCaseSplit, OpBlueCaseSLA, OpBlueCaseTicket, OpBlueCaseTicketSync,
 		OpBlueCaseCollect, OpBlueCaseVerify, OpBlueCaseTimeline, OpBlueCaseExport,
 		OpBlueCasePlaybooks, OpBlueCasePlaybook, OpBlueCaseStep, OpBlueCaseEvidence, OpBlueCaseIncident:
 		var r BlueCaseRequest
