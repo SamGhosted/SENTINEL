@@ -141,7 +141,7 @@ func inScope(a netip.Addr, scope string) bool {
 
 // groupable fields are entities (alerts name them).
 func groupable(f Field) bool {
-	return f == FieldHost || f == FieldUser || f == FieldSrcIP || f == FieldDstIP
+	return f == FieldHost || f == FieldUser || f == FieldSrcIP || f == FieldDstIP || f == FieldDomain
 }
 
 // value returns the field of ev in its comparison form, or false when the

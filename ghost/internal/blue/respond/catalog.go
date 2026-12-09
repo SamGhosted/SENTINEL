@@ -48,6 +48,9 @@ const (
 	// ActionEDRIsolate isolates a host through the client's EDR (B25):
 	// the order goes to the EDR's API, not to the host.
 	ActionEDRIsolate Action = "edr-isolate"
+	// ActionDomainBlock blocks the resolution of one domain at the
+	// client's DNS resolver (B26).
+	ActionDomainBlock Action = "domain-block"
 )
 
 // Mode is how much GHOST does by itself for one playbook entry.
@@ -105,6 +108,11 @@ func Catalog() []Proposal {
 			Action: ActionEDRIsolate, Level: model.L5, Subject: monitor.EntityHost, Param: "host",
 			Modes: all, Default: ModePropose, MaxDuration: MaxDuration,
 			Impact: "Isolates one host through the client's EDR (Microsoft Defender for Endpoint), keeping the EDR's own channel, for a bounded time; released automatically.",
+		},
+		{
+			Action: ActionDomainBlock, Level: model.L5, Subject: monitor.EntityDomain, Param: "domain",
+			Modes: all, Default: ModePropose, MaxDuration: MaxDuration,
+			Impact: "Stops the client's DNS resolver from resolving one domain (and its subdomains), for a bounded time; released automatically.",
 		},
 	}
 }

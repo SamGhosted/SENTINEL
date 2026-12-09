@@ -90,6 +90,9 @@ type Protected struct {
 	Accounts []string `json:"accounts,omitempty"`
 	// Hosts are asset identifiers.
 	Hosts []string `json:"hosts,omitempty"`
+	// Domains are DNS names: no domain-block reaches them, their
+	// subdomains, nor a parent whose block would cover them (B26).
+	Domains []string `json:"domains,omitempty"`
 
 	prefixes []netip.Prefix
 }
@@ -273,7 +276,7 @@ func checkChains(plays []Play) error {
 }
 
 func (p Protected) validate() (Protected, error) {
-	if len(p.Addresses) > maxProtected || len(p.Accounts) > maxProtected || len(p.Hosts) > maxProtected {
+	if len(p.Addresses) > maxProtected || len(p.Accounts) > maxProtected || len(p.Hosts) > maxProtected || len(p.Domains) > maxProtected {
 		return Protected{}, fmt.Errorf("respond: at most %d protected entries of each kind", maxProtected)
 	}
 	var out Protected
@@ -296,6 +299,13 @@ func (p Protected) validate() (Protected, error) {
 		pfx = pfx.Masked()
 		out.prefixes = append(out.prefixes, pfx)
 		out.Addresses = append(out.Addresses, pfx.String())
+	}
+	for _, d := range p.Domains {
+		n, ok := checkDomain(d)
+		if !ok {
+			return Protected{}, fmt.Errorf("respond: protected domain %q is not a valid DNS name", d)
+		}
+		out.Domains = append(out.Domains, n)
 	}
 	for _, a := range p.Accounts {
 		n, ok := checkAccount(a)
@@ -332,6 +342,12 @@ func (s Settings) protects(p Proposal, subject string) bool {
 	case "account":
 		for _, a := range s.Protected.Accounts {
 			if strings.EqualFold(a, subject) {
+				return true
+			}
+		}
+	case "domain":
+		for _, d := range s.Protected.Domains {
+			if subject == d || strings.HasSuffix(subject, "."+d) || strings.HasSuffix(d, "."+subject) {
 				return true
 			}
 		}

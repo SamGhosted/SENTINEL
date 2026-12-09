@@ -16,6 +16,9 @@ const (
 	EntityUser  EntityKind = "user"
 	EntitySrcIP EntityKind = "src_ip"
 	EntityDstIP EntityKind = "dst_ip"
+	// EntityDomain is a DNS name (alerts grouped by domain, B26); events
+	// are not correlated on it.
+	EntityDomain EntityKind = "domain"
 )
 
 // Key identifies an entity within one organization: events of two

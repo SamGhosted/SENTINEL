@@ -129,6 +129,8 @@ func checkSubject(p Proposal, v string) (string, bool) {
 		return checkAccount(v)
 	case "host":
 		return checkHost(v)
+	case "domain":
+		return checkDomain(v)
 	}
 	return "", false
 }
@@ -161,4 +163,24 @@ func checkHost(v string) (string, bool) {
 		return "", false
 	}
 	return n, true
+}
+
+// checkDomain accepts a DNS name of at least two labels, lower case, without
+// wildcard; a public suffix alone is refused by the protected list, not here.
+func checkDomain(v string) (string, bool) {
+	d := strings.TrimSuffix(strings.ToLower(v), ".")
+	if len(d) > 253 || !strings.Contains(d, ".") {
+		return "", false
+	}
+	for _, l := range strings.Split(d, ".") {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return "", false
+		}
+		for _, c := range l {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+				return "", false
+			}
+		}
+	}
+	return d, true
 }

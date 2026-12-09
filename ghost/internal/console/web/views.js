@@ -507,7 +507,7 @@ function rotaEditor(ctx, rota) {
 // approuvées (L5 : deux approbations signées hors ligne, dont une du client),
 // appliquées, levées. La console relaie, ghostd décide et journalise.
 const ACTION_FR = { "address-block": "Bloquer l'adresse", "session-revoke": "Révoquer la session", "account-disable": "Désactiver le compte",
-  "host-isolate": "Isoler le poste", "edr-isolate": "Isoler le poste (EDR)", "response-release": "Lever une réponse" };
+  "host-isolate": "Isoler le poste", "edr-isolate": "Isoler le poste (EDR)", "domain-block": "Bloquer le domaine (DNS)", "response-release": "Lever une réponse" };
 const RSTATUS = { proposed: ["proposée", "waiting"], awaiting_approval: ["en attente d'approbation", "awaiting_approval"], denied: ["refusée", "denied"],
   executed: ["appliquée", "executed"], failed: ["échec", "late"], held: ["retenue (arrêt d'urgence)", "late"] };
 V.reponses = async (ctx) => {

@@ -91,12 +91,12 @@ func (c *core) submit(ctx context.Context, req model.ActionRequest) (orchestrato
 	return orchestrator.Outcome{Status: orchestrator.StatusExecuted, Decision: d, Result: res}, nil
 }
 
-var rules = map[string]bool{"auth.failures.source": true, "auth.failures.account": true, "audit.trail-cleared": true}
+var rules = map[string]bool{"auth.failures.source": true, "auth.failures.account": true, "audit.trail-cleared": true, "dns.bad.domain": true}
 
 func settings(plays ...Play) Settings {
 	s, err := Settings{
 		Responder: "GHOST-Responder", Executor: ExecutorSimulated,
-		Enforcement: map[Action]string{ActionAddressBlock: "FW.acme.example", ActionSessionRevoke: "idp.acme.example", ActionAccountDisable: "idp.acme.example"},
+		Enforcement: map[Action]string{ActionAddressBlock: "FW.acme.example", ActionSessionRevoke: "idp.acme.example", ActionAccountDisable: "idp.acme.example", ActionDomainBlock: "dns.acme.example"},
 		Playbook:    plays,
 	}.Validate(rules)
 	if err != nil {
