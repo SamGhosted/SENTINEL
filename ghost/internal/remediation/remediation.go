@@ -129,7 +129,19 @@ type Action struct {
 	ReviewAt      time.Time        `json:"review_at,omitempty"`
 	Ticket        *Ticket          `json:"ticket,omitempty"`
 	Reminded      []string         `json:"reminded,omitempty"` // reminder stages sent
-	History       []Change         `json:"history"`
+	// Exception is why an accepted action is not corrected (B28): risk
+	// (accepted), unfixable (the asset cannot be corrected), end_of_life
+	// (no correction is published any more).
+	Exception string `json:"exception,omitempty"`
+	// DeclaredAt is when the correction was last declared; Refuted counts
+	// declarations a later evaluation contradicted, Reopened the
+	// regressions after a verified correction.
+	DeclaredAt time.Time `json:"declared_at,omitempty"`
+	Refuted    int       `json:"refuted,omitempty"`
+	Reopened   int       `json:"reopened,omitempty"`
+	// Confirmed: the verified correction followed a declaration.
+	Confirmed bool     `json:"confirmed,omitempty"`
+	History   []Change `json:"history"`
 }
 
 // Open reports whether work remains.
@@ -223,6 +235,7 @@ type SyncResult struct {
 	Verified int `json:"verified"` // proven fixed by a later evaluation
 	Reopened int `json:"reopened"` // seen again after fixed
 	Reviewed int `json:"reviewed"` // accepted risks whose review date came
+	Refuted  int `json:"refuted"`  // declared fixed, found again (B28)
 }
 
 // Sync creates an action for every new finding, proves the corrections
@@ -241,6 +254,7 @@ func (b *Book) Sync(ctx context.Context, sets []finding.Set, now time.Time) (Syn
 	present := map[string]map[string]bool{} // scope -> finding IDs
 	evaluated := map[string]time.Time{}     // scope -> evaluation time (complete sets only)
 	seenAt := map[string]time.Time{}
+	refuted := map[string]bool{}
 	for _, s := range sets {
 		sc := scopeOf(s.Source)
 		at, err := time.Parse(time.RFC3339, s.GeneratedAt)
@@ -274,6 +288,11 @@ func (b *Book) Sync(ctx context.Context, sets []finding.Set, now time.Time) (Syn
 				changes = append(changes, change{a, "reopened", false})
 				res.Reopened++
 			}
+			if a.Status == DeclaredFixed && s.Complete && at.After(a.DeclaredAt) && !refuted[a.ID] {
+				refuted[a.ID] = true
+				changes = append(changes, change{a, "refuted", false})
+				res.Refuted++
+			}
 		}
 	}
 	for _, a := range b.actions {
@@ -300,7 +319,7 @@ func (b *Book) Sync(ctx context.Context, sets []finding.Set, now time.Time) (Syn
 		return res, b.save()
 	}
 	if err := b.journal(ctx, "remediation.sync", map[string]string{"created": fmt.Sprint(res.Created), "verified": fmt.Sprint(res.Verified),
-		"reopened": fmt.Sprint(res.Reopened), "reviewed": fmt.Sprint(res.Reviewed)}); err != nil {
+		"reopened": fmt.Sprint(res.Reopened), "refuted": fmt.Sprint(res.Refuted), "reviewed": fmt.Sprint(res.Reviewed)}); err != nil {
 		return SyncResult{}, errors.Join(errors.New("remediation: synchronisation not journaled, nothing changed"), err)
 	}
 	for _, c := range changes {
@@ -310,14 +329,20 @@ func (b *Book) Sync(ctx context.Context, sets []finding.Set, now time.Time) (Syn
 			b.actions[a.ID] = a
 			a.History = append(a.History, Change{At: now.UTC(), By: "ghost", What: "created", Detail: "échéance " + a.Due.Format("2006-01-02")})
 		case "verified":
+			a.Confirmed = a.Status == DeclaredFixed
 			a.Status, a.Closed = Fixed, now.UTC()
 			a.History = append(a.History, Change{At: now.UTC(), By: "ghost", What: "fixed", Detail: "une nouvelle évaluation ne retrouve plus le constat"})
 		case "reopened":
 			due, _ := b.policy.due(a.Severity, now)
-			a.Status, a.Closed, a.Due, a.Reminded = Todo, time.Time{}, due.UTC(), nil
+			a.Status, a.Closed, a.Due, a.Reminded, a.Confirmed = Todo, time.Time{}, due.UTC(), nil, false
+			a.Reopened++
 			a.History = append(a.History, Change{At: now.UTC(), By: "ghost", What: "reopened", Detail: "le constat est de nouveau présent"})
+		case "refuted":
+			a.Status, a.Refuted = InProgress, a.Refuted+1
+			a.History = append(a.History, Change{At: now.UTC(), By: "ghost", What: "refuted", Detail: "corrigé déclaré, mais une nouvelle évaluation retrouve le constat"})
 		case "review":
 			due, _ := b.policy.due(a.Severity, now)
+			a.Exception = ""
 			a.Status, a.Due, a.ReviewAt, a.Reminded = Todo, due.UTC(), time.Time{}, nil
 			a.History = append(a.History, Change{At: now.UTC(), By: "ghost", What: "review", Detail: "date de réexamen du risque accepté atteinte"})
 		}
@@ -330,13 +355,22 @@ func (b *Book) Sync(ctx context.Context, sets []finding.Set, now time.Time) (Syn
 	return res, b.save()
 }
 
+// Exceptions of an accepted action (B28).
+const (
+	ExceptionRisk      = "risk"
+	ExceptionUnfixable = "unfixable"
+	ExceptionEndOfLife = "end_of_life"
+)
+
 // Update is a change asked by a person.
 type Update struct {
 	Owner         *string    `json:"owner,omitempty"`
 	Status        Status     `json:"status,omitempty"` // in_progress, declared_fixed, accepted, todo
 	Justification string     `json:"justification,omitempty"`
 	ReviewAt      *time.Time `json:"review_at,omitempty"`
-	Due           *time.Time `json:"due,omitempty"`
+	// Exception with Accepted: risk (default), unfixable, end_of_life.
+	Exception string     `json:"exception,omitempty"`
+	Due       *time.Time `json:"due,omitempty"`
 }
 
 // ErrUnknown: no such action.
@@ -380,6 +414,9 @@ func (b *Book) Apply(ctx context.Context, id string, u Update, who string, now t
 			return Action{}, errors.New("remediation: a verified correction is reopened by an evaluation only")
 		}
 		next.Status = u.Status
+		if u.Status == DeclaredFixed {
+			next.DeclaredAt = now.UTC()
+		}
 		what = append(what, string(u.Status))
 	case Accepted:
 		j := strings.TrimSpace(u.Justification)
@@ -389,7 +426,14 @@ func (b *Book) Apply(ctx context.Context, id string, u Update, who string, now t
 		if u.ReviewAt == nil || !u.ReviewAt.After(now) || u.ReviewAt.After(now.AddDate(3, 0, 0)) {
 			return Action{}, errors.New("remediation: accepting a risk needs a review date within three years")
 		}
-		next.Status, next.Justification, next.ReviewAt = Accepted, j, u.ReviewAt.UTC()
+		ex := u.Exception
+		if ex == "" {
+			ex = ExceptionRisk
+		}
+		if ex != ExceptionRisk && ex != ExceptionUnfixable && ex != ExceptionEndOfLife {
+			return Action{}, fmt.Errorf("remediation: unknown exception %q (risk, unfixable, end_of_life)", u.Exception)
+		}
+		next.Status, next.Justification, next.ReviewAt, next.Exception = Accepted, j, u.ReviewAt.UTC(), ex
 		what = append(what, "accepted")
 	default:
 		return Action{}, fmt.Errorf("remediation: unknown status %q", u.Status)
@@ -465,13 +509,20 @@ type Indicators struct {
 	Declared      int            `json:"declared_not_verified"`
 	MeanDaysToFix float64        `json:"mean_days_to_fix"` // over the verified corrections
 	OpenBySev     map[string]int `json:"open_by_severity"`
+	// B28: regressions, retests that confirmed or contradicted a declared
+	// correction, and the accepted actions by exception.
+	Reopened   int            `json:"reopened"`
+	Confirmed  int            `json:"retests_confirmed"`
+	Refuted    int            `json:"retests_refuted"`
+	RetestRate float64        `json:"retest_confirmation_rate"` // confirmed / (confirmed + refuted), 0..1
+	Exceptions map[string]int `json:"exceptions"`
 }
 
 // Indicators computes the indicators at now.
 func (b *Book) Indicators(now time.Time) Indicators {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	in := Indicators{OpenBySev: map[string]int{}}
+	in := Indicators{OpenBySev: map[string]int{}, Exceptions: map[string]int{}}
 	var days float64
 	for _, a := range b.actions {
 		switch {
@@ -480,6 +531,16 @@ func (b *Book) Indicators(now time.Time) Indicators {
 			days += a.Closed.Sub(a.Opened).Hours() / 24
 		case a.Status == Accepted:
 			in.Accepted++
+			ex := a.Exception
+			if ex == "" {
+				ex = ExceptionRisk
+			}
+			in.Exceptions[ex]++
+		}
+		in.Reopened += a.Reopened
+		in.Refuted += a.Refuted
+		if a.Confirmed {
+			in.Confirmed++
 		}
 		if a.Status == DeclaredFixed {
 			in.Declared++
@@ -491,6 +552,9 @@ func (b *Book) Indicators(now time.Time) Indicators {
 				in.Overdue++
 			}
 		}
+	}
+	if n := in.Confirmed + in.Refuted; n > 0 {
+		in.RetestRate = float64(int(float64(in.Confirmed)/float64(n)*1000)) / 1000
 	}
 	if in.Fixed > 0 {
 		in.MeanDaysToFix = float64(int(days/float64(in.Fixed)*10)) / 10

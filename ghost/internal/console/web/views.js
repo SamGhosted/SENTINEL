@@ -582,7 +582,10 @@ V.corrections = async (ctx) => {
   const i = d.indicators || {};
   g.append(panel("Indicateurs", "c12", el("div", "kpis", kpi(i.open || 0, "Ouvertes"), kpi(i.overdue || 0, "En retard", i.overdue ? "c-red" : ""),
     kpi(i.declared_not_verified || 0, "Déclarées, à prouver", "c-amber"), kpi(i.fixed || 0, "Corrigées et prouvées", "c-green"),
-    kpi(i.accepted || 0, "Risques acceptés"), kpi((i.mean_days_to_fix || 0).toFixed(1) + " j", "Délai moyen"))));
+    kpi(i.accepted || 0, "Risques acceptés"), kpi((i.mean_days_to_fix || 0).toFixed(1) + " j", "Délai moyen"),
+    kpi(Math.round((i.retest_confirmation_rate || 0) * 100) + " %", "Nouveaux tests confirmés"),
+    kpi(i.reopened || 0, "Constats rouverts", i.reopened ? "c-red" : ""),
+    kpi(((i.exceptions || {}).unfixable || 0) + ((i.exceptions || {}).end_of_life || 0), "Non corrigeables / fin de support"))));
   const stFR = { todo: "à faire", in_progress: "en cours", declared_fixed: "déclarée corrigée", fixed: "corrigée (prouvée)", accepted: "risque accepté" };
   const acts = (d.actions || []).slice().sort((a, b) => (a.status === "fixed") - (b.status === "fixed") || new Date(a.due) - new Date(b.due));
   if (!acts.length) { g.append(panel(null, "c12", emptyState({ icon: "check", title: "Aucune action de correction", text: "Chaque constat d'une évaluation devient une action avec un responsable et une échéance." }))); return g; }
