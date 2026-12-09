@@ -42,7 +42,9 @@ type Report struct {
 	Components []Component    `json:"components"`
 	Counts     map[string]int `json:"counts"`
 	Skipped    []string       `json:"skipped,omitempty"`
-	Limits     []string       `json:"limits"`
+	// CI lists the identities of the pipelines (B30).
+	CI     []CIIdentity `json:"ci,omitempty"`
+	Limits []string     `json:"limits"`
 }
 
 // Run audits the tree at root. Nothing is built or run.
@@ -61,12 +63,16 @@ func Run(ctx context.Context, root, target string, o Options, now time.Time) (Re
 			r.Issues = append(r.Issues, scanDockerfile(f)...)
 		case "yaml":
 			r.Issues = append(r.Issues, scanKubernetes(f)...)
+			if isWorkflow(f.Path) {
+				r.Issues = append(r.Issues, scanWorkflow(f)...)
+			}
 		case "config":
 		default:
 			r.Issues = append(r.Issues, scanText(f)...)
 		}
 		r.Issues = append(r.Issues, findSecrets(f.Path, f.Data, "ghost")...)
 	}
+	r.CI = CIIdentities(files)
 	current := map[string]bool{}
 	for _, is := range r.Issues {
 		current[is.ID] = true

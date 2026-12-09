@@ -408,7 +408,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B27 | Claude-A | main | fait, rejeu labo C1 à faire (09/12) | rapports/B27.md |
 | B28 | Claude-A | main | fait (09/12) | rapports/B28.md |
 | B29 | Claude-A | main | fait, inventaire du labo C1 à passer (09/12) | rapports/B29.md |
-| B30 | Claude-A | main | en cours | — |
+| B30 | Claude-A | main | fait, rotation à relier au coffre (09/12) | rapports/B30.md |
 | B31 | Claude-A | main | en cours | — |
 | B32 | Claude-A | main | en cours | — |
 | B33 | Claude-B | `claude/B33` | à faire | — |
