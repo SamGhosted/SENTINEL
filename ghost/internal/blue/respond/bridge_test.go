@@ -46,6 +46,9 @@ func TestAPIExecutorWithEnforcementBridge(t *testing.T) {
 		t.Fatalf("not blocked: %q %s", rc.Ref, raw)
 	}
 	o := apiOrderFor("example.com")
+	if ok, err := a.x.Verify(ctx, o, rc); !ok || err != nil {
+		t.Fatalf("bridge read-back: %v %v", ok, err)
+	}
 	o.Release = rc.Ref
 	if err := a.x.Release(ctx, o); err != nil {
 		t.Fatal(err)

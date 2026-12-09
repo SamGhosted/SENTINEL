@@ -4,6 +4,7 @@
 //
 //	POST   /orders        {"order","action","target","subject","duration_seconds","expires_at"} -> 201 {"ref","expires_at"}
 //	DELETE /orders/<ref>  -> 204 (or 404 when already gone)
+//	GET    /orders/<ref>  -> 200 {order} while in force, 404 otherwise (read-back, B23)
 //
 // and applies the orders on a real protection the client already has: the
 // IP access rules of Cloudflare, or a deny list read by Nginx or
@@ -172,6 +173,16 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		b.apply(w, r)
 	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/orders/"):
 		b.release(w, r, strings.TrimPrefix(path, "/orders/"))
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/orders/"):
+		b.mu.Lock()
+		o, ok := b.orders[strings.TrimPrefix(path, "/orders/")]
+		b.mu.Unlock()
+		if !ok {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(o)
 	case r.Method == http.MethodGet && path == "/orders":
 		b.mu.Lock()
 		list := make([]Order, 0, len(b.orders))
