@@ -107,6 +107,9 @@ func (e *Engine) Execute(ctx context.Context, tok model.ExecutionToken, req mode
 		case <-ctx.Done():
 		}
 	}()
+	if b, ok := e.exec.(interface{ Begin(Order) func() }); ok {
+		defer b.Begin(o)() // one egress session for apply, read-back and undo
+	}
 	rc, err := e.exec.Apply(ctx, o)
 	if err != nil {
 		if e.guard.Halted() {

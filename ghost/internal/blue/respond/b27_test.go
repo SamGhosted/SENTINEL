@@ -111,3 +111,38 @@ func TestB27Integrations(t *testing.T) {
 		})
 	}
 }
+
+// The execution token is single-use: apply, read-back and undo of one
+// order share one egress session (regression of the lab scenario).
+func TestB27OneSessionPerOrder(t *testing.T) {
+	a := newAPIRig(t, "/ghost/v1")
+	a.reply = func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"ref":"fw-42"}`))
+	}
+	o := apiOrderFor("example.com")
+	end := a.x.Begin(o)
+	rc, err := a.x.Apply(ctx, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := a.x.Verify(ctx, o, rc); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	o.Release = rc.Ref
+	if err := a.x.Release(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	end()
+	if n := len(a.opener.opened); n != 1 {
+		t.Fatalf("%d egress sessions opened for one order", n)
+	}
+}

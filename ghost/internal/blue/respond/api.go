@@ -17,6 +17,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/egress"
@@ -174,6 +175,8 @@ type APIConfig struct {
 
 // APIExecutor applies orders through the enforcement APIs.
 type APIExecutor struct {
+	mu      sync.Mutex
+	held    map[string]*heldSession // request ID -> session kept for one order (Begin)
 	eps     map[Action]endpoint
 	open    Opener
 	clock   interface{ Now() time.Time }
@@ -353,11 +356,11 @@ func (x *APIExecutor) call(ctx context.Context, o Order, method, path string, bo
 		}
 		ep.token = tok
 	}
-	sess, err := x.open.Open(ctx, o.Token)
+	sess, done, err := x.session(ctx, o)
 	if err != nil {
-		return 0, nil, fmt.Errorf("%w: egress: %w", ErrAPI, err)
+		return 0, nil, err
 	}
-	defer sess.Close()
+	defer done()
 	addrs := o.Token.Addresses
 	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
 		// The host asked for is ignored: GHOST connects only to the
@@ -471,3 +474,60 @@ func readToken(path string) (string, error) {
 
 // TokenFileEnv is the environment variable naming the token file of a.
 func TokenFileEnv(a Action) string { return TokenEnv(a) + "_FILE" }
+
+// heldSession is an egress session shared by the calls of one order: its
+// execution token is single-use, and an order makes several calls (apply,
+// read back, undo when not confirmed).
+type heldSession struct {
+	s    Session
+	used bool
+}
+
+// Begin keeps the egress session of order o open until the returned
+// function is called (the engine calls it once the order is settled).
+func (x *APIExecutor) Begin(o Order) func() {
+	x.mu.Lock()
+	if x.held == nil {
+		x.held = map[string]*heldSession{}
+	}
+	h := &heldSession{}
+	x.held[o.RequestID] = h
+	x.mu.Unlock()
+	return func() {
+		x.mu.Lock()
+		delete(x.held, o.RequestID)
+		x.mu.Unlock()
+		if h.s != nil {
+			h.s.Close()
+		}
+	}
+}
+
+// session returns the egress session of o: the held one when the order is
+// in progress (opened at its first call), otherwise a session of its own.
+func (x *APIExecutor) session(ctx context.Context, o Order) (Session, func(), error) {
+	x.mu.Lock()
+	h := x.held[o.RequestID]
+	x.mu.Unlock()
+	if h != nil {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if h.s == nil {
+			if h.used {
+				return nil, nil, fmt.Errorf("%w: egress session lost", ErrAPI)
+			}
+			h.used = true
+			s, err := x.open.Open(ctx, o.Token)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%w: egress: %w", ErrAPI, err)
+			}
+			h.s = s
+		}
+		return h.s, func() {}, nil
+	}
+	s, err := x.open.Open(ctx, o.Token)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: egress: %w", ErrAPI, err)
+	}
+	return s, s.Close, nil
+}

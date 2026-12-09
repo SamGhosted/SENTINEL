@@ -49,9 +49,9 @@ var adDial = func(ctx context.Context, x *APIExecutor, o Order) (adDir, error) {
 		}
 		pw = t
 	}
-	sess, err := x.open.Open(ctx, o.Token)
+	sess, done, err := x.session(ctx, o)
 	if err != nil {
-		return nil, fmt.Errorf("%w: egress: %w", ErrAPI, err)
+		return nil, err
 	}
 	var raw net.Conn
 	last := errors.New("no address in the token")
@@ -66,13 +66,13 @@ var adDial = func(ctx context.Context, x *APIExecutor, o Order) (adDir, error) {
 		last = err
 	}
 	if raw == nil {
-		sess.Close()
+		done()
 		return nil, fmt.Errorf("%w: connection: %v", ErrAPI, last)
 	}
 	tc := tls.Client(raw, &tls.Config{ServerName: o.Target, RootCAs: ep.roots, MinVersion: tls.VersionTLS12})
 	if err := tc.HandshakeContext(ctx); err != nil {
 		_ = raw.Close()
-		sess.Close()
+		done()
 		return nil, fmt.Errorf("%w: TLS: %v", ErrAPI, err)
 	}
 	c := ldap.NewConn(tc, true)
@@ -80,18 +80,18 @@ var adDial = func(ctx context.Context, x *APIExecutor, o Order) (adDir, error) {
 	c.SetTimeout(x.timeout)
 	if err := c.Bind(ep.bindDN, pw); err != nil {
 		_ = c.Close()
-		sess.Close()
+		done()
 		return nil, fmt.Errorf("%w: bind refused", ErrAPI)
 	}
-	return sessDir{c, sess}, nil
+	return sessDir{c, done}, nil
 }
 
 type sessDir struct {
 	*ldap.Conn
-	s Session
+	done func()
 }
 
-func (d sessDir) Close() error { err := d.Conn.Close(); d.s.Close(); return err }
+func (d sessDir) Close() error { err := d.Conn.Close(); d.done(); return err }
 
 // adUser finds the account and its userAccountControl.
 func (x *APIExecutor) adUser(d adDir, o Order) (dn string, uac int, err error) {
