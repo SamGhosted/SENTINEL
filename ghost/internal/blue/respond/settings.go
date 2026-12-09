@@ -197,6 +197,12 @@ func (s Settings) Validate(knownRules map[string]bool) (Settings, error) {
 		if err != nil {
 			return Settings{}, fmt.Errorf("respond: endpoint of %q: %w", a, err)
 		}
+		if ep.proto == ProtocolLDAP && a != ActionAccountDisable {
+			return Settings{}, fmt.Errorf("respond: endpoint of %q: Active Directory applies only account-disable", a)
+		}
+		if ep.proto == ProtocolGraph && !graphActions[a] {
+			return Settings{}, fmt.Errorf("respond: endpoint of %q: Microsoft Graph applies only session-revoke and account-disable", a)
+		}
 		if len(e.CAFile) > 4096 {
 			return Settings{}, fmt.Errorf("respond: endpoint of %q: CA file path too long", a)
 		}

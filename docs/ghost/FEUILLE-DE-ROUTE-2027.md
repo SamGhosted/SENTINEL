@@ -402,7 +402,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B21 | Claude-B | `claude/B21` | à faire | — |
 | B22 | Claude-B | `claude/B22` | à faire | — |
 | B23 | Claude-A | main | fait (09/12) | rapports/B23.md |
-| B24 | Claude-A | main | en cours | — |
+| B24 | Claude-A | main | code fait, essai réel en attente du locataire (09/12) | rapports/B24.md |
 | B25 | Claude-A | main | en cours | — |
 | B26 | Claude-A | main | en cours | — |
 | B27 | Claude-A | main | en cours | — |

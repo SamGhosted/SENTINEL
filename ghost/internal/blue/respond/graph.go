@@ -1,0 +1,118 @@
+package respond
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"time"
+)
+
+// Microsoft Graph identity responses (B24). The endpoint URL is
+// https://graph.microsoft.com/v1.0 (the enforcement point being the Graph
+// host declared in the mandate), the token an application token with
+// User.EnableDisableAccount.All and User.RevokeSessions.All, read from the
+// environment or from a file a separate renewer keeps fresh: GHOST itself
+// never reaches the identity provider's token service.
+//
+//   - account-disable: PATCH /users/{id} {"accountEnabled": false}; read
+//     back with $select=accountEnabled; released by enabling the account.
+//   - session-revoke: POST /users/{id}/revokeSignInSessions; read back
+//     with signInSessionsValidFromDateTime; nothing to release (sessions
+//     revoked stay revoked).
+
+// ProtocolGraph is the Microsoft Graph protocol of an endpoint.
+const ProtocolGraph = "graph"
+
+var graphActions = map[Action]bool{ActionAccountDisable: true, ActionSessionRevoke: true}
+
+// graphSubjectRE accepts an object ID or a user principal name.
+var graphSubjectRE = regexp.MustCompile(`^[A-Za-z0-9._'+-]{1,64}(@[A-Za-z0-9.-]{1,190})?$`)
+
+func graphUser(o Order) (string, error) {
+	if !graphSubjectRE.MatchString(o.Subject) {
+		return "", fmt.Errorf("%w: invalid account %q", ErrAPI, o.Subject)
+	}
+	return "/users/" + url.PathEscape(o.Subject), nil
+}
+
+func (x *APIExecutor) graphApply(ctx context.Context, o Order) (Receipt, error) {
+	user, err := graphUser(o)
+	if err != nil {
+		return Receipt{}, err
+	}
+	now := x.clock.Now().UTC()
+	var status int
+	switch o.Action {
+	case ActionAccountDisable:
+		status, _, err = x.call(ctx, o, http.MethodPatch, user, []byte(`{"accountEnabled":false}`))
+	case ActionSessionRevoke:
+		status, _, err = x.call(ctx, o, http.MethodPost, user+"/revokeSignInSessions", nil)
+	default:
+		return Receipt{}, fmt.Errorf("%w: %s is not a Graph response", ErrAPI, o.Action)
+	}
+	if err != nil {
+		return Receipt{}, err
+	}
+	if status != http.StatusOK && status != http.StatusNoContent {
+		return Receipt{}, fmt.Errorf("%w: Graph status %d", ErrAPI, status)
+	}
+	return Receipt{Ref: "graph:" + o.RequestID, ExpiresAt: now.Add(o.Duration)}, nil
+}
+
+func (x *APIExecutor) graphRelease(ctx context.Context, o Order) error {
+	if o.Action == ActionSessionRevoke {
+		return nil // revoked sessions are not restored
+	}
+	user, err := graphUser(o)
+	if err != nil {
+		return err
+	}
+	status, _, err := x.call(ctx, o, http.MethodPatch, user, []byte(`{"accountEnabled":true}`))
+	if err != nil {
+		return err
+	}
+	switch status {
+	case http.StatusOK, http.StatusNoContent, http.StatusNotFound:
+		return nil
+	}
+	return fmt.Errorf("%w: Graph status %d", ErrAPI, status)
+}
+
+func (x *APIExecutor) graphVerify(ctx context.Context, o Order, rc Receipt) (bool, error) {
+	user, err := graphUser(o)
+	if err != nil {
+		return false, err
+	}
+	status, body, err := x.call(ctx, o, http.MethodGet, user+"?$select=accountEnabled,signInSessionsValidFromDateTime", nil)
+	if err != nil {
+		return false, err
+	}
+	if status == http.StatusNotFound {
+		return false, nil
+	}
+	if status != http.StatusOK {
+		return false, fmt.Errorf("%w: Graph status %d", ErrAPI, status)
+	}
+	var u struct {
+		AccountEnabled *bool  `json:"accountEnabled"`
+		ValidFrom      string `json:"signInSessionsValidFromDateTime"`
+	}
+	if err := json.Unmarshal(body, &u); err != nil {
+		return false, fmt.Errorf("%w: unreadable Graph answer", ErrAPI)
+	}
+	switch o.Action {
+	case ActionAccountDisable:
+		return u.AccountEnabled != nil && !*u.AccountEnabled, nil
+	case ActionSessionRevoke:
+		t, err := time.Parse(time.RFC3339, u.ValidFrom)
+		if err != nil {
+			return false, nil
+		}
+		applied := rc.ExpiresAt.Add(-o.Duration)
+		return !t.Before(applied.Add(-2 * time.Minute)), nil // clock skew
+	}
+	return false, ErrCannotVerify
+}

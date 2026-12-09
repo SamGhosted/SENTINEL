@@ -253,8 +253,10 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 			getenv = os.Getenv
 		}
 		c := respond.APIConfig{Settings: *respSettings, Tokens: map[respond.Action]string{}, Clock: clock}
+		c.TokenFiles = map[respond.Action]string{}
 		for a := range respSettings.Endpoints {
 			c.Tokens[a] = getenv(respond.TokenEnv(a))
+			c.TokenFiles[a] = getenv(respond.TokenFileEnv(a))
 		}
 		check := c
 		check.Egress = respond.EgressOpener(nil)

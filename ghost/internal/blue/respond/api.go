@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/go-ldap/ldap/v3"
 	"io"
 	"net"
 	"net/http"
@@ -59,21 +60,34 @@ type Endpoint struct {
 	// CAFile is a PEM bundle of the client's certificate authorities, when
 	// the API's certificate is not issued by a public one.
 	CAFile string `json:"ca_file,omitempty"`
+	// Protocol is what the enforcement point speaks: "" for GHOST's order
+	// API, "graph" for Microsoft Graph (identity responses, B24).
+	// "ldap" for Active Directory over LDAPS (URL ldaps://DC:636/BASE-DN,
+	// account-disable only, BindDN the response account).
+	Protocol string `json:"protocol,omitempty"`
+	BindDN   string `json:"bind_dn,omitempty"`
 }
 
 type endpoint struct {
-	host  string // the enforcement point, or TargetHost
-	port  int
-	base  string // path, without trailing slash
-	roots *x509.CertPool
-	token string
+	host      string // the enforcement point, or TargetHost
+	port      int
+	base      string // path, without trailing slash
+	roots     *x509.CertPool
+	token     string
+	tokenFile string
+	proto     string
+	bindDN    string
 }
 
 // parseEndpoint checks an endpoint URL for action a, whose enforcement
 // point is enforce ("" for actions applied on the host).
 func parseEndpoint(e Endpoint, enforce string) (endpoint, error) {
 	u, err := url.Parse(e.URL)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+	scheme := "https"
+	if e.Protocol == ProtocolLDAP {
+		scheme = "ldaps"
+	}
+	if err != nil || u.Scheme != scheme || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 		return endpoint{}, errors.New("the URL must be https://HOST[:PORT]/PATH, without credentials, query or fragment")
 	}
 	host := strings.ToLower(u.Hostname())
@@ -81,6 +95,9 @@ func parseEndpoint(e Endpoint, enforce string) (endpoint, error) {
 		return endpoint{}, fmt.Errorf("the URL host must be the enforcement point (%q) or %q: GHOST only reaches the target of the request", enforce, TargetHost)
 	}
 	port := DefaultAPIPort
+	if e.Protocol == ProtocolLDAP {
+		port = 636
+	}
 	if p := u.Port(); p != "" {
 		if port, err = strconv.Atoi(p); err != nil || port < 1 || port > 65535 {
 			return endpoint{}, errors.New("invalid port")
@@ -90,7 +107,21 @@ func parseEndpoint(e Endpoint, enforce string) (endpoint, error) {
 	if len(base) > 256 || strings.Contains(base, "..") || strings.Contains(u.Path, "..") || strings.Contains(u.Path, "\\") {
 		return endpoint{}, errors.New("invalid path")
 	}
-	return endpoint{host: host, port: port, base: base}, nil
+	switch e.Protocol {
+	case "", ProtocolGraph:
+	case ProtocolLDAP:
+		dn := strings.TrimPrefix(u.Path, "/")
+		if _, err := ldap.ParseDN(dn); err != nil || dn == "" {
+			return endpoint{}, errors.New("the ldaps URL path must be the base DN")
+		}
+		if _, err := ldap.ParseDN(e.BindDN); err != nil || e.BindDN == "" || len(e.BindDN) > 512 {
+			return endpoint{}, errors.New("an ldap endpoint needs a valid bind_dn")
+		}
+		return endpoint{host: host, port: port, base: dn, proto: e.Protocol, bindDN: e.BindDN}, nil
+	default:
+		return endpoint{}, fmt.Errorf("unknown protocol %q", e.Protocol)
+	}
+	return endpoint{host: host, port: port, base: base, proto: e.Protocol}, nil
 }
 
 // port returns the API port of action a (DefaultAPIPort without endpoint).
@@ -129,8 +160,12 @@ func EgressOpener(c *egress.Controller) Opener { return egressOpener{c} }
 type APIConfig struct {
 	Settings Settings          // validated, with executor "api"
 	Tokens   map[Action]string // bearer tokens, from the environment
-	Egress   Opener
-	Clock    interface{ Now() time.Time }
+	// TokenFiles name files holding a token kept fresh by a separate
+	// renewer (Microsoft Graph tokens last about an hour); a file is read
+	// at each call and takes the place of Tokens.
+	TokenFiles map[Action]string
+	Egress     Opener
+	Clock      interface{ Now() time.Time }
 	// Timeout of one call (default 30 s).
 	Timeout time.Duration
 	// roots replaces the CA files (tests).
@@ -167,7 +202,14 @@ func NewAPIExecutor(cfg APIConfig) (*APIExecutor, error) {
 	}
 	for a, ep := range cfg.Settings.endpoints {
 		tok := cfg.Tokens[a]
-		if tok == "" || strings.ContainsAny(tok, " \t\r\n") || len(tok) > 4096 {
+		if f := cfg.TokenFiles[a]; f != "" {
+			ep.tokenFile = f
+			var err error
+			if tok, err = readToken(f); err != nil {
+				return nil, fmt.Errorf("respond: token file of %s: %w", a, err)
+			}
+		}
+		if tok == "" || strings.ContainsAny(tok, " \t\r\n") || len(tok) > 8192 {
 			return nil, fmt.Errorf("respond: no valid API token for %s (environment variable %s)", a, TokenEnv(a))
 		}
 		ep.token = tok
@@ -229,6 +271,12 @@ type apiReceipt struct {
 
 // Apply sends the order and returns the enforcement point's receipt.
 func (x *APIExecutor) Apply(ctx context.Context, o Order) (Receipt, error) {
+	if x.eps[o.Action].proto == ProtocolLDAP {
+		return x.adApply(ctx, o)
+	}
+	if x.eps[o.Action].proto == ProtocolGraph {
+		return x.graphApply(ctx, o)
+	}
 	now := x.clock.Now().UTC()
 	expires := now.Add(o.Duration)
 	body, _ := json.Marshal(apiOrder{Order: o.RequestID, Action: o.Action, Target: o.Target, Subject: o.Subject,
@@ -262,6 +310,12 @@ func (x *APIExecutor) Apply(ctx context.Context, o Order) (Receipt, error) {
 
 // Release lifts an order by its reference.
 func (x *APIExecutor) Release(ctx context.Context, o Order) error {
+	if x.eps[o.Action].proto == ProtocolLDAP {
+		return x.adRelease(ctx, o)
+	}
+	if x.eps[o.Action].proto == ProtocolGraph {
+		return x.graphRelease(ctx, o)
+	}
 	if !refRE.MatchString(o.Release) {
 		return fmt.Errorf("%w: invalid reference", ErrAPI)
 	}
@@ -285,6 +339,13 @@ func (x *APIExecutor) call(ctx context.Context, o Order, method, path string, bo
 	}
 	if ep.host != TargetHost && ep.host != o.Target {
 		return 0, nil, fmt.Errorf("%w: the endpoint is not the order's target", ErrAPI)
+	}
+	if ep.tokenFile != "" {
+		tok, err := readToken(ep.tokenFile)
+		if err != nil {
+			return 0, nil, fmt.Errorf("%w: token file unreadable", ErrAPI)
+		}
+		ep.token = tok
 	}
 	sess, err := x.open.Open(ctx, o.Token)
 	if err != nil {
@@ -357,6 +418,12 @@ func scrub(msg, token string) string {
 // order is in force, 404 when it is not. An enforcement point that does
 // not offer the read-back (405, 501) cannot be verified (ErrCannotVerify).
 func (x *APIExecutor) Verify(ctx context.Context, o Order, rc Receipt) (bool, error) {
+	if x.eps[o.Action].proto == ProtocolLDAP {
+		return x.adVerify(ctx, o, rc)
+	}
+	if x.eps[o.Action].proto == ProtocolGraph {
+		return x.graphVerify(ctx, o, rc)
+	}
 	if !refRE.MatchString(rc.Ref) {
 		return false, fmt.Errorf("%w: invalid reference", ErrAPI)
 	}
@@ -374,3 +441,24 @@ func (x *APIExecutor) Verify(ctx context.Context, o Order, rc Receipt) (bool, er
 	}
 	return false, fmt.Errorf("%w: status %d", ErrAPI, status)
 }
+
+// readToken reads a token file (bounded, trimmed).
+func readToken(path string) (string, error) {
+	f, err := os.Open(path) // #nosec G304 -- path set by the administrator
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, 8193))
+	if err != nil || len(b) > 8192 {
+		return "", errors.New("unreadable or too large")
+	}
+	t := strings.TrimSpace(string(b))
+	if t == "" || strings.ContainsAny(t, " \t\r\n") {
+		return "", errors.New("not a single token")
+	}
+	return t, nil
+}
+
+// TokenFileEnv is the environment variable naming the token file of a.
+func TokenFileEnv(a Action) string { return TokenEnv(a) + "_FILE" }
