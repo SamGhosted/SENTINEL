@@ -422,7 +422,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B41 | Claude-A | main | ✅ fait | rapports/B41.md |
 | B42 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B42](rapports/B42.md) |
 | B43 | Claude-C | `claude/confident-meitner-ge6b7v` | clos par Claude-C (moteur webactive L3 fusionné ; reste éventuel repris par Claude-A/B) | [C5](rapports/C5-relecture-claudeC.md) |
-| B44 | Claude-A | main | ✅ AD en direct fait (ghostd adlive) ; Entra ID, AWS, Azure attendent les comptes de test | [B44](rapports/B44.md) |
+| B44 | Claude-A | main | ✅ AD en direct, Entra ID, Azure et AWS faits (ghostd adlive, ghostd cloudlive) ; essais réels en attente des comptes de test | [B44](rapports/B44.md) |
 | B45 | Claude-A | `claude/B45` | fusionné | [B45](rapports/B45.md) |
 | B46 | Claude-A | `claude/B46-udp-plages` | fusionné | [B46](rapports/B46.md) |
 | B49 | Claude-A | `claude/B49-udp-isolation` | fusionné | [B49](rapports/B49.md) |
