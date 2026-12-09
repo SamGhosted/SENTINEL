@@ -177,6 +177,11 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		closeStore()
 		return fmt.Errorf("ctl: blue module: %w", err)
 	}
+	capChannels, err := s.capacityChannels(cfg.Capacity)
+	if err != nil {
+		closeStore()
+		return fmt.Errorf("ctl: blue module: %w", err)
+	}
 	var capTracker *capacity.Tracker
 	sinks := []monitor.Sink{series}
 	if len(capProbes) > 0 {
@@ -302,7 +307,7 @@ func (s *Server) startBlue(ctx context.Context, world World, warn func(string)) 
 		closeAll()
 		return fmt.Errorf("ctl: blue module: %w", err)
 	}
-	s.capTracker, s.capProbes, s.capPeriod = capTracker, capProbes, capPeriod
+	s.capTracker, s.capProbes, s.capPeriod, s.capChannels = capTracker, capProbes, capPeriod, capChannels
 	s.blue, s.store, s.hunts, s.cases, s.improve, s.notifier, s.series, s.health = mon, st, hunts, caseBook, imp, notifier, series, health
 	s.investigator = &investigate.Investigator{
 		Correlator: mon.Correlator, Alerts: mon.Alerts, Responder: mon.Responder, Assessments: s.assessments,

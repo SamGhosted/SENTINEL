@@ -414,11 +414,11 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B33 | Claude-B | `claude/B33` | à faire | — |
 | B34 | Claude-B | `claude/B34` | à faire | — |
 | B35 | Claude-B | `claude/B35` | à faire | — |
-| B36 | Claude-A | main | ✅ isolation croisée testée, export par client ; retrait d instance à outiller | rapports/B36.md |
+| B36 | Claude-A | main | ✅ isolation croisée testée, export par client, retrait d instance outillé (`ghostd decommission`) | rapports/B36.md |
 | B37 | Claude-A | main | ✅ fait (contact : signalement privé GitHub) | SECURITY.md |
 | B38 | Samuel | — | reporté, non bloquant (décision de Samuel du 03/12) : prestataires choisis avant la mise en production | — |
 | B39 | Claude-A | main | ✅ moteur, outil et alimentation automatique faits | rapports/B39.md |
-| B40 | Claude-A | main | ✅ fait, branché dans ghostd (rapport hebdomadaire daté) | rapports/B40.md |
+| B40 | Claude-A | main | ✅ fait, branché dans ghostd (rapport hebdomadaire daté, envoyé sur les canaux de notification) | rapports/B40.md |
 | B41 | Claude-A | main | ✅ fait | rapports/B41.md |
 | B42 | Claude-B | `claude/B42` | à faire | — |
 | B43 | Claude-C | `claude/confident-meitner-ge6b7v` | clos par Claude-C (moteur webactive L3 fusionné ; reste éventuel repris par Claude-A/B) | [C5](rapports/C5-relecture-claudeC.md) |

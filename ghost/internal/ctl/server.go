@@ -128,6 +128,7 @@ type Server struct {
 	capTracker  *capacity.Tracker  // capability probes (B40), nil when none
 	capProbes   []capacity.Probe
 	capPeriod   time.Duration
+	capChannels []notify.Channel           // report delivery (B40)
 	guard       *respond.Guard             // emergency stop of the responses
 	respSet     *respond.Settings          // validated response choices, nil when none
 	simulated   *respond.SimulatedExecutor // set when the administrator chose it

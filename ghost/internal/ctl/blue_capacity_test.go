@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/capacity"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 )
 
 func TestCapacityProbesThroughTheMonitor(t *testing.T) {
@@ -43,10 +44,15 @@ func TestCapacityProbesThroughTheMonitor(t *testing.T) {
 	if err != nil || rep.Passed != 1 {
 		t.Fatalf("%+v %v", rep, err)
 	}
+	sent := &capChan{}
+	s.capChannels = []notify.Channel{sent}
 	deliver = false
 	rep, err = s.RunCapacity(context.Background())
 	if err != nil || rep.Passed != 0 || len(rep.Regressions) != 1 {
 		t.Fatalf("regression not reported: %+v %v", rep, err)
+	}
+	if len(sent.got) != 1 || sent.got[0].Severity != "high" || !strings.Contains(sent.got[0].Explain.What, "relay") {
+		t.Fatalf("report not delivered: %+v", sent.got)
 	}
 	files, _ := filepath.Glob(filepath.Join(capacityDir(r.data), "*.txt"))
 	if len(files) == 0 {
@@ -72,4 +78,12 @@ func TestCapacityConfigRefused(t *testing.T) {
 			t.Errorf("accepted %+v", c)
 		}
 	}
+}
+
+type capChan struct{ got []notify.Message }
+
+func (c *capChan) Name() string { return "test" }
+func (c *capChan) Send(_ context.Context, m notify.Message) error {
+	c.got = append(c.got, m)
+	return nil
 }

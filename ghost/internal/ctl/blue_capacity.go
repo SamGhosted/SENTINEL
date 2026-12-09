@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/capacity"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/notify"
 )
 
 // WorldCapacity declares the continuous defensive capability probes (B40):
@@ -19,6 +20,9 @@ type WorldCapacity struct {
 	// PeriodHours between two runs (default 168: weekly; at least 1).
 	PeriodHours int             `json:"period_hours,omitempty"`
 	Probes      []WorldCapProbe `json:"probes"`
+	// Channels receive the dated report (notification channel names from
+	// the environment, as for blue.notify.routes). Empty: file and ledger only.
+	Channels []string `json:"channels,omitempty"`
 }
 
 // WorldCapProbe is one probe.
@@ -111,7 +115,42 @@ func (s *Server) RunCapacity(ctx context.Context) (capacity.Report, error) {
 		return rep, err
 	}
 	lb, _ := json.Marshal(res)
-	return rep, os.WriteFile(filepath.Join(dir, "latest.json"), lb, 0o600)
+	if err := os.WriteFile(filepath.Join(dir, "latest.json"), lb, 0o600); err != nil {
+		return rep, err
+	}
+	return rep, s.sendCapacity(ctx, rep)
+}
+
+// sendCapacity delivers the report on the declared channels. Each delivery
+// and each failure is journaled; a failure does not lose the report, which
+// stays in its dated file.
+func (s *Server) sendCapacity(ctx context.Context, rep capacity.Report) error {
+	if len(s.capChannels) == 0 {
+		return nil
+	}
+	sev := "info"
+	if len(rep.Regressions) > 0 || rep.Passed < rep.Total {
+		sev = "high"
+	}
+	m := notify.Message{Alert: "capacity-" + rep.Date.Format("20060102T1504Z"), Rule: "ghost.capacity",
+		Title: fmt.Sprintf("Capacité défensive : %d/%d", rep.Passed, rep.Total), Severity: sev,
+		Count: rep.Total, FirstSeen: rep.Date, LastSeen: rep.Date}
+	m.Explain.What = rep.Text()
+	var errs []error
+	for _, ch := range s.capChannels {
+		err := ch.Send(ctx, m)
+		data := map[string]string{"channel": ch.Name(), "report": m.Alert}
+		kind := "blue.capacity.report.sent"
+		if err != nil {
+			kind, data["error"] = "blue.capacity.report.failed", err.Error()
+			errs = append(errs, err)
+		}
+		s.op.RLock()
+		jerr := s.blueJournal(ctx, kind, "", capacityActor, data)
+		s.op.RUnlock()
+		errs = append(errs, jerr)
+	}
+	return errors.Join(errs...)
 }
 
 // runCapacity runs the probes on their period while the server runs.
@@ -120,4 +159,29 @@ func (s *Server) runCapacity(ctx context.Context) {
 	for sleepCtx(ctx, s.capPeriod) {
 		_, _ = s.RunCapacity(ctx) // results and failures are journaled; retried next period
 	}
+}
+
+// capacityChannels resolves the report channels; an unknown name refuses
+// the start, like a route without its channel.
+func (s *Server) capacityChannels(c *WorldCapacity) ([]notify.Channel, error) {
+	if c == nil || len(c.Channels) == 0 {
+		return nil, nil
+	}
+	getenv := s.cfg.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	chans, err := notify.ChannelsFromEnv(getenv, func() time.Time { return s.clock.Now() })
+	if err != nil {
+		return nil, fmt.Errorf("capacity channels: %w", err)
+	}
+	var out []notify.Channel
+	for _, name := range c.Channels {
+		ch, ok := chans[name]
+		if !ok {
+			return nil, fmt.Errorf("capacity: channel %q is not configured", name)
+		}
+		out = append(out, ch)
+	}
+	return out, nil
 }
