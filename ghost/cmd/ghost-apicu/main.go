@@ -18,6 +18,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"log"
 	"net"
 	"net/http"
@@ -143,7 +144,7 @@ func run(path string, lg *log.Logger) error {
 		if !pool.AppendCertsFromPEM(ca) {
 			return errors.New("saas_ca: no certificate")
 		}
-		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}
+		client.Transport = &http.Transport{TLSClientConfig: pqtls.Prefer(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12})}
 	}
 	q := apicu.NewQueue(20000)
 	bans := apicu.NewBans(100000)

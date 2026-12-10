@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"net"
 	"net/http"
@@ -51,7 +52,7 @@ func newClient(roots *x509.CertPool) *http.Client {
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
 			Proxy:                  http.ProxyFromEnvironment,
-			TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
+			TLSClientConfig:        pqtls.Prefer(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}),
 			MaxResponseHeaderBytes: 16 << 10,
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -335,7 +336,7 @@ func (e *Email) implicitTLS() bool {
 }
 
 func (e *Email) Send(ctx context.Context, m Message) error {
-	tcfg := &tls.Config{ServerName: e.host, RootCAs: e.roots, MinVersion: tls.VersionTLS12}
+	tcfg := pqtls.Prefer(&tls.Config{ServerName: e.host, RootCAs: e.roots, MinVersion: tls.VersionTLS12})
 	var conn net.Conn
 	var err error
 	if e.implicitTLS() {

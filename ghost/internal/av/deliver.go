@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"math/big"
 	"net/http"
@@ -49,7 +50,7 @@ func NewHTTPSTransport(url, caFile, certFile, keyFile string) (*HTTPSTransport, 
 	if err != nil {
 		return nil, fmt.Errorf("agent certificate: %w", err)
 	}
-	tc := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, Certificates: []tls.Certificate{cert}}
+	tc := pqtls.Strict(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, Certificates: []tls.Certificate{cert}})
 	return &HTTPSTransport{URL: url, Client: &http.Client{Timeout: 60 * time.Second,
 		Transport: &http.Transport{TLSClientConfig: tc, Proxy: nil, TLSHandshakeTimeout: 10 * time.Second}}}, nil
 }

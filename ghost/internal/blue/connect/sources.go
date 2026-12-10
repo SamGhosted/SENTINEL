@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"net"
 	"net/http"
@@ -331,7 +332,7 @@ func NewPoll(cfg PollConfig) (*Poll, error) {
 			Timeout: 30 * time.Second,
 			Transport: &http.Transport{
 				Proxy:                  http.ProxyFromEnvironment,
-				TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
+				TLSClientConfig:        pqtls.Prefer(&tls.Config{MinVersion: tls.VersionTLS12}),
 				MaxResponseHeaderBytes: 64 << 10,
 			},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

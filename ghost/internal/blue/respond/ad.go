@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"net"
 	"net/netip"
 	"regexp"
@@ -69,7 +70,7 @@ var adDial = func(ctx context.Context, x *APIExecutor, o Order) (adDir, error) {
 		done()
 		return nil, fmt.Errorf("%w: connection: %v", ErrAPI, last)
 	}
-	tc := tls.Client(raw, &tls.Config{ServerName: o.Target, RootCAs: ep.roots, MinVersion: tls.VersionTLS12})
+	tc := tls.Client(raw, pqtls.Prefer(&tls.Config{ServerName: o.Target, RootCAs: ep.roots, MinVersion: tls.VersionTLS12}))
 	if err := tc.HandshakeContext(ctx); err != nil {
 		_ = raw.Close()
 		done()

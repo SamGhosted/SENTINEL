@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"net"
 	"time"
@@ -62,7 +63,7 @@ func (r SSHRunner) Run(ctx context.Context, host string, script []byte) ([]byte,
 	if err != nil {
 		return nil, err
 	}
-	cfg := &ssh.ClientConfig{User: r.Cred.Username, Auth: auth, HostKeyCallback: r.HostKey, Timeout: timeout}
+	cfg := pqtls.SSH(&ssh.ClientConfig{User: r.Cred.Username, Auth: auth, HostKeyCallback: r.HostKey, Timeout: timeout})
 	sc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
 	if err != nil {
 		_ = conn.Close()

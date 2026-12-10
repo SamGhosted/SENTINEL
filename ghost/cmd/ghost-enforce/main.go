@@ -33,6 +33,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"log"
 	"net/http"
 	"net/netip"
@@ -144,7 +145,7 @@ func run() error {
 	defer stop()
 	go b.Run(ctx, 30*time.Second)
 	srv := &http.Server{Addr: addr, Handler: b, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
-		WriteTimeout: 60 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+		WriteTimeout: 60 * time.Second, TLSConfig: pqtls.Prefer(&tls.Config{MinVersion: tls.VersionTLS12})}
 	go func() { <-ctx.Done(); _ = srv.Shutdown(context.Background()) }()
 	log.Printf("ghost-enforce: %s backend, listening on %s (TLS)", be.Name(), addr) // #nosec G706 -- backend name and address from the configuration, not from a request
 	if err := srv.ListenAndServeTLS(cert, key); !errors.Is(err, http.ErrServerClosed) {

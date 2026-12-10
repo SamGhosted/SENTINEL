@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"net"
 	"net/http"
@@ -46,7 +47,7 @@ func (h HypervisorCollector) Collect(ctx context.Context, host string, inv *inve
 	if t <= 0 {
 		t = time.Minute
 	}
-	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}, Proxy: nil}
+	tr := &http.Transport{TLSClientConfig: pqtls.Prefer(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}), Proxy: nil}
 	if h.Dial != nil {
 		tr.DialContext = h.Dial
 	}

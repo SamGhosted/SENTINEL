@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"github.com/go-ldap/ldap/v3"
 	"io"
 	"net"
@@ -395,7 +396,7 @@ func (x *APIExecutor) call(ctx context.Context, o Order, method, path string, bo
 		Timeout: x.timeout,
 		Transport: &http.Transport{
 			DialContext:            dial,
-			TLSClientConfig:        &tls.Config{ServerName: o.Target, RootCAs: ep.roots, MinVersion: tls.VersionTLS12},
+			TLSClientConfig:        pqtls.Prefer(&tls.Config{ServerName: o.Target, RootCAs: ep.roots, MinVersion: tls.VersionTLS12}),
 			DisableKeepAlives:      true,
 			MaxResponseHeaderBytes: 16 << 10,
 			Proxy:                  nil,

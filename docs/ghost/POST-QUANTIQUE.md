@@ -20,8 +20,8 @@ Objectif : GHOST doit avoir **un coup d'avance**. Il doit traiter dès aujourd'h
 | A4 | Mises à jour, paquets de renseignement, scellés de rapport | Passage à l'hybride | à faire |
 | A5 | Jetons du point de décision, approbations, mandats | Passage à l'hybride (durée de vie courte : en dernier) | à faire |
 | A6 | PKI interne | AC racine ML-DSA-87 (ou double chaîne ECDSA + ML-DSA, selon la compatibilité des clients) ; feuilles mTLS des agents | à faire |
-| A7 | TLS de GHOST | Échange de clés hybride **imposé** entre composants GHOST (pas de repli classique) ; préféré sinon | à faire |
-| A8 | SSH de GHOST | `mlkem768x25519-sha256` en tête de liste ; refus de `ssh-rsa` | à faire |
+| A7 | TLS de GHOST | Échange de clés hybride **imposé** entre composants GHOST (pas de repli classique) ; préféré sinon | **fait** (10/12) : `internal/pqtls` ; liaisons agents et capteurs en TLS 1.3 hybride seul (X25519MLKEM768, SecP384r1MLKEM1024, SecP256r1MLKEM768) ; connexions vers les systèmes des clients avec l'hybride en premier |
+| A8 | SSH de GHOST | `mlkem768x25519-sha256` en tête de liste ; refus de `ssh-rsa` | **fait** (10/12) : `mlkem768x25519-sha256` en tête pour toutes les connexions SSH de GHOST |
 | A9 | Données au repos | AES-256-GCM et Argon2id, déjà résistants (Grover) ; vérifier qu'aucune clé n'est transportée en RSA ou ECDH seul | à vérifier |
 | A10 | HSM | Exiger le support de ML-DSA des HSM retenus (D11) | à intégrer à l'appel d'offres |
 

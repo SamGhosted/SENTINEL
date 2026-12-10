@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"errors"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"net"
 	"net/http"
@@ -84,7 +85,7 @@ func NewProbe(cfg ProbeConfig) (*Probe, error) {
 			Timeout: 15 * time.Second,
 			Transport: &http.Transport{
 				Proxy:                  http.ProxyFromEnvironment,
-				TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
+				TLSClientConfig:        pqtls.Prefer(&tls.Config{MinVersion: tls.VersionTLS12}),
 				MaxResponseHeaderBytes: 64 << 10,
 			},
 			// The site answers at its URL; a redirect is reported, not followed.

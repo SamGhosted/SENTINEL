@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"os"
 	"regexp"
 	"time"
@@ -47,12 +48,12 @@ func ServerTLS(certFile, keyFile, clientCAFile string) (*tls.Config, error) {
 	if !pool.AppendCertsFromPEM(pem) {
 		return nil, errors.New("connect: TLS client CA: no certificate found")
 	}
-	return &tls.Config{
+	return pqtls.Strict(&tls.Config{
 		MinVersion:   tls.VersionTLS12,
 		Certificates: []tls.Certificate{cert},
 		ClientAuth:   tls.RequireAndVerifyClientCert,
 		ClientCAs:    pool,
-	}, nil
+	}), nil
 }
 
 // sensorOf returns the identity of a verified client certificate.

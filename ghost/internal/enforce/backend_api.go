@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"net/http"
 	"net/netip"
@@ -71,7 +72,7 @@ func newAPIClient(name string, c APIConfig, auth func(*http.Request)) (*apiClien
 	}
 	client := c.Client
 	if client == nil {
-		tc := &tls.Config{MinVersion: tls.VersionTLS12}
+		tc := pqtls.Prefer(&tls.Config{MinVersion: tls.VersionTLS12})
 		if c.CAFile != "" {
 			pem, err := os.ReadFile(c.CAFile) // #nosec G304 -- the bridge's configuration
 			if err != nil {

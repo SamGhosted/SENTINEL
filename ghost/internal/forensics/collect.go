@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"net"
 	"os"
 	"path/filepath"
@@ -139,7 +140,7 @@ func (s SSHSource) Read(ctx context.Context, a Artefact) ([]byte, error) {
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)
 	}
-	cc, chans, reqs, err := ssh.NewClientConn(conn, s.Addr, &ssh.ClientConfig{User: s.User, Auth: s.Auth, HostKeyCallback: ssh.FixedHostKey(s.HostKey), Timeout: t})
+	cc, chans, reqs, err := ssh.NewClientConn(conn, s.Addr, pqtls.SSH(&ssh.ClientConfig{User: s.User, Auth: s.Auth, HostKeyCallback: ssh.FixedHostKey(s.HostKey), Timeout: t}))
 	if err != nil {
 		return nil, err
 	}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"io/fs"
 	"net"
@@ -374,8 +375,8 @@ func (s *Server) daemon(w http.ResponseWriter, r *http.Request) {
 }
 
 func fetchCert(ctx context.Context, host string) (*x509.Certificate, error) {
-	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 8 * time.Second}, Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12,
-		InsecureSkipVerify: true}} // #nosec G402 -- the leaf is read to report its state; the chain is verified below
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 8 * time.Second}, Config: pqtls.Prefer(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12,
+		InsecureSkipVerify: true})} // #nosec G402 -- the leaf is read to report its state; the chain is verified below
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, "443"))

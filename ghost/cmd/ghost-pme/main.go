@@ -16,6 +16,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"net"
 	"os"
@@ -49,12 +50,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func fetchCert(ctx context.Context, host string) (*x509.Certificate, error) {
-	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 8 * time.Second}, Config: &tls.Config{
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 8 * time.Second}, Config: pqtls.Prefer(&tls.Config{
 		ServerName: host, MinVersion: tls.VersionTLS12,
 		// The leaf is read even when invalid so that expiry or a wrong name
 		// can be reported; the chain is verified just below.
 		InsecureSkipVerify: true, // #nosec G402 -- read-only inspection of the client's own certificate, verified by hand
-	}}
+	})}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, "443"))

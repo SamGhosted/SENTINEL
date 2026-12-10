@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"net"
 	"net/netip"
 	"strconv"
@@ -99,13 +100,13 @@ func (s *Session) OpenRelay(ctx context.Context, rc RelayConfig) (*Relay, error)
 		_ = conn.Close()
 		return nil, fmt.Errorf("%w: journaling: %v", ErrDenied, err)
 	}
-	cfg := &ssh.ClientConfig{
+	cfg := pqtls.SSH(&ssh.ClientConfig{
 		User:              rc.User,
 		Auth:              rc.Auth,
 		HostKeyCallback:   ssh.FixedHostKey(rc.HostKey),
 		HostKeyAlgorithms: []string{rc.HostKey.Type()},
 		Timeout:           timeout,
-	}
+	})
 	// Bound the handshake; a session end closes conn under it and aborts it.
 	_ = conn.SetDeadline(time.Now().Add(timeout))
 	cc, chans, reqs, err := ssh.NewClientConn(conn, rc.Address, cfg)

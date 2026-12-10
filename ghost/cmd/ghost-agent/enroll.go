@@ -15,6 +15,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"net/http"
 	"os"
@@ -56,7 +57,7 @@ func enroll(url, pin, token, cfgPath string, stdout io.Writer) error {
 		"csr": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csrDER}))})
 	// The console's certificate is self-signed or private: it is pinned by
 	// its fingerprint instead of being checked against the system roots.
-	tc := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true, // #nosec G402 -- replaced by the pin below
+	tc := pqtls.Strict(&tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true, // #nosec G402 -- replaced by the pin below
 		// VerifyConnection (not VerifyPeerCertificate) also runs on resumed
 		// sessions, so the pin cannot be bypassed by session resumption.
 		VerifyConnection: func(cs tls.ConnectionState) error {
@@ -68,7 +69,7 @@ func enroll(url, pin, token, cfgPath string, stdout io.Writer) error {
 				return fmt.Errorf("empreinte du serveur %x différente de celle donnée par la console", sum)
 			}
 			return nil
-		}}
+		}})
 	client := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: tc, Proxy: nil}}
 	resp, err := client.Post(strings.TrimRight(url, "/")+"/v1/agent/enroll", "application/json", bytes.NewReader(body)) // #nosec G704 -- console URL given by the administrator, server pinned by fingerprint
 	if err != nil {

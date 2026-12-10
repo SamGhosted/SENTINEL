@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"net"
 	"net/http"
@@ -67,7 +68,7 @@ func (v *WellKnownVerifier) transport(timeout time.Duration) *http.Transport {
 			}
 			return dialer.DialContext(ctx, network, addr)
 		},
-		TLSClientConfig:        &tls.Config{RootCAs: v.RootCAs, MinVersion: tls.VersionTLS12},
+		TLSClientConfig:        pqtls.Prefer(&tls.Config{RootCAs: v.RootCAs, MinVersion: tls.VersionTLS12}),
 		TLSHandshakeTimeout:    timeout,
 		ResponseHeaderTimeout:  timeout,
 		MaxResponseHeaderBytes: maxHeaderBytes,

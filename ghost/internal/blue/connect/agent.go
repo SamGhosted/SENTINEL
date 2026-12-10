@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"net"
 	"net/http"
@@ -109,10 +110,7 @@ func ListenAgents(cfg AgentConfig) (*AgentListener, error) {
 		}
 		l.agents[a] = true
 	}
-	tc := cfg.TLS.Clone()
-	if tc.MinVersion < tls.VersionTLS12 {
-		tc.MinVersion = tls.VersionTLS12
-	}
+	tc := pqtls.Strict(cfg.TLS) // GHOST agents: post-quantum hybrid only
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
 		return nil, err
