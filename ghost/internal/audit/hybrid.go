@@ -87,3 +87,45 @@ func HybridFromEd25519(priv ed25519.PrivateKey) (*pqsig.PrivateKey, error) {
 	seed := append([]byte{pqsig.Version}, priv.Seed()...)
 	return pqsig.NewPrivateKey(append(seed, ml...))
 }
+
+// PublicKeyBytes returns the hybrid key in the form the key lists of this
+// package carry (see ParseLedgerKeysPEM).
+func (s *HybridSigner) PublicKeyBytes() ed25519.PublicKey { return ed25519.PublicKey(s.k.Public().Bytes()) }
+
+// KeyIDOfAny is KeyIDOf for an Ed25519 key and the hybrid key id for a
+// hybrid key carried as bytes.
+func KeyIDOfAny(pub ed25519.PublicKey) string {
+	if len(pub) == pqsig.PublicKeySize {
+		if h, err := pqsig.NewPublicKey(pub); err == nil {
+			return h.KeyID()
+		}
+		return ""
+	}
+	return KeyIDOf(pub)
+}
+
+// VerifyDigest checks a signature made by an Ed25519Signer or a
+// HybridSigner over digest (crypto agility: the key decides the
+// algorithm). It never panics on a key of unexpected length.
+func VerifyDigest(pub ed25519.PublicKey, digest, sig []byte) bool {
+	switch len(pub) {
+	case ed25519.PublicKeySize:
+		return ed25519.Verify(pub, digest, sig)
+	case pqsig.PublicKeySize:
+		h, err := pqsig.NewPublicKey(pub)
+		return err == nil && h.Verify(HybridContext, digest, sig) == nil
+	}
+	return false
+}
+
+// MarshalAnyPublicKeyPEM encodes an Ed25519 or a hybrid key.
+func MarshalAnyPublicKeyPEM(pub ed25519.PublicKey) ([]byte, error) {
+	if len(pub) == pqsig.PublicKeySize {
+		h, err := pqsig.NewPublicKey(pub)
+		if err != nil {
+			return nil, err
+		}
+		return MarshalHybridPublicKeyPEM(h), nil
+	}
+	return MarshalPublicKeyPEM(pub)
+}

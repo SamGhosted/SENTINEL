@@ -64,14 +64,14 @@ func Seal(rep Report, signer audit.Signer, pub ed25519.PublicKey, now time.Time)
 	if signer == nil {
 		return Sealed{}, errors.New("report: seal needs a signer")
 	}
-	if audit.KeyIDOf(pub) != signer.KeyID() {
+	if audit.KeyIDOfAny(pub) != signer.KeyID() {
 		return Sealed{}, errors.New("report: the public key does not match the signer's key id")
 	}
 	repBytes, err := rep.Marshal()
 	if err != nil {
 		return Sealed{}, err
 	}
-	pubPEM, err := audit.MarshalPublicKeyPEM(pub)
+	pubPEM, err := audit.MarshalAnyPublicKeyPEM(pub)
 	if err != nil {
 		return Sealed{}, err
 	}
@@ -130,7 +130,7 @@ func VerifySealed(s Sealed, trustedKeys []ed25519.PublicKey) (Report, error) {
 	digest := sealDigest(s.Report, s.KeyID, s.SignedAt)
 	var matched bool
 	for _, pub := range trustedKeys {
-		if audit.KeyIDOf(pub) == s.KeyID && ed25519.Verify(pub, digest, sig) {
+		if audit.KeyIDOfAny(pub) == s.KeyID && audit.VerifyDigest(pub, digest, sig) {
 			matched = true
 			break
 		}

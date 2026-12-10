@@ -89,7 +89,14 @@ func cmdReport(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(stderr, err)
 		}
-		sealed, err := report.Seal(rep, signer, signer.Public(), now)
+		// Post-quantum hybrid seal (Ed25519 + ML-DSA-65, P9 A4): a report is
+		// a long-lived proof.
+		hk, err := audit.HybridFromEd25519(priv)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		hs := audit.NewHybridSigner(hk)
+		sealed, err := report.Seal(rep, hs, hs.PublicKeyBytes(), now)
 		if err != nil {
 			return fail(stderr, err)
 		}
@@ -105,6 +112,7 @@ func cmdReport(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(stderr, err)
 		}
+		pemPub = append(pemPub, audit.MarshalHybridPublicKeyPEM(hs.Public())...)
 		if err := os.WriteFile(pubPath, pemPub, 0o644); err != nil { // #nosec G306 -- a public key, not a secret
 			return fail(stderr, fmt.Errorf("writing public key: %w", err))
 		}
@@ -113,7 +121,7 @@ func cmdReport(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			verb = "signed with a newly created key"
 		}
 		fmt.Fprintf(stderr, "%s (key id %s); public key at %s -- keep it to verify this and future reports (\"ghostd report-verify -pub %s\")\n",
-			verb, signer.KeyID(), pubPath, pubPath)
+			verb, hs.KeyID(), pubPath, pubPath)
 	}
 	if err := emit(*out, b, stdout); err != nil {
 		return fail(stderr, err)
