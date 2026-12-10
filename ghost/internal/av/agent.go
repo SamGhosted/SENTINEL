@@ -38,6 +38,11 @@ type Config struct {
 	AgentKey    string `json:"agent_key"`     // and its key (file readable by the agent only)
 	QueueMax    int    `json:"queue_max"`     // outbox bound in records (default 10000)
 	QueueMaxMiB int    `json:"queue_max_mib"` // outbox bound in MiB (default 32)
+	// Enriched Linux collection (B5): on by default on Linux.
+	LinuxCollectOff bool `json:"linux_collect_off,omitempty"`
+	// PseudonymizeUsers replaces user names with a keyed hash in Linux
+	// records (the key stays in StateDir).
+	PseudonymizeUsers bool `json:"pseudonymize_users,omitempty"`
 }
 
 // DefaultConfig fills the defaults for the platform.

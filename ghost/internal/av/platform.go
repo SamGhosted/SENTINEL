@@ -90,6 +90,10 @@ func (a *Agent) inventoryLoop(ctx context.Context) {
 // logs and inventory); nothing elsewhere. It returns a description for the
 // start message.
 func (a *Agent) startNative(ctx context.Context) string {
+	if nativeLinux && !a.Cfg.LinuxCollectOff {
+		go a.linuxLoop(ctx)
+		return "Linux : processus, connexions, modules noyau, tâches planifiées, authentifications"
+	}
 	if !nativeWindows {
 		return ""
 	}
