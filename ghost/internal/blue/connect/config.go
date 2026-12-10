@@ -44,6 +44,8 @@ type Spec struct {
 	// paths) and the declared sensor identities.
 	TLSCert, TLSKey, TLSClientCA string
 	Sensors                      []string
+	// Revoked is the agents' revocation list written by the console (B6).
+	Revoked string
 }
 
 // String describes the spec without its secret.
@@ -93,6 +95,7 @@ const (
 	EnvAgentTLSKey   = "GHOST_BLUE_AGENT_TLS_KEY" // #nosec G101 -- the name of a variable holding a path
 	EnvAgentClientCA = "GHOST_BLUE_AGENT_TLS_CLIENT_CA"
 	EnvAgentNames    = "GHOST_BLUE_AGENTS"
+	EnvAgentRevoked  = "GHOST_BLUE_AGENT_REVOKED"
 	EnvFlowSource    = "GHOST_BLUE_NETFLOW_SOURCE"
 	EnvFlowListen    = "GHOST_BLUE_NETFLOW_LISTEN"
 	EnvFlowAllow     = "GHOST_BLUE_NETFLOW_ALLOW"
@@ -160,6 +163,7 @@ func FromEnv(getenv func(string) string) ([]Spec, error) {
 		}
 		s.Network = "https"
 		s.TLSCert, s.TLSKey, s.TLSClientCA = getenv(EnvAgentTLSCert), getenv(EnvAgentTLSKey), getenv(EnvAgentClientCA)
+		s.Revoked = getenv(EnvAgentRevoked)
 		for _, id := range strings.Split(getenv(EnvAgentNames), ",") {
 			if id = strings.TrimSpace(id); id != "" {
 				if id != "*" && !sensorRE.MatchString(id) {

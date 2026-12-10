@@ -40,6 +40,10 @@ type Config struct {
 	QueueMaxMiB int    `json:"queue_max_mib"` // outbox bound in MiB (default 32)
 	// Enriched Linux collection (B5): on by default on Linux.
 	LinuxCollectOff bool `json:"linux_collect_off,omitempty"`
+	// Console's agents server, pinned by its certificate's SHA-256, for
+	// the automatic renewal of the agent's certificate (B6).
+	ConsoleURL string `json:"console_url,omitempty"`
+	ConsolePin string `json:"console_pin,omitempty"`
 	// PseudonymizeUsers replaces user names with a keyed hash in Linux
 	// records (the key stays in StateDir).
 	PseudonymizeUsers bool `json:"pseudonymize_users,omitempty"`

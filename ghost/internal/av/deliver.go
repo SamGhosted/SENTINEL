@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -46,11 +47,13 @@ func NewHTTPSTransport(url, caFile, certFile, keyFile string) (*HTTPSTransport, 
 	if !pool.AppendCertsFromPEM(pem) {
 		return nil, errors.New("GHOST CA: no certificate found")
 	}
-	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
-	if err != nil {
+	if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
 		return nil, fmt.Errorf("agent certificate: %w", err)
 	}
-	tc := pqtls.Strict(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, Certificates: []tls.Certificate{cert}})
+	// The certificate is read again when its file changes: a renewed
+	// certificate (B6) is used without restarting the agent.
+	cc := &certCache{cert: certFile, key: keyFile}
+	tc := pqtls.Strict(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, GetClientCertificate: cc.get})
 	return &HTTPSTransport{URL: url, Client: &http.Client{Timeout: 60 * time.Second,
 		Transport: &http.Transport{TLSClientConfig: tc, Proxy: nil, TLSHandshakeTimeout: 10 * time.Second}}}, nil
 }
@@ -161,3 +164,30 @@ func Flush(ctx context.Context, o *Outbox, t Transport, batch int) (sent int, er
 
 // Version of the agent, reported by its heartbeat.
 const Version = "0.2.0"
+
+type certCache struct {
+	mu        sync.Mutex
+	cert, key string
+	mod       time.Time
+	c         *tls.Certificate
+}
+
+func (cc *certCache) get(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	st, err := os.Stat(cc.cert)
+	if err != nil {
+		return nil, err
+	}
+	if cc.c == nil || !st.ModTime().Equal(cc.mod) {
+		c, err := tls.LoadX509KeyPair(cc.cert, cc.key)
+		if err != nil {
+			if cc.c != nil {
+				return cc.c, nil // keep the previous one while a renewal is half written
+			}
+			return nil, err
+		}
+		cc.c, cc.mod = &c, st.ModTime()
+	}
+	return cc.c, nil
+}

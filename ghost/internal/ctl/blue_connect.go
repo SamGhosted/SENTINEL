@@ -229,7 +229,7 @@ func (s *Server) buildConnector(c *connector) error {
 			return err
 		}
 		l, err := connect.ListenAgents(connect.AgentConfig{Source: c.spec.Source, Addr: c.spec.Addr, Allow: c.spec.Allow,
-			TLS: tc, Agents: c.spec.Sensors, Clock: clock})
+			TLS: tc, Agents: c.spec.Sensors, Clock: clock, Revoked: c.spec.Revoked})
 		if err != nil {
 			return err
 		}

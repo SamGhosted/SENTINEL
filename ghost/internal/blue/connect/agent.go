@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"regexp"
 	"sync"
 	"time"
@@ -56,6 +57,11 @@ type AgentConfig struct {
 	TLS    *tls.Config // ServerTLS: server certificate and the agents' CA
 	Agents []string    // declared agent identities
 	Clock  monitor.Clock
+	// Revoked is the console's revocation list (agent -> time): a
+	// certificate of a revoked agent issued before that time is refused
+	// (B6). Read again when it changes; unreadable means every agent is
+	// refused (fail closed).
+	Revoked string
 }
 
 // AgentAck is the answer to a batch.
@@ -75,6 +81,7 @@ type AgentListener struct {
 	cfg      AgentConfig
 	agents   map[string]bool
 	anyAgent bool
+	rev      *revocations
 	ch       chan *agentBatch
 	srv      *http.Server
 	ln       net.Listener
@@ -96,7 +103,7 @@ func ListenAgents(cfg AgentConfig) (*AgentListener, error) {
 	if cfg.TLS == nil || cfg.TLS.ClientAuth != tls.RequireAndVerifyClientCert || len(cfg.Agents) == 0 {
 		return nil, errors.New("connect: the agent connector needs a server certificate, the agents' CA and the declared agents")
 	}
-	l := &AgentListener{cfg: cfg, agents: map[string]bool{}, ch: make(chan *agentBatch, agentQueue), closed: make(chan struct{})}
+	l := &AgentListener{cfg: cfg, agents: map[string]bool{}, rev: &revocations{path: cfg.Revoked}, ch: make(chan *agentBatch, agentQueue), closed: make(chan struct{})}
 	for _, a := range cfg.Agents {
 		if a == "*" {
 			// Any agent whose certificate the agents' authority issued
@@ -141,6 +148,11 @@ func (l *AgentListener) handle(w http.ResponseWriter, r *http.Request) {
 	if !ok || !(l.agents[agent] || l.anyAgent) {
 		l.c.refusedSender.Add(1)
 		http.Error(w, "agent not declared", http.StatusForbidden)
+		return
+	}
+	if l.revoked(agent, r.TLS.PeerCertificates[0].NotBefore) {
+		l.c.refusedSender.Add(1)
+		http.Error(w, "agent revoked", http.StatusForbidden)
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, agentMaxBody+1))
@@ -270,3 +282,46 @@ func (l *AgentListener) Close() error {
 func (l *AgentListener) ID() string { return l.cfg.Source }
 
 var _ monitor.Source = (*AgentListener)(nil)
+
+type revocations struct {
+	mu    sync.Mutex
+	path  string
+	mod   time.Time
+	size  int64
+	list  map[string]time.Time
+	error bool
+}
+
+// revoked reports whether the agent's certificate (issued at notBefore)
+// is revoked; an unreadable list refuses everyone.
+func (l *AgentListener) revoked(agent string, notBefore time.Time) bool {
+	r := l.rev
+	if r == nil || r.path == "" {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st, err := os.Stat(r.path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		r.list, r.error = nil, false // no revocation yet
+	case err != nil:
+		r.error = true
+	case !st.ModTime().Equal(r.mod) || st.Size() != r.size:
+		b, err := os.ReadFile(r.path)
+		m := map[string]time.Time{}
+		if err == nil {
+			err = json.Unmarshal(b, &m)
+		}
+		if err != nil {
+			r.error = true
+		} else {
+			r.list, r.error, r.mod, r.size = m, false, st.ModTime(), st.Size()
+		}
+	}
+	if r.error {
+		return true
+	}
+	at, ok := r.list[agent]
+	return ok && notBefore.Before(at)
+}

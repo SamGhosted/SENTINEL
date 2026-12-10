@@ -19,6 +19,7 @@ import (
 	"math/big"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -46,7 +47,8 @@ type AgentsConfig struct {
 	// BlueURL is GHOST Blue's agent connector (https://host:port/v1/agent/events)
 	// and BlueCA the file of the authority of its certificate.
 	BlueURL, BlueCA string
-	// Validity of an agent certificate (default 90 days; renewal: B6).
+	// Validity of an agent certificate (default 7 days: short, renewed
+	// automatically by the agent, B6).
 	Validity time.Duration
 }
 
@@ -214,6 +216,24 @@ type EnrollResponse struct {
 }
 
 // Enroll checks a one-time token and signs the agent's request.
+// issueAgent signs an agent certificate. A revocation refuses every
+// certificate of the agent whose NotBefore precedes it, so NotBefore
+// (five minutes back, for clock skew) never predates the revocation.
+func issueAgent(cfg AgentsConfig, ca *x509.Certificate, caKey crypto.Signer, agent string, pub any, now, floor time.Time) ([]byte, error) {
+	validity := cfg.Validity
+	if validity <= 0 {
+		validity = 7 * 24 * time.Hour
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
+	if err != nil {
+		return nil, err
+	}
+	tpl := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: agent}, DNSNames: []string{agent},
+		NotBefore: notBefore(now, floor), NotAfter: now.Add(validity), KeyUsage: x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	return x509.CreateCertificate(rand.Reader, tpl, ca, pub, caKey)
+}
+
 func (w *Workspace) Enroll(cfg AgentsConfig, in EnrollRequest, now time.Time) (EnrollResponse, error) {
 	if cfg.BlueURL == "" || cfg.BlueCA == "" {
 		return EnrollResponse{}, errors.New("la console n'est pas configurée pour les agents (-agent-blue-url, -agent-blue-ca)")
@@ -265,16 +285,12 @@ func (w *Workspace) Enroll(cfg AgentsConfig, in EnrollRequest, now time.Time) (E
 	if err != nil {
 		return EnrollResponse{}, err
 	}
-	validity := cfg.Validity
-	if validity <= 0 {
-		validity = 90 * 24 * time.Hour
-	}
-	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
 	// The identity comes from the token, never from the request.
-	tpl := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: t.Agent}, DNSNames: []string{t.Agent},
-		NotBefore: now.Add(-5 * time.Minute), NotAfter: now.Add(validity), KeyUsage: x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
-	der, err := x509.CreateCertificate(rand.Reader, tpl, ca, csr.PublicKey, caKey)
+	rev, err := w.AgentRevocations()
+	if err != nil {
+		return EnrollResponse{}, err
+	}
+	der, err := issueAgent(cfg, ca, caKey, t.Agent, csr.PublicKey, now, rev[t.Agent])
 	if err != nil {
 		return EnrollResponse{}, err
 	}
@@ -317,6 +333,25 @@ func InstallCommand(cfg AgentsConfig, agent, token string) string {
 
 func (s *Server) agentRoutes() {
 	s.mux.HandleFunc("POST /api/agents/enroll", s.need(RoleAdmin, s.agentEnrollToken))
+	s.mux.HandleFunc("POST /api/agents/revoke", s.need(RoleAdmin, s.agentRevoke))
+}
+
+// agentRevoke revokes an agent's certificates (B6): GHOST Blue refuses it
+// at its next connection and it cannot renew.
+func (s *Server) agentRevoke(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID     string `json:"id"`
+		Reason string `json:"reason"`
+	}
+	if err := readJSON(r, 2048, &in); err != nil {
+		fail(w, http.StatusBadRequest, "requête invalide")
+		return
+	}
+	if err := s.w.RevokeAgent(sessionOf(r).User, strings.TrimSpace(in.ID), in.Reason, time.Now().UTC()); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"agent": in.ID, "revoked": "true"})
 }
 
 // agentEnrollToken creates an agent's one-time token and the command to
@@ -340,4 +375,147 @@ func (s *Server) agentEnrollToken(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"agent": in.ID, "token": tok, "url": s.cfg.Agents.URL, "pin": s.cfg.Agents.CertSHA256,
 		"command": InstallCommand(s.cfg.Agents, in.ID, tok), "expires_hours": "24"})
+}
+
+func notBefore(now, floor time.Time) time.Time {
+	nb := now.Add(-5 * time.Minute).Truncate(time.Second)
+	if !floor.IsZero() && !nb.After(floor) {
+		nb = floor.Add(time.Second).Truncate(time.Second)
+	}
+	return nb
+}
+
+// Agent revocation (B6). The list maps an agent to the time of its last
+// revocation: every certificate of that agent issued before is refused
+// by GHOST Blue (connect.AgentConfig.Revoked reads the same file) and
+// cannot be renewed. A new enrollment, with a new one-time token, gives
+// the agent a certificate issued after the revocation.
+
+// AgentRevocationsFile is the file to give to ghostd
+// (GHOST_BLUE_AGENT_REVOKED).
+func (w *Workspace) AgentRevocationsFile() string { return w.path("agents", "revoked.json") }
+
+// AgentRevocations reads the revocation list.
+func (w *Workspace) AgentRevocations() (map[string]time.Time, error) {
+	m := map[string]time.Time{}
+	b, err := os.ReadFile(w.AgentRevocationsFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return m, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("liste de révocation des agents illisible : %w", err)
+	}
+	return m, nil
+}
+
+// RevokeAgent revokes every current certificate of agent (journaled
+// first; fail closed).
+func (w *Workspace) RevokeAgent(actor, agent, reason string, now time.Time) error {
+	if !agentIDRE.MatchString(agent) {
+		return errors.New("identifiant d'agent invalide")
+	}
+	enrollMu.Lock()
+	defer enrollMu.Unlock()
+	if err := w.Journal(actor, "agent.revoke", map[string]string{"agent": agent, "reason": reason}); err != nil {
+		return err
+	}
+	m, err := w.AgentRevocations()
+	if err != nil {
+		return err
+	}
+	m[agent] = now.UTC().Truncate(time.Second)
+	b, _ := json.MarshalIndent(m, "", "  ")
+	if err := os.MkdirAll(filepath.Dir(w.AgentRevocationsFile()), 0o700); err != nil {
+		return err
+	}
+	tmp := w.AgentRevocationsFile() + ".tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, w.AgentRevocationsFile())
+}
+
+// RenewAgent issues a new certificate to an agent that presents its
+// current one (verified against the agents' authority, unexpired, not
+// revoked) with a request for its new key. The identity comes from the
+// presented certificate, never from the request.
+func (w *Workspace) RenewAgent(cfg AgentsConfig, peer []*x509.Certificate, csrPEM string, now time.Time) (string, error) {
+	if len(peer) == 0 {
+		return "", errors.New("certificat d'agent requis (TLS mutuel)")
+	}
+	ca, caKey, err := w.agentsCA(now)
+	if err != nil {
+		return "", err
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	cur := peer[0]
+	if _, err := cur.Verify(x509.VerifyOptions{Roots: roots, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+		_ = w.Journal("agent", "agent.renew.refused", map[string]string{"reason": "certificat non reconnu ou expiré"})
+		return "", errors.New("certificat d'agent non reconnu ou expiré : réenrôler l'agent")
+	}
+	agent := cur.Subject.CommonName
+	if len(cur.DNSNames) > 0 {
+		agent = cur.DNSNames[0]
+	}
+	enrollMu.Lock()
+	defer enrollMu.Unlock()
+	rev, err := w.AgentRevocations()
+	if err != nil {
+		return "", err
+	}
+	if at, ok := rev[agent]; ok && cur.NotBefore.Before(at) {
+		_ = w.Journal("agent:"+agent, "agent.renew.refused", map[string]string{"agent": agent, "reason": "révoqué"})
+		return "", errors.New("agent révoqué : réenrôler l'agent avec un nouveau jeton")
+	}
+	blk, _ := pem.Decode([]byte(csrPEM))
+	if blk == nil || blk.Type != "CERTIFICATE REQUEST" {
+		return "", errors.New("demande de certificat (PEM) attendue")
+	}
+	csr, err := x509.ParseCertificateRequest(blk.Bytes)
+	if err != nil || csr.CheckSignature() != nil {
+		return "", errors.New("demande de certificat invalide")
+	}
+	if _, ok := csr.PublicKey.(*mldsa.PublicKey); !ok {
+		if _, ok := csr.PublicKey.(*ecdsa.PublicKey); !ok {
+			if _, ok := csr.PublicKey.(ed25519.PublicKey); !ok {
+				return "", errors.New("clé ML-DSA, ECDSA ou Ed25519 attendue")
+			}
+		}
+	}
+	if err := w.Journal("agent:"+agent, "agent.renew", map[string]string{"agent": agent, "previous_serial": cur.SerialNumber.Text(16)}); err != nil {
+		return "", err
+	}
+	der, err := issueAgent(cfg, ca, caKey, agent, csr.PublicKey, now, rev[agent])
+	if err != nil {
+		return "", err
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), nil
+}
+
+// RenewHandler serves POST /v1/agent/renew on the agents' server (the
+// server requests a client certificate; RenewAgent verifies it).
+func (w *Workspace) RenewHandler(cfg AgentsConfig) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.TLS == nil {
+			http.Error(rw, "POST en TLS attendu", http.StatusMethodNotAllowed)
+			return
+		}
+		var in struct {
+			CSR string `json:"csr"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 16<<10)).Decode(&in); err != nil {
+			http.Error(rw, "requête invalide", http.StatusBadRequest)
+			return
+		}
+		crt, err := w.RenewAgent(cfg, r.TLS.PeerCertificates, in.CSR, time.Now().UTC())
+		if err != nil {
+			http.Error(rw, err.Error(), http.StatusForbidden)
+			return
+		}
+		writeJSON(rw, http.StatusOK, map[string]string{"certificate": crt})
+	})
 }

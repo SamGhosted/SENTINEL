@@ -95,5 +95,9 @@
  "Demande incomplète : un paramètre obligatoire manque": "Richiesta incompleta: manca un parametro obbligatorio",
  "moteur": "motore",
  "Démonstration : aucune action n'est exécutée, les données sont fictives": "Dimostrazione: nessuna azione viene eseguita, i dati sono fittizi",
- "pas un espace de démonstration": "non è uno spazio dimostrativo"
+ "pas un espace de démonstration": "non è uno spazio dimostrativo",
+ "agent révoqué : réenrôler l'agent avec un nouveau jeton": "agente revocato: registrare di nuovo l'agente con un nuovo token",
+ "certificat d'agent non reconnu ou expiré : réenrôler l'agent": "certificato dell'agente sconosciuto o scaduto: registrare di nuovo l'agente",
+ "certificat d'agent requis (TLS mutuel)": "certificato dell'agente richiesto (TLS reciproco)",
+ "identifiant d'agent invalide": "identificativo dell'agente non valido"
 }

@@ -63,7 +63,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // Windows service stops the agent this way); nil: SIGINT or SIGTERM.
 func runWithContext(svcCtx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghost-agent scan|run|baseline|check|status|pack|order|approvers|sign-pack|sign-approvers|order-draft|approve|sign-order ...")
+		fmt.Fprintln(stderr, "usage: ghost-agent enroll|renew|scan|run|baseline|check|status|pack|order|approvers|sign-pack|sign-approvers|order-draft|approve|sign-order ...")
 		return 2
 	}
 	sub := args[0]
@@ -216,6 +216,13 @@ func runWithContext(svcCtx context.Context, args []string, stdout, stderr io.Wri
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return fail(err)
 	}
+	if sub == "renew" {
+		if _, err := renew(cfg.ConsoleURL, cfg.ConsolePin, cfg.AgentCert, cfg.AgentKey, true, time.Now()); err != nil {
+			return fail(err)
+		}
+		fmt.Fprintln(stdout, "certificat de l'agent renouvelé")
+		return 0
+	}
 	if sub == "status" {
 		// Read only: the running agent holds the ledger and the outbox.
 		st := av.Status{Agent: cfg.ID}
@@ -365,6 +372,9 @@ func runWithContext(svcCtx context.Context, args []string, stdout, stderr io.Wri
 			defer stop()
 		}
 		lg.Printf("agent %s en service : dossiers surveillés %s, intégrité %s, analyse complète toutes les %d h", cfg.ID, strings.Join(cfg.Watch, ","), strings.Join(cfg.FIM, ","), cfg.ScanEveryHours)
+		if cfg.AgentCert != "" && cfg.ConsoleURL != "" {
+			go renewLoop(ctx, cfg, lg)
+		}
 		a.Run(ctx)
 		return 0
 	}
@@ -406,4 +416,21 @@ func writeJSON(path string, v any, stdout io.Writer, fail func(error) int) int {
 		return fail(err)
 	}
 	return 0
+}
+
+// renewLoop renews the agent's certificate when a third of its lifetime
+// is left (checked every six hours, and at start).
+func renewLoop(ctx context.Context, cfg av.Config, lg *log.Logger) {
+	for {
+		if done, err := renew(cfg.ConsoleURL, cfg.ConsolePin, cfg.AgentCert, cfg.AgentKey, false, time.Now()); err != nil {
+			lg.Printf("renouvellement du certificat : %v", err)
+		} else if done {
+			lg.Print("certificat de l'agent renouvelé")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(6 * time.Hour):
+		}
+	}
 }

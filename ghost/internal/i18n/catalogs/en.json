@@ -95,5 +95,9 @@
  "Demande incomplète : un paramètre obligatoire manque": "Incomplete request: a required parameter is missing",
  "moteur": "engine",
  "Démonstration : aucune action n'est exécutée, les données sont fictives": "Demonstration: no action is carried out, the data is fictitious",
- "pas un espace de démonstration": "not a demonstration workspace"
+ "pas un espace de démonstration": "not a demonstration workspace",
+ "agent révoqué : réenrôler l'agent avec un nouveau jeton": "agent revoked: re-enroll the agent with a new token",
+ "certificat d'agent non reconnu ou expiré : réenrôler l'agent": "agent certificate unknown or expired: re-enroll the agent",
+ "certificat d'agent requis (TLS mutuel)": "agent certificate required (mutual TLS)",
+ "identifiant d'agent invalide": "invalid agent identifier"
 }

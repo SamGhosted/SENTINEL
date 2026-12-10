@@ -55,22 +55,10 @@ func enroll(url, pin, token, cfgPath string, stdout io.Writer) error {
 	}
 	body, _ := json.Marshal(map[string]string{"token": strings.TrimSpace(token),
 		"csr": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csrDER}))})
-	// The console's certificate is self-signed or private: it is pinned by
-	// its fingerprint instead of being checked against the system roots.
-	tc := pqtls.Strict(&tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true, // #nosec G402 -- replaced by the pin below
-		// VerifyConnection (not VerifyPeerCertificate) also runs on resumed
-		// sessions, so the pin cannot be bypassed by session resumption.
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) == 0 {
-				return errors.New("aucun certificat présenté")
-			}
-			sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
-			if subtle.ConstantTimeCompare(sum[:], want) != 1 {
-				return fmt.Errorf("empreinte du serveur %x différente de celle donnée par la console", sum)
-			}
-			return nil
-		}})
-	client := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: tc, Proxy: nil}}
+	client, err := pinnedClient(want, nil)
+	if err != nil {
+		return err
+	}
 	resp, err := client.Post(strings.TrimRight(url, "/")+"/v1/agent/enroll", "application/json", bytes.NewReader(body)) // #nosec G704 -- console URL given by the administrator, server pinned by fingerprint
 	if err != nil {
 		return fmt.Errorf("enrôlement : %w", err)
@@ -107,6 +95,7 @@ func enroll(url, pin, token, cfgPath string, stdout io.Writer) error {
 		}
 	}
 	cfg := map[string]any{"id": out.Agent, "state_dir": dir, "blue_url": out.BlueURL, "blue_ca": filepath.Join(dir, "ghost-ca.crt"),
+		"console_url": strings.TrimRight(url, "/"), "console_pin": pin,
 		"agent_cert": filepath.Join(dir, "agent.crt"), "agent_key": filepath.Join(dir, "agent.key")}
 	cb, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.WriteFile(cfgPath, cb, 0o600); err != nil { // #nosec G703 -- path chosen by the local administrator
@@ -114,4 +103,111 @@ func enroll(url, pin, token, cfgPath string, stdout io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "agent %s enrôlé ; configuration %s ; envoi vers %s\n", out.Agent, cfgPath, out.BlueURL)
 	return nil
+}
+
+// pinnedClient talks to the console's agents server, authenticated by the
+// SHA-256 of its certificate (self-signed or private: the system roots are
+// not used); cert, when set, is the agent's client certificate (renewal).
+func pinnedClient(want []byte, cert *tls.Certificate) (*http.Client, error) {
+	tc := pqtls.Strict(&tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true, // #nosec G402 -- replaced by the pin below
+		// VerifyConnection (not VerifyPeerCertificate) also runs on resumed
+		// sessions, so the pin cannot be bypassed by session resumption.
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return errors.New("aucun certificat présenté")
+			}
+			sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
+			if subtle.ConstantTimeCompare(sum[:], want) != 1 {
+				return fmt.Errorf("empreinte du serveur %x différente de celle donnée par la console", sum)
+			}
+			return nil
+		}})
+	if cert != nil {
+		tc.Certificates = []tls.Certificate{*cert}
+	}
+	return &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: tc, Proxy: nil}}, nil
+}
+
+// renewDue reports whether the certificate has less than a third of its
+// lifetime left.
+func renewDue(c *x509.Certificate, now time.Time) bool {
+	life := c.NotAfter.Sub(c.NotBefore)
+	return c.NotAfter.Sub(now) < life/3
+}
+
+// renew replaces the agent's key and certificate (B6): a new ML-DSA-65
+// key, a request signed with it, sent with the current certificate. The
+// key is written before the certificate (the transport reads them again
+// when the certificate file changes).
+func renew(consoleURL, pin, certFile, keyFile string, force bool, now time.Time) (bool, error) {
+	want, err := hex.DecodeString(strings.ToLower(strings.TrimSpace(pin)))
+	if consoleURL == "" || err != nil || len(want) != sha256.Size {
+		return false, errors.New("console_url et console_pin manquent dans la configuration : réenrôler l'agent")
+	}
+	cur, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return false, err
+	}
+	leaf, err := x509.ParseCertificate(cur.Certificate[0])
+	if err != nil {
+		return false, err
+	}
+	if !force && !renewDue(leaf, now) {
+		return false, nil
+	}
+	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		return false, err
+	}
+	csrDER, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "ghost-agent"}}, key)
+	if err != nil {
+		return false, err
+	}
+	client, err := pinnedClient(want, &cur)
+	if err != nil {
+		return false, err
+	}
+	body, _ := json.Marshal(map[string]string{"csr": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csrDER}))})
+	resp, err := client.Post(strings.TrimRight(consoleURL, "/")+"/v1/agent/renew", "application/json", bytes.NewReader(body)) // #nosec G704 -- console URL from the enrollment, server pinned
+	if err != nil {
+		return false, fmt.Errorf("renouvellement : %w", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("renouvellement refusé (%d) : %s", resp.StatusCode, bytes.TrimSpace(raw))
+	}
+	var out struct {
+		Certificate string `json:"certificate"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return false, errors.New("réponse illisible")
+	}
+	blk, _ := pem.Decode([]byte(out.Certificate))
+	if blk == nil {
+		return false, errors.New("certificat absent de la réponse")
+	}
+	nc, err := x509.ParseCertificate(blk.Bytes)
+	if err != nil {
+		return false, err
+	}
+	if pk, ok := nc.PublicKey.(*mldsa.PublicKey); !ok || !pk.Equal(key.Public()) {
+		return false, errors.New("le certificat reçu ne correspond pas à la nouvelle clé")
+	}
+	kd, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return false, err
+	}
+	if err := replaceFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kd})); err != nil {
+		return false, err
+	}
+	return true, replaceFile(certFile, []byte(out.Certificate))
+}
+
+func replaceFile(p string, b []byte) error {
+	tmp := p + ".new"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil { // #nosec G703 -- the agent's own files
+		return err
+	}
+	return os.Rename(tmp, p) // #nosec G703 -- the agent's own files
 }

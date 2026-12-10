@@ -285,14 +285,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			// GHOST agents (A9).
 			amux := http.NewServeMux()
 			amux.Handle("/v1/agent/enroll", w.EnrollHandler(agentsCfg))
+			amux.Handle("/v1/agent/renew", w.RenewHandler(agentsCfg))
 			amux.Handle("/", w.Hub())
 			hub := apicu.HardenedServer(*agents, amux, lg)
 			hub.TLSConfig = tc.Clone()
+			// The renewal reads the agent's current certificate; it is
+			// verified by RenewAgent, not by TLS (enrollment has none).
+			hub.TLSConfig.ClientAuth = tls.RequestClientCert
 			go func() { lg.Print(hub.ListenAndServeTLS("", "")) }()
 			lg.Printf("hub Apicu pour les agents : https://%s", *agents)
 			if agentsCfg.BlueURL != "" {
 				if ca, err := w.AgentsCAFile(time.Now()); err == nil {
-					lg.Printf("enrôlement des agents GHOST : empreinte du serveur %s ; autorité des agents à donner à ghostd (GHOST_BLUE_AGENT_TLS_CLIENT_CA) : %s", agentsCfg.CertSHA256, ca)
+					lg.Printf("enrôlement des agents GHOST : empreinte du serveur %s ; autorité des agents à donner à ghostd (GHOST_BLUE_AGENT_TLS_CLIENT_CA) : %s ; liste de révocation (GHOST_BLUE_AGENT_REVOKED) : %s", agentsCfg.CertSHA256, ca, w.AgentRevocationsFile())
 				}
 			}
 		}
