@@ -194,3 +194,19 @@ func (v *AttestationVerifier) verifySignature(ctx context.Context, a Attestation
 	}
 	return nil
 }
+
+// SignAttestationHybrid is SignAttestation with a hybrid key.
+func SignAttestationHybrid(a Attestation, signer, keyID string, k *pqsig.PrivateKey, now time.Time) (model.Signature, error) {
+	if k == nil || signer == "" || keyID == "" {
+		return model.Signature{}, fmt.Errorf("%w: signer, key ID and key required", ErrAttestationInvalid)
+	}
+	msg, err := AttestationMessage(a)
+	if err != nil {
+		return model.Signature{}, err
+	}
+	sig, err := k.Sign("ghost.ownership.v1", msg)
+	if err != nil {
+		return model.Signature{}, err
+	}
+	return model.Signature{Signer: signer, KeyID: keyID, SignedAt: now.UTC(), Signature: sig}, nil
+}

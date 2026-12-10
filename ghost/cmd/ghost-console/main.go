@@ -28,6 +28,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"image/png"
 	"io"
 	"log"
@@ -461,7 +462,11 @@ func manifestCmd(keyPath, version, out string, files []string, stdout io.Writer,
 	if err != nil {
 		return fail(err)
 	}
-	m, err := selfguard.Build(version, files, priv, time.Now())
+	hk, err := pqsig.FromEd25519(priv, "ghost.selfguard.mldsa65.v1")
+	if err != nil {
+		return fail(err)
+	}
+	m, err := selfguard.BuildHybrid(version, files, hk, time.Now())
 	if err != nil {
 		return fail(err)
 	}
@@ -469,7 +474,7 @@ func manifestCmd(keyPath, version, out string, files []string, stdout io.Writer,
 	if err := os.WriteFile(out, b, 0o644); err != nil { // #nosec G306 G703 -- public manifest
 		return fail(err)
 	}
-	pem, _ := audit.MarshalPublicKeyPEM(priv.Public().(ed25519.PublicKey))
+	pem := audit.MarshalHybridPublicKeyPEM(hk.Public())
 	if err := os.WriteFile(out+".pub.pem", pem, 0o644); err != nil { // #nosec G306 G703 -- public key
 		return fail(err)
 	}

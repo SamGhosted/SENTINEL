@@ -359,3 +359,50 @@ func (r *Replay) Claim(o Order, exp time.Time, now time.Time) error {
 	r.seen[replayKey(o)] = exp
 	return nil
 }
+
+// SignOrderHybrid is SignOrder with the console's hybrid key.
+func SignOrderHybrid(o Order, k *pqsig.PrivateKey) (Order, error) {
+	o.Format = OrderFormat
+	o.KeyID, o.Signature = audit.KeyIDOf(k.Public().Bytes()), ""
+	sig, err := k.Sign("ghost.av.v1", o.msg())
+	if err != nil {
+		return Order{}, err
+	}
+	o.Signature = base64.StdEncoding.EncodeToString(sig)
+	return o, nil
+}
+
+// SignApproversHybrid is SignApprovers with the console's hybrid key.
+func SignApproversHybrid(a Approvers, k *pqsig.PrivateKey) (Approvers, error) {
+	a.Format = ApproversFormat
+	if err := a.check(); err != nil {
+		return Approvers{}, err
+	}
+	a.KeyID, a.Signature = audit.KeyIDOf(k.Public().Bytes()), ""
+	sig, err := k.Sign("ghost.av.v1", a.msg())
+	if err != nil {
+		return Approvers{}, err
+	}
+	a.Signature = base64.StdEncoding.EncodeToString(sig)
+	return a, nil
+}
+
+// ApproveHybrid is Approve with an approver's hybrid key.
+func ApproveHybrid(o Order, approver, role, keyID string, k *pqsig.PrivateKey, expires, now time.Time) (Order, error) {
+	oe, err := time.Parse(time.RFC3339, o.Expires)
+	if err != nil {
+		return Order{}, errors.New("av: the draft has no valid expiry")
+	}
+	if expires.After(oe) {
+		expires = oe
+	}
+	exp := expires.UTC().Format(time.RFC3339)
+	sig, err := k.Sign("ghost.av.v1", approval.ApprovalSigningMessage(approver, keyID, ApprovalDigest(o, role, exp)))
+	if err != nil {
+		return Order{}, err
+	}
+	o.Approvals = append(o.Approvals, Approval{Approver: approver, Role: role, KeyID: keyID, At: now.UTC().Format(time.RFC3339),
+		Expires: exp, Signature: base64.StdEncoding.EncodeToString(sig)})
+	o.KeyID, o.Signature = "", ""
+	return o, nil
+}

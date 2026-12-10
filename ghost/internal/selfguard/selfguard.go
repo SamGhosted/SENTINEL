@@ -126,3 +126,25 @@ func Check(m Manifest) []FileState {
 	}
 	return out
 }
+
+// BuildHybrid is Build signed post-quantum; Open verifies it with the
+// hybrid public key bytes.
+func BuildHybrid(version string, paths []string, k *pqsig.PrivateKey, now time.Time) (Manifest, error) {
+	// Build with a throwaway classical key, then re-sign: the file list
+	// and hashes come from one code path.
+	_, tmp, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		return Manifest{}, err
+	}
+	m, err := Build(version, paths, tmp, now)
+	if err != nil {
+		return Manifest{}, err
+	}
+	m.KeyID, m.Signature = audit.KeyIDOf(k.Public().Bytes()), ""
+	sig, err := k.Sign("ghost.selfguard.v1", m.message())
+	if err != nil {
+		return Manifest{}, err
+	}
+	m.Signature = base64.StdEncoding.EncodeToString(sig)
+	return m, nil
+}

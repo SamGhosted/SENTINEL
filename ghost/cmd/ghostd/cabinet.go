@@ -1,10 +1,10 @@
 package main
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"io"
 	"os"
 	"strings"
@@ -105,12 +105,17 @@ func cmdCabinet(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(stderr, err)
 		}
-		s := cabinet.SealBytes([]byte(doc), priv, time.Now())
-		sb, _ := json.MarshalIndent(s, "", "  ")
-		pem, err := audit.MarshalPublicKeyPEM(priv.Public().(ed25519.PublicKey))
+		// Post-quantum seal: hybrid key derived from the stored key.
+		hk, err := pqsig.FromEd25519(priv, "ghost.cabinet.mldsa65.v1")
 		if err != nil {
 			return fail(stderr, err)
 		}
+		s, err := cabinet.SealHybrid([]byte(doc), hk, time.Now())
+		if err != nil {
+			return fail(stderr, err)
+		}
+		sb, _ := json.MarshalIndent(s, "", "  ")
+		pem := audit.MarshalHybridPublicKeyPEM(hk.Public())
 		if err := os.WriteFile(*out+".pub.pem", pem, 0o644); err != nil { // #nosec G306 -- a public key is meant to be shared
 			return fail(stderr, err)
 		}

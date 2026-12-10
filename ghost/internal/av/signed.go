@@ -77,3 +77,18 @@ func OpenPack(raw []byte, keys []ed25519.PublicKey, current int64) (Pack, error)
 	}
 	return p, nil
 }
+
+// SignPackHybrid is SignPack with the console's hybrid key.
+func SignPackHybrid(p Pack, k *pqsig.PrivateKey) (Pack, error) {
+	p.Format = PackFormat
+	if _, err := NewScanner(p.Rules, p.Hashes); err != nil {
+		return Pack{}, err
+	}
+	p.KeyID, p.Signature = audit.KeyIDOf(k.Public().Bytes()), ""
+	sig, err := k.Sign("ghost.av.v1", p.msg())
+	if err != nil {
+		return Pack{}, err
+	}
+	p.Signature = base64.StdEncoding.EncodeToString(sig)
+	return p, nil
+}

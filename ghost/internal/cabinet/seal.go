@@ -57,3 +57,16 @@ func Verify(doc, sealJSON []byte, pub ed25519.PublicKey) (Seal, error) {
 	}
 	return s, nil
 }
+
+// SealHybrid is SealBytes signed post-quantum (Ed25519 + ML-DSA-65); the
+// seal verifies with Verify and the hybrid public key bytes.
+func SealHybrid(doc []byte, k *pqsig.PrivateKey, now time.Time) (Seal, error) {
+	sum := sha256.Sum256(doc)
+	s := Seal{Format: SealFormat, FileSHA: hex.EncodeToString(sum[:]), KeyID: audit.KeyIDOf(k.Public().Bytes()), SignedAt: now.UTC().Format(time.RFC3339)}
+	sig, err := k.Sign("ghost.cabinet.v1", sealMessage(s.FileSHA, s.KeyID, s.SignedAt))
+	if err != nil {
+		return Seal{}, err
+	}
+	s.Signature = base64.StdEncoding.EncodeToString(sig)
+	return s, nil
+}

@@ -57,3 +57,9 @@ GHOST dispose déjà d'une base : moteur `cbom` (inventaire cryptographique au f
 ## Certificat de la console
 
 La console garde un certificat ECDSA : les navigateurs n'acceptent pas encore les certificats ML-DSA. L'échange de clés de la console est déjà hybride (X25519MLKEM768), ce qui protège contre la collecte aujourd'hui pour un déchiffrement plus tard. Le certificat passera en ML-DSA quand les navigateurs le prendront en charge. L'autorité des agents, elle, est déjà en ML-DSA-87 : elle ne dépend d'aucun navigateur.
+
+## Signataires internes (12/12)
+
+Mandats (`ghostd` et console : une nouvelle clé de signataire est enregistrée en hybride ; une clé déjà enregistrée en Ed25519 continue de signer en classique jusqu'à sa rotation), scellés de rapport du cabinet et manifeste de la console : **signés en hybride**. Ordres, listes d'approbateurs et paquets de l'antivirus, politiques Apicu et attestations de propriété : fonctions hybrides disponibles (`SignOrderHybrid`, `SignApproversHybrid`, `SignPackHybrid`, `SignPolicyHybrid`, `SignAttestationHybrid`) et vérifiées ; leurs outils de signature passeront en hybride à la rotation des clés de chaque client.
+
+Reste : HSM et cartes à puce, et la QKD (audit seulement), qui demandent du matériel ; certificat de la console en ML-DSA quand les navigateurs l'accepteront.

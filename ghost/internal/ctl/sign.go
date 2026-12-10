@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"path/filepath"
 	"time"
 
@@ -54,13 +55,29 @@ func SignMandate(dataDir string, m model.Mandate, signer, keyID string, now time
 	if !ok {
 		return model.Mandate{}, errors.New("ctl: unexpected key type")
 	}
-	if err := keys.Add(m.OrgID, signer, keyID, pub); err != nil {
+	// Post-quantum by default: a new key ID is registered with the hybrid
+	// key derived from the stored key; a key ID registered earlier with its
+	// classical key keeps signing classically until it is rotated.
+	hk, err := pqsig.FromEd25519(priv, "ghost.mandate.mldsa65.v1")
+	if err != nil {
 		return model.Mandate{}, err
+	}
+	hybrid := true
+	if err := keys.Add(m.OrgID, signer, keyID, ed25519.PublicKey(hk.Public().Bytes())); err != nil {
+		if keys.Add(m.OrgID, signer, keyID, pub) != nil {
+			return model.Mandate{}, err
+		}
+		hybrid = false
 	}
 	m = mandate.Clone(m)
 	m.Signatories = nil
 	m.Suspended = false
-	sig, err := mandate.Sign(m, signer, keyID, priv, now)
+	var sig model.Signature
+	if hybrid {
+		sig, err = mandate.SignHybrid(m, signer, keyID, hk, now)
+	} else {
+		sig, err = mandate.Sign(m, signer, keyID, priv, now)
+	}
 	if err != nil {
 		return model.Mandate{}, err
 	}

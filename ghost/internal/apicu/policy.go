@@ -223,3 +223,21 @@ func DefaultPolicy(agent string, tls bool) Policy {
 	p.Egress = EgressConfig{ErrorLeaks: true, DirectoryListing: true}
 	return p
 }
+
+// SignPolicyHybrid is SignPolicy with the SaaS hybrid key.
+func SignPolicyHybrid(p Policy, k *pqsig.PrivateKey) ([]byte, error) {
+	if p.Format == "" {
+		p.Format = PolicyFormat
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return nil, err
+	}
+	sig, err := k.Sign("ghost.apicu.v1", signedBytes(raw))
+	if err != nil {
+		return nil, err
+	}
+	env := Envelope{Format: EnvelopeFormat, Policy: base64.StdEncoding.EncodeToString(raw), KeyID: KeyID(k.Public().Bytes()),
+		Signature: base64.StdEncoding.EncodeToString(sig)}
+	return json.MarshalIndent(env, "", "  ")
+}

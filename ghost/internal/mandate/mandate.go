@@ -291,3 +291,20 @@ func validWindows(m model.Mandate) bool {
 	}
 	return true
 }
+
+// SignHybrid is Sign with a hybrid key (Ed25519 + ML-DSA-65): the
+// organisation registers the hybrid public key bytes as the signer key.
+func SignHybrid(m model.Mandate, signer, keyID string, k *pqsig.PrivateKey, now time.Time) (model.Signature, error) {
+	if k == nil || signer == "" || keyID == "" {
+		return model.Signature{}, fmt.Errorf("%w: signer, key ID and key", ErrMissingField)
+	}
+	msg, err := Canonical(m)
+	if err != nil {
+		return model.Signature{}, err
+	}
+	sig, err := k.Sign("ghost.mandate.v1", msg)
+	if err != nil {
+		return model.Signature{}, err
+	}
+	return model.Signature{Signer: signer, KeyID: keyID, SignedAt: now.UTC(), Signature: sig}, nil
+}
