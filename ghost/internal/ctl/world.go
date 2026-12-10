@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/approval"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"io"
 	"net"
 	"net/netip"
@@ -539,7 +540,7 @@ func (w World) check() error {
 		}
 		seenApprovalKeys[pair] = true
 		pub, err := base64.StdEncoding.DecodeString(k.PublicKey)
-		if err != nil || len(pub) != ed25519.PublicKeySize {
+		if err != nil || !pqsig.ValidPublicKey(pub) {
 			return fmt.Errorf("world: approval key %q must be a base64 Ed25519 public key", k.KeyID)
 		}
 	}
@@ -768,7 +769,7 @@ func (s *SignerStore) SignerKey(_ context.Context, orgID, keyID string) (mandate
 			continue
 		}
 		raw, err := base64.StdEncoding.DecodeString(r.PublicKey)
-		if err != nil || len(raw) != ed25519.PublicKeySize {
+		if err != nil || !pqsig.ValidPublicKey(raw) {
 			return mandate.SignerKey{}, errors.New("ctl: malformed signatory key")
 		}
 		return mandate.SignerKey{OrgID: r.Org, Signer: r.Signer, KeyID: r.KeyID, PublicKey: raw, Revoked: r.Revoked}, nil
@@ -779,7 +780,7 @@ func (s *SignerStore) SignerKey(_ context.Context, orgID, keyID string) (mandate
 // Add registers a key. Re-registering the same key is a no-op; a different
 // key under an existing (org, key ID) is refused: a key is never replaced.
 func (s *SignerStore) Add(org, signer, keyID string, pub ed25519.PublicKey) error {
-	if org == "" || signer == "" || !ValidID(keyID) || len(pub) != ed25519.PublicKeySize {
+	if org == "" || signer == "" || !ValidID(keyID) || !pqsig.ValidPublicKey(pub) {
 		return errors.New("ctl: invalid signatory key")
 	}
 	enc := base64.StdEncoding.EncodeToString(pub)

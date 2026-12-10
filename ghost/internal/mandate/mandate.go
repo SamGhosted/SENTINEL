@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"slices"
 	"sort"
 	"strings"
@@ -204,14 +205,14 @@ func (v *Validator) VerifySignature(ctx context.Context, m model.Mandate, sig mo
 		return fmt.Errorf("mandate: key %q is not registered for signer %q", sig.KeyID, sig.Signer)
 	case key.Revoked:
 		return fmt.Errorf("mandate: key %q is revoked", sig.KeyID)
-	case len(key.PublicKey) != ed25519.PublicKeySize:
+	case !pqsig.ValidPublicKey(key.PublicKey):
 		return fmt.Errorf("mandate: key %q is malformed", sig.KeyID)
 	}
 	msg, err := Canonical(m)
 	if err != nil {
 		return err
 	}
-	if !ed25519.Verify(key.PublicKey, msg, sig.Signature) {
+	if !pqsig.VerifyAny(key.PublicKey, "ghost.mandate.v1", msg, sig.Signature) {
 		return fmt.Errorf("mandate: signature by %q does not verify", sig.Signer)
 	}
 	return nil

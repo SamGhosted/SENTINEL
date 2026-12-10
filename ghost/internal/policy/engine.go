@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -74,6 +75,9 @@ type Engine struct {
 	cfg   Config
 	pols  *policySets
 	keyID string
+	// hybrid signs the execution tokens post-quantum (P9 A5); its
+	// public key is what the egress controller verifies with.
+	hybrid *pqsig.PrivateKey
 }
 
 var _ DecisionPoint = (*Engine)(nil)
@@ -99,8 +103,11 @@ func New(cfg Config) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	pub := cfg.SigningKey.Public().(ed25519.PublicKey)
-	return &Engine{cfg: cfg, pols: pols, keyID: KeyID(pub)}, nil
+	hk, err := TokenHybridKey(cfg.SigningKey)
+	if err != nil {
+		return nil, err
+	}
+	return &Engine{cfg: cfg, pols: pols, keyID: KeyID(hk.Public().Bytes()), hybrid: hk}, nil
 }
 
 // PolicyVersion is the hash of the embedded policy files.
@@ -108,6 +115,21 @@ func (e *Engine) PolicyVersion() string { return e.pols.version }
 
 // KeyID identifies the token signing key.
 func (e *Engine) KeyID() string { return e.keyID }
+
+// TokenHybridKey derives the post-quantum token signing key from the
+// engine's signing key.
+func TokenHybridKey(priv ed25519.PrivateKey) (*pqsig.PrivateKey, error) {
+	return pqsig.FromEd25519(priv, "ghost.policy.token.mldsa65.v1")
+}
+
+// TokenPublicKey is the key that verifies the engine's tokens (hybrid).
+func TokenPublicKey(priv ed25519.PrivateKey) (ed25519.PublicKey, error) {
+	hk, err := TokenHybridKey(priv)
+	if err != nil {
+		return nil, err
+	}
+	return ed25519.PublicKey(hk.Public().Bytes()), nil
+}
 
 // scopeAsset is an asset of the mandate, with what the token stage needs.
 type scopeAsset struct {

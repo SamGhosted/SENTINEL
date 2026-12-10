@@ -78,7 +78,7 @@ func TestReportSealedRoundTrip(t *testing.T) {
 	if _, err := os.Stat(pubPath); err != nil {
 		t.Fatalf("public key not written: %v (stderr: %s)", err, errb.String())
 	}
-	if !strings.Contains(errb.String(), "ed25519:") {
+	if !strings.Contains(errb.String(), "ed25519+mldsa65:") {
 		t.Fatalf("no key id reported: %s", errb.String())
 	}
 

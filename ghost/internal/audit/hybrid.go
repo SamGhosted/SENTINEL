@@ -2,10 +2,7 @@ package audit
 
 import (
 	"crypto/ed25519"
-	"crypto/hkdf"
-	"crypto/sha256"
 	"encoding/pem"
-	"errors"
 	"fmt"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
@@ -77,15 +74,7 @@ func ParseLedgerKeysPEM(data []byte) ([]ed25519.PublicKey, error) {
 // Ed25519 scalar from the public key does not learn the seed, so the
 // ML-DSA half stays out of reach.
 func HybridFromEd25519(priv ed25519.PrivateKey) (*pqsig.PrivateKey, error) {
-	if len(priv) != ed25519.PrivateKeySize {
-		return nil, errors.New("audit: invalid ed25519 private key")
-	}
-	ml, err := hkdf.Key(sha256.New, priv.Seed(), nil, "ghost.audit.hybrid.mldsa65.v1", 32)
-	if err != nil {
-		return nil, err
-	}
-	seed := append([]byte{pqsig.Version}, priv.Seed()...)
-	return pqsig.NewPrivateKey(append(seed, ml...))
+	return pqsig.FromEd25519(priv, "ghost.audit.hybrid.mldsa65.v1")
 }
 
 // PublicKeyBytes returns the hybrid key in the form the key lists of this

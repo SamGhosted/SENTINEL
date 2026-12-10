@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"net/netip"
 	"strconv"
 	"time"
@@ -99,7 +100,7 @@ func OpenPolicy(raw []byte, trusted []ed25519.PublicKey, agent string, lastVersi
 	}
 	ok := false
 	for _, k := range trusted {
-		if KeyID(k) == env.KeyID && ed25519.Verify(k, signedBytes(body), sig) {
+		if KeyID(k) == env.KeyID && pqsig.VerifyAny(k, "ghost.apicu.v1", signedBytes(body), sig) {
 			ok = true
 		}
 	}
@@ -190,7 +191,7 @@ func Build(p Policy, bans *Bans) (Built, error) {
 	ic := IdentityConfig{Protected: p.Identity.Protected, ClientCerts: p.Identity.ClientCerts}
 	for _, s := range p.Identity.Issuers {
 		k, err := base64.StdEncoding.DecodeString(s)
-		if err != nil || len(k) != ed25519.PublicKeySize {
+		if err != nil || !pqsig.ValidPublicKey(k) {
 			return Built{}, errors.New("apicu: identity issuer is not an Ed25519 public key")
 		}
 		ic.Issuers = append(ic.Issuers, ed25519.PublicKey(k))

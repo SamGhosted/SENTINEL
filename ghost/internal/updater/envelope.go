@@ -33,6 +33,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"regexp"
 	"time"
 
@@ -93,6 +94,9 @@ func Seal(base, version, source string, created time.Time, previous string, payl
 	return e, nil
 }
 
+// EnvelopeContext separates hybrid base signatures from other uses of a key.
+const EnvelopeContext = "ghost.updater.base.v1"
+
 // ErrUntrusted refuses an envelope whose signature does not verify.
 var ErrUntrusted = errors.New("updater: the base signature does not verify against a trusted key")
 
@@ -113,7 +117,7 @@ func Open(raw []byte, trusted threatintel.Trusted) (Envelope, error) {
 	}
 	pub, ok := trusted[e.Signature.KeyID]
 	sig, err := base64.StdEncoding.DecodeString(e.Signature.Value)
-	if !ok || err != nil || !ed25519.Verify(pub, e.SigningBytes(), sig) {
+	if !ok || err != nil || !pqsig.VerifyAny(pub, EnvelopeContext, e.SigningBytes(), sig) {
 		return Envelope{}, ErrUntrusted
 	}
 	if err := e.check(); err != nil {

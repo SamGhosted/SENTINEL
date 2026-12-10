@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"sort"
 	"time"
 
@@ -196,6 +197,21 @@ func (p *Pack) Sign(keyID string, priv ed25519.PrivateKey) {
 	p.Signature = &Sig{KeyID: keyID, Value: base64.StdEncoding.EncodeToString(ed25519.Sign(priv, p.SigningBytes()))}
 }
 
+// PackContext separates hybrid pack signatures from other uses of a key.
+const PackContext = "ghost.intel-pack.v1"
+
+// SignHybrid signs the pack post-quantum (Ed25519 + ML-DSA-65); the key id
+// is the hybrid key's.
+func (p *Pack) SignHybrid(k *pqsig.PrivateKey) error {
+	p.Signature = nil
+	sig, err := k.Sign(PackContext, p.SigningBytes())
+	if err != nil {
+		return err
+	}
+	p.Signature = &Sig{KeyID: k.Public().KeyID(), Value: base64.StdEncoding.EncodeToString(sig)}
+	return nil
+}
+
 // Trusted is the set of pack signing keys an installation accepts
 // (key id → public key), kept outside the pack.
 type Trusted map[string]ed25519.PublicKey
@@ -216,7 +232,7 @@ func ParseTrusted(raw []byte) (Trusted, error) {
 	t := Trusted{}
 	for _, k := range f.Keys {
 		pub, err := base64.StdEncoding.DecodeString(k.PublicKey)
-		if err != nil || len(pub) != ed25519.PublicKeySize || k.KeyID == "" {
+		if err != nil || !pqsig.ValidPublicKey(pub) || k.KeyID == "" {
 			return nil, fmt.Errorf("threatintel: trust file: invalid key %q", k.KeyID)
 		}
 		t[k.KeyID] = pub
@@ -247,7 +263,7 @@ func Open(raw []byte, trusted Trusted) (Pack, error) {
 	}
 	pub, ok := trusted[p.Signature.KeyID]
 	sig, err := base64.StdEncoding.DecodeString(p.Signature.Value)
-	if !ok || err != nil || !ed25519.Verify(pub, p.SigningBytes(), sig) {
+	if !ok || err != nil || !pqsig.VerifyAny(pub, PackContext, p.SigningBytes(), sig) {
 		return Pack{}, ErrUntrusted
 	}
 	if err := p.validate(); err != nil {

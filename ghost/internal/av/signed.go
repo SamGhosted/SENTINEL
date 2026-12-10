@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 )
@@ -52,7 +53,7 @@ func verify(keys []ed25519.PublicKey, keyID, sig string, msg []byte) error {
 		return errors.New("av: bad signature encoding")
 	}
 	for _, k := range keys {
-		if audit.KeyIDOf(k) == keyID && ed25519.Verify(k, msg, raw) {
+		if audit.KeyIDOf(k) == keyID && pqsig.VerifyAny(k, "ghost.av.v1", msg, raw) {
 			return nil
 		}
 	}

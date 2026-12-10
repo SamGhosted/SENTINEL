@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"net/http"
 	"strings"
 	"time"
@@ -58,7 +59,7 @@ func VerifyToken(s string, issuers []ed25519.PublicKey, host string, now time.Ti
 	}
 	valid := false
 	for _, k := range issuers {
-		if len(k) == ed25519.PublicKeySize && ed25519.Verify(k, []byte("ghost.apicu.token.v1."+body), sb) {
+		if pqsig.VerifyAny(k, "ghost.apicu.v1", []byte("ghost.apicu.token.v1."+body), sb) {
 			valid = true
 		}
 	}

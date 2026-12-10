@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"io"
 	"os"
 	"path/filepath"
@@ -101,7 +102,7 @@ func verifyRelease(sums []byte, sigPath string, t releaseTrust, dir string, stdo
 	}
 	pub, ok := t.keys[sig.KeyID]
 	s, err := base64.StdEncoding.DecodeString(sig.Signature)
-	if !ok || err != nil || !ed25519.Verify(pub, append([]byte(releaseDomain), sums...), s) {
+	if !ok || err != nil || !pqsig.VerifyAny(pub, "ghost.ghostd.v1", append([]byte(releaseDomain), sums...), s) {
 		return errors.New("the release signature does not verify against a trusted key: do not install")
 	}
 	listed := map[string]string{}

@@ -32,6 +32,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"io"
 	"os"
 	"path/filepath"
@@ -159,7 +160,7 @@ func read(path string, pubs []ed25519.PublicKey) ([]Record, error) {
 		}
 		sig, err := hex.DecodeString(r.Sig)
 		pub, ok := keys[r.KeyID]
-		if err != nil || !ok || !ed25519.Verify(pub, d, sig) {
+		if err != nil || !ok || !pqsig.VerifyAny(pub, "ghost.emergency.v1", d, sig) {
 			return out, fmt.Errorf("%w: record %d: signature", ErrInvalid, r.Seq)
 		}
 		if r.Reconciled > r.Seq {

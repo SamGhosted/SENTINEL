@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"io"
 	"os"
 	"path/filepath"
@@ -94,7 +95,7 @@ func Open(raw []byte, pub ed25519.PublicKey) (Manifest, error) {
 		return Manifest{}, errors.New("selfguard: manifest signed by another key")
 	}
 	sig, err := base64.StdEncoding.DecodeString(m.Signature)
-	if err != nil || !ed25519.Verify(pub, m.message(), sig) {
+	if err != nil || !pqsig.VerifyAny(pub, "ghost.selfguard.v1", m.message(), sig) {
 		return Manifest{}, errors.New("selfguard: invalid manifest signature")
 	}
 	return m, nil

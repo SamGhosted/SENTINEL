@@ -20,6 +20,7 @@ package pqsig
 
 import (
 	"crypto/ed25519"
+	"crypto/hkdf"
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
@@ -186,4 +187,45 @@ func frame(context string) ([]byte, error) {
 	b = append(b, domain...)
 	b = append(b, byte(len(context))) // #nosec G115 -- len(context) <= maxContext < 256, checked above
 	return append(b, context...), nil
+}
+
+// VerifyAny checks sig over message with pub, choosing the algorithm from
+// the key (crypto agility, P9 A2): a 32-byte key is Ed25519 (message
+// signed as is, as before the migration), a key of PublicKeySize is hybrid
+// (signed under context). Any other key is refused; it never panics.
+func VerifyAny(pub []byte, context string, message, sig []byte) bool {
+	switch len(pub) {
+	case ed25519.PublicKeySize:
+		return ed25519.Verify(ed25519.PublicKey(pub), message, sig)
+	case PublicKeySize:
+		p, err := NewPublicKey(pub)
+		return err == nil && p.Verify(context, message, sig) == nil
+	}
+	return false
+}
+
+// ValidPublicKey reports whether raw is an Ed25519 or a hybrid public key.
+func ValidPublicKey(raw []byte) bool {
+	if len(raw) == ed25519.PublicKeySize {
+		return true
+	}
+	_, err := NewPublicKey(raw)
+	return err == nil
+}
+
+// FromEd25519 derives the hybrid key whose Ed25519 half is priv and whose
+// ML-DSA-65 seed comes from priv's seed through HKDF-SHA256 under label,
+// so one stored key yields its post-quantum counterpart. A quantum
+// attacker who recovers the Ed25519 scalar from the public key does not
+// learn the seed, so the ML-DSA half stays out of reach.
+func FromEd25519(priv ed25519.PrivateKey, label string) (*PrivateKey, error) {
+	if len(priv) != ed25519.PrivateKeySize || label == "" {
+		return nil, ErrInvalidKey
+	}
+	ml, err := hkdf.Key(sha256.New, priv.Seed(), nil, label, mlSeedSize)
+	if err != nil {
+		return nil, err
+	}
+	seed := append([]byte{Version}, priv.Seed()...)
+	return NewPrivateKey(append(seed, ml...))
 }

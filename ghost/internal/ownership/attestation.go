@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"net/netip"
 	"time"
 	"unicode/utf8"
@@ -181,14 +182,14 @@ func (v *AttestationVerifier) verifySignature(ctx context.Context, a Attestation
 		return fmt.Errorf("%w: key %q is not registered for signer %q", ErrAttestationInvalid, sig.KeyID, sig.Signer)
 	case key.Revoked:
 		return fmt.Errorf("%w: key %q is revoked", ErrAttestationInvalid, sig.KeyID)
-	case len(key.PublicKey) != ed25519.PublicKeySize:
+	case !pqsig.ValidPublicKey(key.PublicKey):
 		return fmt.Errorf("%w: key %q is malformed", ErrAttestationInvalid, sig.KeyID)
 	}
 	msg, err := AttestationMessage(a)
 	if err != nil {
 		return err
 	}
-	if !ed25519.Verify(key.PublicKey, msg, sig.Signature) {
+	if !pqsig.VerifyAny(key.PublicKey, "ghost.ownership.v1", msg, sig.Signature) {
 		return fmt.Errorf("%w: signature by %q does not verify", ErrAttestationInvalid, sig.Signer)
 	}
 	return nil

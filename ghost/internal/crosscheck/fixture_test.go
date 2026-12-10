@@ -146,8 +146,8 @@ func newFixture(t testing.TB) *fixture {
 		f.ps.PutTechnique("net", "probe-"+l.String(), policy.TechniqueInfo{MinLevel: l, DefaultPorts: []int{80}})
 	}
 
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	f.pub = pub
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	f.pub, _ = policy.TokenPublicKey(priv) // tokens are hybrid-signed
 	f.pdp, err = policy.New(policy.Config{
 		Mandates: f.ps, Assets: f.ps, Approvals: f.amem, Approvers: f.ps, Operators: f.ps,
 		Techniques: f.ps, Deconfliction: f.ps, Campaigns: f.ps, Presence: f.ps, Candidates: f.ps, KillSwitch: f.amem, Issuances: f.ps,
@@ -165,7 +165,7 @@ func newFixture(t testing.TB) *fixture {
 		t.Fatal(err)
 	}
 	f.ctl, err = egress.New(egress.Config{
-		PublicKey: pub, Clock: sysClock{}, Dialer: net.Dialer{Timeout: 200 * time.Millisecond},
+		PublicKey: f.pub, Clock: sysClock{}, Dialer: net.Dialer{Timeout: 200 * time.Millisecond},
 		Journal: func(ctx context.Context, ev audit.Event) error {
 			_, err := f.ledger.Append(ctx, ev)
 			return err

@@ -259,7 +259,13 @@ func New(cfg Config) (*App, error) {
 	if stores == nil {
 		stores = NewDemoStore(clock.Now())
 	}
-	tokenPub, tokenKey, err := ed25519.GenerateKey(rand.Reader)
+	_, tokenKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	// Tokens are signed post-quantum (P9 A5): the egress controller and
+	// the orchestrator verify with the hybrid public key.
+	tokenPub, err := policy.TokenPublicKey(tokenKey)
 	if err != nil {
 		_ = ledger.Close()
 		return nil, err

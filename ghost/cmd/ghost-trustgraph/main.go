@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"io"
 	"os"
 	"strings"
@@ -141,7 +142,7 @@ func feed(args []string, stdout, stderr io.Writer) int {
 		keys := map[string]ed25519.PublicKey{}
 		for id, v := range raw {
 			k, err := base64.StdEncoding.DecodeString(v)
-			if err != nil || len(k) != ed25519.PublicKeySize {
+			if err != nil || !pqsig.ValidPublicKey(k) {
 				return fail(fmt.Errorf("key %q invalid", id))
 			}
 			keys[id] = k

@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"net"
 	"net/netip"
 	"slices"
@@ -116,7 +117,7 @@ func New(cfg Config) (*Controller, error) {
 		return nil, fmt.Errorf("egress: polling period must be in (0, %v]", MaxPoll)
 	}
 	if cfg.verify == nil {
-		if len(cfg.PublicKey) != ed25519.PublicKeySize {
+		if !pqsig.ValidPublicKey(cfg.PublicKey) {
 			return nil, errors.New("egress: invalid verification key")
 		}
 		pub := slices.Clone(cfg.PublicKey)

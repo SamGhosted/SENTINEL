@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"io"
 	"os"
 	"path/filepath"
@@ -109,7 +110,7 @@ func ReadProvenance(raw []byte, keys map[string]ed25519.PublicKey) ([]Artifact, 
 	for _, s := range env.Signatures {
 		k, ok := keys[s.KeyID]
 		sig, err := base64.StdEncoding.DecodeString(s.Sig)
-		if ok && err == nil && ed25519.Verify(k, pae(env.PayloadType, body), sig) {
+		if ok && err == nil && pqsig.VerifyAny(k, "ghost.supply.v1", pae(env.PayloadType, body), sig) {
 			signer = s.KeyID
 			break
 		}

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
@@ -51,7 +52,7 @@ func Verify(doc, sealJSON []byte, pub ed25519.PublicKey) (Seal, error) {
 		return Seal{}, errors.New("cabinet: sealed by another key")
 	}
 	sig, err := base64.StdEncoding.DecodeString(s.Signature)
-	if err != nil || !ed25519.Verify(pub, sealMessage(s.FileSHA, s.KeyID, s.SignedAt), sig) {
+	if err != nil || !pqsig.VerifyAny(pub, "ghost.cabinet.v1", sealMessage(s.FileSHA, s.KeyID, s.SignedAt), sig) {
 		return Seal{}, errors.New("cabinet: invalid signature")
 	}
 	return s, nil

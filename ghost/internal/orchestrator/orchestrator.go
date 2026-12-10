@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"maps"
 	"slices"
 	"strconv"
@@ -155,7 +156,7 @@ func New(cfg Config, engines ...Engine) (*Orchestrator, error) {
 	if cfg.RequireGuards && (cfg.Egress == nil || cfg.Started == nil) {
 		return nil, errors.New("orchestrator: egress and start hooks are required")
 	}
-	if len(cfg.TokenKey) != ed25519.PublicKeySize {
+	if !pqsig.ValidPublicKey(cfg.TokenKey) {
 		return nil, errors.New("orchestrator: invalid token verification key")
 	}
 	switch {

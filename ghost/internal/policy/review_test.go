@@ -6,7 +6,6 @@ package policy
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"strings"
@@ -440,7 +439,8 @@ func TestVerifyTokenShape(t *testing.T) {
 	}
 	now := t0.Add(time.Second)
 	resign := func(k model.ExecutionToken) model.ExecutionToken {
-		k.Signature = ed25519.Sign(f.priv, tokenSigningBytes(k))
+		hk, _ := TokenHybridKey(f.priv)
+		k.Signature, _ = hk.Sign("ghost.policy.v1", tokenSigningBytes(k))
 		return k
 	}
 	bad := map[string]func(*model.ExecutionToken){

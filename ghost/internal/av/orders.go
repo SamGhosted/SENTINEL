@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"os"
 	"path/filepath"
 	"strings"
@@ -182,7 +183,7 @@ func (a Approvers) check() error {
 	seen := map[string]bool{}
 	for _, k := range a.Keys {
 		pub, err := base64.StdEncoding.DecodeString(k.PublicKey)
-		if err != nil || len(pub) != ed25519.PublicKeySize {
+		if err != nil || !pqsig.ValidPublicKey(pub) {
 			return fmt.Errorf("av: approver key %q: base64 Ed25519 public key expected", k.KeyID)
 		}
 		if k.KeyID == "" || k.Subject == "" || seen[k.KeyID] {
@@ -273,7 +274,7 @@ func OpenOrder(raw []byte, keys []ed25519.PublicKey, list *Approvers, agent stri
 		}
 		pub, _ := base64.StdEncoding.DecodeString(k.PublicKey)
 		sig, err := base64.StdEncoding.DecodeString(a.Signature)
-		if err != nil || !ed25519.Verify(pub, approval.ApprovalSigningMessage(a.Approver, a.KeyID, ApprovalDigest(o, a.Role, a.Expires)), sig) {
+		if err != nil || !pqsig.VerifyAny(pub, "ghost.av.v1", approval.ApprovalSigningMessage(a.Approver, a.KeyID, ApprovalDigest(o, a.Role, a.Expires)), sig) {
 			return Order{}, fmt.Errorf("av: approval by %q: invalid signature (the order was changed after approval, or the key does not match)", a.Approver)
 		}
 		approvers[strings.ToLower(a.Approver)] = true

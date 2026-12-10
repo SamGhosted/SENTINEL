@@ -94,7 +94,11 @@ func (p *fakePDP) IssueToken(_ context.Context, req model.ActionRequest, _ model
 }
 
 var testPub, testPriv = func() (ed25519.PublicKey, ed25519.PrivateKey) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	pub, err := policy.TokenPublicKey(priv) // tokens are hybrid-signed
 	if err != nil {
 		panic(err)
 	}

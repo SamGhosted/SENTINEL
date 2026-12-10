@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"net/netip"
 	"slices"
 	"sort"
@@ -127,7 +128,11 @@ func (e *Engine) IssueToken(ctx context.Context, req model.ActionRequest, d mode
 	}, now); err != nil {
 		return e.refuseToken(ctx, req, fmt.Errorf("policy: reserving token: %w", err))
 	}
-	tok.Signature = ed25519.Sign(e.cfg.SigningKey, tokenSigningBytes(tok))
+	sig, err := e.hybrid.Sign("ghost.policy.v1", tokenSigningBytes(tok))
+	if err != nil {
+		return e.refuseToken(ctx, req, fmt.Errorf("policy: signing token: %w", err))
+	}
+	tok.Signature = sig
 
 	if err := e.journalToken(ctx, req, "token.issued", map[string]string{
 		"request_digest": hex.EncodeToString(tok.RequestDigest[:]),
@@ -434,13 +439,13 @@ func tokenSigningBytes(t model.ExecutionToken) []byte {
 // It does not prevent replay within the validity window: the egress
 // controller binds a token to one execution.
 func VerifyToken(pub ed25519.PublicKey, t model.ExecutionToken, now time.Time) error {
-	if len(pub) != ed25519.PublicKeySize {
+	if !pqsig.ValidPublicKey(pub) {
 		return errors.New("policy: invalid verification key")
 	}
 	if t.KeyID != KeyID(pub) {
 		return errors.New("policy: token signed by another key")
 	}
-	if !ed25519.Verify(pub, tokenSigningBytes(t), t.Signature) {
+	if !pqsig.VerifyAny(pub, "ghost.policy.v1", tokenSigningBytes(t), t.Signature) {
 		return errors.New("policy: invalid token signature")
 	}
 	if err := checkTokenShape(t); err != nil {
@@ -511,7 +516,7 @@ func (e *Engine) ReleaseToken(ctx context.Context, t model.ExecutionToken) error
 	if !now.Before(t.ExpiresAt) {
 		return nil
 	}
-	if err := VerifyToken(e.cfg.SigningKey.Public().(ed25519.PublicKey), t, now); err != nil {
+	if err := VerifyToken(ed25519.PublicKey(e.hybrid.Public().Bytes()), t, now); err != nil {
 		return fmt.Errorf("policy: release refused: %w", err)
 	}
 	if _, err := e.cfg.Ledger.Append(ctx, audit.Event{

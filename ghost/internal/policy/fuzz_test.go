@@ -101,13 +101,15 @@ func FuzzTokenSigningBytes(f *testing.F) {
 // FuzzVerifyToken signs a valid token, applies a fuzzed change to it, and
 // checks VerifyToken accepts the result only if nothing signed changed.
 func FuzzVerifyToken(f *testing.F) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	_, edPriv, _ := ed25519.GenerateKey(nil)
+	hk, _ := TokenHybridKey(edPriv)
+	pub := ed25519.PublicKey(hk.Public().Bytes())
 	base := model.ExecutionToken{
 		RequestID: "r1", MandateID: "m1", Addresses: []string{"192.0.2.0/24", "198.51.100.7"},
 		Ports: []int{80, 443}, Protocols: []string{"tcp"}, MaxRate: 10,
 		IssuedAt: t0, ExpiresAt: t0.Add(DefaultTokenTTL), KeyID: KeyID(pub),
 	}
-	base.Signature = ed25519.Sign(priv, tokenSigningBytes(base))
+	base.Signature, _ = hk.Sign("ghost.policy.v1", tokenSigningBytes(base))
 	f.Add(uint8(0), "r2", int64(1), []byte{0})
 	f.Add(uint8(3), "203.0.113.1", int64(22), []byte{1})
 	f.Fuzz(func(t *testing.T, field uint8, s string, n int64, sig []byte) {

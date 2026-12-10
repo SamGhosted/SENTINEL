@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/policy"
@@ -104,11 +105,11 @@ func (v *KeyedVerifier) VerifyApproval(ctx context.Context, a model.Approval, re
 	if err != nil {
 		return err
 	}
-	if len(pub) != ed25519.PublicKeySize {
+	if !pqsig.ValidPublicKey(pub) {
 		return errors.New("registered approver key has a wrong length")
 	}
 	msg := ApprovalSigningMessage(a.Approver, sig.KeyID, a.RequestDigest)
-	if !ed25519.Verify(pub, msg, sig.Signature) {
+	if !pqsig.VerifyAny(pub, "ghost.approval.v1", msg, sig.Signature) {
 		return errors.New("approval signature does not verify")
 	}
 	return nil
@@ -139,7 +140,7 @@ func memKey(approver, keyID string) (string, bool) {
 // Add registers pub for approver under keyID. It rejects a key of the wrong
 // length or an unusable approver identity.
 func (r *MemKeyRegistry) Add(approver, keyID string, pub ed25519.PublicKey) error {
-	if len(pub) != ed25519.PublicKeySize {
+	if !pqsig.ValidPublicKey(pub) {
 		return errors.New("approval: public key has a wrong length")
 	}
 	k, ok := memKey(approver, keyID)
