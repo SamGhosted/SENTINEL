@@ -1,6 +1,7 @@
 package quantum
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -58,5 +59,20 @@ func TestRegressionBlueRecord(t *testing.T) {
 	ev, err := monitor.Decode(recs[0], now, monitor.Limits{}.WithDefaults())
 	if err != nil || ev.Action != "crypto.pq.regression" {
 		t.Fatal(ev, err)
+	}
+}
+
+func TestMigrationPlan(t *testing.T) {
+	a := Assessment{Org: "o", MigrationYears: 3, Assets: []AssetScore{
+		{Asset: "b", Priority: "P3", MigrateBy: map[string]int{"échéance réglementaire": 2030}, Actions: []string{"Préparer des certificats ML-DSA", "Activer l'échange de clés hybride"}},
+		{Asset: "a", Priority: "P1", MigrateBy: map[string]int{"échéance réglementaire": 2025}, Actions: []string{"Activer l'échange de clés hybride", "Corriger d'abord les faiblesses classiques"}},
+		{Asset: "c", Priority: "P4"},
+	}}
+	p := MigrationPlan(a)
+	if len(p.Waves) != 2 || p.Waves[0].Assets[0].Asset != "a" || p.Waves[1].Assets[0].Asset != "b" {
+		t.Fatalf("%+v", p.Waves)
+	}
+	if !strings.Contains(p.Waves[0].Assets[0].Steps[0], "faiblesses classiques") || !strings.Contains(p.Waves[1].Assets[0].Steps[0], "échange de clés") {
+		t.Fatalf("order: %v %v", p.Waves[0].Assets[0].Steps, p.Waves[1].Assets[0].Steps)
 	}
 }

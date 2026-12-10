@@ -24,6 +24,11 @@ const (
 	KindTLS  = "tls"
 	KindSSH  = "ssh"
 	KindCert = "certificate"
+	// KindVPN is a key exchange outside TLS and SSH (IKEv2, WireGuard,
+	// OpenVPN); KindSignature a signature outside X.509 (JWT, SAML,
+	// S/MIME, code signing, DNSSEC). P9 B4.
+	KindVPN       = "vpn"
+	KindSignature = "signature"
 )
 
 // Observation is one cryptographic fact about an asset.
@@ -238,7 +243,7 @@ func scoreAsset(asset string, os []Observation, d Data, c Config) AssetScore {
 	classicalKex, kexAny := false, false
 	for _, o := range os {
 		switch o.Kind {
-		case KindTLS, KindSSH:
+		case KindTLS, KindSSH, KindVPN:
 			kexSeen = true
 			p := 0
 			if o.HybridKEX {
@@ -257,7 +262,7 @@ func scoreAsset(asset string, os []Observation, d Data, c Config) AssetScore {
 				hygPts -= 10
 				details = append(details, "TLS 1.3 absent")
 			}
-		case KindCert:
+		case KindCert, KindSignature:
 			authSeen = true
 			p := 10 // classical signature: forgeable later, not retroactively
 			if o.HybridKEX {

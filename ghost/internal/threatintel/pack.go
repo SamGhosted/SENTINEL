@@ -83,7 +83,10 @@ type Pack struct {
 	// Uncovered lists inventory products no source covers (not "safe":
 	// unknown).
 	Uncovered []string `json:"uncovered,omitempty"`
-	Signature *Sig     `json:"signature,omitempty"`
+	// RetiredAlgorithms brings retirement dates forward (P9 B8): applied
+	// with pqsig.Tighten once the pack verifies, never moved later.
+	RetiredAlgorithms map[string]time.Time `json:"retired_algorithms,omitempty"`
+	Signature         *Sig                 `json:"signature,omitempty"`
 }
 
 // Sig is the detached-in-document signature.
@@ -165,6 +168,15 @@ func Build(in Inputs) (Pack, error) {
 	if err := p.validate(); err != nil {
 		return Pack{}, err
 	}
+	// Only classical algorithms can be retired by a pack: retiring the
+	// hybrid one would stop every verification (an availability risk a
+	// release, not a data update, must decide).
+	for alg := range p.RetiredAlgorithms {
+		if alg != pqsig.AlgEd25519 {
+			return Pack{}, fmt.Errorf("threatintel: pack retires %q: only %s can be retired by a pack", alg, pqsig.AlgEd25519)
+		}
+	}
+	pqsig.Tighten(p.RetiredAlgorithms)
 	return p, nil
 }
 
@@ -278,6 +290,15 @@ func Open(raw []byte, trusted Trusted) (Pack, error) {
 	if err := p.validate(); err != nil {
 		return Pack{}, err
 	}
+	// Only classical algorithms can be retired by a pack: retiring the
+	// hybrid one would stop every verification (an availability risk a
+	// release, not a data update, must decide).
+	for alg := range p.RetiredAlgorithms {
+		if alg != pqsig.AlgEd25519 {
+			return Pack{}, fmt.Errorf("threatintel: pack retires %q: only %s can be retired by a pack", alg, pqsig.AlgEd25519)
+		}
+	}
+	pqsig.Tighten(p.RetiredAlgorithms)
 	return p, nil
 }
 

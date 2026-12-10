@@ -33,6 +33,7 @@ func scanGo(f File) []Issue {
 		return nil
 	}
 	g := &goFile{f: f, fset: fset, imports: map[string]string{}}
+	classicalAt, hasPQ := 0, false
 	for _, im := range af.Imports {
 		p, _ := strconv.Unquote(im.Path.Value)
 		name := p[strings.LastIndex(p, "/")+1:]
@@ -50,7 +51,23 @@ func scanGo(f File) []Issue {
 				"crypto/sha256 pour l'intégrité ; golang.org/x/crypto/argon2 ou bcrypt pour les mots de passe")
 		case "crypto/des", "crypto/rc4":
 			g.add("GO-WEAK-CIPHER", CatCrypto, "CWE-327", "high", "Chiffrement faible ("+name+")", line, nil, "crypto/aes en mode GCM (cipher.NewGCM)")
+		case "crypto/rsa", "crypto/ecdh", "crypto/ecdsa", "crypto/elliptic":
+			if classicalAt == 0 {
+				classicalAt = line
+			}
+		case "crypto/mlkem", "crypto/mldsa", "crypto/hpke":
+			hasPQ = true
 		}
+	}
+	// Post-quantum agility (P9 B5): classical public-key code with no
+	// post-quantum counterpart in the same file.
+	if classicalAt > 0 && !hasPQ {
+		g.add("GO-PQ-NOT-AGILE", CatCrypto, "CWE-327", "low", "Cryptographie à clé publique classique sans équivalent post-quantique", classicalAt, nil,
+			"Prévoir l'hybride : crypto/mlkem (X25519MLKEM768) pour l'échange de clés, crypto/mldsa avec Ed25519 pour les signatures ; choisir l'algorithme d'après la clé (agilité)")
+	}
+	if pqCurvesFixed.Match(f.Data) && !pqCurvesHybrid.Match(f.Data) {
+		g.add("GO-PQ-TLS-GROUPS", CatCrypto, "CWE-327", "medium", "Groupes TLS figés sans échange de clés hybride", 1, nil,
+			"Ajouter tls.X25519MLKEM768 en tête de CurvePreferences, ou laisser la valeur par défaut de Go")
 	}
 	for _, d := range af.Decls {
 		if fd, ok := d.(*ast.FuncDecl); ok && fd.Body != nil {
@@ -353,3 +370,8 @@ func isBasicLit(e ast.Expr) bool {
 	}
 	return false
 }
+
+var (
+	pqCurvesFixed  = regexp.MustCompile(`CurvePreferences\s*:`)
+	pqCurvesHybrid = regexp.MustCompile(`MLKEM`)
+)

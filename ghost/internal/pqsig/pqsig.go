@@ -28,6 +28,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -203,7 +204,7 @@ func VerifyAny(pub []byte, context string, message, sig []byte) bool {
 // journal's history stays verifiable after its algorithm is retired; the
 // no-downgrade rule of each journal stops a forged older-style record).
 func VerifyAnyAt(pub []byte, context string, message, sig []byte, at time.Time) bool {
-	if DefaultRetirement.Check(pub, at) != nil {
+	if currentRetirement().Check(pub, at) != nil {
 		return false
 	}
 	switch len(pub) {
@@ -279,4 +280,43 @@ func (r Retirement) Check(pub []byte, now time.Time) error {
 		return fmt.Errorf("%w: %s since %s", ErrRetired, alg, d.Format("2006-01-02"))
 	}
 	return nil
+}
+
+var (
+	retireMu sync.RWMutex
+	retired  = DefaultRetirement
+)
+
+func currentRetirement() Retirement {
+	retireMu.RLock()
+	defer retireMu.RUnlock()
+	return retired
+}
+
+// Tighten applies a retirement list from a signed intelligence pack (P9
+// B8): a date can only move earlier, never later, so a pack cannot
+// re-allow an algorithm already retired.
+func Tighten(r Retirement) {
+	retireMu.Lock()
+	defer retireMu.Unlock()
+	next := Retirement{}
+	for k, v := range retired {
+		next[k] = v
+	}
+	for k, v := range r {
+		if d, ok := next[k]; !ok || v.Before(d) {
+			next[k] = v
+		}
+	}
+	retired = next
+}
+
+// Retired returns the retirement list in force.
+func Retired() Retirement {
+	r := currentRetirement()
+	out := Retirement{}
+	for k, v := range r {
+		out[k] = v
+	}
+	return out
 }

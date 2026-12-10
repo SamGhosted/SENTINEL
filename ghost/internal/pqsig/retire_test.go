@@ -28,3 +28,17 @@ func TestRetirement(t *testing.T) {
 		t.Fatal("unknown key accepted")
 	}
 }
+
+func TestTightenOnlyEarlier(t *testing.T) {
+	orig := Retired()
+	defer func() { retireMu.Lock(); retired = orig; retireMu.Unlock() }()
+	Tighten(Retirement{AlgEd25519: time.Date(2040, 1, 1, 0, 0, 0, 0, time.UTC)})
+	if !Retired()[AlgEd25519].Equal(orig[AlgEd25519]) {
+		t.Fatal("a pack moved a retirement later")
+	}
+	early := time.Date(2029, 1, 1, 0, 0, 0, 0, time.UTC)
+	Tighten(Retirement{AlgEd25519: early})
+	if !Retired()[AlgEd25519].Equal(early) {
+		t.Fatal("earlier date not applied")
+	}
+}
