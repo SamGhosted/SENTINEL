@@ -60,7 +60,8 @@ for who in bob carol; do
   seed=$(openssl pkey -in "$RB/keys/$who.pem" -outform DER | tail -c 32 | base64 -w0)
   pub=$(openssl pkey -in "$RB/keys/$who.pem" -pubout -outform DER | tail -c 32 | base64 -w0)
   python3 -c "import base64,sys;print(base64.b64encode(base64.b64decode(sys.argv[1])+base64.b64decode(sys.argv[2])).decode())" "$seed" "$pub" > "$RB/keys/$who.key"
-  printf '%s' "$pub" > "$RB/keys/$who.pub"
+  # Registered key: the post-quantum one "ghostd approval sign" uses (P9).
+  "$LABO_WORK/bin/ghostd" pqkey -key "$RB/keys/$who.key" -use approval > "$RB/keys/$who.pub" || fatal "pqkey $who"
 done
 
 NB=$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ)
