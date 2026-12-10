@@ -10,12 +10,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/connsdk"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/pqtls"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -288,7 +291,16 @@ type PollConfig struct {
 	Client   *http.Client
 	Clock    monitor.Clock
 	Sleep    Sleep
+	// StateDir keeps the connector's checkpoint (B9, connector SDK): the
+	// cursor and the recent identifiers survive a restart. Empty: a
+	// temporary directory (no resumption after a restart).
+	StateDir string
 }
+
+// pollDescriptor declares the EDR API connector to the SDK.
+var pollDescriptor = connsdk.Descriptor{Name: "edr-api", APIVersion: "ghost.edr.v1",
+	Permissions: []string{"lecture des évènements (jeton dédié, sans droit d'action)"},
+	Contract:    connsdk.Contract{IDField: "id"}}
 
 // MaxPollBody bounds one API answer.
 const MaxPollBody = 8 << 20
@@ -297,7 +309,7 @@ const MaxPollBody = 8 << 20
 // answering {"events": [...], "cursor": "..."} in the neutral EDR format.
 type Poll struct {
 	cfg     PollConfig
-	cursor  string
+	run     *connsdk.Runner
 	pending [][]byte // events of the last page beyond one batch
 	c       counters
 	errs    atomic.Uint64
@@ -355,64 +367,30 @@ func (p *Poll) Errors() uint64 { return p.errs.Load() }
 // ErrPoll reports a failed poll (the token is never part of it).
 var ErrPoll = errors.New("connect: API poll failed")
 
-// Next polls until the API returns events. A failed poll is counted and
-// retried after the interval: an API outage does not stop monitoring.
+// Next polls until the API returns events, through the connector SDK:
+// checkpoint, rate limit, backoff, duplicates, health. A failed poll is
+// counted and retried: an API outage does not stop monitoring. The
+// previous batch is confirmed (checkpoint saved) when the collector asks
+// for the next one, which means it handled it.
 func (p *Poll) Next(ctx context.Context) ([][]byte, error) {
 	if len(p.pending) > 0 {
 		return p.take(), nil
 	}
-	for {
-		batch, err := p.poll(ctx)
-		if err == nil && len(batch) > 0 {
-			return batch, nil
-		}
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			p.errs.Add(1)
-		}
-		if err := p.cfg.Sleep(ctx, p.cfg.Interval); err != nil {
+	if p.run == nil {
+		if err := p.open(); err != nil {
 			return nil, err
 		}
 	}
-}
-
-func (p *Poll) poll(ctx context.Context) ([][]byte, error) {
-	u, _ := url.Parse(p.cfg.URL)
-	q := u.Query()
-	if p.cursor != "" {
-		q.Set("cursor", p.cursor)
+	if err := p.run.Commit(); err != nil {
+		return nil, err
 	}
-	u.RawQuery = q.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	recs, err := p.run.Next(ctx)
 	if err != nil {
-		return nil, ErrPoll
-	}
-	req.Header.Set("Authorization", "Bearer "+p.cfg.Token)
-	req.Header.Set("Accept", "application/json")
-	resp, err := p.cfg.Client.Do(req)
-	if err != nil {
-		return nil, ErrPoll
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: status %d", ErrPoll, resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxPollBody+1))
-	if err != nil || len(body) > MaxPollBody {
-		return nil, fmt.Errorf("%w: answer unreadable or too large", ErrPoll)
-	}
-	var page struct {
-		Events []json.RawMessage `json:"events"`
-		Cursor string            `json:"cursor"`
-	}
-	if err := json.Unmarshal(body, &page); err != nil || len(page.Events) > 10*MaxBatch || len(page.Cursor) > 1024 {
-		return nil, fmt.Errorf("%w: unexpected answer", ErrPoll)
+		return nil, err
 	}
 	now := p.cfg.Clock.Now().UTC()
-	out := make([][]byte, 0, len(page.Events))
-	for _, raw := range page.Events {
+	out := make([][]byte, 0, len(recs))
+	for _, raw := range recs {
 		p.c.received.Add(1)
 		rec, ok := adaptEDR(clip(raw), Context{Now: now})
 		if !ok {
@@ -421,15 +399,89 @@ func (p *Poll) poll(ctx context.Context) ([][]byte, error) {
 		}
 		out = append(out, rec)
 	}
-	p.cursor = page.Cursor
 	// The collector takes at most MaxBatch per batch: the rest waits for
-	// the next call (the cursor already moved past it, so it must not be
-	// dropped).
+	// the next call.
 	p.pending = out
-	if len(out) == 0 {
-		return nil, nil
-	}
 	return p.take(), nil
+}
+
+// Health is the connector's state (A4).
+func (p *Poll) Health() connsdk.Health {
+	if p.run == nil {
+		return connsdk.Health{Connector: pollDescriptor.Name, State: connsdk.Healthy}
+	}
+	return p.run.Health()
+}
+
+func (p *Poll) open() error {
+	dir := p.cfg.StateDir
+	if dir == "" {
+		d, err := os.MkdirTemp("", "ghost-poll-")
+		if err != nil {
+			return err
+		}
+		dir = d
+	}
+	d := pollDescriptor
+	if p.cfg.Source != "" && connsdkName.MatchString(p.cfg.Source) {
+		d.Name = p.cfg.Source
+	}
+	r, err := connsdk.New(d, connsdk.FetchFunc(p.fetch), connsdk.Config{StateDir: dir, Rate: 10, Idle: p.cfg.Interval,
+		Now: p.cfg.Clock.Now, Sleep: func(ctx context.Context, d time.Duration) error { return p.cfg.Sleep(ctx, d) }})
+	if err != nil {
+		return err
+	}
+	p.run = r
+	return nil
+}
+
+var connsdkName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,63}$`)
+
+func (p *Poll) fetch(ctx context.Context, cursor string) (connsdk.Page, error) {
+	pg, err := p.poll(ctx, cursor)
+	if err != nil && ctx.Err() == nil {
+		p.errs.Add(1)
+	}
+	return pg, err
+}
+
+func (p *Poll) poll(ctx context.Context, cursor string) (connsdk.Page, error) {
+	u, _ := url.Parse(p.cfg.URL)
+	q := u.Query()
+	if cursor != "" {
+		q.Set("cursor", cursor)
+	}
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return connsdk.Page{}, ErrPoll
+	}
+	req.Header.Set("Authorization", "Bearer "+p.cfg.Token)
+	req.Header.Set("Accept", "application/json")
+	resp, err := p.cfg.Client.Do(req)
+	if err != nil {
+		return connsdk.Page{}, ErrPoll
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch {
+	case resp.StatusCode == http.StatusTooManyRequests:
+		ra, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+		return connsdk.Page{}, &connsdk.QuotaError{RetryAfter: time.Duration(ra) * time.Second}
+	case resp.StatusCode != http.StatusOK:
+		return connsdk.Page{}, fmt.Errorf("%w: status %d", ErrPoll, resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxPollBody+1))
+	if err != nil || len(body) > MaxPollBody {
+		return connsdk.Page{}, fmt.Errorf("%w: answer unreadable or too large", ErrPoll)
+	}
+	var page struct {
+		Events []json.RawMessage `json:"events"`
+		Cursor string            `json:"cursor"`
+	}
+	if err := json.Unmarshal(body, &page); err != nil || len(page.Events) > 10*MaxBatch || len(page.Cursor) > 1024 {
+		return connsdk.Page{}, fmt.Errorf("%w: unexpected answer", ErrPoll)
+	}
+	return connsdk.Page{Records: page.Events, Next: page.Cursor}, nil
 }
 
 func (p *Poll) take() [][]byte {

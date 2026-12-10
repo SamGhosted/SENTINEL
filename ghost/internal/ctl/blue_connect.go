@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/connsdk"
 	"io"
 	"os"
 	"path/filepath"
@@ -40,6 +41,8 @@ type ConnectorStatus struct {
 	// PositionErrors counts the file positions that could not be saved
 	// (a restart then reads some lines again: duplicates, not a loss).
 	PositionErrors uint64 `json:"position_errors,omitempty"`
+	// SDK is the health of a connector built on the connector SDK (B9).
+	SDK *connsdk.Health `json:"sdk,omitempty"`
 }
 
 type connector struct {
@@ -47,6 +50,7 @@ type connector struct {
 	src    monitor.Source
 	stats  func() connect.Stats
 	errs   func() uint64
+	sdk    func() connsdk.Health
 	closer io.Closer
 
 	resume   *connect.FilePosition               // file: saved position, read at start-up
@@ -69,6 +73,10 @@ func (c *connector) status() ConnectorStatus {
 		st.PollErrors = c.errs()
 	}
 	st.PositionErrors = c.posErrs.Load()
+	if c.sdk != nil {
+		h := c.sdk()
+		st.SDK = &h
+	}
 	return st
 }
 
@@ -243,11 +251,15 @@ func (s *Server) buildConnector(c *connector) error {
 		src, stats, closer = f, f.Stats, f
 		c.position = f.Position
 	case connect.KindEDR:
-		p, err := connect.NewPoll(connect.PollConfig{Source: c.spec.Source, URL: c.spec.URL, Token: c.spec.Token, Interval: c.spec.Interval, Clock: clock})
+		p, err := connect.NewPoll(connect.PollConfig{Source: c.spec.Source, URL: c.spec.URL, Token: c.spec.Token, Interval: c.spec.Interval, Clock: clock,
+			StateDir: filepath.Join(s.cfg.DataDir, ConnectorSubdir, "sdk")})
 		if err != nil {
 			return err
 		}
 		src, stats, errs = p, p.Stats, p.Errors
+		c.mu.Lock()
+		c.sdk = p.Health
+		c.mu.Unlock()
 	case connect.KindProbe:
 		pr, err := connect.NewProbe(connect.ProbeConfig{Source: c.spec.Source, URL: c.spec.URL, Host: c.spec.Host, Interval: c.spec.Interval, Scripts: c.spec.Scripts, Clock: clock})
 		if err != nil {

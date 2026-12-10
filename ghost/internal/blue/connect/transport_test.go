@@ -518,7 +518,7 @@ func TestPollNoRedirect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.poll(context.Background()); !errors.Is(err, ErrPoll) || elsewhere.Load() != 0 {
+	if _, err := p.poll(context.Background(), ""); !errors.Is(err, ErrPoll) || elsewhere.Load() != 0 {
 		t.Fatalf("redirect followed: %v (%d)", err, elsewhere.Load())
 	}
 }
