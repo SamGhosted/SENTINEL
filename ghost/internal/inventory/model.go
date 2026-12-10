@@ -83,6 +83,18 @@ type Device struct {
 	FirstSeen time.Time `json:"first_seen"`
 	LastSeen  time.Time `json:"last_seen"`
 	Present   bool      `json:"present"` // seen at the most recent collection
+
+	// Catalogue (B4): what a person declares, and how sure GHOST is that
+	// the observations really are this one machine.
+	Aliases     []string             `json:"aliases,omitempty"`
+	Owner       string               `json:"owner,omitempty"`
+	Criticality string               `json:"criticality,omitempty"` // low, medium, high, critical
+	Environment string               `json:"environment,omitempty"` // production, staging, test, lab
+	Sources     map[string]time.Time `json:"sources,omitempty"`     // source -> last observation
+	// Match is the confidence of the reconciliation: confirmed (same
+	// machine-id), probable (same MAC or same host name), theoretical
+	// (address only).
+	Match string `json:"match,omitempty"`
 }
 
 // Change is one recorded difference on a device.
@@ -176,11 +188,29 @@ func (inv *Inventory) Apply(o Observation) string {
 			delete(inv.Devices, alt)
 		}
 	}
+	// An address-only observation of a new address whose host name is
+	// already known is the same machine with a new address, not a new
+	// asset (B4: an IP change creates no false asset).
+	byName := false
+	if strings.HasPrefix(id, "ip:") && inv.Devices[id] == nil && o.Hostname != "" {
+		if d := inv.byHostname(o.Hostname); d != nil {
+			byName = true
+			id = d.ID
+			inv.History = append(inv.History, Change{At: o.Seen, Device: id, What: "address", To: strings.Join(o.Addresses, ",")})
+		}
+	}
 	d := inv.Devices[id]
 	if d == nil {
 		d = &Device{ID: id, FirstSeen: o.Seen}
 		inv.Devices[id] = d
 	}
+	if d.Sources == nil {
+		d.Sources = map[string]time.Time{}
+	}
+	if o.Source != "" && o.Seen.After(d.Sources[o.Source]) {
+		d.Sources[o.Source] = o.Seen
+	}
+	d.Match = matchOf(d, byName)
 	if o.MachineID != "" {
 		d.MachineID = o.MachineID
 	}
@@ -210,6 +240,39 @@ func (inv *Inventory) Apply(o Observation) string {
 	return id
 }
 
+// byHostname finds the device with this host name or alias, if exactly one.
+func (inv *Inventory) byHostname(h string) *Device {
+	h = strings.ToLower(strings.TrimSuffix(h, "."))
+	var found *Device
+	for _, d := range inv.Devices {
+		names := append([]string{d.Hostname.Value}, d.Aliases...)
+		for _, n := range names {
+			if n != "" && strings.ToLower(strings.TrimSuffix(n, ".")) == h {
+				if found != nil && found != d {
+					return nil // ambiguous: do not guess
+				}
+				found = d
+			}
+		}
+	}
+	return found
+}
+
+func matchOf(d *Device, byName bool) string {
+	rank := map[string]int{Confirmed: 3, Probable: 2, Theoretical: 1, "": 0}
+	m := Theoretical
+	switch {
+	case d.MachineID != "":
+		m = Confirmed
+	case len(d.MACs) > 0 || byName:
+		m = Probable
+	}
+	if rank[d.Match] > rank[m] {
+		return d.Match
+	}
+	return m
+}
+
 // merge folds an old device (keyed differently) into the device with newID.
 func (inv *Inventory) merge(newID string, old *Device) {
 	d := inv.Devices[newID]
@@ -219,6 +282,18 @@ func (inv *Inventory) merge(newID string, old *Device) {
 	}
 	d.Addresses = union(d.Addresses, old.Addresses)
 	d.MACs = union(d.MACs, old.MACs)
+	d.Aliases = union(d.Aliases, old.Aliases)
+	if d.Owner == "" {
+		d.Owner, d.Criticality, d.Environment = old.Owner, old.Criticality, old.Environment
+	}
+	for src, t := range old.Sources {
+		if d.Sources == nil {
+			d.Sources = map[string]time.Time{}
+		}
+		if t.After(d.Sources[src]) {
+			d.Sources[src] = t
+		}
+	}
 	d.Software = union(d.Software, old.Software)
 	d.Services = mergeServices(d.Services, old.Services)
 	if old.FirstSeen.Before(d.FirstSeen) || d.FirstSeen.IsZero() {
