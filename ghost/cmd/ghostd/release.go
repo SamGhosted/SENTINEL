@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -43,6 +42,7 @@ func cmdRelease(args []string, stdout, stderr io.Writer) int {
 	sums := fs.String("sums", "SHA256SUMS", "checksum `file` (sha256sum format)")
 	key := fs.String("key", "", "signing key `file` (sign)")
 	keyID := fs.String("key-id", "", "key identifier (sign)")
+	classical := fs.Bool("classical", false, "sign with Ed25519 alone (verifiers not yet migrated)")
 	trust := fs.String("trust", "", "trusted keys `file` (verify)")
 	dir := fs.String("dir", "", "directory of the files (verify; default: the checksum file's)")
 	if fs.Parse(args[1:]) != nil {
@@ -60,7 +60,11 @@ func cmdRelease(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(stderr, err)
 		}
-		sig := map[string]string{"key_id": *keyID, "signature": base64.StdEncoding.EncodeToString(ed25519.Sign(priv, append([]byte(releaseDomain), raw...)))}
+		s, err := signFor(priv, labelRelease, "ghost.ghostd.v1", append([]byte(releaseDomain), raw...), *classical)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		sig := map[string]string{"key_id": *keyID, "signature": base64.StdEncoding.EncodeToString(s)}
 		b, _ := json.Marshal(sig)
 		if err := os.WriteFile(*sums+".sig", append(b, '\n'), 0o644); err != nil { // #nosec G306 -- public signature
 			return fail(stderr, err)

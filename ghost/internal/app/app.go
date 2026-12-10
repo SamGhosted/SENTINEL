@@ -231,7 +231,10 @@ func New(cfg Config) (*App, error) {
 	if emDir == "" {
 		emDir = filepath.Join(cfg.DataDir, EmergencySubdir)
 	}
-	emj, err := emergency.Open(emDir, signer, []ed25519.PublicKey{signer.Public()})
+	// Emergency records are signed with the hybrid key under their own
+	// context; the old Ed25519 key still verifies earlier records.
+	emSigner := audit.NewHybridSignerContext(hk, emergency.Context)
+	emj, err := emergency.Open(emDir, emSigner, []ed25519.PublicKey{signer.Public(), emSigner.PublicKeyBytes()})
 	if err == nil {
 		err = emj.Verify()
 	}

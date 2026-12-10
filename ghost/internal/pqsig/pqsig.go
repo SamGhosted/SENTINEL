@@ -27,6 +27,8 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"time"
 )
 
 // Version is the leading byte of every encoding produced by this package.
@@ -194,6 +196,16 @@ func frame(context string) ([]byte, error) {
 // signed as is, as before the migration), a key of PublicKeySize is hybrid
 // (signed under context). Any other key is refused; it never panics.
 func VerifyAny(pub []byte, context string, message, sig []byte) bool {
+	return VerifyAnyAt(pub, context, message, sig, time.Now())
+}
+
+// VerifyAnyAt is VerifyAny for a signature made at a recorded time (a
+// journal's history stays verifiable after its algorithm is retired; the
+// no-downgrade rule of each journal stops a forged older-style record).
+func VerifyAnyAt(pub []byte, context string, message, sig []byte, at time.Time) bool {
+	if DefaultRetirement.Check(pub, at) != nil {
+		return false
+	}
 	switch len(pub) {
 	case ed25519.PublicKeySize:
 		return ed25519.Verify(ed25519.PublicKey(pub), message, sig)
@@ -228,4 +240,43 @@ func FromEd25519(priv ed25519.PrivateKey, label string) (*PrivateKey, error) {
 	}
 	seed := append([]byte{Version}, priv.Seed()...)
 	return NewPrivateKey(append(seed, ml...))
+}
+
+// AlgEd25519 names a classical-only Ed25519 key.
+const AlgEd25519 = "ed25519"
+
+// AlgorithmOf names the algorithm of a public key ("" if unknown).
+func AlgorithmOf(pub []byte) string {
+	switch {
+	case len(pub) == ed25519.PublicKeySize:
+		return AlgEd25519
+	case ValidPublicKey(pub):
+		return Algorithm
+	}
+	return ""
+}
+
+// Retirement lists retired algorithms (P9 A2): an algorithm is refused for
+// signatures checked on or after its date. The list is data, so a signed
+// intelligence pack can bring it forward without a new release.
+type Retirement map[string]time.Time
+
+// DefaultRetirement retires classical-only Ed25519 at the end of 2030,
+// the horizon by which ANSSI and NIST expect signatures to be hybrid or
+// post-quantum.
+var DefaultRetirement = Retirement{AlgEd25519: time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)}
+
+// ErrRetired refuses a key whose algorithm is retired.
+var ErrRetired = errors.New("pqsig: algorithm retired")
+
+// Check refuses pub if its algorithm is unknown or retired at now.
+func (r Retirement) Check(pub []byte, now time.Time) error {
+	alg := AlgorithmOf(pub)
+	if alg == "" {
+		return ErrInvalidKey
+	}
+	if d, ok := r[alg]; ok && !now.Before(d) {
+		return fmt.Errorf("%w: %s since %s", ErrRetired, alg, d.Format("2006-01-02"))
+	}
+	return nil
 }

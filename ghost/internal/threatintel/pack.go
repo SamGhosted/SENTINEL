@@ -212,6 +212,15 @@ func (p *Pack) SignHybrid(k *pqsig.PrivateKey) error {
 	return nil
 }
 
+// SignHybridAs signs the pack post-quantum under the operator's key id.
+func (p *Pack) SignHybridAs(keyID string, k *pqsig.PrivateKey) error {
+	if err := p.SignHybrid(k); err != nil {
+		return err
+	}
+	p.Signature.KeyID = keyID
+	return nil
+}
+
 // Trusted is the set of pack signing keys an installation accepts
 // (key id → public key), kept outside the pack.
 type Trusted map[string]ed25519.PublicKey

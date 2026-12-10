@@ -94,6 +94,25 @@ func Seal(base, version, source string, created time.Time, previous string, payl
 	return e, nil
 }
 
+// SealHybrid is Seal signed post-quantum (Ed25519 + ML-DSA-65).
+func SealHybrid(base, version, source string, created time.Time, previous string, payload []byte, keyID string, k *pqsig.PrivateKey) (Envelope, error) {
+	sum := sha256.Sum256(payload)
+	e := Envelope{Format: EnvelopeFormat, Base: base, Version: version, Created: created.UTC().Truncate(time.Second),
+		Previous: previous, Source: source, Size: int64(len(payload)), SHA256: hex.EncodeToString(sum[:]), Payload: payload}
+	if err := e.check(); err != nil {
+		return Envelope{}, err
+	}
+	sig, err := k.Sign(EnvelopeContext, e.SigningBytes())
+	if err != nil {
+		return Envelope{}, err
+	}
+	e.Signature = &Sig{KeyID: keyID, Value: base64.StdEncoding.EncodeToString(sig)}
+	return e, nil
+}
+
+// HybridLabel derives the publisher's hybrid key from its Ed25519 key.
+const HybridLabel = "ghost.updater.mldsa65.v1"
+
 // EnvelopeContext separates hybrid base signatures from other uses of a key.
 const EnvelopeContext = "ghost.updater.base.v1"
 

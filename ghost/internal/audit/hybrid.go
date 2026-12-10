@@ -16,16 +16,27 @@ const HybridContext = "ghost.audit.checkpoint.v1"
 // (pqsig): a checkpoint stays unforgeable if either algorithm is broken,
 // including by a quantum computer (P9, A3). Once a ledger carries a hybrid
 // checkpoint, a later classical-only one is refused.
-type HybridSigner struct{ k *pqsig.PrivateKey }
+type HybridSigner struct {
+	k   *pqsig.PrivateKey
+	ctx string
+}
 
 // NewHybridSigner wraps a hybrid private key.
-func NewHybridSigner(k *pqsig.PrivateKey) *HybridSigner { return &HybridSigner{k: k} }
+func NewHybridSigner(k *pqsig.PrivateKey) *HybridSigner {
+	return &HybridSigner{k: k, ctx: HybridContext}
+}
+
+// NewHybridSignerContext signs under another context, for a journal that
+// is not the ledger (domain separation between the two uses of one key).
+func NewHybridSignerContext(k *pqsig.PrivateKey, context string) *HybridSigner {
+	return &HybridSigner{k: k, ctx: context}
+}
 
 // KeyID implements Signer.
 func (s *HybridSigner) KeyID() string { return s.k.Public().KeyID() }
 
 // Sign implements Signer.
-func (s *HybridSigner) Sign(digest []byte) ([]byte, error) { return s.k.Sign(HybridContext, digest) }
+func (s *HybridSigner) Sign(digest []byte) ([]byte, error) { return s.k.Sign(s.ctx, digest) }
 
 // Public returns the hybrid verification key.
 func (s *HybridSigner) Public() *pqsig.PublicKey { return s.k.Public() }

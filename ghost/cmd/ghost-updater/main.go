@@ -23,6 +23,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"io"
 	"os"
 	"os/signal"
@@ -76,12 +77,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	keyID := fs.String("key-id", "", "seal: identifier of the key in the trust file")
 	source := fs.String("source", "", "seal: where the base comes from")
 	out := fs.String("out", "", "seal: output file")
+	classical := fs.Bool("classical", false, "seal: Ed25519 alone (installations not yet migrated)")
 	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
 		return 2
 	}
 	fail := func(err error) int { fmt.Fprintln(stderr, "error:", err); return 1 }
 	if cmd == "seal" {
-		return seal(*base, *in, *keyPath, *keyID, *source, *out, stdout, stderr)
+		return seal(*base, *in, *keyPath, *keyID, *source, *out, *classical, stdout, stderr)
 	}
 	if cmd == "status" {
 		st, err := updater.ReadState(filepath.Join(*ws, "bases"))
@@ -254,7 +256,7 @@ func (a alerter) Alert(ctx context.Context, al updater.Alert) error {
 }
 
 // seal signs a base file for publication (publisher side, offline).
-func seal(base, in, keyPath, keyID, source, out string, stdout, stderr io.Writer) int {
+func seal(base, in, keyPath, keyID, source, out string, classical bool, stdout, stderr io.Writer) int {
 	if base == "" || in == "" || keyPath == "" || keyID == "" || out == "" {
 		fmt.Fprintln(stderr, "usage: ghost-updater seal -base NAME -in FILE -key KEY -key-id ID [-source S] -out FILE")
 		return 2
@@ -283,7 +285,17 @@ func seal(base, in, keyPath, keyID, source, out string, stdout, stderr io.Writer
 		}
 	}
 	now := time.Now().UTC()
-	env, err := updater.Seal(base, now.Format("20060102T150405Z"), def(source, filepath.Base(in)), now, "", payload, keyID, priv)
+	// Post-quantum by default: installations trust the hybrid key printed
+	// by "pubkey"; classical only for those not yet migrated.
+	var env updater.Envelope
+	if classical {
+		env, err = updater.Seal(base, now.Format("20060102T150405Z"), def(source, filepath.Base(in)), now, "", payload, keyID, priv)
+	} else {
+		var hk *pqsig.PrivateKey
+		if hk, err = pqsig.FromEd25519(priv, updater.HybridLabel); err == nil {
+			env, err = updater.SealHybrid(base, now.Format("20060102T150405Z"), def(source, filepath.Base(in)), now, "", payload, keyID, hk)
+		}
+	}
 	if err != nil {
 		return fail(err)
 	}

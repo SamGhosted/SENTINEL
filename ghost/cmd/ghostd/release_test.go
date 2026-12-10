@@ -32,7 +32,7 @@ func releaseFixture(t *testing.T) (dir, sums, trust string) {
 	sums = filepath.Join(dir, "SHA256SUMS")
 	key := filepath.Join(t.TempDir(), "k")
 	trust = filepath.Join(t.TempDir(), "trust.json")
-	if code := intelKeygen([]string{"-out", key, "-pub", trust, "-key-id", "rel-1"}, io.Discard, io.Discard); code != exitOK {
+	if code := intelKeygen([]string{"-out", key, "-pub", trust, "-key-id", "rel-1", "-use", "release"}, io.Discard, io.Discard); code != exitOK {
 		t.Fatal("keygen")
 	}
 	if code := cmdRelease([]string{"sign", "-sums", sums, "-key", key, "-key-id", "rel-1"}, io.Discard, io.Discard); code != exitOK {
@@ -145,7 +145,7 @@ func TestReleaseProvenance(t *testing.T) {
 	writeSums(t, dir)
 	key := filepath.Join(t.TempDir(), "k")
 	trust2 := filepath.Join(t.TempDir(), "trust.json")
-	_ = intelKeygen([]string{"-out", key, "-pub", trust2, "-key-id", "rel-1"}, io.Discard, io.Discard)
+	_ = intelKeygen([]string{"-out", key, "-pub", trust2, "-key-id", "rel-1", "-use", "release"}, io.Discard, io.Discard)
 	_ = cmdRelease([]string{"sign", "-sums", sums, "-key", key, "-key-id", "rel-1"}, io.Discard, io.Discard)
 	if code, _, errs := verifyOut(sums, trust2); code == exitOK || !strings.Contains(errs, "no build provenance") {
 		t.Fatalf("release without provenance accepted: %s", errs)
@@ -155,7 +155,7 @@ func TestReleaseProvenance(t *testing.T) {
 	dir, sums, _ = releaseFixture(t)
 	_ = os.WriteFile(filepath.Join(dir, "extra-tool"), []byte("x"), 0o755)
 	writeSums(t, dir)
-	_ = intelKeygen([]string{"-out", key, "-pub", trust2, "-key-id", "rel-1"}, io.Discard, io.Discard)
+	_ = intelKeygen([]string{"-out", key, "-pub", trust2, "-key-id", "rel-1", "-use", "release"}, io.Discard, io.Discard)
 	_ = cmdRelease([]string{"sign", "-sums", sums, "-key", key, "-key-id", "rel-1"}, io.Discard, io.Discard)
 	if code, _, errs := verifyOut(sums, trust2); code == exitOK || !strings.Contains(errs, "extra-tool is released but not described") {
 		t.Fatalf("undescribed file accepted: %s", errs)

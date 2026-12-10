@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"io"
 	"net/http"
 	"os"
@@ -53,7 +54,8 @@ func intelKeygen(args []string, stdout, stderr io.Writer) int {
 	out := fs.String("out", "", "private key `file` to create (0600)")
 	pub := fs.String("pub", "", "trust `file` to write with the public key (for the installations)")
 	keyID := fs.String("key-id", "intel-1", "key identifier")
-	if fs.Parse(args) != nil || *out == "" {
+	use := fs.String("use", "intel", "what the trust file is for: intel, release, approval or updater (post-quantum key derived for that use)")
+	if fs.Parse(args) != nil || *out == "" || pqLabels[*use] == "" {
 		return exitUsage
 	}
 	p, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -72,7 +74,13 @@ func intelKeygen(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	if *pub != "" {
-		b, _ := json.MarshalIndent(map[string]any{"keys": []map[string]string{{"key_id": *keyID, "public_key": base64.StdEncoding.EncodeToString(p)}}}, "", "  ")
+		// The installations trust the hybrid key (post-quantum).
+		hp, err := publicFor(priv, pqLabels[*use], false)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		_ = p
+		b, _ := json.MarshalIndent(map[string]any{"keys": []map[string]string{{"key_id": *keyID, "public_key": base64.StdEncoding.EncodeToString(hp)}}}, "", "  ")
 		if err := os.WriteFile(*pub, append(b, '\n'), 0o644); err != nil { // #nosec G306 -- public key
 			return fail(stderr, err)
 		}
@@ -124,6 +132,7 @@ func intelBuild(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	products := fs.String("products", "", "products to cover, comma-separated (nginx,openssh,...)")
 	from := fs.String("from", "", "inventories (netmap or host-audit JSON), comma-separated: their products are covered")
 	cvedata := fs.String("cvedata", "", "an existing ghost.cvedata.v1 file to merge (e.g. from ghostd cve update, OSV)")
+	classical := fs.Bool("classical", false, "sign with Ed25519 alone (installations not yet migrated)")
 	prevPath := fs.String("prev", "", "previous pack (its version is recorded; its trust is not needed)")
 	noNVD := fs.Bool("no-nvd", false, "skip NVD (KEV and EPSS only, plus -cvedata)")
 	if fs.Parse(args) != nil || *key == "" || *out == "" {
@@ -212,7 +221,17 @@ func intelBuild(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	if err != nil {
 		return fail(stderr, err)
 	}
-	p.Sign(*keyID, priv)
+	if *classical {
+		p.Sign(*keyID, priv)
+	} else {
+		hk, err := pqsig.FromEd25519(priv, labelIntel)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if err := p.SignHybridAs(*keyID, hk); err != nil {
+			return fail(stderr, err)
+		}
+	}
 	b, _ := json.Marshal(p)
 	if err := os.WriteFile(*out, b, 0o644); err != nil { // #nosec G306 -- a signed public document
 		return fail(stderr, err)

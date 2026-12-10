@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,14 +26,14 @@ const kev = `{"catalogVersion":"2026.11.27","dateReleased":"2026-11-27T00:00:00Z
 // refused.
 func TestSealImportStatus(t *testing.T) {
 	dir := t.TempDir()
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	_, priv, _ := ed25519.GenerateKey(nil)
 	der, _ := x509.MarshalPKCS8PrivateKey(priv)
 	keyDir := filepath.Join(dir, "keys")
 	_ = os.MkdirAll(keyDir, 0o700)
 	keyPath := filepath.Join(keyDir, "publisher.key")
 	_ = os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600)
 	trust := filepath.Join(dir, "trust.json")
-	tb, _ := json.Marshal(map[string]any{"keys": []map[string]string{{"key_id": "editor-1", "public_key": base64.StdEncoding.EncodeToString(pub)}}})
+	tb, _ := json.Marshal(map[string]any{"keys": []map[string]string{{"key_id": "editor-1", "public_key": base64.StdEncoding.EncodeToString(hybridPub(priv))}}})
 	_ = os.WriteFile(trust, tb, 0o600)
 	media := filepath.Join(dir, "usb")
 	_ = os.MkdirAll(media, 0o700)
@@ -77,4 +78,12 @@ func TestSealImportStatus(t *testing.T) {
 	if code := run(context.Background(), []string{"once", "-workspace", ws, "-bases", "kev"}, env, &out, &errb); code == 0 {
 		t.Fatal("no trust file accepted")
 	}
+}
+
+func hybridPub(priv ed25519.PrivateKey) []byte {
+	k, err := pqsig.FromEd25519(priv, updater.HybridLabel)
+	if err != nil {
+		panic(err)
+	}
+	return k.Public().Bytes()
 }

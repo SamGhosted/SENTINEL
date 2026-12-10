@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +41,9 @@ func TestApprovalSignOffline(t *testing.T) {
 		t.Fatalf("not base64: %q", out.String())
 	}
 	action := req.Action(time.Now(), func() string { return req.ID })
-	if !ed25519.Verify(pub, approval.ApprovalSigningMessage("bob", "bob-1", action.Digest()), sig) {
+	hk, _ := pqsig.FromEd25519(priv, labelApproval)
+	_ = pub
+	if !pqsig.VerifyAny(hk.Public().Bytes(), "ghost.approval.v1", approval.ApprovalSigningMessage("bob", "bob-1", action.Digest()), sig) {
 		t.Fatal("signature does not verify against the approval message")
 	}
 	// Without the key: refused, nothing printed.

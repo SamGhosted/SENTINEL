@@ -65,6 +65,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd checkpoint [-anchors FILE]
   ghostd verify                                        checks the ledger like ghost-verify
   ghostd decommission -instance N -out DIR [-confirm N] [-retain-days 1825]   retire a stopped instance: verify, archive, remove secrets (ledger kept)
+  ghostd pqkey -key F -use release|intel|approval|updater  post-quantum public key to trust for a signing key
   ghostd catalog health|correct -inventory F ...   unified asset catalogue: reconciled, unknown, silent; journaled corrections
   ghostd quantum -org O -cbom F [-ssh F] [-data F] [-previous F]   quantum readiness score, harvest-now exposure, migration dates, regressions
   ghostd cloudlive -provider entra|azure|aws ...   read-only identity and rights inventory (cloud.v1), journaled
@@ -133,7 +134,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "attack-coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
-	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true, "archaudit": true, "confimport": true, "codeaudit": true, "forensics": true, "mockaudit": true, "listen": true, "adlive": true, "decommission": true, "upgrade": true, "ha": true, "cloudlive": true, "quantum": true, "catalog": true,
+	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true, "archaudit": true, "confimport": true, "codeaudit": true, "forensics": true, "mockaudit": true, "listen": true, "adlive": true, "decommission": true, "upgrade": true, "ha": true, "cloudlive": true, "quantum": true, "catalog": true, "pqkey": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -173,6 +174,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdIdgraph(rest, stdin, stdout, stderr)
 	case "attackpath":
 		return cmdAttackpath(rest, stdin, stdout, stderr)
+	case "pqkey":
+		return cmdPQKey(rest, stdout, stderr)
 	case "catalog":
 		return cmdCatalog(rest, stdout, stderr)
 	case "quantum":
@@ -558,7 +561,8 @@ func cmdApproval(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	reason := fs.String("reason", "", "reason of a refusal")
 	keyID := fs.String("key-id", "", "registered Ed25519 approval key ID (world.json approval_keys)")
 	signature := fs.String("signature", "", "base64 Ed25519 signature over the approval message (made elsewhere, e.g. on an offline machine)")
-	signingKey := fs.String("signing-key", "", "`file` holding the approver's base64 Ed25519 private key (64 bytes): signs here")
+	signingKey := fs.String("signing-key", "", "`file` holding the approver's base64 Ed25519 private key (64 bytes): signs here, post-quantum (ghostd pqkey -use approval gives the key to register)")
+	classicalSig := fs.Bool("classical", false, "with -signing-key: sign with Ed25519 alone (approver registered with a classical key)")
 	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
@@ -600,7 +604,10 @@ func cmdApproval(ctx context.Context, args []string, stdin io.Reader, stdout, st
 			return fail(stderr, errors.New("the signing key file must hold a base64 Ed25519 private key (64 bytes)"))
 		}
 		action := req.Action(time.Now(), func() string { return req.ID })
-		sig := ed25519.Sign(ed25519.PrivateKey(private), approval.ApprovalSigningMessage(who, *keyID, action.Digest()))
+		sig, err := signFor(ed25519.PrivateKey(private), labelApproval, "ghost.approval.v1", approval.ApprovalSigningMessage(who, *keyID, action.Digest()), *classicalSig)
+		if err != nil {
+			return fail(stderr, err)
+		}
 		*signature = base64.StdEncoding.EncodeToString(sig)
 		if args[0] == "sign" {
 			// Offline signing (an approver's machine without access to the

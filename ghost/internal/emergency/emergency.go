@@ -101,6 +101,9 @@ type Journal struct {
 	broken  error
 }
 
+// Context is the hybrid signing context of emergency records.
+const Context = "ghost.emergency.v1"
+
 // Open opens or creates the journal in dir and verifies it against pubs
 // (the instance's public keys). A journal that does not verify is returned
 // broken: Verify reports why, Record and Reconcile refuse.
@@ -138,10 +141,11 @@ func read(path string, pubs []ed25519.PublicKey) ([]Record, error) {
 	defer func() { _ = f.Close() }()
 	keys := map[string]ed25519.PublicKey{}
 	for _, p := range pubs {
-		keys[audit.KeyIDOf(p)] = p
+		keys[audit.KeyIDOfAny(p)] = p
 	}
 	var out []Record
 	prev := ""
+	hybrid := false
 	sc := bufio.NewScanner(io.LimitReader(f, int64(MaxRecords+1)*MaxLine))
 	sc.Buffer(make([]byte, 0, 4096), MaxLine)
 	for sc.Scan() {
@@ -160,8 +164,15 @@ func read(path string, pubs []ed25519.PublicKey) ([]Record, error) {
 		}
 		sig, err := hex.DecodeString(r.Sig)
 		pub, ok := keys[r.KeyID]
-		if err != nil || !ok || !pqsig.VerifyAny(pub, "ghost.emergency.v1", d, sig) {
+		if err != nil || !ok || !pqsig.VerifyAnyAt(pub, Context, d, sig, r.Time) {
 			return out, fmt.Errorf("%w: record %d: signature", ErrInvalid, r.Seq)
+		}
+		// No downgrade: once a record is signed with a hybrid key, a later
+		// classical-only record is refused.
+		if len(pub) == pqsig.PublicKeySize {
+			hybrid = true
+		} else if hybrid {
+			return out, fmt.Errorf("%w: record %d: classical signature after a hybrid one", ErrInvalid, r.Seq)
 		}
 		if r.Reconciled > r.Seq {
 			return out, fmt.Errorf("%w: record %d: marker ahead of the journal", ErrInvalid, r.Seq)
