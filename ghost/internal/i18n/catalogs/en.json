@@ -15,6 +15,7 @@
  "carte réseau illisible (sortie de ghostd assess attendue)": "unreadable network map (output of ghostd assess expected)",
  "clé ECDSA P-256 ou P-384 attendue": "ECDSA P-256 or P-384 key expected",
  "clé ECDSA ou Ed25519 attendue": "ECDSA or Ed25519 key expected",
+ "clé ML-DSA, ECDSA ou Ed25519 attendue": "ML-DSA, ECDSA or Ed25519 key expected",
  "clé du journal illisible": "the ledger key cannot be read",
  "clé refusée": "key refused",
  "clés physiques non configurées": "physical keys not configured",

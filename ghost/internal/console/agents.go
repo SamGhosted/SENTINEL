@@ -1,9 +1,11 @@
 package console
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -128,7 +130,10 @@ func (w *Workspace) NewEnrollToken(actor, agent string, now time.Time) (string, 
 }
 
 // agentsCA loads (or creates) the authority that signs agent certificates.
-func (w *Workspace) agentsCA(now time.Time) (*x509.Certificate, *ecdsa.PrivateKey, error) {
+//
+// A new authority is ML-DSA-87 (FIPS 204, post-quantum, P9 A6); an
+// existing ECDSA authority keeps working until it is renewed.
+func (w *Workspace) agentsCA(now time.Time) (*x509.Certificate, crypto.Signer, error) {
 	crtPath, keyPath := w.path("keys", "agents-ca.crt"), w.path("keys", "agents-ca.key")
 	if c, err := os.ReadFile(crtPath); err == nil { // #nosec G304 -- fixed path inside the console workspace
 		k, err := os.ReadFile(keyPath) // #nosec G304 -- fixed path inside the console workspace
@@ -144,10 +149,21 @@ func (w *Workspace) agentsCA(now time.Time) (*x509.Certificate, *ecdsa.PrivateKe
 		if err != nil {
 			return nil, nil, err
 		}
-		key, err := x509.ParseECPrivateKey(kb.Bytes)
-		return cert, key, err
+		if kb.Type == "EC PRIVATE KEY" {
+			key, err := x509.ParseECPrivateKey(kb.Bytes)
+			return cert, key, err
+		}
+		k8, err := x509.ParsePKCS8PrivateKey(kb.Bytes)
+		if err != nil {
+			return nil, nil, err
+		}
+		key, ok := k8.(crypto.Signer)
+		if !ok {
+			return nil, nil, errors.New("autorité des agents illisible")
+		}
+		return cert, key, nil
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -155,15 +171,15 @@ func (w *Workspace) agentsCA(now time.Time) (*x509.Certificate, *ecdsa.PrivateKe
 	tpl := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "GHOST agents CA", Organization: []string{w.Org}},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.AddDate(5, 0, 0), IsCA: true, BasicConstraintsValid: true, MaxPathLenZero: true,
 		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
-	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, key.Public(), key)
 	if err != nil {
 		return nil, nil, err
 	}
-	kd, err := x509.MarshalECPrivateKey(key)
+	kd, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kd}), 0o600); err != nil {
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kd}), 0o600); err != nil {
 		return nil, nil, err
 	}
 	if err := os.WriteFile(crtPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil { // #nosec G306 -- public certificate
@@ -232,9 +248,9 @@ func (w *Workspace) Enroll(cfg AgentsConfig, in EnrollRequest, now time.Time) (E
 		if pk.Curve != elliptic.P256() && pk.Curve != elliptic.P384() {
 			return EnrollResponse{}, errors.New("clé ECDSA P-256 ou P-384 attendue")
 		}
-	case ed25519.PublicKey:
+	case ed25519.PublicKey, *mldsa.PublicKey:
 	default:
-		return EnrollResponse{}, errors.New("clé ECDSA ou Ed25519 attendue")
+		return EnrollResponse{}, errors.New("clé ML-DSA, ECDSA ou Ed25519 attendue")
 	}
 	// The token is spent before anything is issued (journaled first).
 	if err := w.Journal("agent:"+t.Agent, "agent.enroll", map[string]string{"agent": t.Agent}); err != nil {

@@ -15,6 +15,7 @@
  "carte réseau illisible (sortie de ghostd assess attendue)": "mapa de red ilegible (se espera la salida de ghostd assess)",
  "clé ECDSA P-256 ou P-384 attendue": "se espera una clave ECDSA P-256 o P-384",
  "clé ECDSA ou Ed25519 attendue": "se espera una clave ECDSA o Ed25519",
+ "clé ML-DSA, ECDSA ou Ed25519 attendue": "se espera una clave ML-DSA, ECDSA o Ed25519",
  "clé du journal illisible": "la clave del registro no se puede leer",
  "clé refusée": "llave rechazada",
  "clés physiques non configurées": "llaves físicas no configuradas",

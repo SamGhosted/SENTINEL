@@ -2,8 +2,7 @@ package main
 
 import (
 	"bytes"
-	"crypto/ecdsa"
-	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -45,7 +44,8 @@ func enroll(url, pin, token, cfgPath string, stdout io.Writer) error {
 	if err := secureDir(dir); err != nil {
 		return fmt.Errorf("dossier %s : %w", dir, err)
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	// The agent's key is ML-DSA-65 (FIPS 204, post-quantum, P9 A6).
+	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
 		return err
 	}

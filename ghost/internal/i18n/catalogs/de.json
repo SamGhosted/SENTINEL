@@ -15,6 +15,7 @@
  "carte réseau illisible (sortie de ghostd assess attendue)": "Netzwerkkarte nicht lesbar (Ausgabe von ghostd assess erwartet)",
  "clé ECDSA P-256 ou P-384 attendue": "ECDSA-Schlüssel P-256 oder P-384 erwartet",
  "clé ECDSA ou Ed25519 attendue": "ECDSA- oder Ed25519-Schlüssel erwartet",
+ "clé ML-DSA, ECDSA ou Ed25519 attendue": "ML-DSA-, ECDSA- oder Ed25519-Schlüssel erwartet",
  "clé du journal illisible": "der Schlüssel des Protokolls ist nicht lesbar",
  "clé refusée": "Schlüssel abgelehnt",
  "clés physiques non configurées": "physische Schlüssel nicht konfiguriert",
