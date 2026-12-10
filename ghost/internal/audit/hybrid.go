@@ -90,7 +90,9 @@ func HybridFromEd25519(priv ed25519.PrivateKey) (*pqsig.PrivateKey, error) {
 
 // PublicKeyBytes returns the hybrid key in the form the key lists of this
 // package carry (see ParseLedgerKeysPEM).
-func (s *HybridSigner) PublicKeyBytes() ed25519.PublicKey { return ed25519.PublicKey(s.k.Public().Bytes()) }
+func (s *HybridSigner) PublicKeyBytes() ed25519.PublicKey {
+	return ed25519.PublicKey(s.k.Public().Bytes())
+}
 
 // KeyIDOfAny is KeyIDOf for an Ed25519 key and the hybrid key id for a
 // hybrid key carried as bytes.
