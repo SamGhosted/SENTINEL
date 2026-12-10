@@ -51,6 +51,9 @@ func (a *Agent) linuxLoop(ctx context.Context) {
 				a.logf("collecte Linux non mise en file : %v", err)
 			} else {
 				prev = cur
+				a.mu.Lock()
+				a.health.LastCollect = a.now().UTC()
+				a.mu.Unlock()
 			}
 		}
 		select {

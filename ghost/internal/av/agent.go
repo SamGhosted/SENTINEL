@@ -102,8 +102,10 @@ type Agent struct {
 	pack    int64
 	seen    map[string]time.Time // watched file -> mtime scanned
 
-	health Health
-	kick   chan struct{} // wakes the delivery loop
+	health    Health
+	kick      chan struct{} // wakes the delivery loop
+	lastCPU   float64
+	lastCPUAt time.Time
 
 	approvers *Approvers // signed list of approval keys (A2); nil: orders refused
 	replay    *Replay    // orders already executed
@@ -653,6 +655,8 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		"acknowledged": fmt.Sprint(st.Acknowledged),
 		"cpu_seconds":  fmt.Sprintf("%.1f", cpuSeconds()),
 		"memory_mib":   fmt.Sprint(memMiB()),
+		"disk_mib":     fmt.Sprint(dirMiB(a.Cfg.StateDir)),
+		"cpu_percent":  fmt.Sprintf("%.2f", a.cpuPercent(now)),
 		"os":           runtime.GOOS,
 	}
 	for k, v := range st.Queue.Lost {
@@ -663,6 +667,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	}
 	if !st.Health.LastCollect.IsZero() {
 		attrs["last_collect"] = st.Health.LastCollect.Format(time.RFC3339)
+		attrs["collect_lag_seconds"] = fmt.Sprint(int(now.Sub(st.Health.LastCollect).Seconds()))
 	}
 	id := NewEventID()
 	v1, _ := json.Marshal(map[string]any{"id": id, "time": now.Format(time.RFC3339Nano), "kind": "system", "action": "agent.heartbeat",
@@ -691,4 +696,33 @@ func (a *Agent) orders(ctx context.Context) {
 		}
 		_ = os.Rename(f, f+".done")
 	}
+}
+
+// cpuPercent is the agent's CPU use since the previous heartbeat, in
+// percent of one core (B8).
+func (a *Agent) cpuPercent(now time.Time) float64 {
+	cpu := cpuSeconds()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	prevCPU, prevAt := a.lastCPU, a.lastCPUAt
+	a.lastCPU, a.lastCPUAt = cpu, now
+	if prevAt.IsZero() || cpu < 0 || !now.After(prevAt) {
+		return 0
+	}
+	return 100 * (cpu - prevCPU) / now.Sub(prevAt).Seconds()
+}
+
+// dirMiB is the disk space of the agent's state (outbox, ledger,
+// quarantine), in MiB.
+func dirMiB(dir string) int64 {
+	var n int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			if fi, err := d.Info(); err == nil {
+				n += fi.Size()
+			}
+		}
+		return nil
+	})
+	return n >> 20
 }

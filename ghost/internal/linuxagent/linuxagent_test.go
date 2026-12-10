@@ -141,3 +141,21 @@ func TestFilter(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkCollect measures one collection of the real host (B8).
+func BenchmarkCollect(b *testing.B) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		b.Skip("no procfs")
+	}
+	c := Config{Root: "/", Host: "bench"}
+	prev, _ := c.Collect()
+	b.ReportAllocs()
+	for b.Loop() {
+		cur, err := c.Collect()
+		if err != nil {
+			b.Fatal(err)
+		}
+		_ = c.Diff(prev, cur, time.Now())
+		prev = cur
+	}
+}

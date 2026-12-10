@@ -460,8 +460,8 @@ func renewLoop(ctx context.Context, cfg av.Config, lg *log.Logger) {
 	}
 }
 
-// version is the agent's version (set at build time with -ldflags).
-var agentVersion = "1.0.0"
+// agentVersion is the version an update is checked against.
+var agentVersion = av.Version
 
 // trialWatch confirms the new version once a heartbeat was delivered, and
 // rolls it back when its deadline passes first (a version that hangs).
