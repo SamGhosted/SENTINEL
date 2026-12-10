@@ -80,6 +80,7 @@ func init() {
 		{"T1548", "Abuse Elevation Control Mechanism", []Tactic{"TA0004"}},
 		{"T1548.003", "Sudo and Sudo Caching", nil},
 		{"T1070", "Indicator Removal", []Tactic{"TA0005"}},
+		{"T1600", "Weaken Encryption", []Tactic{"TA0005"}},
 		// ATT&CK v20 moved log clearing and defence impairment to T1685
 		// (tactic TA0112); T1070.001/.002 and T1562* are revoked.
 		{"T1685", "Disable or Modify Tools", []Tactic{"TA0112"}},

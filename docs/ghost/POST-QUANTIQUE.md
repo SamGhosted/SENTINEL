@@ -31,13 +31,13 @@ GHOST dispose déjà d'une base : moteur `cbom` (inventaire cryptographique au f
 
 | # | Capacité | Ce que GHOST apporte |
 |---|---|---|
-| B1 | Score de préparation quantique | Une note par actif et par organisation : échange de clés hybride ou non, type de signature des certificats, durée de validité, SSH, VPN |
-| B2 | Exposition « récolter maintenant » | Croiser la sensibilité et la durée de vie des données (inventaire, classification) avec les flux encore classiques ; c'est ce risque qu'il faut traiter en premier |
-| B3 | Calcul de Mosca par actif | Durée de confidentialité déclarée + délai de migration estimé, comparés à des scénarios d'arrivée du quantique ; l'urgence est datée |
+| B1 | Score de préparation quantique (**fait** 10/12, `internal/quantum`, `ghostd quantum`) | Une note par actif et par organisation : échange de clés hybride ou non, type de signature des certificats, durée de validité, SSH, VPN |
+| B2 | Exposition « récolter maintenant » (**fait** 10/12) | Croiser la sensibilité et la durée de vie des données (inventaire, classification) avec les flux encore classiques ; c'est ce risque qu'il faut traiter en premier |
+| B3 | Calcul de Mosca par actif (**fait** 10/12 : année limite de début de migration selon trois horizons, 2030, 2033, 2035) | Durée de confidentialité déclarée + délai de migration estimé, comparés à des scénarios d'arrivée du quantique ; l'urgence est datée |
 | B4 | Couverture élargie | IKEv2 et IPsec (RFC 9370), OpenVPN et WireGuard, SSH, S/MIME, signature de code, jetons JWT et SAML, DNSSEC, HSM et cartes |
 | B5 | Analyse de code (`codeaudit`) | Règles « non agile » : algorithmes codés en dur, RSA et ECDH sans hybride, tailles de clé figées ; correction proposée |
 | B6 | Plan de migration | Ordre recommandé, dépendances, fournisseurs à relancer, conforme aux guides ANSSI et NIST |
-| B7 | Suivi dans le temps | Tendance de la préparation (module `trends`), alertes lors d'un retour à un algorithme classique |
+| B7 | Suivi dans le temps (**fait** 10/12 : régressions entre deux évaluations, alerte Blue `crypto.pq-regression`) | Tendance de la préparation (module `trends`), alertes lors d'un retour à un algorithme classique |
 | B8 | Veille | Paquet de renseignement signé (lui-même en hybride) : nouvelles normes, algorithmes dépréciés, avancées cryptanalytiques ; la liste des algorithmes retirés se met à jour sans nouvelle version |
 | B9 | Banc d'essai | Scénarios de laboratoire hybride, classique et mixte pour vérifier que les détections sont justes |
 

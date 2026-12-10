@@ -121,6 +121,15 @@ func Builtin() []Rule {
 			GroupBy: FieldHost,
 			Attack:  []string{"T1195.002", "T1554"},
 		},
+		// Quantum readiness (P9 B7): an asset went back to a classical key
+		// exchange or lost readiness.
+		{
+			ID: "crypto.pq-regression", Version: 1, Severity: SevMedium, Type: TypeMatch,
+			Title:   "Post-quantum readiness regressed on an asset",
+			Filter:  Filter{Kinds: []monitor.Kind{monitor.KindConfig}, Actions: []string{"crypto.pq.regression"}},
+			GroupBy: FieldHost,
+			Attack:  []string{"T1600"},
+		},
 		{
 			ID: "agent.malware.detected", Version: 1, Severity: SevHigh, Type: TypeMatch,
 			Title:   "Malicious file detected by the GHOST agent",

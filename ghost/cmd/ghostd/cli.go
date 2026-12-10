@@ -65,6 +65,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd checkpoint [-anchors FILE]
   ghostd verify                                        checks the ledger like ghost-verify
   ghostd decommission -instance N -out DIR [-confirm N] [-retain-days 1825]   retire a stopped instance: verify, archive, remove secrets (ledger kept)
+  ghostd quantum -org O -cbom F [-ssh F] [-data F] [-previous F]   quantum readiness score, harvest-now exposure, migration dates, regressions
   ghostd cloudlive -provider entra|azure|aws ...   read-only identity and rights inventory (cloud.v1), journaled
   ghostd ha replicate -from DIR -to DIR -pub KEYS   copy the ledger to a standby without re-signing; refused if history differs
   ghostd upgrade status|migrate [-to N]   schema version of the data directory; migrate with snapshot and automatic rollback (daemon stopped)
@@ -131,7 +132,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "attack-coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
-	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true, "archaudit": true, "confimport": true, "codeaudit": true, "forensics": true, "mockaudit": true, "listen": true, "adlive": true, "decommission": true, "upgrade": true, "ha": true, "cloudlive": true,
+	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true, "archaudit": true, "confimport": true, "codeaudit": true, "forensics": true, "mockaudit": true, "listen": true, "adlive": true, "decommission": true, "upgrade": true, "ha": true, "cloudlive": true, "quantum": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -171,6 +172,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdIdgraph(rest, stdin, stdout, stderr)
 	case "attackpath":
 		return cmdAttackpath(rest, stdin, stdout, stderr)
+	case "quantum":
+		return cmdQuantum(rest, stdout, stderr)
 	case "cloudlive":
 		return cmdCloudLive(ctx, rest, stdout, stderr)
 	case "adlive":

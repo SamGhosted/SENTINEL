@@ -66,6 +66,12 @@ var explanations = map[string]Plain{
 		Action:      "Ouvrir le graphe de confiance du déploiement, identifier le maillon rompu et redéployer depuis un artefact approuvé ou rétablir le maillon manquant.",
 		Urgency:     "dans la journée",
 	},
+	"crypto.pq-regression": {
+		What:        "Un service qui utilisait un échange de clés post-quantique (hybride ML-KEM) est revenu à la cryptographie classique, ou sa préparation quantique a baissé.",
+		Consequence: "Les échanges enregistrés à partir de maintenant pourront être déchiffrés quand un calculateur quantique suffisant existera (« récolter maintenant, déchiffrer plus tard »).",
+		Action:      "Vérifier la configuration TLS ou SSH du service (mise à jour, changement de répartiteur de charge, retour arrière) et réactiver l'échange hybride.",
+		Urgency:     "dans la semaine",
+	},
 	"agent.fim.changed": {
 		What:        "Un fichier surveillé (configuration, programme, tâche planifiée) a été modifié, ajouté ou supprimé.",
 		Consequence: "Si personne ne l'a changé volontairement, c'est peut-être une persistance installée par un attaquant.",

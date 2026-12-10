@@ -1,4 +1,4 @@
-Corpus de rejeu – règles 5076da2469677e8d5735cd924f97ecd65a208a90573122c13c7daba9959441eb
+Corpus de rejeu – règles 71ced64351ea1f831442b51ec11c29f83dd263ba1393df31d04895feb5d160d2
 
 - brute-force (Brute force SSH sur un compte) : détecté
 - password-spray (Pulvérisation de mots de passe) : détecté
