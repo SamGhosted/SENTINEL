@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/updater"
 )
@@ -19,7 +20,7 @@ const (
 	labelApproval = "ghost.approval.mldsa65.v1"
 )
 
-var pqLabels = map[string]string{"release": labelRelease, "intel": labelIntel, "approval": labelApproval, "updater": updater.HybridLabel}
+var pqLabels = map[string]string{"release": labelRelease, "intel": labelIntel, "approval": labelApproval, "updater": updater.HybridLabel, "agent-release": labelAgentRelease}
 
 // signFor signs msg post-quantum (Ed25519 + ML-DSA-65, under context) with
 // the hybrid key derived from priv, or with Ed25519 alone when classical
@@ -49,12 +50,13 @@ func publicFor(priv ed25519.PrivateKey, label string, classical bool) ([]byte, e
 
 // cmdPQKey prints the hybrid public key to trust for a signing key.
 //
-//	ghostd pqkey -key FILE -use release|intel|approval|updater
+//	ghostd pqkey -key FILE -use release|intel|approval|updater|agent-release
 func cmdPQKey(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("pqkey", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	key := fs.String("key", "", "base64 Ed25519 private key `file`")
-	use := fs.String("use", "", "release, intel, approval or updater")
+	use := fs.String("use", "", "release, intel, approval, updater or agent-release")
+	asPEM := fs.Bool("pem", false, "print a PEM block (for a trusted keys file, e.g. the agents')")
 	if fs.Parse(args) != nil || *key == "" || pqLabels[*use] == "" {
 		return exitUsage
 	}
@@ -65,6 +67,14 @@ func cmdPQKey(args []string, stdout, stderr io.Writer) int {
 	pub, err := publicFor(priv, pqLabels[*use], false)
 	if err != nil {
 		return fail(stderr, err)
+	}
+	if *asPEM {
+		b, err := audit.MarshalAnyPublicKeyPEM(pub)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		_, _ = stdout.Write(b)
+		return exitOK
 	}
 	fmt.Fprintf(stdout, "%s\n", base64.StdEncoding.EncodeToString(pub))
 	return exitOK

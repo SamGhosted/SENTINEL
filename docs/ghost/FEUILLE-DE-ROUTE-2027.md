@@ -385,7 +385,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B4 | Claude-B | main | fait | [B4](rapports/B4.md) |
 | B5 | Claude-B | main | fait | [B5](rapports/B5.md) |
 | B6 | Claude-B | main | fait | [B6](rapports/B6.md) |
-| B7 | Claude-B | `claude/B7` | à faire | — |
+| B7 | Claude-B | main | fait | [B7](rapports/B7.md) |
 | B8 | Claude-B | `claude/B8` | à faire | — |
 | B9 | Claude-B | `claude/B9` | à faire | — |
 | B10 | Claude-B | `claude/B10` | à faire | — |

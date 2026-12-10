@@ -38,11 +38,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/agentupdate"
 	"io"
 	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -63,7 +65,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // Windows service stops the agent this way); nil: SIGINT or SIGTERM.
 func runWithContext(svcCtx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghost-agent enroll|renew|scan|run|baseline|check|status|pack|order|approvers|sign-pack|sign-approvers|order-draft|approve|sign-order ...")
+		fmt.Fprintln(stderr, "usage: ghost-agent enroll|renew|update|scan|run|baseline|check|status|pack|order|approvers|sign-pack|sign-approvers|order-draft|approve|sign-order ...")
 		return 2
 	}
 	sub := args[0]
@@ -215,6 +217,12 @@ func runWithContext(svcCtx context.Context, args []string, stdout, stderr io.Wri
 	}
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return fail(err)
+	}
+	if sub == "update" {
+		if *in == "" || *out == "" {
+			return fail(errors.New("usage : ghost-agent update -in PROGRAMME -out MANIFESTE (manifeste signé de la version)"))
+		}
+		return applyUpdate(*in, *out, cfg, stdout, fail)
 	}
 	if sub == "renew" {
 		if _, err := renew(cfg.ConsoleURL, cfg.ConsolePin, cfg.AgentCert, cfg.AgentKey, true, time.Now()); err != nil {
@@ -375,6 +383,23 @@ func runWithContext(svcCtx context.Context, args []string, stdout, stderr io.Wri
 		if cfg.AgentCert != "" && cfg.ConsoleURL != "" {
 			go renewLoop(ctx, cfg, lg)
 		}
+		// B7: a new version runs on trial until its first heartbeat is
+		// delivered; it is rolled back when it keeps failing or hangs.
+		if exe, err := os.Executable(); err == nil {
+			o, p, err := agentupdate.Recover(exe, cfg.StateDir, agentVersion, time.Now())
+			switch {
+			case err != nil:
+				lg.Printf("mise à jour : %v", err)
+			case o == agentupdate.RolledBack:
+				lg.Printf("mise à jour %s → %s annulée (non confirmée) : version précédente restaurée, redémarrage", p.From, p.To)
+				return 1
+			case o == agentupdate.Abandoned:
+				lg.Printf("mise à jour %s → %s abandonnée : la version %s tourne", p.From, p.To, agentVersion)
+			case o == agentupdate.Trial:
+				lg.Printf("version %s à l'essai (démarrage %d/%d) jusqu'au premier battement de cœur", agentVersion, p.Starts, agentupdate.MaxStarts)
+				go trialWatch(ctx, a, exe, cfg.StateDir, lg)
+			}
+		}
 		a.Run(ctx)
 		return 0
 	}
@@ -433,4 +458,77 @@ func renewLoop(ctx context.Context, cfg av.Config, lg *log.Logger) {
 		case <-time.After(6 * time.Hour):
 		}
 	}
+}
+
+// version is the agent's version (set at build time with -ldflags).
+var agentVersion = "1.0.0"
+
+// trialWatch confirms the new version once a heartbeat was delivered, and
+// rolls it back when its deadline passes first (a version that hangs).
+func trialWatch(ctx context.Context, a *av.Agent, exe, stateDir string, lg *log.Logger) {
+	start := time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(15 * time.Second):
+		}
+		if st := a.Status(); st.Health.LastSent.After(start) {
+			if err := agentupdate.Confirm(stateDir); err != nil {
+				lg.Printf("confirmation de la mise à jour : %v", err)
+				continue
+			}
+			lg.Printf("version %s confirmée", agentVersion)
+			return
+		}
+		if agentupdate.Due(stateDir, time.Now()) {
+			if err := agentupdate.Rollback(exe, stateDir); err != nil {
+				lg.Printf("retour arrière impossible : %v", err)
+				return
+			}
+			lg.Print("version non confirmée à temps : version précédente restaurée, arrêt pour redémarrage")
+			os.Exit(1)
+		}
+	}
+}
+
+// applyUpdate verifies a release with the console's trusted keys and
+// installs it; the service manager then restarts the agent.
+func applyUpdate(progPath, manifestPath string, cfg av.Config, stdout io.Writer, fail func(error) int) int {
+	prog, err := os.ReadFile(progPath) // #nosec G304 G703 -- operator-given file
+	if err != nil {
+		return fail(err)
+	}
+	man, err := os.ReadFile(manifestPath) // #nosec G304 G703 -- operator-given file
+	if err != nil {
+		return fail(err)
+	}
+	kb, err := os.ReadFile(cfg.Trusted)
+	if err != nil {
+		return fail(fmt.Errorf("clés de confiance : %w", err))
+	}
+	keys, err := audit.ParsePublicKeysPEM(kb)
+	if err != nil {
+		return fail(err)
+	}
+	var trusted [][]byte
+	for _, k := range keys {
+		trusted = append(trusted, k)
+	}
+	r, err := agentupdate.Verify(man, trusted, prog)
+	if err != nil {
+		return fail(err)
+	}
+	if r.Platform != runtime.GOOS+"/"+runtime.GOARCH {
+		return fail(fmt.Errorf("version pour %s, cet agent tourne sur %s/%s", r.Platform, runtime.GOOS, runtime.GOARCH))
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return fail(err)
+	}
+	if err := agentupdate.Apply(exe, prog, r, cfg.StateDir, agentVersion, time.Now(), 15*time.Minute); err != nil {
+		return fail(err)
+	}
+	fmt.Fprintf(stdout, "version %s installée à l'essai ; redémarrer le service (retour arrière automatique sans battement de cœur sous 15 min)\n", r.Version)
+	return 0
 }

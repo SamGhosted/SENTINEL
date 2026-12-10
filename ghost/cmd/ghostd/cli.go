@@ -65,6 +65,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd checkpoint [-anchors FILE]
   ghostd verify                                        checks the ledger like ghost-verify
   ghostd decommission -instance N -out DIR [-confirm N] [-retain-days 1825]   retire a stopped instance: verify, archive, remove secrets (ledger kept)
+  ghostd agent-release sign|start|step ...         signed agent versions, rollout in waves (canary), withdrawn by itself
   ghostd pqkey -key F -use release|intel|approval|updater  post-quantum public key to trust for a signing key
   ghostd catalog health|correct -inventory F ...   unified asset catalogue: reconciled, unknown, silent; journaled corrections
   ghostd quantum -org O -cbom F [-ssh F] [-data F] [-previous F]   quantum readiness score, harvest-now exposure, migration dates, regressions
@@ -134,7 +135,7 @@ var subcommands = map[string]bool{
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
 	"report": true, "coverage": true, "attack-coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
-	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true, "archaudit": true, "confimport": true, "codeaudit": true, "forensics": true, "mockaudit": true, "listen": true, "adlive": true, "decommission": true, "upgrade": true, "ha": true, "cloudlive": true, "quantum": true, "catalog": true, "pqkey": true,
+	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true, "archaudit": true, "confimport": true, "codeaudit": true, "forensics": true, "mockaudit": true, "listen": true, "adlive": true, "decommission": true, "upgrade": true, "ha": true, "cloudlive": true, "quantum": true, "catalog": true, "pqkey": true, "agent-release": true,
 }
 
 func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -174,6 +175,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdIdgraph(rest, stdin, stdout, stderr)
 	case "attackpath":
 		return cmdAttackpath(rest, stdin, stdout, stderr)
+	case "agent-release":
+		return cmdAgentRelease(rest, stdout, stderr)
 	case "pqkey":
 		return cmdPQKey(rest, stdout, stderr)
 	case "catalog":
