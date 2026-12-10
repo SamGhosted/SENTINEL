@@ -184,6 +184,6 @@ func frame(context string) ([]byte, error) {
 	}
 	b := make([]byte, 0, len(domain)+1+len(context))
 	b = append(b, domain...)
-	b = append(b, byte(len(context)))
+	b = append(b, byte(len(context))) // #nosec G115 -- len(context) <= maxContext < 256, checked above
 	return append(b, context...), nil
 }
