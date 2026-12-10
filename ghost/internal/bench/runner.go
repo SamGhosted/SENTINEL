@@ -355,7 +355,7 @@ func (in *instance) ledger(ctx context.Context) ([]audit.Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	ks, err := audit.ParsePublicKeysPEM(pemData)
+	ks, err := audit.ParseLedgerKeysPEM(pemData)
 	if err != nil {
 		return nil, err
 	}

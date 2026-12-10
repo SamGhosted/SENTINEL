@@ -27,7 +27,7 @@ func cmdHA(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	keys, err := audit.ParsePublicKeysPEM(b)
+	keys, err := audit.ParseLedgerKeysPEM(b)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1

@@ -322,7 +322,7 @@ func (s *Server) ledgerStops() ([]killRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	pubs, err := audit.ParsePublicKeysPEM(pemData)
+	pubs, err := audit.ParseLedgerKeysPEM(pemData)
 	if err != nil {
 		return nil, err
 	}

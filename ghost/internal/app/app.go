@@ -197,15 +197,24 @@ func New(cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The ledger is signed post-quantum (Ed25519 + ML-DSA-65, P9): the
+	// hybrid key is derived from the instance key; checkpoints signed
+	// before the migration stay verifiable with the Ed25519 key.
+	hk, err := audit.HybridFromEd25519(priv)
+	if err != nil {
+		return nil, err
+	}
+	hsigner := audit.NewHybridSigner(hk)
 	pemPub, err := audit.MarshalPublicKeyPEM(signer.Public())
 	if err != nil {
 		return nil, err
 	}
+	pemPub = append(pemPub, audit.MarshalHybridPublicKeyPEM(hsigner.Public())...)
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, err
 	}
 	dir := filepath.Join(cfg.DataDir, LedgerSubdir)
-	ledger, err := audit.OpenFileLedger(dir, audit.Options{Signer: signer, SegmentSize: cfg.SegmentSize})
+	ledger, err := audit.OpenFileLedger(dir, audit.Options{Signer: hsigner, VerifyKeys: []ed25519.PublicKey{signer.Public()}, SegmentSize: cfg.SegmentSize})
 	if err != nil {
 		return nil, err
 	}

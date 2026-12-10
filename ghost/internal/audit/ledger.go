@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"io"
 	"os"
 	"path/filepath"
@@ -36,6 +37,9 @@ type Options struct {
 	// the forged history through the hash chain. Without a Signer and without
 	// keys, Open checks chain, hashes and Merkle roots but not signatures.
 	VerifyKeys []ed25519.PublicKey
+	// HybridVerifyKeys are post-quantum hybrid keys (Ed25519 + ML-DSA-65)
+	// whose checkpoints Open accepts; a HybridSigner's own key is added.
+	HybridVerifyKeys []*pqsig.PublicKey
 }
 
 // publicKeyer is implemented by signers that can reveal their public key.
@@ -61,6 +65,7 @@ type FileLedger struct {
 	pending [][32]byte // entry hashes not yet covered by a checkpoint
 	nextCP  uint64     // first seq of the next checkpoint batch
 	broken  error      // set when the on-disk state can no longer be trusted
+	hybrid  bool       // a hybrid checkpoint exists: classical-only is refused
 	closed  bool
 }
 
@@ -95,6 +100,7 @@ func OpenFileLedger(dir string, opts Options) (*FileLedger, error) {
 	}
 	if n := len(st.checkpoints); n > 0 {
 		l.nextCP = st.checkpoints[n-1].LastSeq + 1
+		l.hybrid = isHybrid(st.checkpoints[n-1].KeyID)
 	}
 	l.pending = append(l.pending, st.leaves[l.nextCP-1:]...)
 	if st.lastSegment != "" {
@@ -110,16 +116,20 @@ func OpenFileLedger(dir string, opts Options) (*FileLedger, error) {
 
 func openKeyring(opts Options) (keyring, error) {
 	keys := append([]ed25519.PublicKey(nil), opts.VerifyKeys...)
+	hy := append([]*pqsig.PublicKey(nil), opts.HybridVerifyKeys...)
 	if pk, ok := opts.Signer.(publicKeyer); ok {
 		keys = append(keys, pk.Public())
 	}
-	if len(keys) == 0 {
+	if pk, ok := opts.Signer.(*HybridSigner); ok {
+		hy = append(hy, pk.Public())
+	}
+	if len(keys)+len(hy) == 0 {
 		if opts.Signer != nil {
 			return nil, errors.New("audit: a Signer requires VerifyKeys (its public key at least)")
 		}
 		return nil, nil
 	}
-	ring, err := newKeyring(keys)
+	ring, err := newKeyring(keys, hy...)
 	if err != nil {
 		return nil, err
 	}
@@ -290,6 +300,9 @@ func (l *FileLedger) Checkpoint(ctx context.Context) (Checkpoint, error) {
 	}
 	if len(l.pending) == 0 {
 		return Checkpoint{}, ErrNothingToCheckpoint
+	}
+	if l.hybrid && !isHybrid(l.signer.KeyID()) {
+		return Checkpoint{}, errors.New("audit: ledger is signed post-quantum; a classical-only checkpoint would be a downgrade")
 	}
 	cp := Checkpoint{
 		FirstSeq: l.nextCP,

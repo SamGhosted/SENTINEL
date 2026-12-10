@@ -126,7 +126,7 @@ func cmdForensics(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		if err != nil {
 			return fail(stderr, err)
 		}
-		keys, err := audit.ParsePublicKeysPEM(pemPub)
+		keys, err := audit.ParseLedgerKeysPEM(pemPub)
 		if err != nil {
 			return fail(stderr, err)
 		}

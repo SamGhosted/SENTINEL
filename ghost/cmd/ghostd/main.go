@@ -126,7 +126,7 @@ func runDemo(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	pubs, err := audit.ParsePublicKeysPEM(pemData)
+	pubs, err := audit.ParseLedgerKeysPEM(pemData)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1

@@ -1194,7 +1194,7 @@ func VerifyDir(ledgerDir, pubPath string) (VerifyResult, error) {
 	if err != nil {
 		return res, err
 	}
-	pubs, err := audit.ParsePublicKeysPEM(pemData)
+	pubs, err := audit.ParseLedgerKeysPEM(pemData)
 	if err != nil {
 		return res, err
 	}

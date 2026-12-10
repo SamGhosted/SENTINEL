@@ -16,7 +16,7 @@ Objectif : GHOST doit avoir **un coup d'avance**. Il doit traiter dès aujourd'h
 |---|---|---|---|
 | A1 | Signature hybride | `internal/pqsig` : Ed25519 + ML-DSA-65, valide seulement si les deux composantes sont valides, avec séparation de domaine | **fait** |
 | A2 | Agilité cryptographique | Chaque format signé porte `alg` et `key_id` ; vérification centralisée avec une liste d'algorithmes autorisés et une liste d'algorithmes retirés ; rotation des clés | à faire |
-| A3 | Registre d'audit | Points de contrôle signés en hybride (preuve à longue durée de vie : priorité 1) ; les anciens points restent vérifiables | à faire |
+| A3 | Registre d'audit | Points de contrôle signés en hybride (preuve à longue durée de vie : priorité 1) ; les anciens points restent vérifiables | **fait** (10/12) : clé hybride dérivée de la clé de l'instance par HKDF, clé publique hybride ajoutée à `ledger-pub.pem`, retour au classique refusé à l'écriture comme à la vérification |
 | A4 | Mises à jour, paquets de renseignement, scellés de rapport | Passage à l'hybride | à faire |
 | A5 | Jetons du point de décision, approbations, mandats | Passage à l'hybride (durée de vie courte : en dernier) | à faire |
 | A6 | PKI interne | AC racine ML-DSA-87 (ou double chaîne ECDSA + ML-DSA, selon la compatibilité des clients) ; feuilles mTLS des agents | à faire |

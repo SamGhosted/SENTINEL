@@ -1,0 +1,89 @@
+package audit
+
+import (
+	"crypto/ed25519"
+	"crypto/hkdf"
+	"crypto/sha256"
+	"encoding/pem"
+	"errors"
+	"fmt"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
+)
+
+// HybridContext separates checkpoint signatures from every other use of
+// a hybrid key.
+const HybridContext = "ghost.audit.checkpoint.v1"
+
+// HybridSigner signs checkpoints with Ed25519 and ML-DSA-65 together
+// (pqsig): a checkpoint stays unforgeable if either algorithm is broken,
+// including by a quantum computer (P9, A3). Once a ledger carries a hybrid
+// checkpoint, a later classical-only one is refused.
+type HybridSigner struct{ k *pqsig.PrivateKey }
+
+// NewHybridSigner wraps a hybrid private key.
+func NewHybridSigner(k *pqsig.PrivateKey) *HybridSigner { return &HybridSigner{k: k} }
+
+// KeyID implements Signer.
+func (s *HybridSigner) KeyID() string { return s.k.Public().KeyID() }
+
+// Sign implements Signer.
+func (s *HybridSigner) Sign(digest []byte) ([]byte, error) { return s.k.Sign(HybridContext, digest) }
+
+// Public returns the hybrid verification key.
+func (s *HybridSigner) Public() *pqsig.PublicKey { return s.k.Public() }
+
+const pemHybridPublicKey = "GHOST HYBRID PUBLIC KEY"
+
+// MarshalHybridPublicKeyPEM encodes a hybrid key as a PEM block that sits
+// next to the Ed25519 key in ledger-pub.pem. ParsePublicKeysPEM skips it,
+// so programs that only know Ed25519 keep working.
+func MarshalHybridPublicKeyPEM(pub *pqsig.PublicKey) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: pemHybridPublicKey, Bytes: pub.Bytes()})
+}
+
+// ParseLedgerKeysPEM reads the ledger verification keys: Ed25519 keys and
+// hybrid keys. A hybrid key travels in the returned slice as its encoded
+// bytes (longer than an Ed25519 key); the ledger verification functions of
+// this package recognize it by its length. Pass the result only to them,
+// never to ed25519.Verify.
+func ParseLedgerKeysPEM(data []byte) ([]ed25519.PublicKey, error) {
+	var keys []ed25519.PublicKey
+	rest := data
+	for {
+		var blk *pem.Block
+		blk, rest = pem.Decode(rest)
+		if blk == nil {
+			break
+		}
+		if blk.Type != pemHybridPublicKey {
+			continue
+		}
+		if _, err := pqsig.NewPublicKey(blk.Bytes); err != nil {
+			return nil, fmt.Errorf("audit: hybrid public key: %w", err)
+		}
+		keys = append(keys, ed25519.PublicKey(append([]byte(nil), blk.Bytes...)))
+	}
+	ed, err := parseEd25519PEM(data)
+	if err != nil && len(keys) == 0 {
+		return nil, err
+	}
+	return append(ed, keys...), nil
+}
+
+// HybridFromEd25519 derives the hybrid key whose Ed25519 half is priv and
+// whose ML-DSA-65 seed comes from priv's seed through HKDF-SHA256, so an
+// instance keeps a single key file. A quantum attacker who recovers the
+// Ed25519 scalar from the public key does not learn the seed, so the
+// ML-DSA half stays out of reach.
+func HybridFromEd25519(priv ed25519.PrivateKey) (*pqsig.PrivateKey, error) {
+	if len(priv) != ed25519.PrivateKeySize {
+		return nil, errors.New("audit: invalid ed25519 private key")
+	}
+	ml, err := hkdf.Key(sha256.New, priv.Seed(), nil, "ghost.audit.hybrid.mldsa65.v1", 32)
+	if err != nil {
+		return nil, err
+	}
+	seed := append([]byte{pqsig.Version}, priv.Seed()...)
+	return pqsig.NewPrivateKey(append(seed, ml...))
+}

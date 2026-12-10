@@ -60,13 +60,23 @@ func MarshalPublicKeyPEM(pub ed25519.PublicKey) ([]byte, error) {
 
 // ParsePublicKeysPEM reads one or more Ed25519 public keys from PEM data.
 // Several keys let a verifier accept a ledger signed across a key rotation.
-func ParsePublicKeysPEM(data []byte) ([]ed25519.PublicKey, error) {
+//
+// Hybrid keys (GHOST HYBRID PUBLIC KEY blocks, see ParseLedgerKeysPEM)
+// are returned after the Ed25519 keys; callers that check signatures
+// themselves must match the key id first (KeyIDOf), which never equals a
+// hybrid key's.
+func ParsePublicKeysPEM(data []byte) ([]ed25519.PublicKey, error) { return ParseLedgerKeysPEM(data) }
+
+func parseEd25519PEM(data []byte) ([]ed25519.PublicKey, error) {
 	var keys []ed25519.PublicKey
 	for {
 		var blk *pem.Block
 		blk, data = pem.Decode(data)
 		if blk == nil {
 			break
+		}
+		if blk.Type == pemHybridPublicKey {
+			continue // read by ParseLedgerKeysPEM
 		}
 		if blk.Type != pemPublicKey {
 			return nil, fmt.Errorf("audit: unexpected PEM block %q", blk.Type)

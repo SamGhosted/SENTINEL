@@ -109,7 +109,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return exitUsage
 	}
-	keys, err := audit.ParsePublicKeysPEM(pemData)
+	keys, err := audit.ParseLedgerKeysPEM(pemData)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return exitUsage

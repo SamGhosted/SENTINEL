@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 	"io"
 	"os"
 	"path/filepath"
@@ -60,19 +61,41 @@ type state struct {
 	lastSegN    int    // entries in the last segment
 }
 
-type keyring map[string]ed25519.PublicKey
+// verifier checks one checkpoint signature over its digest.
+type verifier func(digest, sig []byte) bool
 
-func newKeyring(keys []ed25519.PublicKey) (keyring, error) {
+type keyring map[string]verifier
+
+func newKeyring(keys []ed25519.PublicKey, hybrid ...*pqsig.PublicKey) (keyring, error) {
 	r := keyring{}
 	for _, k := range keys {
+		if len(k) == pqsig.PublicKeySize { // hybrid key (ParseLedgerKeysPEM)
+			h, err := pqsig.NewPublicKey(k)
+			if err != nil {
+				return nil, err
+			}
+			hybrid = append(hybrid, h)
+			continue
+		}
 		// ed25519.Verify panics on a key of the wrong length.
 		if len(k) != ed25519.PublicKeySize {
 			return nil, errors.New("audit: invalid ed25519 public key")
 		}
-		r[KeyIDOf(k)] = k
+		k := k
+		r[KeyIDOf(k)] = func(d, sig []byte) bool { return ed25519.Verify(k, d, sig) }
+	}
+	for _, h := range hybrid {
+		if h == nil {
+			return nil, errors.New("audit: nil hybrid public key")
+		}
+		h := h
+		r[h.KeyID()] = func(d, sig []byte) bool { return h.Verify(HybridContext, d, sig) == nil }
 	}
 	return r, nil
 }
+
+// isHybrid reports whether a checkpoint key id is post-quantum hybrid.
+func isHybrid(keyID string) bool { return strings.HasPrefix(keyID, pqsig.Algorithm+":") }
 
 // Verify independently checks a ledger directory: hash chain, entry hashes,
 // sequence continuity, Merkle roots and checkpoint signatures against the
@@ -93,11 +116,19 @@ func VerifyAnchored(dir string, keys []ed25519.PublicKey, anchors []Checkpoint) 
 	return r, err
 }
 
-func verifyAnchored(dir string, keys []ed25519.PublicKey, anchors []Checkpoint) (Report, *state, error) {
-	if len(keys) == 0 {
+// VerifyHybrid is VerifyAnchored accepting post-quantum hybrid keys
+// (Ed25519 + ML-DSA-65) next to classical ones: a ledger signed with
+// Ed25519 before its migration stays verifiable.
+func VerifyHybrid(dir string, keys []ed25519.PublicKey, hybrid []*pqsig.PublicKey, anchors []Checkpoint) (Report, error) {
+	r, _, err := verifyAnchored(dir, keys, anchors, hybrid...)
+	return r, err
+}
+
+func verifyAnchored(dir string, keys []ed25519.PublicKey, anchors []Checkpoint, hybrid ...*pqsig.PublicKey) (Report, *state, error) {
+	if len(keys)+len(hybrid) == 0 {
 		return Report{}, nil, errors.New("audit: at least one public key is required")
 	}
-	ring, err := newKeyring(keys)
+	ring, err := newKeyring(keys, hybrid...)
 	if err != nil {
 		return Report{}, nil, err
 	}
@@ -196,7 +227,15 @@ func verifyDir(dir string, ring keyring, onEntry func(Entry) error) (*state, err
 	}
 	st.checkpoints = cps
 	next := uint64(1)
+	hybridSeen := false
 	for i, cp := range st.checkpoints {
+		// No downgrade: once the ledger is signed post-quantum, a later
+		// classical-only checkpoint is refused (P9).
+		if isHybrid(cp.KeyID) {
+			hybridSeen = true
+		} else if hybridSeen {
+			return nil, invalidf("checkpoint %d is classical-only after a hybrid one (downgrade)", i+1)
+		}
 		if cp.FirstSeq != next {
 			return nil, invalidf("checkpoint %d starts at seq %d, expected %d", i+1, cp.FirstSeq, next)
 		}
@@ -220,11 +259,11 @@ func verifyDir(dir string, ring keyring, onEntry func(Entry) error) (*state, err
 }
 
 func checkSignature(cp Checkpoint, ring keyring) error {
-	pub, ok := ring[cp.KeyID]
+	verify, ok := ring[cp.KeyID]
 	if !ok {
 		return fmt.Errorf("signed by unknown key %q", cp.KeyID)
 	}
-	if !ed25519.Verify(pub, checkpointDigest(cp), cp.Signature) {
+	if !verify(checkpointDigest(cp), cp.Signature) {
 		return errors.New("bad signature")
 	}
 	return nil

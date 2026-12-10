@@ -248,7 +248,7 @@ func (s *Server) readLedger(org string, from, to time.Time) (ledgerRead, error) 
 	if err != nil {
 		return out, err
 	}
-	pubs, err := audit.ParsePublicKeysPEM(pemData)
+	pubs, err := audit.ParseLedgerKeysPEM(pemData)
 	if err != nil {
 		return out, err
 	}
