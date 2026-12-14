@@ -260,6 +260,15 @@ func (s *Server) buildConnector(c *connector) error {
 		c.mu.Lock()
 		c.sdk = p.Health
 		c.mu.Unlock()
+	case connect.KindAPI:
+		a, err := connect.NewAPIFromSpec(c.spec, filepath.Join(s.cfg.DataDir, ConnectorSubdir, "sdk"), clock)
+		if err != nil {
+			return err
+		}
+		src, stats, errs = a, a.Stats, a.Errors
+		c.mu.Lock()
+		c.sdk = a.Health
+		c.mu.Unlock()
 	case connect.KindProbe:
 		pr, err := connect.NewProbe(connect.ProbeConfig{Source: c.spec.Source, URL: c.spec.URL, Host: c.spec.Host, Interval: c.spec.Interval, Scripts: c.spec.Scripts, Clock: clock})
 		if err != nil {

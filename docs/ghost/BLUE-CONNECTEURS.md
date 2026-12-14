@@ -131,3 +131,24 @@ Chaque agent du marché a son propre format ; plutôt qu'un adaptateur par édit
 - Les compteurs propres aux connecteurs (`connector_errors`) sont en mémoire (remis à zéro au redémarrage) ; les compteurs par source (A4) et les lots, eux, sont conservés.
 - Les compteurs de santé sont enregistrés chaque minute : un arrêt brutal (coupure électrique) perd au plus la dernière minute de comptage (les lots, eux, restent au registre).
 - Troncature sur place (`copytruncate`) : voir § 6.
+
+## Connecteurs par API et journaux réseau (B10 à B12)
+
+Variable `GHOST_BLUE_APIS` (voir `.env.example`). Chaque connecteur s'appuie sur le SDK (B9) : point de reprise, quotas, reprise après panne, état de santé visible dans la console.
+
+| Ressource | Source | Droits en lecture seule à accorder |
+|---|---|---|
+| `entra-signins` | Entra ID, connexions | AuditLog.Read.All, Directory.Read.All |
+| `entra-audit` | Entra ID, audit de l'annuaire | AuditLog.Read.All |
+| `entra-risk` | Entra ID, détections de risque | IdentityRiskEvent.Read.All |
+| `m365-consents` | consentements OAuth | Directory.Read.All |
+| `defender-alerts` | Defender, alertes | SecurityAlert.Read.All |
+| `azure-activity` | Azure, journal d'activité | rôle Lecteur sur l'abonnement |
+| `azure-defender` | Defender for Cloud | rôle Lecteur de sécurité |
+| `k8s-pods`, `k8s-nodes` | inventaire Kubernetes | rôle `view` (list pods, nodes) |
+
+Les règles de boîte aux lettres qui transfèrent le courrier sont lues par `ForwardingRules` (transfert externe signalé).
+
+Formats de fichiers ajoutés : `k8saudit`, `guardduty`, `awsconfig` (B11) ; `filterlog`, `fortigate`, `mikrotik`, `dns`, `openvpn`, `squid` (B12). NetFlow v5 et sFlow ont déjà leur écouteur.
+
+AWS : CloudTrail, GuardDuty et AWS Config sont lus depuis l'export EventBridge ou S3 qu'écrit un relais. GHOST ne signe pas lui-même les appels à l'API AWS, pour ne pas réimplémenter la signature SigV4.

@@ -38,7 +38,8 @@ const (
 // Formats lists the line formats (NetFlow is binary, received only by its
 // listener).
 func Formats() []Format {
-	return []Format{FormatV1, FormatSyslog, FormatWindows, FormatCloudTrail, FormatCloudAudit, FormatZeek, FormatEDR, FormatWebAccess, FormatCloudflare}
+	return []Format{FormatV1, FormatSyslog, FormatWindows, FormatCloudTrail, FormatCloudAudit, FormatZeek, FormatEDR, FormatWebAccess, FormatCloudflare,
+		FormatK8sAudit, FormatGuardDuty, FormatAWSConfig, FormatFilterlog, FormatFortigate, FormatMikroTik, FormatDNS, FormatOpenVPN, FormatSquid}
 }
 
 // Context is what an adapter may use besides the record.
@@ -76,6 +77,24 @@ func AdapterFor(f Format) (Adapter, bool) {
 		return adaptWebAccess, true
 	case FormatCloudflare:
 		return adaptCloudflare, true
+	case FormatK8sAudit:
+		return adaptK8sAudit, true
+	case FormatGuardDuty:
+		return adaptGuardDuty, true
+	case FormatAWSConfig:
+		return adaptAWSConfig, true
+	case FormatFilterlog:
+		return adaptFilterlog, true
+	case FormatFortigate:
+		return adaptFortigate, true
+	case FormatMikroTik:
+		return adaptMikroTik, true
+	case FormatDNS:
+		return adaptDNS, true
+	case FormatOpenVPN:
+		return adaptOpenVPN, true
+	case FormatSquid:
+		return adaptSquid, true
 	}
 	return nil, false
 }

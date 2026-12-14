@@ -388,9 +388,9 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B7 | Claude-B | main | fait | [B7](rapports/B7.md) |
 | B8 | Claude-B | main | fait | [AGENT-PERFORMANCES](AGENT-PERFORMANCES.md) |
 | B9 | Claude-B | main | fait | [B9](rapports/B9.md) |
-| B10 | Claude-B | `claude/B10` | en cours (code fait, branchement console à venir) | [B10](rapports/B10.md) |
-| B11 | Claude-B | `claude/B11` | à faire | — |
-| B12 | Claude-B | `claude/B12` | à faire | — |
+| B10 | Claude-B | `claude/B10` | fait (essai réel reporté) | [B10](rapports/B10.md) |
+| B11 | Claude-B | `claude/B11` | fait (essais réels reportés) | [B11](rapports/B11.md) |
+| B12 | Claude-B | `claude/B12` | fait | [B12](rapports/B12.md) |
 | B13 | Claude-B | `claude/B13` | à faire | — |
 | B14 | Claude-B | `claude/B14` | à faire | — |
 | B15 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B15](rapports/B15.md) |

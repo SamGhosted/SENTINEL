@@ -46,6 +46,11 @@ type Spec struct {
 	Sensors                      []string
 	// Revoked is the agents' revocation list written by the console (B6).
 	Revoked string
+	// REST API connectors (B10, B11): resource read, Microsoft tenant,
+	// application ID, Azure subscription, CA file of a Kubernetes API
+	// server. URL is the API base (optional for Microsoft), Token the
+	// secret read from the variable named by secret=.
+	Resource, Tenant, ClientID, Subscription, CAFile string
 }
 
 // String describes the spec without its secret.
@@ -62,6 +67,8 @@ func (s Spec) String() string {
 		return fmt.Sprintf("file %s (%s) %s", s.Source, s.Format, s.Path)
 	case KindEDR:
 		return fmt.Sprintf("edr %s polling %s every %v", s.Source, redact(s.URL), s.Interval)
+	case KindAPI:
+		return fmt.Sprintf("api %s reading %s every %v", s.Source, s.Resource, s.Interval)
 	case KindProbe:
 		return fmt.Sprintf("probe %s checking %s every %v", s.Source, redact(s.URL), s.Interval)
 	default:
@@ -114,7 +121,16 @@ const (
 	// EnvProbes lists website probes: "source=…,url=https://…,host=…[,every=SECONDS]"
 	// separated by ";" (availability and certificate, audit AUD-04).
 	EnvProbes = "GHOST_BLUE_PROBES"
+	// EnvAPIs lists REST API connectors (B10, B11), separated by ";":
+	// "source=…,resource=entra-signins,tenant=…,client=…,secret=GHOST_BLUE_SECRET_X[,subscription=…][,base=https://…][,ca=FILE][,every=SECONDS]".
+	// The secret itself is in the variable named by secret=, never in the list.
+	EnvAPIs = "GHOST_BLUE_APIS"
 )
+
+// KindAPI is a REST API read through the connector SDK.
+const KindAPI Kind = "api"
+
+var secretVarRE = regexp.MustCompile(`^GHOST_BLUE_SECRET_[A-Z0-9_]{1,40}$`)
 
 var idRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
@@ -206,9 +222,10 @@ func FromEnv(getenv func(string) string) ([]Spec, error) {
 			if _, ok := AdapterFor(s.Format); !ok {
 				return nil, fmt.Errorf("connect: %s: unknown format %q", EnvFiles, s.Format)
 			}
-			if s.Format == FormatZeek && s.Host == "" {
-				// Flows are attributed to the sensor that observed them.
-				return nil, fmt.Errorf("connect: %s: a zeek file needs host (the sensor's asset identifier)", EnvFiles)
+			if NeedsHost(s.Format) && s.Host == "" {
+				// The format does not name the device: the record is
+				// attributed to the declared asset.
+				return nil, fmt.Errorf("connect: %s: a %s file needs host (the asset identifier)", EnvFiles, s.Format)
 			}
 			specs = append(specs, s)
 		}
@@ -256,6 +273,36 @@ func FromEnv(getenv func(string) string) ([]Spec, error) {
 			}
 			if _, err := NewProbe(ProbeConfig{URL: s.URL, Host: s.Host, Interval: s.Interval, Clock: fixedClock{}}); err != nil {
 				return nil, fmt.Errorf("%w (%s)", err, EnvProbes)
+			}
+			specs = append(specs, s)
+		}
+	}
+	if v := getenv(EnvAPIs); v != "" {
+		for _, item := range strings.Split(v, ";") {
+			kv, err := pairs(item, EnvAPIs, "source", "resource", "tenant", "client", "secret", "subscription", "base", "ca", "every")
+			if err != nil {
+				return nil, err
+			}
+			s := Spec{Kind: KindAPI, Source: kv["source"], Resource: kv["resource"], Tenant: kv["tenant"], ClientID: kv["client"],
+				Subscription: kv["subscription"], URL: kv["base"], CAFile: kv["ca"], Interval: time.Minute}
+			if !idRE.MatchString(s.Source) {
+				return nil, fmt.Errorf("connect: %s: each API connector needs a source", EnvAPIs)
+			}
+			if !secretVarRE.MatchString(kv["secret"]) {
+				return nil, fmt.Errorf("connect: %s: secret= must name a GHOST_BLUE_SECRET_… variable", EnvAPIs)
+			}
+			if s.Token = getenv(kv["secret"]); s.Token == "" {
+				return nil, fmt.Errorf("connect: %s: the variable %s is empty", EnvAPIs, kv["secret"])
+			}
+			if e := kv["every"]; e != "" {
+				n, err := strconv.Atoi(e)
+				if err != nil || n < 30 || n > 86400 {
+					return nil, fmt.Errorf("connect: %s: every must be between 30 and 86400 seconds", EnvAPIs)
+				}
+				s.Interval = time.Duration(n) * time.Second
+			}
+			if _, err := NewAPIFromSpec(s, "", fixedClock{}); err != nil {
+				return nil, fmt.Errorf("%w (%s)", err, EnvAPIs)
 			}
 			specs = append(specs, s)
 		}

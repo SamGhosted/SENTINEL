@@ -2,12 +2,16 @@ package connect
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,60 +26,114 @@ import (
 // application registration granted read-only permissions. Each resource
 // is one SDK connector (checkpoint, quota, backoff, health).
 
-// GraphResource is one Microsoft Graph collection read as events.
+// Provider is a REST API family read by APISource.
+type Provider string
+
+// Providers.
+const (
+	ProviderGraph Provider = "msgraph"    // Microsoft Graph (Entra ID, Microsoft 365, Defender)
+	ProviderAzure Provider = "azure"      // Azure Resource Manager (activity log, Defender for Cloud)
+	ProviderK8s   Provider = "kubernetes" // Kubernetes API server (inventory)
+)
+
+// GraphResource is one REST collection read as events.
 type GraphResource struct {
+	Provider    Provider
 	Name        string // connector name
-	Path        string // collection, relative to the Graph base
+	Path        string // collection, relative to the base; {sub} is the Azure subscription
 	TimeField   string // the record's time, used for the incremental filter
+	Query       string // fixed query (api-version, limit)
 	Permissions []string
 	adapt       Adapter
 }
 
 // GraphResources are the collections GHOST reads.
 var GraphResources = map[string]GraphResource{
-	"entra-signins": {Name: "entra-signins", Path: "/v1.0/auditLogs/signIns", TimeField: "createdDateTime",
+	"entra-signins": {Provider: ProviderGraph, Name: "entra-signins", Path: "/v1.0/auditLogs/signIns", TimeField: "createdDateTime",
 		Permissions: []string{"AuditLog.Read.All", "Directory.Read.All"}, adapt: adaptSignIn},
-	"entra-audit": {Name: "entra-audit", Path: "/v1.0/auditLogs/directoryAudits", TimeField: "activityDateTime",
+	"entra-audit": {Provider: ProviderGraph, Name: "entra-audit", Path: "/v1.0/auditLogs/directoryAudits", TimeField: "activityDateTime",
 		Permissions: []string{"AuditLog.Read.All"}, adapt: adaptDirectoryAudit},
-	"entra-risk": {Name: "entra-risk", Path: "/v1.0/identityProtection/riskDetections", TimeField: "detectedDateTime",
+	"entra-risk": {Provider: ProviderGraph, Name: "entra-risk", Path: "/v1.0/identityProtection/riskDetections", TimeField: "detectedDateTime",
 		Permissions: []string{"IdentityRiskEvent.Read.All"}, adapt: adaptRisk},
-	"m365-consents": {Name: "m365-consents", Path: "/v1.0/oauth2PermissionGrants",
+	"m365-consents": {Provider: ProviderGraph, Name: "m365-consents", Path: "/v1.0/oauth2PermissionGrants",
 		Permissions: []string{"Directory.Read.All"}, adapt: adaptConsent},
-	"defender-alerts": {Name: "defender-alerts", Path: "/v1.0/security/alerts_v2", TimeField: "lastUpdateDateTime",
+	"defender-alerts": {Provider: ProviderGraph, Name: "defender-alerts", Path: "/v1.0/security/alerts_v2", TimeField: "lastUpdateDateTime",
 		Permissions: []string{"SecurityAlert.Read.All"}, adapt: adaptDefenderAlert},
+	"azure-activity": {Provider: ProviderAzure, Name: "azure-activity", Path: "/subscriptions/{sub}/providers/Microsoft.Insights/eventtypes/management/values",
+		TimeField: "eventTimestamp", Query: "api-version=2015-04-01", Permissions: []string{"Reader (subscription)"}, adapt: adaptAzureActivity},
+	"azure-defender": {Provider: ProviderAzure, Name: "azure-defender", Path: "/subscriptions/{sub}/providers/Microsoft.Security/alerts",
+		Query: "api-version=2022-01-01", Permissions: []string{"Security Reader (subscription)"}, adapt: adaptAzureDefender},
+	"k8s-pods": {Provider: ProviderK8s, Name: "k8s-pods", Path: "/api/v1/pods", Query: "limit=500",
+		Permissions: []string{"list pods (ClusterRole view)"}, adapt: adaptK8sPod},
+	"k8s-nodes": {Provider: ProviderK8s, Name: "k8s-nodes", Path: "/api/v1/nodes", Query: "limit=500",
+		Permissions: []string{"list nodes"}, adapt: adaptK8sNode},
 }
 
-// GraphConfig configures a Graph connector.
+// GraphConfig configures a REST connector.
 type GraphConfig struct {
 	Resource string
+	// Microsoft: tenant, application (client) ID and secret.
 	Tenant   string
 	ClientID string
-	Secret   string // never journaled nor in errors
-	// Base and Login default to Microsoft's public cloud.
+	Secret   string // never journaled nor in errors; Kubernetes: the service account token
+	// Subscription is the Azure subscription read.
+	Subscription string
+	// Base and Login default to Microsoft's public cloud; Base is the API
+	// server for Kubernetes.
 	Base, Login string
 	Client      *http.Client
 	// Since bounds the first read (default: 24 hours back).
 	Since time.Duration
 }
 
+var subRE = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
+
 // NewGraphSource builds the source for one resource.
 func NewGraphSource(id string, gc GraphConfig, cfg connsdk.Config, clock interface{ Now() time.Time }) (*APISource, error) {
+	gc, res, err := prepareGraph(gc)
+	if err != nil {
+		return nil, err
+	}
+	f := &graphFetcher{gc: gc, res: res, now: clock.Now}
+	d := connsdk.Descriptor{Name: res.Name, APIVersion: string(res.Provider), Permissions: res.Permissions,
+		Contract: connsdk.Contract{IDField: idField(res.Provider)}}
+	return NewAPISource(id, d, f, res.adapt, cfg, clockAdapter{clock})
+}
+
+func prepareGraph(gc GraphConfig) (GraphConfig, GraphResource, error) {
+	fail := func(err error) (GraphConfig, GraphResource, error) { return gc, GraphResource{}, err }
 	res, ok := GraphResources[gc.Resource]
 	if !ok {
-		return nil, fmt.Errorf("connect: unknown Microsoft resource %q", gc.Resource)
+		return fail(fmt.Errorf("connect: unknown API resource %q", gc.Resource))
 	}
-	if gc.Tenant == "" || gc.ClientID == "" || gc.Secret == "" {
-		return nil, errors.New("connect: the Microsoft connector needs a tenant, a client ID and a secret")
-	}
-	if gc.Base == "" {
-		gc.Base = "https://graph.microsoft.com"
-	}
-	if gc.Login == "" {
-		gc.Login = "https://login.microsoftonline.com"
+	switch res.Provider {
+	case ProviderK8s:
+		if gc.Base == "" || gc.Secret == "" {
+			return fail(errors.New("connect: the Kubernetes connector needs the API server URL and a service account token"))
+		}
+	default:
+		if gc.Tenant == "" || gc.ClientID == "" || gc.Secret == "" {
+			return fail(errors.New("connect: the Microsoft connector needs a tenant, a client ID and a secret"))
+		}
+		if res.Provider == ProviderAzure && !subRE.MatchString(gc.Subscription) {
+			return fail(errors.New("connect: the Azure connector needs a subscription ID"))
+		}
+		if gc.Base == "" {
+			gc.Base = "https://graph.microsoft.com"
+			if res.Provider == ProviderAzure {
+				gc.Base = "https://management.azure.com"
+			}
+		}
+		if gc.Login == "" {
+			gc.Login = "https://login.microsoftonline.com"
+		}
 	}
 	for _, u := range []string{gc.Base, gc.Login} {
+		if u == "" {
+			continue
+		}
 		if pu, err := url.Parse(u); err != nil || (pu.Scheme != "https" && !loopbackHTTP(pu)) {
-			return nil, errors.New("connect: Microsoft endpoints must be https")
+			return fail(errors.New("connect: API endpoints must be https"))
 		}
 	}
 	if gc.Client == nil {
@@ -84,10 +142,14 @@ func NewGraphSource(id string, gc GraphConfig, cfg connsdk.Config, clock interfa
 	if gc.Since <= 0 {
 		gc.Since = 24 * time.Hour
 	}
-	f := &graphFetcher{gc: gc, res: res, now: clock.Now}
-	d := connsdk.Descriptor{Name: res.Name, APIVersion: "graph/v1.0", Permissions: res.Permissions,
-		Contract: connsdk.Contract{Required: []string{"id"}, IDField: "id"}}
-	return NewAPISource(id, d, f, res.adapt, cfg, clockAdapter{clock})
+	return gc, res, nil
+}
+
+func idField(p Provider) string {
+	if p == ProviderK8s {
+		return "" // identity is metadata.uid + resourceVersion, checked by the adapter
+	}
+	return "id"
 }
 
 type clockAdapter struct{ c interface{ Now() time.Time } }
@@ -115,6 +177,24 @@ type graphCursor struct {
 	Since string `json:"since,omitempty"`
 }
 
+func (g *graphFetcher) first(since string) string {
+	q, _ := url.ParseQuery(g.res.Query)
+	if g.res.TimeField != "" {
+		switch g.res.Provider {
+		case ProviderAzure:
+			q.Set("$filter", g.res.TimeField+" ge '"+since+"'")
+		default:
+			q.Set("$filter", g.res.TimeField+" ge "+since)
+			q.Set("$orderby", g.res.TimeField+" asc")
+		}
+	}
+	link := strings.TrimRight(g.gc.Base, "/") + strings.ReplaceAll(g.res.Path, "{sub}", g.gc.Subscription)
+	if len(q) > 0 {
+		link += "?" + q.Encode()
+	}
+	return link
+}
+
 func (g *graphFetcher) Fetch(ctx context.Context, cursor string) (connsdk.Page, error) {
 	var c graphCursor
 	if cursor != "" {
@@ -124,22 +204,14 @@ func (g *graphFetcher) Fetch(ctx context.Context, cursor string) (connsdk.Page, 
 	}
 	link := c.Next
 	if link == "" {
-		q := url.Values{}
-		if g.res.TimeField != "" {
-			since := c.Since
-			if since == "" {
-				since = g.now().Add(-g.gc.Since).UTC().Format(time.RFC3339)
-			}
-			q.Set("$filter", g.res.TimeField+" ge "+since)
-			q.Set("$orderby", g.res.TimeField+" asc")
+		since := c.Since
+		if since == "" {
+			since = g.now().Add(-g.gc.Since).UTC().Format(time.RFC3339)
 		}
-		link = strings.TrimRight(g.gc.Base, "/") + g.res.Path
-		if len(q) > 0 {
-			link += "?" + q.Encode()
-		}
+		link = g.first(since)
 	} else if !strings.HasPrefix(link, strings.TrimRight(g.gc.Base, "/")+"/") {
-		// A next link elsewhere than Graph would carry the token away.
-		return connsdk.Page{}, &connsdk.PermanentError{Err: errors.New("next link outside Microsoft Graph")}
+		// A next link elsewhere than the API would carry the token away.
+		return connsdk.Page{}, &connsdk.PermanentError{Err: errors.New("next link outside the API")}
 	}
 	tok, err := g.accessToken(ctx)
 	if err != nil {
@@ -153,11 +225,11 @@ func (g *graphFetcher) Fetch(ctx context.Context, cursor string) (connsdk.Page, 
 	req.Header.Set("Accept", "application/json")
 	resp, err := g.gc.Client.Do(req)
 	if err != nil {
-		return connsdk.Page{}, errors.New("microsoft Graph unreachable")
+		return connsdk.Page{}, errors.New("API unreachable")
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if err := statusErr(resp, "Microsoft Graph"); err != nil {
-		if resp.StatusCode == http.StatusUnauthorized {
+	if err := statusErr(resp, string(g.res.Provider)); err != nil {
+		if resp.StatusCode == http.StatusUnauthorized && g.res.Provider != ProviderK8s {
 			g.mu.Lock()
 			g.token = "" // fetch a new token next time
 			g.mu.Unlock()
@@ -166,19 +238,34 @@ func (g *graphFetcher) Fetch(ctx context.Context, cursor string) (connsdk.Page, 
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxPollBody+1))
 	if err != nil || len(body) > MaxPollBody {
-		return connsdk.Page{}, errors.New("microsoft Graph: answer unreadable or too large")
+		return connsdk.Page{}, errors.New("API answer unreadable or too large")
 	}
 	var page struct {
-		Value    []json.RawMessage `json:"value"`
-		NextLink string            `json:"@odata.nextLink"`
+		Value    []json.RawMessage         `json:"value"`
+		Items    []json.RawMessage         `json:"items"`
+		NextLink string                    `json:"@odata.nextLink"`
+		ARMNext  string                    `json:"nextLink"`
+		Metadata struct{ Continue string } `json:"metadata"`
 	}
 	if err := json.Unmarshal(body, &page); err != nil {
-		return connsdk.Page{}, errors.New("microsoft Graph: unexpected answer")
+		return connsdk.Page{}, errors.New("API: unexpected answer")
 	}
-	next := graphCursor{Next: page.NextLink, Since: c.Since}
+	records, nextLink := page.Value, page.NextLink
+	switch g.res.Provider {
+	case ProviderAzure:
+		nextLink = page.ARMNext
+	case ProviderK8s:
+		records, nextLink = page.Items, ""
+		if page.Metadata.Continue != "" {
+			q, _ := url.ParseQuery(g.res.Query)
+			q.Set("continue", page.Metadata.Continue)
+			nextLink = strings.TrimRight(g.gc.Base, "/") + g.res.Path + "?" + q.Encode()
+		}
+	}
+	next := graphCursor{Next: nextLink, Since: c.Since}
 	// Up to date: the next read starts after the last record seen.
-	if page.NextLink == "" && g.res.TimeField != "" {
-		for _, r := range page.Value {
+	if nextLink == "" && g.res.TimeField != "" {
+		for _, r := range records {
 			var m map[string]any
 			if json.Unmarshal(r, &m) == nil {
 				if t, ok := m[g.res.TimeField].(string); ok && t > next.Since {
@@ -188,7 +275,7 @@ func (g *graphFetcher) Fetch(ctx context.Context, cursor string) (connsdk.Page, 
 		}
 	}
 	nb, _ := json.Marshal(next)
-	return connsdk.Page{Records: page.Value, Next: string(nb), More: page.NextLink != ""}, nil
+	return connsdk.Page{Records: records, Next: string(nb), More: nextLink != ""}, nil
 }
 
 // statusErr maps an HTTP status: quota (429, 503 with Retry-After),
@@ -209,13 +296,16 @@ func statusErr(resp *http.Response, what string) error {
 // accessToken gets an application token (client credentials), cached
 // until a minute before it expires.
 func (g *graphFetcher) accessToken(ctx context.Context) (string, error) {
+	if g.res.Provider == ProviderK8s {
+		return g.gc.Secret, nil // service account token
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.token != "" && g.now().Before(g.expires) {
 		return g.token, nil
 	}
 	form := url.Values{"grant_type": {"client_credentials"}, "client_id": {g.gc.ClientID}, "client_secret": {g.gc.Secret},
-		"scope": {strings.TrimRight(g.gc.Base, "/") + "/.default"}}
+		"scope": {scopeOf(g.res.Provider, g.gc.Base)}}
 	u := strings.TrimRight(g.gc.Login, "/") + "/" + url.PathEscape(g.gc.Tenant) + "/oauth2/v2.0/token"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -412,4 +502,32 @@ func ForwardingRules(raw []byte, mailbox string, now time.Time) ([][]byte, error
 		}
 	}
 	return out, nil
+}
+
+func scopeOf(p Provider, base string) string {
+	return strings.TrimRight(base, "/") + "/.default"
+}
+
+// NewAPIFromSpec builds a REST API connector from its configuration. With
+// an empty stateDir it only checks the configuration.
+func NewAPIFromSpec(s Spec, stateDir string, clock interface{ Now() time.Time }) (*APISource, error) {
+	gc := GraphConfig{Resource: s.Resource, Tenant: s.Tenant, ClientID: s.ClientID, Secret: s.Token, Subscription: s.Subscription, Base: s.URL}
+	if s.CAFile != "" {
+		pem, err := os.ReadFile(s.CAFile)
+		if err != nil {
+			return nil, errors.New("connect: the API CA file is unreadable")
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, errors.New("connect: the API CA file holds no certificate")
+		}
+		gc.Client = &http.Client{Timeout: 60 * time.Second,
+			Transport:     &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	if stateDir == "" {
+		_, _, err := prepareGraph(gc) // configuration check only
+		return nil, err
+	}
+	return NewGraphSource(s.Source, gc, connsdk.Config{StateDir: stateDir, Idle: s.Interval}, clock)
 }
