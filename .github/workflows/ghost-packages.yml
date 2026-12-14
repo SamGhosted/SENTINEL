@@ -1,0 +1,131 @@
+# Installable GHOST packages (docs/ghost/PAQUETS.md): the archive, the .deb
+# and the Windows agent .msi are built from the commit, then really
+# installed: the .deb on Ubuntu 24.04 with systemd (instance set up,
+# services running, console answering over HTTPS) and in a clean Debian 12;
+# the .msi on Windows (refused without its parameters, rolled back when the
+# console cannot be reached, nothing left behind).
+name: GHOST paquets
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ghost/deploy/**"
+      - "ghost/cmd/**"
+      - ".github/workflows/ghost-packages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghost-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghost-setup-go
+      - name: Tools
+        run: sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q wixl msitools
+      - name: Build the packages
+        run: ghost/deploy/package/build.sh 0.0.0 "$RUNNER_TEMP/pkg" all
+      - name: Inspect
+        run: |
+          set -eu
+          P="$RUNNER_TEMP/pkg"
+          dpkg-deb -I "$P/ghost_0.0.0_amd64.deb"
+          dpkg-deb -c "$P/ghost_0.0.0_amd64.deb" | grep -q './opt/ghost/bin/ghostd'
+          tar -tzf "$P/ghost-0.0.0-linux-amd64.tar.gz" | grep -q 'ghost-0.0.0-linux-amd64/deploy/install.sh'
+          msiinfo export "$P/ghost-agent-0.0.0-x64.msi" LaunchCondition
+          msiinfo export "$P/ghost-agent-0.0.0-x64.msi" CustomAction
+          (cd "$P" && sha256sum * | tee SHA256SUMS)
+      - name: Keep the packages
+        # actions/upload-artifact v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ghost-packages
+          path: ${{ runner.temp }}/pkg/
+          retention-days: 14
+
+  deb-systemd:
+    name: .deb on Ubuntu 24.04 (real installation)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # actions/download-artifact v8.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: ghost-packages
+          path: pkg
+      - name: Install the package
+        run: sudo apt-get install -y -q ./pkg/ghost_0.0.0_amd64.deb
+      - name: Set up an instance
+        run: sudo /opt/ghost/deploy/install.sh --binaries /opt/ghost/bin --admin ci --org "Paquet CI" | tee install.log
+      - name: Check
+        run: |
+          set -eu
+          systemctl is-active ghost@main ghost-console@main ghost-firewall@main ghost-backup@main.timer
+          code=$(sudo curl -s -o /dev/null -w '%{http_code}' --cacert /etc/ghost/main/tls/ca.crt https://localhost:8770/)
+          echo "console: $code"; test "$code" = 200
+          sudo /opt/ghost/deploy/install.sh --binaries /opt/ghost/bin --admin ci --org "Paquet CI" > again.log 2>&1
+          grep -q 'console already initialized' again.log
+          sudo apt-get remove -y ghost
+          test -d /var/lib/ghost/main && systemctl is-active ghost@main   # removing the package keeps the instance
+
+  deb-debian:
+    name: .deb and archive in a clean Debian 12
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: debian:12
+    steps:
+      # actions/download-artifact v8.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: ghost-packages
+          path: pkg
+      - name: Install and dry run
+        run: |
+          set -eu
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q ./pkg/ghost_0.0.0_amd64.deb
+          /opt/ghost/bin/ghost-verify -h 2>&1 | head -3 || true
+          /opt/ghost/deploy/install.sh --dry-run --binaries /opt/ghost/bin --admin ci --org CI | tail -5
+          mkdir t && tar -xzf pkg/ghost-0.0.0-linux-amd64.tar.gz -C t
+          t/ghost-0.0.0-linux-amd64/deploy/install.sh --dry-run --binaries t/ghost-0.0.0-linux-amd64/bin --admin ci --org CI | tail -3
+
+  msi-windows:
+    name: .msi on Windows
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      # actions/download-artifact v8.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: ghost-packages
+          path: pkg
+      - name: Refused without its parameters, rolled back without a console
+        shell: pwsh
+        run: |
+          $msi = (Resolve-Path pkg\ghost-agent-0.0.0-x64.msi).Path
+          $dir = Join-Path $env:ProgramFiles "GHOST"
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v none.log" -Wait -PassThru
+          if ($p.ExitCode -eq 0) { throw "installed without CONSOLE_URL, CONSOLE_PIN, ENROLL_TOKEN" }
+          if (Test-Path (Join-Path $dir "ghost-agent.exe")) { throw "files left after a refusal" }
+          Write-Host "refused without parameters: exit $($p.ExitCode)"
+          $args = "/i `"$msi`" /qn /l*v bad.log CONSOLE_URL=https://127.0.0.1:9 CONSOLE_PIN=0000000000000000000000000000000000000000000000000000000000000000 ENROLL_TOKEN=secret-ci-token"
+          $p = Start-Process msiexec -ArgumentList $args -Wait -PassThru
+          if ($p.ExitCode -eq 0) { throw "installed although the enrollment cannot succeed" }
+          if (Test-Path (Join-Path $dir "ghost-agent.exe")) { throw "files left after a rollback" }
+          if (Get-Service GHOSTAgent -ErrorAction SilentlyContinue) { throw "service left after a rollback" }
+          if (Select-String -Path bad.log -SimpleMatch "secret-ci-token" -Quiet) { throw "the enrollment token appears in the installer log" }
+          Write-Host "rolled back cleanly: exit $($p.ExitCode), token not logged"

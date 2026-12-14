@@ -72,6 +72,14 @@ jobs:
           done
           echo "every binary rebuilt identically"
 
+      - name: Installable packages (archive, .deb, Windows agent .msi)
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -eu
+          sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q wixl msitools
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" ghost/deploy/package/build.sh "${GITHUB_REF_NAME#ghost-v}" dist all
+
       - name: Software bill of materials (CycloneDX)
         working-directory: ghost
         run: |

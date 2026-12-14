@@ -1,0 +1,17 @@
+GHOST @VERSION@
+================
+
+Contenu
+  bin/      programmes (ghostd, ghost-console, ghost-verify, ghost-enforce, ghost-updater, ghost-agent)
+  deploy/   installeur, services systemd, sauvegarde, exemples
+
+Installer ou mettre à jour une instance (Debian 12 ou Ubuntu 24.04) :
+
+  sudo @ROOT@/deploy/install.sh --binaries @ROOT@/bin --admin NOM --org "ORGANISATION"
+
+Ajouter --dry-run pour voir chaque étape sans rien changer.
+L'installeur peut être relancé : une mise à jour garde les données, les comptes et les réglages.
+Le mot de passe et le lien TOTP du premier administrateur ne sont affichés qu'une fois.
+
+Vérifier l'origine du paquet avant de l'installer : SHA256SUMS et sa signature,
+publiés avec la version (voir docs/ghost/VERSIONS.md et docs/ghost/PAQUETS.md).

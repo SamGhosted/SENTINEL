@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Windows installer of the GHOST agent (docs/ghost/PAQUETS.md), built on
+  Linux with wixl (msitools): ghost/deploy/package/build.sh VERSION OUT msi
+
+  msiexec /i ghost-agent-X.Y.Z-x64.msi /qn CONSOLE_URL=https://ghost.example:8771 CONSOLE_PIN=<empreinte> ENROLL_TOKEN=<jeton>
+
+  Same steps as install-agent.ps1: copy ghost-agent.exe to Program Files\GHOST,
+  enroll with the console (one-time token and agent server fingerprint, both
+  shown by the console, Administration > Agents des postes), install and
+  start the "GHOSTAgent" service. If the enrollment fails, the installation is
+  rolled back. The token is hidden from the installer's log. Uninstalling
+  stops and removes the service and the program; the agent's state and
+  journal in C:\ProgramData\GHOST\agent are kept (no trace is erased).
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="GHOST Agent" Language="1036" Codepage="1252" Version="$(var.Version)"
+           Manufacturer="SENTINEL GHOST" UpgradeCode="6B0F3C2E-7A51-4C8B-9E2D-3F1A5C7D9B04">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="Agent GHOST (surveillance autorisée des postes et serveurs)" Comments="Version $(var.Version)" />
+    <Media Id="1" Cabinet="agent.cab" EmbedCab="yes" />
+
+    <Property Id="CONSOLE_URL" Secure="yes" />
+    <Property Id="CONSOLE_PIN" Secure="yes" />
+    <Property Id="ENROLL_TOKEN" Secure="yes" />
+    <Property Id="MsiHiddenProperties" Value="ENROLL_TOKEN" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <Condition Message="Installer en administrateur.">Privileged</Condition>
+    <Condition Message="CONSOLE_URL (https://…), CONSOLE_PIN et ENROLL_TOKEN sont obligatoires : ils sont affichés par la console GHOST, Administration &gt; Agents des postes.">Installed OR (CONSOLE_URL AND CONSOLE_PIN AND ENROLL_TOKEN)</Condition>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="GHOST">
+          <Component Id="AgentExe" Guid="2D8E4A61-0C3F-4B7A-8E15-9A6C2F4B7D30" Win64="yes">
+            <File Id="AgentExe" Name="ghost-agent.exe" Source="ghost-agent.exe" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Agent" Title="Agent GHOST" Level="1">
+      <ComponentRef Id="AgentExe" />
+    </Feature>
+
+    <!-- Install: enroll, install the service, start it (deferred, as SYSTEM). -->
+    <CustomAction Id="Enroll" FileKey="AgentExe" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes"
+                  ExeCommand="enroll -url &quot;[CONSOLE_URL]&quot; -pin &quot;[CONSOLE_PIN]&quot; -token &quot;[ENROLL_TOKEN]&quot;" />
+    <CustomAction Id="ServiceInstall" FileKey="AgentExe" Execute="deferred" Impersonate="no" Return="check" ExeCommand="install" />
+    <CustomAction Id="ServiceStart" FileKey="AgentExe" Execute="deferred" Impersonate="no" Return="check" ExeCommand="start" />
+    <CustomAction Id="RollbackService" FileKey="AgentExe" Execute="rollback" Impersonate="no" Return="ignore" ExeCommand="uninstall" />
+    <!-- Uninstall: stop and remove the service before the program goes. -->
+    <CustomAction Id="ServiceStop" FileKey="AgentExe" Execute="deferred" Impersonate="no" Return="ignore" ExeCommand="stop" />
+    <CustomAction Id="ServiceRemove" FileKey="AgentExe" Execute="deferred" Impersonate="no" Return="ignore" ExeCommand="uninstall" />
+
+    <InstallExecuteSequence>
+      <Custom Action="ServiceStop" Sequence="3490">REMOVE~="ALL"</Custom>
+      <Custom Action="ServiceRemove" Sequence="3495">REMOVE~="ALL"</Custom>
+      <Custom Action="Enroll" After="InstallFiles">NOT Installed AND NOT REMOVE</Custom>
+      <Custom Action="RollbackService" After="Enroll">NOT Installed AND NOT REMOVE</Custom>
+      <Custom Action="ServiceInstall" After="RollbackService">NOT Installed AND NOT REMOVE</Custom>
+      <Custom Action="ServiceStart" After="ServiceInstall">NOT Installed AND NOT REMOVE</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>
