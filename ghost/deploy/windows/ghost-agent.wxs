@@ -44,7 +44,7 @@
     </Feature>
 
     <!-- Install: enroll, install the service, start it (deferred, as SYSTEM). -->
-    <CustomAction Id="Enroll" FileKey="AgentExe" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes"
+    <CustomAction Id="Enroll" FileKey="AgentExe" Execute="deferred" Impersonate="no" Return="check"
                   ExeCommand="enroll -url &quot;[CONSOLE_URL]&quot; -pin &quot;[CONSOLE_PIN]&quot; -token &quot;[ENROLL_TOKEN]&quot;" />
     <CustomAction Id="ServiceInstall" FileKey="AgentExe" Execute="deferred" Impersonate="no" Return="check" ExeCommand="install" />
     <CustomAction Id="ServiceStart" FileKey="AgentExe" Execute="deferred" Impersonate="no" Return="check" ExeCommand="start" />

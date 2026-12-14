@@ -111,6 +111,11 @@ msi() {
 	build windows amd64 ghost-agent "$d/ghost-agent.exe"
 	cp "$GHOST/deploy/windows/ghost-agent.wxs" "$GHOST/deploy/windows/LICENCE.rtf" "$d/" 2>/dev/null || cp "$GHOST/deploy/windows/ghost-agent.wxs" "$d/"
 	(cd "$d" && wixl -a x64 -D Version="$VERSION" -o "$OUT/ghost-agent-$VERSION-x64.msi" ghost-agent.wxs)
+	# wixl ignores HideTarget: set msidbCustomActionTypeHideTarget (0x2000)
+	# on the enrollment so its command line (with the one-time token) never
+	# reaches the installer's log. Checked on Windows by the CI.
+	msibuild "$OUT/ghost-agent-$VERSION-x64.msi" -q "UPDATE \`CustomAction\` SET \`Type\` = 11282 WHERE \`Action\` = 'Enroll'"
+	msiinfo export "$OUT/ghost-agent-$VERSION-x64.msi" CustomAction | grep -q '^Enroll	11282	' || { echo "enrollment not hidden" >&2; exit 1; }
 	echo "$OUT/ghost-agent-$VERSION-x64.msi"
 }
 

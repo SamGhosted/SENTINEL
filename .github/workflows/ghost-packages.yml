@@ -127,5 +127,6 @@ jobs:
           if ($p.ExitCode -eq 0) { throw "installed although the enrollment cannot succeed" }
           if (Test-Path (Join-Path $dir "ghost-agent.exe")) { throw "files left after a rollback" }
           if (Get-Service GHOSTAgent -ErrorAction SilentlyContinue) { throw "service left after a rollback" }
-          if (Select-String -Path bad.log -SimpleMatch "secret-ci-token" -Quiet) { throw "the enrollment token appears in the installer log" }
+          $leak = Select-String -Path bad.log -SimpleMatch "secret-ci-token"
+          if ($leak) { $leak | Select-Object -First 5 | ForEach-Object { Write-Host ($_.Line -replace "secret-ci-token", "<TOKEN>") }; throw "the enrollment token appears in the installer log" }
           Write-Host "rolled back cleanly: exit $($p.ExitCode), token not logged"
