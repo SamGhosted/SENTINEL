@@ -35,10 +35,10 @@ log "provision LABO.LOCAL"
 ${SAMBA_TOOL:-samba-tool} domain provision --realm=LABO.LOCAL --domain=LABO --server-role=dc --use-rfc2307 \
   --adminpass="$ADMIN_PW" --dns-backend=NONE --host-name=dc1 \
   --targetdir="$W" --option="server services = ldap, kdc, cldap" --option="interfaces = lo" --option="bind interfaces only = yes" \
-  --option="pid directory = $W/run" --option="tls enabled = yes" --option="tls keyfile = $T_DIR/key.pem" --option="tls certfile = $T_DIR/cert.pem" --option="tls cafile = $T_DIR/ca.pem" >"$W/provision.log" 2>&1
+  --option="pid directory = $W/run" --option="tls enabled = yes" --option="tls keyfile = $T_DIR/key.pem" --option="tls certfile = $T_DIR/cert.pem" --option="tls cafile = $T_DIR/ca.pem" >"$W/provision.log" 2>&1 || { tail -40 "$W/provision.log"; exit 1; }
 CONF="$W/etc/smb.conf"
 mkdir -p "$W/run"
-samba -s "$CONF" -D
+samba -s "$CONF" -D || { echo "samba did not start"; exit 1; }
 trap 'kill "$(cat "$W/run/samba.pid" 2>/dev/null)" 2>/dev/null || true' EXIT
 for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/636) 2>/dev/null && break || sleep 1; done
 sleep 2
