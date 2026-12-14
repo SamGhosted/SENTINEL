@@ -70,7 +70,7 @@ func cmdADLive(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if e.Secret.CACert != "" {
 		roots = x509.NewCertPool()
 		if !roots.AppendCertsFromPEM([]byte(e.Secret.CACert)) {
-			return fail(stderr, errors.New("adlive: the credential's authority is not a PEM certificate"))
+			return fail(stderr, errors.New("adlive: the credential's authority is not a usable PEM certificate (a malformed certificate, such as one with a negative serial number, is refused)"))
 		}
 	}
 	led, _, err := openHostAuditLedger(*data, *key, false)
