@@ -1024,3 +1024,26 @@ V.preferences = async () => {
     ["Vue 3D", "Glisser pour tourner, molette ou pincer pour zoomer, flèches et + / − au clavier, N / P pour passer d'un équipement à l'autre, Entrée pour ouvrir"]])));
   return g;
 };
+
+// Couverture (B14) : ce que GHOST voit et ne voit pas, par équipement.
+// « protégé » seulement avec une télémétrie récente ; sinon la raison est dite.
+V.couverture = async () => {
+  const c = await api("/api/coverage");
+  const g = el("div", "grid");
+  const cls = { "protégé": "ok", "partiel": "medium", "non couvert": "high" };
+  g.append(panel("Couverture de " + (c.org || "l'organisation"), "c12",
+    el("div", "kpis", kpi(c.counts["protégé"], "Protégés", "c-cyan"), kpi(c.counts["partiel"], "Partiels", c.counts["partiel"] ? "c-amber" : ""),
+      kpi(c.counts["non couvert"], "Non couverts", c.counts["non couvert"] ? "c-red" : ""), kpi((c.unseen_sources || []).length, "Sources muettes", (c.unseen_sources || []).length ? "c-amber" : "")),
+    c.linked ? null : alertBox("warn", "Démon GHOST non relié : la télémétrie est inconnue, aucun équipement n'est affiché comme protégé.")));
+  if (!c.rows.length) {
+    g.append(panel(null, "c12", emptyState({ icon: "shield", title: "Aucun équipement inventorié", text: "La couverture se calcule sur l'inventaire : lancez une découverte ou importez un relevé.",
+      actions: [{ label: "Lancer une découverte", primary: true, go: "accueil/assistant" }] })));
+    return g;
+  }
+  g.append(panel("Par équipement", "c12", table(["État", "Équipement", "Sources", "Dernier événement", "Agent", "Ce qui manque"], c.rows, (r) => [
+    pill(r.state, cls[r.state]), el("b", null, r.label), r.sources.length ? r.sources.join(", ") : el("span", "dim", "aucune"), fmtDate(r.last_event),
+    r.agent, r.gaps.length ? r.gaps.join(" ; ") : el("span", "dim", "—")], { search: true })));
+  if ((c.unseen_sources || []).length) g.append(panel("Sources déclarées sans événement", "c6", el("p", "note", c.unseen_sources.join(", "))));
+  if ((c.unmatched_hosts || []).length) g.append(panel("Machines vues mais absentes de l'inventaire", "c6", el("p", "note mono", c.unmatched_hosts.slice(0, 100).join(", "))));
+  return g;
+};

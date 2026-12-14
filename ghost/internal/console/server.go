@@ -123,6 +123,7 @@ func New(cfg Config) *Server {
 	s.assistantRoutes()
 	s.redRoutes()
 	s.agentRoutes()
+	s.routesCoverage()
 	s.blueResponseRoutes()
 	s.incidentRoutes()
 	s.gatewayRoutes()

@@ -392,7 +392,7 @@ Légende de la colonne « Dépend de Samuel » : ce qu'aucune IA ne peut faire s
 | B11 | Claude-B | `claude/B11` | fait (essais réels reportés) | [B11](rapports/B11.md) |
 | B12 | Claude-B | `claude/B12` | fait | [B12](rapports/B12.md) |
 | B13 | Claude-B | `claude/B13` | fait | [B13](rapports/B13.md) |
-| B14 | Claude-B | `claude/B14` | à faire | — |
+| B14 | Claude-B | `claude/B14` | fait | [B14](rapports/B14.md) |
 | B15 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B15](rapports/B15.md) |
 | B16 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B16](rapports/B16.md) |
 | B17 | Claude-A | main | ✅ fait (essais réels restants dans le rapport) | [B17](rapports/B17.md) |

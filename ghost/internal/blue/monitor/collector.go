@@ -146,6 +146,48 @@ type SourceStats struct {
 	Accepted       uint64            `json:"accepted"`
 	Rejected       map[Reason]uint64 `json:"rejected"`
 	LastBatch      time.Time         `json:"last_batch,omitempty"`
+	// Hosts is what the source last said about each host (coverage, B14),
+	// bounded at MaxHostsPerSource (the oldest host is dropped).
+	Hosts map[string]HostSeen `json:"hosts,omitempty"`
+}
+
+// HostSeen is the telemetry a source carries for one host.
+type HostSeen struct {
+	LastEvent time.Time `json:"last_event"`
+	// Heartbeat and CollectLagSeconds come from a GHOST agent's heartbeat.
+	Heartbeat         time.Time `json:"heartbeat,omitempty"`
+	CollectLagSeconds int64     `json:"collect_lag_seconds,omitempty"`
+}
+
+// MaxHostsPerSource bounds the hosts remembered per source.
+const MaxHostsPerSource = 4096
+
+func (st *SourceStats) seen(e Event, now time.Time) {
+	if e.Host == "" {
+		return
+	}
+	if st.Hosts == nil {
+		st.Hosts = map[string]HostSeen{}
+	}
+	h, ok := st.Hosts[e.Host]
+	if !ok && len(st.Hosts) >= MaxHostsPerSource {
+		oldest, at := "", now
+		for k, v := range st.Hosts {
+			if v.LastEvent.Before(at) {
+				oldest, at = k, v.LastEvent
+			}
+		}
+		delete(st.Hosts, oldest)
+	}
+	h.LastEvent = now
+	if e.Action == "agent.heartbeat" {
+		h.Heartbeat = now
+		h.CollectLagSeconds = -1
+		if v, err := strconv.ParseInt(e.Attrs["collect_lag_seconds"], 10, 64); err == nil && v >= 0 {
+			h.CollectLagSeconds = v
+		}
+	}
+	st.Hosts[e.Host] = h
 }
 
 // BatchResult reports what happened to one batch.
@@ -344,6 +386,9 @@ func (c *Collector) Ingest(ctx context.Context, sourceID, actor string, records 
 		src.stats.Rejected[r] += count(n)
 	}
 	src.stats.LastBatch = now
+	for i := range accepted {
+		src.stats.seen(accepted[i], now)
+	}
 	src.keep(refused, c.cfg.QuarantineSize)
 	for i := range accepted {
 		c.seq = accepted[i].Seq
@@ -443,6 +488,13 @@ func (c *Collector) Stats() []SourceStats {
 			rej[k] = v
 		}
 		st.Rejected = rej
+		if st.Hosts != nil {
+			hs := make(map[string]HostSeen, len(st.Hosts))
+			for k, v := range st.Hosts {
+				hs[k] = v
+			}
+			st.Hosts = hs
+		}
 		out = append(out, st)
 	}
 	return out

@@ -60,6 +60,8 @@ type SourceHealth struct {
 	ConnectorRunning bool   `json:"connector_running,omitempty"`
 	ConnectorStopped string `json:"connector_stopped,omitempty"`
 	ConnectorErrors  uint64 `json:"connector_errors,omitempty"`
+	// Hosts is the telemetry of each host this run (coverage, B14).
+	Hosts map[string]monitor.HostSeen `json:"hosts,omitempty"`
 	// Since is when the counters started (first start of the instance
 	// with this data directory).
 	Since time.Time `json:"since"`
@@ -260,7 +262,7 @@ func (s *Server) sourcesHealth(ctx context.Context, who string) (any, error) {
 		delay := mon.SilenceDelay(st.Source)
 		h := SourceHealth{Source: st.Source, Org: st.Org, Mandate: st.Mandate, ExpectedSeconds: int64(delay / time.Second),
 			Received: t.Received, Accepted: t.Accepted, Rejected: t.Rejected, BatchesRefused: t.BatchesRefused,
-			RatePerMinute: s.health.rate(st.Source, now, t.Accepted), Since: s.health.since}
+			RatePerMinute: s.health.rate(st.Source, now, t.Accepted), Since: s.health.since, Hosts: st.Hosts}
 		if h.Rejected == nil {
 			h.Rejected = map[string]uint64{}
 		}

@@ -277,6 +277,7 @@ const SPACES = [
     { id: "alertes", label: "Alertes", view: "alertes", live: true },
     { id: "recherche", label: "Recherche", view: "recherche" },
     { id: "supervision", label: "Supervision", view: "supervision", live: true },
+    { id: "couverture", label: "Couverture", view: "couverture", live: true },
     { id: "astreinte", label: "Astreinte", view: "astreinte", live: true },
     { id: "incidents", label: "Incidents", view: "incidents", live: true },
     { id: "reponses", label: "Réponses", view: "reponses", live: true }] },
