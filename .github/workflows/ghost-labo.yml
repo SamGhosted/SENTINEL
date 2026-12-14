@@ -81,3 +81,26 @@ jobs:
             ${{ runner.temp }}/labo/redblue/scenario.log
           if-no-files-found: warn
           retention-days: 14
+
+  ad:
+    # B44: a real Active Directory domain controller (Samba AD DC over LDAPS)
+    # read live by "ghostd adlive" with a read-only account from the vault.
+    name: live Active Directory reading
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghost-setup-go
+      - name: Samba AD DC
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q samba samba-dsdb-modules ldb-tools
+          sudo systemctl stop samba-ad-dc smbd nmbd winbind 2>/dev/null || true
+      - name: Build ghostd
+        working-directory: ghost
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/ghostd" ./cmd/ghostd
+      - name: Read the domain live
+        run: sudo ghost/labo/ci/ad/run.sh "$RUNNER_TEMP/ghostd" "$RUNNER_TEMP/ad"

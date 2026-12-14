@@ -73,3 +73,18 @@ Chaque étape est jouée **au navigateur**, avec le compte de la personne qui la
 ## Mise au point
 
 `LABO_STANDALONE=1 ghost/labo/ci/red-blue.sh` joue la partie 2 seule (seul le Nginx est démarré). Le dossier de travail doit avoir un chemin court : la socket de ghostd ne peut pas dépasser 108 caractères.
+
+## Active Directory en direct (B44)
+
+Le job `ad` du workflow `GHOST labo` monte un vrai contrôleur de domaine (Samba AD DC, domaine jetable `LABO.LOCAL`, LDAPS avec une autorité du labo). Le scénario se déroule ainsi :
+
+1. Il crée des utilisateurs, un groupe imbriqué dans « Domain Admins », un poste, et un compte de service sans pré-authentification Kerberos.
+2. Il range un compte en lecture seule dans le coffre de GHOST, avec une portée limitée à 127.0.0.1.
+3. `ghostd adlive` lit le domaine. Le scénario vérifie le résultat :
+   - l'inventaire `ad.v1` est complet ;
+   - le compte sans pré-authentification est marqué comme point d'entrée ;
+   - l'appartenance imbriquée est retrouvée ;
+   - le contrôleur de domaine est marqué comme critique.
+4. Une lecture vers un contrôleur hors de la portée de l'identifiant doit être refusée.
+
+En local : `sudo ghost/labo/ci/ad/run.sh ./ghostd /tmp/ad`. Les paquets `samba`, `samba-dsdb-modules` et `ldb-tools` sont nécessaires.
