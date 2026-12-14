@@ -97,7 +97,7 @@ jobs:
       - name: Samba AD DC
         run: |
           sudo apt-get update -q
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q samba samba-dsdb-modules ldb-tools
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q samba samba-ad-provision samba-dsdb-modules ldb-tools
           sudo systemctl stop samba-ad-dc smbd nmbd winbind 2>/dev/null || true
       - name: Build ghostd
         working-directory: ghost

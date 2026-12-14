@@ -87,4 +87,4 @@ Le job `ad` du workflow `GHOST labo` monte un vrai contrôleur de domaine (Samba
    - le contrôleur de domaine est marqué comme critique.
 4. Une lecture vers un contrôleur hors de la portée de l'identifiant doit être refusée.
 
-En local : `sudo ghost/labo/ci/ad/run.sh ./ghostd /tmp/ad`. Les paquets `samba`, `samba-dsdb-modules` et `ldb-tools` sont nécessaires.
+En local : `sudo ghost/labo/ci/ad/run.sh ./ghostd /tmp/ad`. Les paquets `samba`, `samba-ad-provision`, `samba-dsdb-modules` et `ldb-tools` sont nécessaires.
