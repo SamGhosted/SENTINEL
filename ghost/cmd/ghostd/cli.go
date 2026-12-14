@@ -133,7 +133,7 @@ except sign, demo and serve's own use, -sock FILE (default DIR/ghostd.sock).
 var subcommands = map[string]bool{
 	"serve": true, "mandate": true, "engines": true, "modules": true, "submit": true, "approval": true, "findings": true,
 	"kill": true, "checkpoint": true, "verify": true, "demo": true, "help": true, "blue": true,
-	"report": true, "coverage": true, "attack-coverage": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
+	"report": true, "coverage": true, "attack-coverage": true, "ocsf-schema": true, "idgraph": true, "attackpath": true, "idacquire": true, "web": true,
 	"host-audit": true, "netmap": true, "vuln": true, "assess": true, "cve": true, "autorun": true,
 	"report-verify": true, "selfcheck": true, "intel": true, "engage": true, "release": true, "confaudit": true, "orgaudit": true, "cabinet": true, "apispec": true, "vault": true, "collect": true, "integrity": true, "sbom": true, "advisories": true, "msp": true, "archaudit": true, "confimport": true, "codeaudit": true, "forensics": true, "mockaudit": true, "listen": true, "adlive": true, "decommission": true, "upgrade": true, "ha": true, "cloudlive": true, "quantum": true, "catalog": true, "pqkey": true, "agent-release": true,
 }
@@ -171,6 +171,8 @@ func runCtx(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return cmdCoverage(rest, stdout, stderr)
 	case "attack-coverage":
 		return cmdAttackCoverage(rest, stdout, stderr)
+	case "ocsf-schema":
+		return cmdOCSFSchema(rest, stdout, stderr)
 	case "idgraph":
 		return cmdIdgraph(rest, stdin, stdout, stderr)
 	case "attackpath":

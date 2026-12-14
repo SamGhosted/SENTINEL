@@ -1,0 +1,40 @@
+# OCSF conformance check (docs/ghost/OCSF.md, chantier B13).
+# Every week and when the conversion changes, every event GHOST can emit is
+# converted and validated against the official schema published by the OCSF
+# project; any difference fails the run. The unit tests use an embedded
+# copy of the same export (ghost/internal/blue/ocsf/schema_1.3.0.json).
+name: GHOST OCSF
+
+on:
+  schedule:
+    - cron: "41 4 * * 2"
+  push:
+    branches: [main]
+    paths:
+      - "ghost/internal/blue/ocsf/**"
+      - "ghost/cmd/ghostd/ocsf_schema.go"
+      - ".github/workflows/ghost-ocsf.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ocsf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghost-setup-go
+      - name: Official OCSF schema export
+        run: curl -fsSL --retry 3 -o "$RUNNER_TEMP/ocsf-schema.json" https://schema.ocsf.io/1.3.0/export/schema
+      - name: Validate GHOST's OCSF output
+        working-directory: ghost
+        run: |
+          go run ./cmd/ghostd ocsf-schema -schema "$RUNNER_TEMP/ocsf-schema.json" -trim "$RUNNER_TEMP/trimmed.json" | tee "$RUNNER_TEMP/ocsf.txt"
+          cat "$RUNNER_TEMP/ocsf.txt" >> "$GITHUB_STEP_SUMMARY"
+          # The embedded copy must match the published schema.
+          cmp "$RUNNER_TEMP/trimmed.json" internal/blue/ocsf/schema_1.3.0.json

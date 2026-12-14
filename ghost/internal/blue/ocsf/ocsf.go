@@ -19,6 +19,7 @@ package ocsf
 import (
 	"encoding/hex"
 	"sort"
+	"strconv"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/blue/monitor"
 )
@@ -66,7 +67,7 @@ var byAction = map[string]target{
 	"account.password.change": {ClassAccountChange, 3}, "account.password.reset": {ClassAccountChange, 4},
 	"account.disable": {ClassAccountChange, 5}, "account.delete": {ClassAccountChange, 6},
 	"policy.attach": {ClassAccountChange, 7}, "policy.detach": {ClassAccountChange, 8},
-	"account.lock": {ClassAccountChange, 9}, "account.unlock": {ClassAccountChange, 12},
+	"account.lock": {ClassAccountChange, 9}, "account.unlock": {ClassAccountChange, 99}, // no Unlock activity in OCSF 1.3.0
 	"group.member.add": {ClassGroupManagement, 3}, "group.member.remove": {ClassGroupManagement, 4},
 }
 
@@ -110,7 +111,7 @@ func Convert(e monitor.Event) (Record, []Note) {
 		"severity_id":   1, // Informational: an event, not a finding
 		"status_id":     status,
 		"metadata":      meta,
-		"device":        map[string]any{"hostname": e.Host},
+		"device":        map[string]any{"hostname": e.Host, "type_id": 0}, // type unknown to GHOST
 	}
 	if e.Outcome != "" {
 		r["status"] = string(e.Outcome)
@@ -121,15 +122,40 @@ func Convert(e monitor.Event) (Record, []Note) {
 	actor := map[string]any{}
 	if e.User != "" {
 		actor["user"] = map[string]any{"name": e.User}
-		if class == ClassAuthentication || class == ClassAccountChange || class == ClassAuthorizeSession || class == ClassGroupManagement {
-			r["user"] = map[string]any{"name": e.User}
-		}
 	}
 	if e.Process != "" {
 		actor["process"] = map[string]any{"name": e.Process}
 	}
-	if len(actor) > 0 {
-		r["actor"] = actor
+	if len(actor) > 0 || class == ClassFileSystem || class == ClassProcess {
+		r["actor"] = actor // required by these classes, even empty
+	}
+	// Objects the class requires (OCSF 1.3.0).
+	named := func(n string) map[string]any {
+		if n == "" {
+			return map[string]any{}
+		}
+		return map[string]any{"name": n}
+	}
+	switch class {
+	case ClassAuthentication, ClassAccountChange, ClassAuthorizeSession:
+		r["user"] = named(e.User)
+	case ClassGroupManagement:
+		r["group"] = named(e.Attrs["group"])
+		if e.User != "" {
+			r["user"] = named(e.User)
+		}
+	case ClassProcess:
+		r["process"] = named(e.Process)
+	case ClassFileSystem:
+		name := e.Attrs["path"]
+		if name == "" {
+			name = e.Attrs["file"]
+		}
+		if name == "" {
+			name = "unknown"
+			notes = append(notes, Note{Field: "file.name", Reason: "the source gave no file name: \"unknown\" (OCSF requires one)"})
+		}
+		r["file"] = map[string]any{"name": name, "type_id": 0}
 	}
 	if e.SrcIP.IsValid() {
 		ep := map[string]any{"ip": e.SrcIP.String()}
@@ -144,11 +170,27 @@ func Convert(e monitor.Event) (Record, []Note) {
 			ep["port"] = e.DstPort
 		}
 		r["dst_endpoint"] = ep
+	} else if class == ClassNetwork {
+		r["dst_endpoint"] = map[string]any{} // required by the class
 	}
 	unmapped := map[string]any{}
 	put := func(k string, v any, why string) {
 		unmapped[k] = v
 		notes = append(notes, Note{Field: k, Reason: why})
+	}
+	// An attribute the class does not have goes to "unmapped".
+	if attrs := official.classAttrs(class); attrs != nil {
+		keys := make([]string, 0, len(r))
+		for k := range r {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if _, ok := attrs[k]; !ok {
+				put("ghost."+k, r[k], "the OCSF class "+strconv.Itoa(class)+" has no "+k+" attribute")
+				delete(r, k)
+			}
+		}
 	}
 	if e.SourceEventID != "" {
 		put("ghost.source_event_id", e.SourceEventID, "the source's own identifier (metadata.uid holds GHOST's record digest)")
