@@ -472,15 +472,17 @@ func TestReviewConfigIsBounded(t *testing.T) {
 // IPv4-mapped prefix as IPv6: the network and broadcast addresses of the
 // IPv4 range were then probed.
 func TestReviewRangeBoundaries(t *testing.T) {
+	// Slices (narrower than /64, /24) keep their bounds; a real network
+	// skips them.
 	got, err := expand([]string{"2001:db8::/126"}, 16)
-	if err != nil || len(got) != 3 || got[0].String() != "2001:db8::1" {
+	if err != nil || len(got) != 4 || got[0].String() != "2001:db8::" {
 		t.Fatalf("%v %v", got, err)
 	}
 	if got, err := expand([]string{"2001:db8::/127"}, 16); err != nil || len(got) != 2 {
 		t.Fatalf("/127 keeps both addresses (RFC 6164): %v %v", got, err)
 	}
-	got, err = expand([]string{"::ffff:192.0.2.0/126"}, 16)
-	if err != nil || len(got) != 2 || got[0].String() != "192.0.2.1" || got[1].String() != "192.0.2.2" {
+	got, err = expand([]string{"::ffff:192.0.2.0/120"}, 256)
+	if err != nil || len(got) != 254 || got[0].String() != "192.0.2.1" || got[253].String() != "192.0.2.254" {
 		t.Fatalf("%v %v", got, err)
 	}
 	if _, err := expand([]string{"::ffff:0:0/95"}, 16); err == nil {
@@ -489,7 +491,7 @@ func TestReviewRangeBoundaries(t *testing.T) {
 	if _, err := expand([]string{"2001:db8::/119"}, 256); err == nil {
 		t.Fatal("512 IPv6 addresses accepted")
 	}
-	if got, err := expand([]string{"2001:db8::/120"}, 256); err != nil || len(got) != 255 {
+	if got, err := expand([]string{"2001:db8::/120"}, 256); err != nil || len(got) != 256 {
 		t.Fatalf("%d %v", len(got), err)
 	}
 	if _, err := expand([]string{"192.0.2.0/24"}, 0); err == nil {
@@ -543,9 +545,9 @@ func FuzzExpand(f *testing.F) {
 			}
 			// Every address must be justified by one element of the token:
 			// the same address given on its own, or a range that contains it
-			// where it is not a skipped boundary (IPv4 ranges wider than /31
-			// skip their network and broadcast addresses, IPv6 ranges wider
-			// than /127 their network address). An address may be a boundary
+			// where it is not a skipped boundary (IPv4 ranges of /24 or wider
+			// skip their network and broadcast addresses, IPv6 ranges of /64
+			// or wider their network address; narrower ones are slices). An address may be a boundary
 			// of one range and still be justified by another element.
 			justified := false
 			for _, a := range in {
@@ -555,9 +557,9 @@ func FuzzExpand(f *testing.F) {
 						continue
 					}
 					boundary := false
-					if p.Addr().Is4() && p.Bits() < 31 {
+					if p.Addr().Is4() && p.Bits() <= 24 {
 						boundary = ip == p.Masked().Addr() || !p.Contains(ip.Next())
-					} else if p.Addr().Is6() && p.Bits() < 127 {
+					} else if p.Addr().Is6() && p.Bits() <= 64 {
 						boundary = ip == p.Masked().Addr()
 					}
 					justified = justified || !boundary
@@ -627,12 +629,16 @@ func TestExpandKeepsAuthorizedBoundaries(t *testing.T) {
 		in   []string
 		want []string
 	}{
-		{[]string{"192.0.2.0/30"}, []string{"192.0.2.1", "192.0.2.2"}},
-		{[]string{"192.0.2.0/30", "192.0.2.0", "192.0.2.3"}, []string{"192.0.2.0", "192.0.2.1", "192.0.2.2", "192.0.2.3"}},
-		{[]string{"192.0.2.0/31", "192.0.2.0/30"}, []string{"192.0.2.0", "192.0.2.1", "192.0.2.2"}},
+		{[]string{"192.0.2.0/24"}, []string{"192.0.2.1", "192.0.2.254"}},
+		{[]string{"192.0.2.0/24", "192.0.2.0", "192.0.2.255"}, []string{"192.0.2.0", "192.0.2.255"}},
+		{[]string{"192.0.2.0/31", "192.0.2.0/24"}, []string{"192.0.2.0", "192.0.2.254"}},
 	} {
-		got, err := expand(c.in, 16)
-		if err != nil || fmt.Sprint(got) != "["+strings.Join(c.want, " ")+"]" {
+		got, err := expand(c.in, 256)
+		var ends []string
+		if len(got) > 0 {
+			ends = []string{got[0].String(), got[len(got)-1].String()}
+		}
+		if err != nil || fmt.Sprint(ends) != "["+strings.Join(c.want, " ")+"]" {
 			t.Fatalf("%v: %v %v", c.in, got, err)
 		}
 	}

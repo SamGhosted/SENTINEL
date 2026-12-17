@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -52,7 +51,7 @@ func TestReviewEndToEndRangeAndFragile(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The engine's own ceiling applies below the requested rate.
-	if rep.Stats.Addresses != 2 || !rep.Complete || rep.RateLimit != 20 || len(rep.Hosts) != 0 {
+	if rep.Stats.Addresses != 4 || !rep.Complete || rep.RateLimit != 20 || len(rep.Hosts) != 0 {
 		t.Fatalf("report %+v", rep)
 	}
 	var dialed []string
@@ -63,10 +62,8 @@ func TestReviewEndToEndRangeAndFragile(t *testing.T) {
 	}
 	slices.Sort(dialed)
 	p := ports(ssh.port)
-	if want := []string{"192.0.2.5:" + p, "192.0.2.6:" + p}; !slices.Equal(dialed, want) {
+	// A /30 is a slice of a larger range: its bounds are machines too.
+	if want := []string{"192.0.2.4:" + p, "192.0.2.5:" + p, "192.0.2.6:" + p, "192.0.2.7:" + p}; !slices.Equal(dialed, want) {
 		t.Fatalf("dialed %v, want %v", dialed, want)
-	}
-	if strings.Contains(strings.Join(dialed, " "), "192.0.2.4:") || strings.Contains(strings.Join(dialed, " "), "192.0.2.7:") {
-		t.Fatal("network or broadcast address dialed")
 	}
 }

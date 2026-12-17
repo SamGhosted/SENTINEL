@@ -67,7 +67,8 @@ func TestExpand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"10.0.0.9", "192.0.2.1", "192.0.2.2"} // network and broadcast skipped, sorted, de-duplicated
+	// A /30 is a slice: every address kept, sorted, de-duplicated.
+	want := []string{"10.0.0.9", "192.0.2.0", "192.0.2.1", "192.0.2.2", "192.0.2.3"}
 	if len(got) != len(want) {
 		t.Fatalf("%v", got)
 	}
@@ -285,5 +286,20 @@ func TestUnreachableAddressStopsAtOnce(t *testing.T) {
 	hosts, st, err := newProber(d, 100).sweep(context.Background(), addrs("192.0.2.1"), ports)
 	if err != nil || len(hosts) != 0 || len(d.calls) != 1 || st.SkippedSilent != len(ports)-1 {
 		t.Fatalf("calls %v stats %+v hosts %v err %v", d.calls, st, hosts, err)
+	}
+}
+
+// Lab (17/12/2026): an assessment cut 10.66.0.0/24 in /29 slices and the
+// engine skipped the first and last address of each slice, as if each were
+// a network of its own: 10.66.0.40 was never probed. Only a real network
+// (/24 or wider) loses its network and broadcast addresses.
+func TestExpandKeepsSliceBounds(t *testing.T) {
+	got, err := expand([]string{"10.66.0.40/29"}, 16)
+	if err != nil || len(got) != 8 || got[0].String() != "10.66.0.40" || got[7].String() != "10.66.0.47" {
+		t.Fatalf("%v %v", got, err)
+	}
+	got, err = expand([]string{"10.66.0.0/24"}, 256)
+	if err != nil || len(got) != 254 || got[0].String() != "10.66.0.1" || got[253].String() != "10.66.0.254" {
+		t.Fatalf("%d addresses, %v", len(got), err)
 	}
 }

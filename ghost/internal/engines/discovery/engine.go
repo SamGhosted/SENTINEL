@@ -323,7 +323,13 @@ func expand(tokenAddrs []string, max int) ([]netip.Addr, error) {
 			if host > 20 || uint64(1)<<host > uint64(max)+2 {
 				return nil, fmt.Errorf("discovery: range %s is larger than %d addresses; split the request", p, max)
 			}
-			short := (p.Addr().Is4() && p.Bits() < 31) || (p.Addr().Is6() && p.Bits() < 127)
+			// The network and broadcast addresses are left out of a real
+			// network (/24 or wider; /64 or wider). A narrower prefix is most
+			// often a slice of a larger range (an assessment cut in /29 to fit
+			// its budget, a sweep batch): its bounds are ordinary machines
+			// there (lab 17/12/2026: 10.66.0.40, first address of a /29
+			// slice, was never probed; one address in four was lost).
+			short := (p.Addr().Is4() && p.Bits() <= 24) || (p.Addr().Is6() && p.Bits() <= 64)
 			for ip := p.Addr(); ip.IsValid() && p.Contains(ip); ip = ip.Next() {
 				if short && (ip == p.Addr() || (p.Addr().Is4() && !p.Contains(ip.Next()))) {
 					continue
