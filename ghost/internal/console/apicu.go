@@ -139,10 +139,12 @@ func (w *Workspace) Agents(now time.Time) []AgentInfo {
 		if p, err := w.PolicySource(id); err == nil {
 			a.Version, a.Layers = p.Version, p.Layers
 		}
-		if st, err := os.Stat(w.path("apicu", "events", id+".jsonl")); err == nil {
-			a.LastSeen = st.ModTime().UTC()
-			a.Online = now.Sub(a.LastSeen) < 5*time.Minute
+		for _, f := range []string{w.path("apicu", "events", id+".jsonl"), w.path("apicu", "seen", id)} {
+			if st, err := os.Stat(f); err == nil && st.ModTime().UTC().After(a.LastSeen) {
+				a.LastSeen = st.ModTime().UTC()
+			}
 		}
+		a.Online = !a.LastSeen.IsZero() && now.Sub(a.LastSeen) < 5*time.Minute
 		for _, e := range evs {
 			if e.Agent == id && now.Sub(e.Time) < 24*time.Hour {
 				a.Events24h++

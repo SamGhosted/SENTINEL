@@ -236,9 +236,15 @@ var Actions = []Action{
 			pm("scope", "Réseaux autorisés", "network", reNetworks, "ex. 10.0.0.0/24"), pm("user", "Compte", "text", `^[A-Za-z0-9][A-Za-z0-9._@\\-]{0,79}$|^$`, "vide pour un jeton"),
 			pm("platform", "Plateforme (hyperviseur)", "text", `^(proxmox|vsphere)?$`, "proxmox ou vsphere"),
 			pm("secret", "Secret (mot de passe, jeton ; SNMPv3 : clé d'authentification:clé de chiffrement)", "secret", "", ""),
+			pm("sshkey", "Clé privée SSH (fichier, à la place du mot de passe)", "optfile", "", ""),
 			pm("ca", "Autorité du serveur (PEM, WinRM et hyperviseurs)", "optfile", "", "")},
 		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
-			args := base("vault", "add", "-path", filepath.Join(a.Data, "vault.json"), "-id", p["id"], "-kind", p["kind"], "-scope", p["scope"], "-label", p["id"], "-secret-file", filepath.Join(a.JobDir, "secret"))
+			args := base("vault", "add", "-path", filepath.Join(a.Data, "vault.json"), "-id", p["id"], "-kind", p["kind"], "-scope", p["scope"], "-label", p["id"])
+			if p["secret"] != "" {
+				args = append(args, "-secret-file", filepath.Join(a.JobDir, "secret"))
+			} else if p["sshkey"] == "" {
+				return "", nil, errors.New("donnez un mot de passe ou une clé privée SSH")
+			}
 			if p["user"] != "" {
 				args = append(args, "-user", p["user"])
 			}
@@ -247,6 +253,9 @@ var Actions = []Action{
 			}
 			if p["ca"] != "" {
 				args = append(args, "-ca-file", filepath.Join(a.JobDir, "ca"))
+			}
+			if p["sshkey"] != "" {
+				args = append(args, "-key-file", filepath.Join(a.JobDir, "sshkey"))
 			}
 			return "ghostd", args, nil
 		}},

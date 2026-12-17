@@ -113,5 +113,6 @@
  "aucune demande en attente : préparez puis faites approuver": "nessuna richiesta in attesa: preparare e poi far approvare",
  "aucune préparation pour ce mandat : lancez d'abord « Préparer les contrôles web »": "nulla di preparato per questo mandato: eseguire prima «Preparare i controlli web»",
  "exécution des actions non configurée": "esecuzione delle azioni non configurata",
- "préparation illisible : préparez à nouveau": "preparazione illeggibile: preparare di nuovo"
+ "préparation illisible : préparez à nouveau": "preparazione illeggibile: preparare di nuovo",
+ "donnez un mot de passe ou une clé privée SSH": "indicare una password o una chiave privata SSH"
 }

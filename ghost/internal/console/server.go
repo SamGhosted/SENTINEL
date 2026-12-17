@@ -100,6 +100,10 @@ func New(cfg Config) *Server {
 	sub, _ := fs.Sub(webFS, "web")
 	s.mux.Handle("GET /", http.FileServerFS(sub))
 	s.mux.HandleFunc("POST /api/login", s.login)
+	// Apicu agents reach the hub at the console's own address (each request
+	// carries the agent's token; the hub checks it).
+	s.mux.Handle("GET /v1/apicu/", s.w.Hub())
+	s.mux.Handle("POST /v1/apicu/", s.w.Hub())
 	// The Apicu agent program is public (its integrity is checked against
 	// the fingerprint in the install command an administrator copied).
 	s.mux.HandleFunc("GET /download/ghost-apicu", func(w http.ResponseWriter, r *http.Request) {

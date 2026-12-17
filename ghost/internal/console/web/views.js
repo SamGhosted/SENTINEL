@@ -173,7 +173,7 @@ V.assistant = async (ctx) => {
     const f = el("form", { id: "act-" + a.id, class: "card" }, el("div", "t", icon("play"), a.title), el("p", "note", a.explain + (a.network ? " (accès Internet requis)" : "")));
     for (const p of a.params || []) {
       if (p.kind === "bool") f.append(el("label", null, el("input", { type: "checkbox", name: p.name }), " " + p.label));
-      else if (p.kind === "file" || p.kind === "optfile") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "file", name: p.name, accept: p.kind === "optfile" ? ".pem,.crt,.cer" : ".json" })));
+      else if (p.kind === "file" || p.kind === "optfile") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "file", name: p.name, accept: p.name === "sshkey" ? null : p.kind === "optfile" ? ".pem,.crt,.cer" : ".json" })));
       else if (p.kind === "secret") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "password", name: p.name, autocomplete: "off" })));
       else f.append(el("label", "field", el("span", null, p.label), el("input", { name: p.name, placeholder: p.help || "" })));
     }

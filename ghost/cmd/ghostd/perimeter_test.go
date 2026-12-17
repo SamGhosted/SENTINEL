@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/mandate"
 )
 
 func TestPerimeterDeclaresScopeAndSignsMandate(t *testing.T) {
@@ -21,7 +23,7 @@ func TestPerimeterDeclaresScopeAndSignsMandate(t *testing.T) {
 	}
 	var out bytes.Buffer
 	in := perimeterInput{Data: d, Mandate: "m-labo", Org: "labo", Targets: []string{"10.66.0.40", "10.66.0.30"}, Operators: []string{"sam"},
-		Providers: []string{"sam"}, Clients: []string{"ana"}, Days: 30, Rate: 20, Now: time.Now().UTC()}
+		Providers: []string{"sam"}, Clients: []string{"ana"}, Days: 30, Rate: 20, SOC: "soc@labo.local", Now: time.Now().UTC()}
 	if err := perimeter(in, &out); err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +42,13 @@ func TestPerimeterDeclaresScopeAndSignsMandate(t *testing.T) {
 	if err != nil || len(m.Signatories) != 1 || len(m.AssetIDs) != 2 {
 		t.Fatalf("mandate: %+v %v", m, err)
 	}
-	if _, err := ctl.OpenSigners(filepath.Join(d, ctl.SignersFile)); err != nil {
+	keys, err := ctl.OpenSigners(filepath.Join(d, ctl.SignersFile))
+	if err != nil {
 		t.Fatal(err)
+	}
+	// The daemon's own validation of a published mandate.
+	if err := (&mandate.Validator{Keys: keys}).Validate(context.Background(), m, time.Now()); err != nil {
+		t.Fatalf("the daemon would refuse this mandate: %v", err)
 	}
 	// Running it again changes nothing twice.
 	if err := perimeter(in, &out); err != nil {

@@ -17,7 +17,7 @@ sudo apt install ./ghost_X.Y.Z_amd64.deb
 sudo /opt/ghost/deploy/install.sh --binaries /opt/ghost/bin --admin VOTRE_NOM --org "VOTRE ORGANISATION" --console-addr 0.0.0.0:8770 --allow 192.168.1.0/24
 ```
 
-`--allow` donne le réseau d'où les administrateurs ouvriront la console.
+`--allow` donne les réseaux qui peuvent joindre la console : celui des administrateurs, **et celui des machines où vous installerez un agent Apicu** (ex. `--allow 192.168.1.0/24,10.66.0.0/24`).
 
 À la fin, l'installeur affiche **une seule fois** :
 - le mot de passe ;
@@ -39,11 +39,16 @@ L'Assistant montre les étapes dans l'ordre ; chaque bouton explique ce qu'il fa
 |---|---|---|---|
 | 1 | Réseaux autorisés | les réseaux qui vous appartiennent (ex. `10.66.0.0/24`) et la case de confirmation | l'étape passe au vert |
 | 2 | Évaluer le réseau | un réseau autorisé (ou une seule adresse), les ports `infra`, `web` ou une liste (`22,80,8080`), la case de confirmation | **Résultats › Parc**, **Constats**, **Surface exposée** |
-| 3 | Interroger OSV pour des paquets | des paquets, ex. `Debian:openssl` (nécessite Internet) | les CVE servent aux évaluations suivantes |
-| 4 | Confier un accès en lecture (coffre) | un compte **en lecture seule** sur vos machines (SSH ou WinRM), sa clé ou son mot de passe, les réseaux où il sert | **Lister les accès du coffre** (les secrets ne sont jamais réaffichés) |
-| 5 | Relever les machines | rien | **Résultats › Parc** et **Vulnérabilités** : logiciels installés et faiblesses connues |
-| 6 | Créer l'autorité interne, puis Émettre le certificat | votre organisation, vos domaines et réseaux internes | le certificat de la console et des agents |
-| 7 | Créer et installer un agent Apicu | nom de l'agent, service à protéger | la console affiche la commande à exécuter **une fois** sur le serveur protégé |
+| 3 | Interroger OSV pour des paquets | des paquets, ex. `Debian:openssh,Debian:apache2` (nécessite Internet) | relancez « Évaluer le réseau » : les versions trouvées sont comparées aux CVE |
+| 4 | Confier un accès en lecture (coffre) | un compte **en lecture seule** sur vos machines (SSH ou WinRM), sa clé ou son mot de passe, le réseau où il sert (ex. `10.66.0.40/32`) | **Lister les accès du coffre** (les secrets ne sont jamais réaffichés) |
+| 5 | Relever les machines | rien | la sortie dit, machine par machine, « relevé réussi » ou la raison de l'échec ; puis **Résultats › Parc** et **Vulnérabilités** |
+| 6 | Télécharger la base d'une distribution | le nom donné par le relevé, ex. `Ubuntu:24.04:LTS` (nécessite Internet) | les machines déjà relevées sont réévaluées : **Vulnérabilités** se remplit |
+| 7 | Créer l'autorité interne, puis Émettre le certificat | votre organisation, vos domaines et réseaux internes | le certificat de la console et des agents |
+| 8 | Créer et installer un agent Apicu | nom de l'agent, service à protéger (ex. `http://127.0.0.1:8080`), adresse de la console (ex. `https://10.66.0.10:8770`) | bouton **Copier la commande**, à exécuter **sur la machine protégée** ; l'agent apparaît ensuite dans **Surveiller › Supervision** |
+
+Les **utilisateurs** se gèrent dans **Administration › Utilisateurs** : création (mot de passe et QR code affichés une fois), réinitialisation d'un accès perdu, désactivation.
+
+Le **code source** d'une application s'analyse dans **Résultats › Code source** : déposez une archive `.zip` ou `.tar.gz`. Le code est lu, jamais exécuté.
 
 Le suivi de chaque bouton se trouve en bas de l'Assistant, dans **Exécutions récentes** :
 - **fait** : réussi ;
@@ -59,11 +64,28 @@ Le rapport PDF se produit dans **Conformité › Rapports**.
 | Écouter le réseau local (passif) | « la console n'a pas le droit de capture réseau » | la console est exposée au réseau : elle ne détient pas ce droit. « Évaluer le réseau » trouve les mêmes machines |
 | Évaluer le réseau, sur un réseau non confirmé | « confirmer d'abord les réseaux » | GHOST n'évalue que ce que vous avez déclaré vous appartenir |
 
-## 6. Tests actifs (niveau 3 et plus) : ce qui se fait hors de la console
+## 6. Contrôles web (niveau 3)
 
-Les contrôles actifs (applications web, API, preuve d'impact) demandent un **périmètre** (`world.json`) et un **mandat signé**. Ces deux pièces sont préparées **sur le serveur**, pas dans la console, et c'est voulu : si la console pouvait élargir le périmètre, quiconque volerait une session pourrait diriger GHOST vers n'importe quelle cible. Une fois ces pièces en place, tout le reste se fait dans la console : **Évaluer › Mandats**, **Campagnes**, **Approbations**, arrêt d'urgence.
+Les contrôles du contenu des sites (en-têtes de sécurité, fichiers exposés comme `/.git/config` ou `/.env`, pages d'administration) demandent un **périmètre** et un **mandat signé**. Le périmètre se déclare **sur le serveur**, pas dans la console, et c'est voulu : si la console pouvait l'élargir, quiconque volerait une session pourrait diriger GHOST vers n'importe quelle cible.
 
-La marche à suivre est dans [GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md) §3 et §4.
+**Une seule commande, sur le serveur GHOST :**
+
+```
+sudo ghost-perimetre
+```
+
+Elle pose les questions une par une : nom du mandat (ex. `m-labo`), organisation, machines autorisées (ex. `10.66.0.30,10.66.0.40`), utilisateurs qui lancent les contrôles, utilisateurs qui approuvent. Elle déclare le périmètre, signe et publie le mandat, puis redémarre GHOST. Créez d'abord les utilisateurs approbateurs dans la console (§4).
+
+**Ensuite, tout se fait dans la console (Accueil › Assistant) :**
+
+1. **Préparer les contrôles web (niveau 3)** : mandat, machine, ports web (ex. `3000,8080`). Rien n'est lancé.
+2. **Voir les demandes en attente** : ce qui sera fait exactement.
+3. **Approuver les demandes en attente** : chaque approbateur se connecte avec **son propre compte**.
+4. **Lancer les contrôles approuvés** : les constats arrivent dans **Résultats › Constats**.
+
+L'arrêt d'urgence (bouton rouge en haut) coupe tout à tout moment.
+
+**Niveaux 4 et 5.** Ils exigent des approbations **signées par la clé personnelle de chaque approbateur**, qu'aucun logiciel ne détient à sa place (pas même la console). Ils restent réservés aux évaluations encadrées décrites dans [GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md) §4.
 
 ## 7. Laboratoire de test conseillé
 
@@ -96,4 +118,8 @@ Pour le relancer à la main : sur GitHub, ouvrez l'onglet **Actions**, choisisse
 | Avertissement de certificat | importer `ca.crt` (§3). Après un changement d'adresse de la machine, relancer l'installeur : le certificat est réémis |
 | « Évaluer le réseau » trouve 0 machine | la machine GHOST doit avoir une adresse dans le réseau évalué (`ip -4 addr`) |
 | Une Exécution en **erreur** | lire **Sortie** ; si le message n'est pas clair, c'est un défaut de GHOST : le signaler avec la sortie |
-| Mot de passe ou code TOTP perdu | un autre administrateur recrée l'accès ; sinon, la procédure de secours est décrite dans [GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md) |
+| Mot de passe ou code TOTP perdu | un autre administrateur : **Administration › Utilisateurs › Réinitialiser** ; sinon, la procédure de secours est décrite dans [GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md) |
+| « Relever les machines » : « aucune machine à relever » | la machine doit d'abord apparaître dans **Parc** (« Évaluer le réseau »), et le réseau de l'accès du coffre doit la contenir |
+| « Relever les machines » : « serveur SSH trop ancien » | la machine ne propose que des algorithmes abandonnés (ex. Metasploitable 2) : GHOST refuse de s'y connecter, volontairement |
+| Agent Apicu : « GHOST injoignable depuis cette machine » | relancer l'installeur avec le réseau de la machine protégée dans `--allow` |
+| Surveiller : « module not enabled » | relancer l'installeur (mise à jour) : le module de défense est activé |

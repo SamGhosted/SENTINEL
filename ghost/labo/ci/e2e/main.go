@@ -322,7 +322,7 @@ func main() {
 	// 13. Level 3: scope declared on the server, then everything in the console.
 	if ana != nil {
 		out, err := exec.Command("sudo", "ghost-perimetre", "--mandate", "m-audit", "--org", "audit", "--targets", *target,
-			"--operators", *user, "--providers", *user+",ana", "--clients", "ana", "--days", "2", "--yes").CombinedOutput()
+			"--operators", *user, "--providers", *user+",ana", "--clients", "ana", "--soc", "soc@audit.local", "--days", "2", "--yes").CombinedOutput()
 		ok(err == nil, "ghost-perimetre : périmètre déclaré, mandat signé et publié", string(out))
 		lv := map[string]string{"mandate": "m-audit", "targets": *target, "ports": "3000"}
 		c.action("autorun.prepare", lv, "en attente d'approbation")

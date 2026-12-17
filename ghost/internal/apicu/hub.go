@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"sync"
 )
 
@@ -88,6 +89,10 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !h.auth(r, id) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
+	}
+	// Last contact of an authenticated agent, for its "online" state.
+	if err := os.MkdirAll(filepath.Join(h.Dir, "seen"), 0o700); err == nil {
+		_ = os.WriteFile(filepath.Join(h.Dir, "seen", id), []byte(time.Now().UTC().Format(time.RFC3339)), 0o600) // #nosec G703 -- id authenticated above
 	}
 	switch {
 	case parts[4] == "policy" && r.Method == http.MethodGet:

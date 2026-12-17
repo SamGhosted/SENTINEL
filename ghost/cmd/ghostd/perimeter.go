@@ -91,6 +91,8 @@ func perimeter(in perimeterInput, stdout io.Writer) error {
 		return errors.New("-operators et -providers : au moins un utilisateur de la console chacun")
 	case in.Days < 1 || in.Days > 365:
 		return errors.New("-days : de 1 à 365")
+	case strings.TrimSpace(in.SOC) == "" || len(in.SOC) > 200:
+		return errors.New("-soc : contact prévenu de la campagne requis (équipe de sécurité ou responsable), ex. soc@exemple.fr")
 	case in.Rate < 1 || in.Rate > 200:
 		return errors.New("-rate : de 1 à 200")
 	}

@@ -6,11 +6,11 @@
 #
 #   sudo ghost-perimetre
 #   sudo ghost-perimetre --mandate m-labo --org labo --targets 10.66.0.30,10.66.0.40 \
-#        --operators sam --providers sam [--clients ana] [--days 30] [--instance main] --yes
+#        --operators sam --providers sam --soc soc@labo.local [--clients ana] [--days 30] [--instance main] --yes
 set -euo pipefail
 
 die() { echo "ghost-perimetre : $*" >&2; exit 1; }
-INST=main MANDATE="" ORG="" TARGETS="" OPERATORS="" PROVIDERS="" CLIENTS="" DAYS=30 YES=0
+INST=main MANDATE="" ORG="" TARGETS="" OPERATORS="" PROVIDERS="" CLIENTS="" SOC="" DAYS=30 YES=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--instance) INST=${2:?}; shift 2 ;;
@@ -21,6 +21,7 @@ while [ $# -gt 0 ]; do
 	--providers) PROVIDERS=${2:?}; shift 2 ;;
 	--clients) CLIENTS=${2:?}; shift 2 ;;
 	--days) DAYS=${2:?}; shift 2 ;;
+	--soc) SOC=${2:?}; shift 2 ;;
 	--yes) YES=1; shift ;;
 	-h|--help) sed -n '2,10p' "$0"; exit 0 ;;
 	*) die "option inconnue : $1" ;;
@@ -46,11 +47,13 @@ ask ORG "Organisation" "labo"
 ask TARGETS "Machines autorisées (adresses, séparées par des virgules)" "10.66.0.30,10.66.0.40"
 ask OPERATORS "Utilisateurs de la console qui lancent les contrôles" "$ADMIN"
 ask PROVIDERS "Utilisateurs qui approuvent pour l'auditeur" "$ADMIN"
+ask SOC "Contact prévenu de la campagne (équipe de sécurité ou responsable des machines)" "soc@exemple.fr"
 if [ "$YES" = 0 ] && [ -z "$CLIENTS" ]; then read -r -p "Utilisateurs qui approuvent pour le client (facultatif au niveau 3) : " CLIENTS || true; fi
 
 echo
 echo "  mandat       $MANDATE (organisation $ORG), valable $DAYS jours"
 echo "  machines     $TARGETS"
+echo "  contact      $SOC"
 echo "  opérateurs   $OPERATORS ; approbateurs $PROVIDERS${CLIENTS:+, $CLIENTS (client)}"
 if [ "$YES" = 0 ]; then
 	read -r -p "Je confirme avoir l'autorisation d'évaluer ces machines [oui/non] : " ok
@@ -62,7 +65,7 @@ echo "1/4 vérification de l'empreinte de l'installation"
 as_ghost "$GHOSTD" integrity verify -data "$DATA" >/dev/null || die "l'installation ne correspond plus à son empreinte : rien n'a été modifié (sudo $GHOSTD integrity verify -data $DATA)"
 echo "2/4 déclaration du périmètre et signature du mandat"
 as_ghost "$GHOSTD" perimeter -data "$DATA" -mandate "$MANDATE" -org "$ORG" -targets "$TARGETS" -operators "$OPERATORS" \
-	-providers "$PROVIDERS" ${CLIENTS:+-clients "$CLIENTS"} -days "$DAYS"
+	-providers "$PROVIDERS" ${CLIENTS:+-clients "$CLIENTS"} -days "$DAYS" -soc "$SOC"
 # shellcheck disable=SC2046 # a list of paths without spaces
 as_ghost "$GHOSTD" integrity record -data "$DATA" -note "ghost-perimetre $MANDATE $(date -u +%Y-%m-%dT%H:%M:%SZ)" $(cat "$ETC/fingerprinted.list") >/dev/null
 echo "3/4 redémarrage du démon GHOST"

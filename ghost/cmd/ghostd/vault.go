@@ -91,6 +91,10 @@ func cmdVault(args []string, stdout, stderr io.Writer) int {
 				return fail(stderr, err)
 			}
 			secret = strings.TrimRight(string(b), "\r\n")
+			if *kind == vault.KindSSH && strings.HasPrefix(strings.TrimSpace(secret), "-----BEGIN") && *keyFile == "" {
+				*keyFile = *secretFile // a private key pasted or dropped as the secret
+				secret = ""
+			}
 			if *kind == vault.KindSNMPv3 {
 				a, p, ok := strings.Cut(secret, ":")
 				if !ok {
@@ -140,7 +144,7 @@ func cmdVault(args []string, stdout, stderr io.Writer) int {
 			return fail(stderr, err)
 		}
 		fmt.Fprintf(stdout, "%s enregistré (portée %s)\n", *id, *scope)
-		if *secretFile != "" {
+		if *secretFile != "" || *keyFile != "" {
 			fmt.Fprintln(stdout, "Le secret est chiffré dans le coffre et n'est plus affiché nulle part. Prochaine étape : « Relever les machines ».")
 			return exitOK
 		}

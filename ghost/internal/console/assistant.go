@@ -367,7 +367,7 @@ func (s *Server) actionRun(w http.ResponseWriter, r *http.Request) {
 func (s *Server) runJob(j *Job, a Action, prog string, args []string, env ActionEnv) {
 	out, errb, code, err := s.cfg.Assistant.Runner.Run(context.Background(), prog, args, env.JobDir)
 	for _, x := range a.Params {
-		if x.Kind == "secret" { // handed over: never kept by the console
+		if x.Kind == "secret" || x.Name == "sshkey" { // handed over: never kept by the console
 			_ = os.Remove(filepath.Join(env.JobDir, x.Name))
 		}
 	}
