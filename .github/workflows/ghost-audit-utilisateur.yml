@@ -1,0 +1,63 @@
+# GHOST user audit (docs/ghost/AUDIT-UTILISATEUR.md): a real installation on
+# Ubuntu 24.04 with its default restrictions, then every button of the
+# console's assistant pressed through the console, signed in like a person
+# (password + TOTP). Test applications (OWASP Juice Shop, DVWA) and a
+# read-only SSH account stand for the customer's machines. What fails here
+# fails for a user.
+name: GHOST audit utilisateur
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 3 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "ghost/**"
+      - ".github/workflows/ghost-audit-utilisateur.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghost-audit-utilisateur-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  audit:
+    name: user audit on a real installation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghost-setup-go
+      - name: Ubuntu's default restriction on user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - name: Test applications and a read-only SSH account
+        run: |
+          set -eu
+          IP=$(hostname -I | awk '{print $1}')
+          echo "TARGET=$IP" >> "$GITHUB_ENV"
+          echo "IFACE=$(ip -o -4 addr show | awk -v ip="$IP" '$4 ~ "^"ip"/" {print $2}')" >> "$GITHUB_ENV"
+          docker run -d -p 3000:3000 bkimminich/juice-shop
+          docker run -d -p 8080:80 vulnerables/web-dvwa
+          sudo useradd -m -s /bin/bash ghost-ro
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/ro"
+          sudo install -d -m 700 -o ghost-ro -g ghost-ro /home/ghost-ro/.ssh
+          sudo install -m 600 -o ghost-ro -g ghost-ro "$RUNNER_TEMP/ro.pub" /home/ghost-ro/.ssh/authorized_keys
+          sudo systemctl start ssh
+      - name: Install GHOST as a user would
+        run: sudo PATH="$PATH" ghost/deploy/install.sh --admin audit --org "Audit" --console-addr 0.0.0.0:8770 --allow "$TARGET/32" | tee "$RUNNER_TEMP/install.log"
+      - name: Use every button of the console
+        run: |
+          cd ghost && go run ./labo/ci/e2e -url "https://$TARGET:8770" -install-log "$RUNNER_TEMP/install.log" \
+            -user audit -target "$TARGET" -ssh-user ghost-ro -ssh-key "$RUNNER_TEMP/ro" -iface "$IFACE" | tee "$RUNNER_TEMP/audit.txt"
+      - name: Services logs on failure
+        if: failure()
+        run: sudo journalctl -u 'ghost*' --no-pager -n 200
