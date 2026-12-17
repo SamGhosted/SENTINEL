@@ -100,7 +100,7 @@ func (c *client) action(id string, params map[string]string, want string) job {
 	deadline := time.Now().Add(15 * time.Minute)
 	for time.Now().Before(deadline) {
 		var jobs []job
-		c.call("GET", "/api/jobs", nil, &jobs)
+		_, _, _ = c.call("GET", "/api/jobs", nil, &jobs)
 		for _, j := range jobs {
 			if j.ID == started.ID && j.State != "en cours" {
 				ok := j.State == "réussi" && (want == "" || strings.Contains(j.Output+j.Imported, want))
