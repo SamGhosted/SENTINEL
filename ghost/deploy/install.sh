@@ -44,7 +44,7 @@ usage: install.sh --admin NAME --org NAME [options]
                         (default: 127.0.0.0/8,::1/128)
   --cert FILE --key FILE  console certificate and key (default: issued by a local authority)
   --binaries DIR        take ghostd, ghost-console, ghost-verify from DIR instead of building them
-  --modules LIST        modules of a new world.json (default: red)
+  --modules LIST        modules of a new world.json (default: red,blue)
   --prefix DIR          where the programs go (default: /usr/local/bin)
   --root DIR            install under DIR instead of / (tests; no systemd, no firewall)
   --record-current      the changes found by the fingerprint check are yours (world.json
@@ -54,7 +54,7 @@ EOF
 }
 
 ADMIN="" ORG="" INST="main" ADDR="127.0.0.1:8770" ALLOW="127.0.0.0/8,::1/128"
-CERT="" KEY="" BINDIR="" MODULES="red" PREFIX="/usr/local/bin" ROOT="" DRY=0 ACCEPT=0
+CERT="" KEY="" BINDIR="" MODULES="red,blue" PREFIX="/usr/local/bin" ROOT="" DRY=0 ACCEPT=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--admin) ADMIN=${2:?}; shift 2 ;;
@@ -237,6 +237,13 @@ run install -d -m 0750 -o root -g "${OWN_C#*:}" "$TLS"
 say "4. scope (world.json)"
 if [ -f "$DATA/world.json" ]; then
 	echo "  = $DATA/world.json exists: kept as it is (yours to edit; record the fingerprint again after a change)"
+	# Installations made before the defense module was on by default: the
+	# installer's own untouched line gains "blue" (nothing else is changed).
+	if grep -qx '  "modules": \["red"\],' "$DATA/world.json"; then
+		run sed -i 's/^  "modules": \["red"\],$/  "modules": ["red", "blue"],/' "$DATA/world.json"
+		echo "  + defense module (blue) enabled"
+		CHANGED=1
+	fi
 else
 	mods=""
 	IFS=, read -ra ml <<< "$MODULES"
@@ -456,6 +463,13 @@ echo "  backups      daily, /var/backups/ghost/$INST (set AGE_RECIPIENT in /etc/
 echo "  status       systemctl status ghost@$INST ghost-console@$INST"
 if [ -n "$ADMIN_SECRET" ]; then
 	echo
-	echo "First administrator ($ADMIN) — shown once, keep it safe, then enroll the TOTP code:"
+	echo "################################################################################"
+	echo "#  IMPORTANT — PREMIER ADMINISTRATEUR ($ADMIN)"
+	echo "#  Ce mot de passe et cette clé TOTP ne seront PLUS JAMAIS affichés."
+	echo "#  Notez-les maintenant (gestionnaire de mots de passe), puis ajoutez la clé"
+	echo "#  dans une application d'authentification (Aegis, FreeOTP, Google Authenticator)."
+	echo "################################################################################"
 	printf '%s\n' "$ADMIN_SECRET" | sed 's/^/  /'
+	echo "Ensuite : ouvrez https://$ADDR , connectez-vous, puis Accueil › Assistant."
+	echo "Autres comptes et accès perdus : Administration › Utilisateurs (« Réinitialiser »)."
 fi

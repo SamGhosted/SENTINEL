@@ -94,6 +94,7 @@ func New(cfg Config) *Server {
 		s.keys = k
 	}
 	s.keyRoutes()
+	s.userRoutes()
 	s.ssoRoutes()
 	sub, _ := fs.Sub(webFS, "web")
 	s.mux.Handle("GET /", http.FileServerFS(sub))

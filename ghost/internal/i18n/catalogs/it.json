@@ -102,5 +102,11 @@
  "identifiant d'agent invalide": "identificativo dell'agente non valido",
  "mise à jour des bases indisponible : aucun éditeur de bases signées n'est configuré (GHOST_UPDATER_TRUST et GHOST_UPDATER_MIRROR dans /etc/ghost/INSTANCE/console-secrets.env). En attendant, « Interroger OSV pour des paquets » fournit les CVE": "aggiornamento delle basi non disponibile: nessun editore di basi firmate configurato (GHOST_UPDATER_TRUST e GHOST_UPDATER_MIRROR in /etc/ghost/INSTANCE/console-secrets.env). Nel frattempo, «Interroga OSV per pacchetti» fornisce le CVE",
  "écoute passive indisponible : la console n'a pas le droit de capture réseau (CAP_NET_RAW), volontairement, car elle est exposée au réseau. La découverte active (« Évaluer le réseau ») trouve les mêmes machines": "ascolto passivo non disponibile: la console non ha il diritto di cattura di rete (CAP_NET_RAW), di proposito, perché è esposta alla rete. La scoperta attiva («Valutare la rete») trova le stesse macchine",
- "programme de l'agent Apicu absent du serveur GHOST : réinstallez GHOST avec une version à jour": "programma dell'agente Apicu assente dal server GHOST: reinstallare una versione aggiornata di GHOST"
+ "programme de l'agent Apicu absent du serveur GHOST : réinstallez GHOST avec une version à jour": "programma dell'agente Apicu assente dal server GHOST: reinstallare una versione aggiornata di GHOST",
+ "fichier non reconnu : déposez une archive de code (.zip, .tar, .tar.gz) ou un rapport d'audit de code": "file non riconosciuto: depositare un archivio di codice (.zip, .tar, .tar.gz) o un rapporto di audit del codice",
+ "compte inconnu": "account sconosciuto",
+ "impossible de désactiver votre propre compte": "impossibile disattivare il proprio account",
+ "nom et rôle requis": "nome e ruolo obbligatori",
+ "nom requis": "nome obbligatorio",
+ "rôle : admin, analyste ou lecteur": "ruolo: admin, analyste o lecteur"
 }

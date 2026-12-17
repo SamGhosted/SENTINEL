@@ -39,7 +39,7 @@ func Findings(evidence []byte) (finding.Batch, error) {
 		}
 		fd, err := finding.New(finding.Draft{
 			Engine: Name, Technique: Technique, Target: m.Component.Target, Rule: RuleCVE,
-			Title:    fmt.Sprintf("Known weakness %s (score %.1f) in %s %s", m.CVE, m.CVSS, m.Component.Product, m.Component.Version),
+			Title:    fmt.Sprintf("Vulnérabilité connue %s (score %.1f) dans %s %s", m.CVE, m.CVSS, m.Component.Product, m.Component.Version),
 			Severity: severity(m.CVSS), Confidence: finding.Probable, Key: m.CVE,
 			EvidenceOf: finding.Evidence{Ref: finding.Ref(repSHA, fmt.Sprintf("/matches/%d", i)), SHA256: finding.Digest(string(ex))},
 			ObservedAt: rep.GeneratedAt,

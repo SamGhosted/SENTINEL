@@ -66,7 +66,7 @@ func cmdVault(args []string, stdout, stderr io.Writer) int {
 		now := time.Now()
 		due := v.Due(time.Duration(*maxDays)*24*time.Hour, now)
 		for _, e := range due {
-			fmt.Fprintf(stdout, "%-20s %-10s en service depuis %d jours : à renouveler (ghostd vault add -id %s ... remplace le secret)\n", e.ID, e.Kind, int(e.Age(now).Hours()/24), e.ID)
+			fmt.Fprintf(stdout, "%-20s %-10s en service depuis %d jours : à renouveler (« Confier un accès » avec le même nom remplace le secret)\n", e.ID, e.Kind, int(e.Age(now).Hours()/24))
 		}
 		fmt.Fprintf(stdout, "%d secret(s) à renouveler sur %d (seuil %d jours)\n", len(due), len(v.List()), *maxDays)
 		if len(due) > 0 {
@@ -140,6 +140,10 @@ func cmdVault(args []string, stdout, stderr io.Writer) int {
 			return fail(stderr, err)
 		}
 		fmt.Fprintf(stdout, "%s enregistré (portée %s)\n", *id, *scope)
+		if *secretFile != "" {
+			fmt.Fprintln(stdout, "Le secret est chiffré dans le coffre et n'est plus affiché nulle part. Prochaine étape : « Relever les machines ».")
+			return exitOK
+		}
 		fmt.Fprintln(stderr, "note : le secret vient de GHOST_VAULT_SECRET (mot de passe), GHOST_VAULT_TOKEN (jeton), GHOST_VAULT_AUTH_KEY et GHOST_VAULT_PRIV_KEY (SNMPv3) ou -key-file (clé), jamais d'un argument visible")
 		return exitOK
 	}

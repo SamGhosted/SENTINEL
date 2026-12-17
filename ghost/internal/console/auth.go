@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -110,7 +111,7 @@ func (a *Accounts) Create(name, role string) (password, otpURI string, err error
 	if err != nil {
 		return "", "", err
 	}
-	key, err := totp.Generate(totp.GenerateOpts{Issuer: "GHOST", AccountName: name})
+	key, err := newTOTPKey(name)
 	if err != nil {
 		return "", "", err
 	}
@@ -277,4 +278,8 @@ func (a *Accounts) List() ([]Account, error) {
 		out = append(out, Account{Name: u.Name, Role: u.Role, Disabled: u.Disabled})
 	}
 	return out, nil
+}
+
+func newTOTPKey(name string) (*otp.Key, error) {
+	return totp.Generate(totp.GenerateOpts{Issuer: "GHOST", AccountName: name})
 }

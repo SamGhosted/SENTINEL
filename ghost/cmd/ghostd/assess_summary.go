@@ -70,19 +70,20 @@ func assessSummary(res assessResult, operator string, now time.Time, reportPath 
 	w("  • sites web sans chiffrement (HTTP), logiciels qui annoncent leur version,\n")
 	w("    certificats expirés ou proches de l'expiration, versions TLS dépassées\n")
 	if res.CVEChecked {
-		w("  • versions comparées à la base de vulnérabilités connues fournie (-cve)\n")
+		w("  • versions comparées à la base de vulnérabilités connues (OSV)\n")
 	}
 	w("CE QUI N'A PAS ÉTÉ VÉRIFIÉ :\n")
 	w("  • les autres ports, les appareils éteints ou qui ne répondent pas\n")
 	if !res.CVEChecked {
-		w("  • les vulnérabilités connues des versions trouvées (aucune base CVE fournie, option -cve)\n")
+		w("  • les vulnérabilités connues des versions trouvées : aucune base chargée\n")
+		w("    (Assistant › « Interroger OSV pour des paquets », puis relancer l'évaluation)\n")
 	}
 	w("  • le contenu des sites web (en-têtes de sécurité, fichiers exposés comme /.git,\n")
 	w("    pages d'administration) : il demande une évaluation sous mandat signé\n")
-	w("    (ghostd autorun, moteur webcheck ; voir docs/ghost/labo/INSTALLATION-VM.md)\n")
+	w("    (Évaluer › contrôles web de niveau 3, voir le guide utilisateur)\n")
 	if eps := assessTLSEndpoints(res.Devices); len(eps) > 0 {
 		w("  • les anciennes versions TLS et les suites faibles encore acceptées : à vérifier avec\n")
-		w("    ghost-trust scan -endpoints %s (ou la vue Confiance numérique de la console)\n", strings.Join(eps, ","))
+		w("    Résultats › Certificats › Analyser, avec : %s\n", strings.Join(eps, ", "))
 	}
 	w("  • les mots de passe, les comptes, les mises à jour des postes\n\n")
 
@@ -90,7 +91,8 @@ func assessSummary(res assessResult, operator string, now time.Time, reportPath 
 	if res.Partial {
 		w("Note : certains sous-réseaux n'ont pas pu être balayés (voir les messages ci-dessus) ; le bilan est partiel.\n")
 	}
-	w("Rapport complet (détail, gravité, remédiation) : %s\n", reportPath)
+	w("Détail de chaque constat (gravité, preuve, remédiation) : Résultats › Constats.\n")
+	_ = reportPath
 	w("\nRappel : un « type » d'appareil et une version sont des hypothèses (ce que le service annonce), pas une certitude.\n")
 	return b.String()
 }
@@ -160,6 +162,52 @@ func frService(service string, port int) string {
 		return "base de données"
 	case 8080:
 		return "web (port secondaire)"
+	case 8000, 8180, 8888, 3000, 5000:
+		return "web"
+	case 111:
+		return "annuaire RPC (rpcbind)"
+	case 512:
+		return "exécution à distance rexec (non chiffrée)"
+	case 513:
+		return "connexion à distance rlogin (non chiffrée)"
+	case 514:
+		return "commandes à distance rsh (non chiffrées)"
+	case 1099:
+		return "registre Java RMI"
+	case 1524:
+		return "interpréteur de commandes ouvert"
+	case 2049:
+		return "partage de fichiers NFS"
+	case 2121:
+		return "transfert de fichiers FTP"
+	case 3632:
+		return "compilation distribuée distcc"
+	case 6000:
+		return "affichage graphique X11"
+	case 6667:
+		return "messagerie IRC"
+	case 8009:
+		return "connecteur Tomcat AJP"
+	case 135:
+		return "services Windows (RPC)"
+	case 389, 636:
+		return "annuaire LDAP"
+	case 873:
+		return "synchronisation rsync"
+	case 2375:
+		return "Docker (API non protégée)"
+	case 3128:
+		return "proxy web"
+	case 5985, 5986:
+		return "administration Windows (WinRM)"
+	case 9200:
+		return "Elasticsearch"
+	case 11211:
+		return "cache Memcached"
+	case 10000, 9090, 9000:
+		return "interface d'administration web"
+	case 1521:
+		return "base de données Oracle"
 	default:
 		return "service " + strconv.Itoa(port)
 	}
@@ -202,7 +250,7 @@ func frExplain(f finding.Finding) string {
 	case "NETMAP-CLEARTEXT-WEB":
 		return "site ou interface web sans chiffrement (http://) : ce qui y est saisi, mots de passe compris, circule en clair — passer en https://"
 	case "NETMAP-VERSION-DISCLOSED":
-		return "le logiciel annonce son nom et sa version : cela aide un attaquant à cibler ses failles connues — masquer la version et tenir le logiciel à jour"
+		return "le logiciel annonce son nom et sa version : cela facilite le repérage de ses faiblesses connues — masquer la version et tenir le logiciel à jour"
 	case "NETMAP-CERTIFICATE":
 		return "certificat de sécurité expiré ou bientôt expiré : les visiteurs verront une alerte et la connexion n'est plus fiable — renouveler le certificat (" + f.Title + ")"
 	case "NETMAP-OLD-TLS":

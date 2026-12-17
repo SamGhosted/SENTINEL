@@ -151,7 +151,7 @@ var explanations = map[string]Plain{
 		Urgency:     "dans l'heure",
 	},
 	"web.scanner.source": {
-		What:        "Votre site est exploré par un outil automatique qui cherche des failles connues ou des fichiers sensibles oubliés (sauvegardes, configuration).",
+		What:        "Votre site est exploré par un outil automatique qui cherche des faiblesses connues ou des fichiers sensibles oubliés (sauvegardes, configuration).",
 		Consequence: "C'est très fréquent sur Internet, mais si un fichier sensible est accessible, des mots de passe ou des données peuvent fuiter.",
 		Action:      "Vérifier qu'aucun fichier de sauvegarde ou de configuration (.env, .git, .sql) n'est accessible depuis Internet ; bloquer l'adresse si le volume gêne.",
 		Urgency:     "dans la journée",

@@ -177,7 +177,7 @@ V.assistant = async (ctx) => {
       else if (p.kind === "secret") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "password", name: p.name, autocomplete: "off" })));
       else f.append(el("label", "field", el("span", null, p.label), el("input", { name: p.name, placeholder: p.help || "" })));
     }
-    const out = el("pre", { class: "out", hidden: true });
+    const out = el("div", { class: "out", hidden: true });
     f.append(el("button", { class: "btn small", type: "submit" }, "Lancer"), out);
     f.addEventListener("submit", async (ev) => {
       ev.preventDefault();
@@ -190,14 +190,21 @@ V.assistant = async (ctx) => {
         else if (i.value) params[p.name] = i.value.trim();
       }
       for (const p of a.params || []) if (p.kind === "secret") f.elements[p.name].value = "";
-      try { const r = await api("/api/actions/" + a.id, { method: "POST", json: params }); out.hidden = false; out.textContent = r.install ? r.note + "\n\n" + r.install : "Lancé : " + r.id; toast("Action lancée"); }
+      try { const r = await api("/api/actions/" + a.id, { method: "POST", json: params }); out.hidden = false; if (r.install) { out.replaceChildren(el("div", "note c-amber", r.note), el("button", { class: "btn small", type: "button", onclick: () => { navigator.clipboard.writeText(r.install).then(() => toast("Commande copiée")); } }, "Copier la commande"), el("pre", "out", r.install)); }
+        else { out.textContent = "Lancé : suivez l'avancement dans « Exécutions récentes » ci-dessous."; setTimeout(() => ctx.refresh(), 1500); }
+        toast("Action lancée"); }
       catch (e) { out.hidden = false; out.textContent = "Refusé : " + e.message; }
     });
     acts.append(f);
   }
   g.append(panel("Actions disponibles", "c12", actions.length ? acts : emptyState({ title: "Aucune action", text: "L'exécution des actions n'est pas configurée sur cette console (option -bin)." })));
+  const titleOf = {}; for (const a of actions) titleOf[a.id] = a.title;
+  const running = jobs.filter((j) => j.state !== "réussi" && j.state !== "échec");
+  if (running.length) setTimeout(() => { const a = document.activeElement; if (document.getElementById("act-" + (actions[0] || {}).id) && !(a && a.closest && a.closest("form"))) ctx.refresh(); }, 5000);
+  const since = (t) => { const m = Math.max(0, Math.round((Date.now() - new Date(t)) / 60000)); return m < 1 ? "moins d'une minute" : m + " min"; };
   g.append(panel("Exécutions récentes", "c12", jobs.length ? el("div", "timeline", ...jobs.map((j) => el("div", "it",
-    el("div", null, pill(j.state === "réussi" ? "done" : j.state === "échec" ? "error" : "waiting"), " ", el("b", null, j.action), " · " + j.user + " · " + fmtDate(j.started)),
+    el("div", null, pill(j.state === "réussi" ? "done" : j.state === "échec" ? "error" : "waiting"), " ", el("b", null, titleOf[j.action] || j.action), " · " + j.user + " · " + fmtDate(j.started)),
+    j.state !== "réussi" && j.state !== "échec" ? el("div", "note c-amber", "En cours depuis " + since(j.started) + " (la page se met à jour seule ; une évaluation d'un réseau /24 prend quelques minutes).") : null,
     j.imported ? el("div", "note c-green", "Versé dans la console : " + j.imported) : null,
     j.output || j.errors ? el("details", "fx", el("summary", null, "Sortie"), el("pre", "out", (j.output || "") + (j.errors ? "\n" + j.errors : ""))) : null)))
     : el("div", "empty", "Aucune exécution pour l'instant")));
@@ -382,9 +389,9 @@ V.certificats = async (ctx) => {
 V.code = async (ctx) => {
   const d = await api("/api/code");
   const g = el("div", "grid");
-  if (can("analyste")) g.append(panel("Déposer un rapport", "c12", dropZone("Rapport d'audit de code", "Produit par « ghostd codeaudit -dir SOURCES -format json » : le code n'est jamais compilé ni exécuté.", async (f) => {
-    try { const r = await api("/api/code", { method: "POST", body: await f.text(), headers: { "Content-Type": "application/json" } }); toast(r.message || "Rapport importé"); ctx.refresh(); } catch (e) { toast(e.message, true); }
-  })));
+  if (can("analyste")) g.append(panel("Déposer un rapport", "c12", dropZone("Code source à analyser", "Déposez une archive du code (.zip, .tar, .tar.gz, 64 Mo au plus) ou un rapport déjà produit (.json). Le code est seulement lu : jamais compilé ni exécuté.", async (f) => {
+    try { toast("Analyse en cours…"); const r = await api("/api/code", { method: "POST", body: f, headers: { "Content-Type": "application/octet-stream", "X-Ghost-Filename": f.name } }); toast(r.message || "Rapport importé"); ctx.refresh(); } catch (e) { toast(e.message, true); }
+  }, ".zip,.tar,.gz,.tgz,.json")));
   const reps = d.reports || [];
   if (!reps.length) g.append(panel(null, "c12", emptyState({ icon: "doc", title: "Aucun rapport de code", text: "Déposez un rapport ci-dessus pour voir les faiblesses, leur fichier et la correction proposée." })));
   const stFR = { open: "à revoir", confirmed: "confirmée", "false-positive": "faux positif", "accepted-risk": "risque accepté" };
@@ -988,6 +995,36 @@ V.bases = async (ctx) => {
     table(["Base", "Version", "Source", "Installée", "État", "Prochaine", "Détail"], v.bases || [], (b) => [el("b", null, b.base), el("span", "mono", b.version || "—"), b.source || "—", fmtDate(b.installed),
       pill((states[b.state] || b.state) + (b.stale ? " · plus de 7 j" : ""), b.state === "ok" && !b.stale ? "ok" : b.state === "failed" || b.state === "missing" ? "high" : "medium"), fmtDate(b.next), b.last_error || b.summary || "—"],
     { empty: "Aucune base : le service ghost-updater n'a pas encore tourné." })));
+  return g;
+};
+
+V.utilisateurs = async (ctx) => {
+  const users = await api("/api/users");
+  const g = el("div", "grid");
+  const out = el("div", { hidden: true });
+  const showEnrol = (r, what) => {
+    out.hidden = false;
+    out.replaceChildren(alertBox("warn", what + " Transmettez ces informations à " + r.user + " en main propre : elles ne seront plus jamais affichées."),
+      dl([["Utilisateur", r.user], ["Mot de passe", el("span", "mono", r.password)], ["Clé TOTP (saisie manuelle)", el("span", "mono", r.otp_key)]]),
+      el("p", "note", "Dans une application d'authentification (Aegis, FreeOTP, Google Authenticator…), scannez ce code :"),
+      el("img", { src: r.otp_qr, alt: "QR code TOTP", width: 200, height: 200 }));
+  };
+  const f = el("form", { class: "layers" },
+    el("label", "field", el("span", null, "Nom (minuscules, chiffres, . _ -)"), el("input", { name: "name", required: true, autocomplete: "off" })),
+    el("label", "field", el("span", null, "Rôle"), el("select", { name: "role" }, el("option", { value: "lecteur" }, "lecteur — consulte"), el("option", { value: "analyste", selected: true }, "analyste — lance les évaluations"), el("option", { value: "admin" }, "admin — gère tout"))),
+    el("div", null, el("button", { class: "btn", type: "submit" }, "Créer le compte")));
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try { const r = await api("/api/users", { method: "POST", json: { Name: f.name.value.trim(), Role: f.role.value } }); showEnrol(r, "Compte créé."); f.reset(); }
+    catch (e) { toast(e.message, true); }
+  });
+  g.append(panel("Ajouter un utilisateur", "c6", f));
+  g.append(panel("Accès remis à l'utilisateur", "c6", out, el("p", "note", "Mot de passe ou téléphone perdu : « Réinitialiser » donne de nouveaux accès ; les anciens cessent de fonctionner.")));
+  g.append(panel("Comptes", "c12", table(["Nom", "Rôle", "État", ""], users, (u) => [el("b", null, u.name), u.role, u.disabled ? pill("désactivé", "error") : pill("actif", "done"),
+    el("div", null,
+      el("button", { class: "btn ghost small", type: "button", onclick: async () => { if (!(await ask({ title: "Réinitialiser " + u.name, text: "Le mot de passe et le TOTP actuels cesseront de fonctionner.", ok: "Réinitialiser", danger: true }))) return; try { showEnrol(await api("/api/users/reset", { method: "POST", json: { Name: u.name } }), "Accès réinitialisés."); } catch (e) { toast(e.message, true); } } }, "Réinitialiser"),
+      " ",
+      el("button", { class: "btn ghost small", type: "button", onclick: async () => { try { await api("/api/users/disable", { method: "POST", json: { Name: u.name, Disabled: !u.disabled } }); toast("Compte mis à jour"); ctx.refresh(); } catch (e) { toast(e.message, true); } } }, u.disabled ? "Réactiver" : "Désactiver"))])));
   return g;
 };
 

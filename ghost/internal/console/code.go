@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -100,8 +102,18 @@ func (s *Server) codeUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var rep codeaudit.Report
-	if json.Unmarshal(raw, &rep) != nil || rep.Format != codeaudit.ReportFormat || rep.Target == "" {
-		fail(w, http.StatusBadRequest, "rapport d'audit de code attendu (ghostd codeaudit -format json)")
+	if json.Unmarshal(raw, &rep) != nil {
+		// An archive of source code: analysed here, read only.
+		out, msg := s.analyseCodeArchive(r, raw)
+		if msg != "" {
+			fail(w, http.StatusBadRequest, msg)
+			return
+		}
+		raw = out
+		_ = json.Unmarshal(raw, &rep)
+	}
+	if rep.Format != codeaudit.ReportFormat || rep.Target == "" {
+		fail(w, http.StatusBadRequest, "fichier non reconnu : déposez une archive de code (.zip, .tar, .tar.gz) ou un rapport d'audit de code")
 		return
 	}
 	s.act(w, r, "code.upload", map[string]string{"target": rep.Target, "issues": itoa(len(rep.Issues))}, func() (any, error) {
@@ -149,3 +161,52 @@ func (s *Server) codeReview(w http.ResponseWriter, r *http.Request) {
 var codeMu sync.Mutex
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// analyseCodeArchive runs the read-only code audit on an uploaded archive and
+// returns its JSON report, or a message saying why it could not.
+func (s *Server) analyseCodeArchive(r *http.Request, raw []byte) ([]byte, string) {
+	ext := ""
+	name := strings.ToLower(r.Header.Get("X-Ghost-Filename"))
+	for _, e := range []string{".tar.gz", ".tgz", ".zip", ".tar"} {
+		if strings.HasSuffix(name, e) {
+			ext = e
+			break
+		}
+	}
+	if ext == "" {
+		return nil, "fichier non reconnu : déposez une archive de code (.zip, .tar, .tar.gz) ou un rapport d'audit de code (.json)"
+	}
+	if ext == ".tgz" {
+		ext = ".tar.gz"
+	}
+	if s.cfg.Assistant.Runner == nil {
+		return nil, "analyse de code indisponible sur cette console"
+	}
+	dir, err := os.MkdirTemp(s.w.path(), "code-upload-")
+	if err != nil {
+		return nil, "analyse impossible : " + err.Error()
+	}
+	defer os.RemoveAll(dir)
+	arc := filepath.Join(dir, "sources"+ext)
+	if err := os.WriteFile(arc, raw, 0o600); err != nil {
+		return nil, "analyse impossible : " + err.Error()
+	}
+	target := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(name), ext), ".tgz")
+	if target == "" || !reCodeTarget.MatchString(target) {
+		target = "application"
+	}
+	if err := s.w.Journal(sessionOf(r).User, "code.analyse", map[string]string{"target": target, "bytes": itoa(len(raw))}); err != nil {
+		return nil, "journal indisponible : rien n'est analysé"
+	}
+	out, errb, code, err := s.cfg.Assistant.Runner.Run(r.Context(), "ghostd", []string{"codeaudit", "-archive", arc, "-target", target, "-format", "json"}, dir)
+	if err != nil || code != 0 {
+		m := strings.TrimSpace(string(errb))
+		if m == "" && err != nil {
+			m = err.Error()
+		}
+		return nil, "analyse du code en échec : " + m
+	}
+	return out, ""
+}
+
+var reCodeTarget = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)

@@ -149,7 +149,7 @@ func init() {
 		Check{ID: "WIN-UPDATES", Platform: w, Domain: "patching", Level: High,
 			Title: "Last update installed within 35 days", TitleFR: "Mises à jour Windows installées depuis moins de 35 jours",
 			Refs:        []string{refCISWin, refHygiene},
-			Risk:        "Des failles corrigées chaque mois par Microsoft restent exploitables.",
+			Risk:        "Des faiblesses corrigées chaque mois par Microsoft restent exploitables.",
 			Remediation: "Appliquer les mises à jour mensuelles (WSUS, Intune ou Windows Update for Business).",
 			Eval:        func(d Data) (Status, string) { return numAtMost(d, "updates.days_since_last", 35) }},
 		Check{ID: "WIN-FIREWALL", Platform: w, Domain: "network", Level: Medium,

@@ -294,6 +294,7 @@ const SPACES = [
     { id: "apicu", label: "Protection Apicu", view: "apicu", role: "analyste" },
     { id: "agents", label: "Agents des postes", view: "agents", role: "admin" },
     { id: "bases", label: "Bases", view: "bases" },
+    { id: "utilisateurs", label: "Utilisateurs", view: "utilisateurs", role: "admin" },
     { id: "journal", label: "Journal", view: "journal" },
     { id: "preferences", label: "Préférences", view: "preferences" }] },
 ];

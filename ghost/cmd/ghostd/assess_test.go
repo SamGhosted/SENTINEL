@@ -178,7 +178,7 @@ func TestAssessSummary(t *testing.T) {
 		},
 		Partial: true,
 	}
-	out := assessSummary(res, "Sam", time.Date(2026, 11, 13, 21, 0, 0, 0, time.UTC), "/tmp/x/report.md")
+	out := assessSummary(res, "Sam", time.Date(2026, 11, 13, 21, 0, 0, 0, time.UTC), "Résultats › Constats")
 
 	for _, want := range []string{
 		"APPAREILS TROUVÉS : 2",
@@ -189,8 +189,8 @@ func TestAssessSummary(t *testing.T) {
 		"Bureau à distance (RDP) exposé",
 		"Telnet exposé",
 		"bilan est partiel",
-		"aucune base CVE fournie",
-		"/tmp/x/report.md",
+		"aucune base chargée",
+		"Résultats › Constats",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("summary missing %q\n---\n%s", want, out)
