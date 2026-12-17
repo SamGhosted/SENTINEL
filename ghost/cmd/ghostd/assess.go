@@ -352,11 +352,44 @@ func vulnFindings(ev []byte) finding.Batch {
 	return b
 }
 
+// assessWebPorts is the "web" profile: web servers and application servers
+// on their usual and alternative ports.
+var assessWebPorts = []int{80, 443, 3000, 5000, 8000, 8008, 8080, 8081, 8180, 8443, 8888, 9000, 9090, 9443, 10000}
+
+// assessResolvePorts reads -ports: empty or "infra" (the infrastructure
+// profile), "web", or a comma-separated list of ports and ranges (8000-8010).
+// It accepts everything the console's "Évaluer le réseau" form accepts.
 func assessResolvePorts(arg string) ([]int, error) {
-	if strings.TrimSpace(arg) == "" {
+	switch strings.TrimSpace(arg) {
+	case "", "infra":
 		return assessPorts, nil
+	case "web":
+		return assessWebPorts, nil
 	}
-	return parsePorts(arg)
+	seen := map[int]bool{}
+	var out []int
+	for _, f := range strings.Split(arg, ",") {
+		f = strings.TrimSpace(f)
+		lo, hi, isRange := strings.Cut(f, "-")
+		a, err := strconv.Atoi(lo)
+		b := a
+		if err == nil && isRange {
+			b, err = strconv.Atoi(hi)
+		}
+		if err != nil || a < 1 || b > 65535 || a > b {
+			return nil, fmt.Errorf("invalid port %q (a port, a range such as 8000-8010, infra or web)", f)
+		}
+		if b-a >= 1024 {
+			return nil, fmt.Errorf("port range %q too wide (1024 ports at most)", f)
+		}
+		for n := a; n <= b; n++ {
+			if !seen[n] {
+				seen[n] = true
+				out = append(out, n)
+			}
+		}
+	}
+	return out, nil
 }
 
 // assessMandate builds and publishes an in-memory, self-signed development
