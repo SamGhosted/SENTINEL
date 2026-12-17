@@ -81,11 +81,17 @@ jobs:
           test -d /var/lib/ghost/main && systemctl is-active ghost@main   # removing the package keeps the instance
 
   deb-debian:
-    name: .deb and archive in a clean Debian 12
+    name: .deb and archive in a clean ${{ matrix.image }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    container: debian:12
+    strategy:
+      fail-fast: false
+      matrix:
+        # Oldest supported releases and newer ones: the installer accepts any
+        # release from Debian 12 / Ubuntu 24.04 on, and must refuse older ones.
+        image: ["debian:12", "debian:13", "debian:testing", "ubuntu:24.04", "ubuntu:rolling", "ubuntu:devel"]
+    container: ${{ matrix.image }}
     steps:
       # actions/download-artifact v8.0.1
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
@@ -96,11 +102,33 @@ jobs:
         run: |
           set -eu
           apt-get update -q
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q ./pkg/ghost_0.0.0_amd64.deb
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q openssl ./pkg/ghost_0.0.0_amd64.deb
           /opt/ghost/bin/ghost-verify -h 2>&1 | head -3 || true
           /opt/ghost/deploy/install.sh --dry-run --binaries /opt/ghost/bin --admin ci --org CI | tail -5
           mkdir t && tar -xzf pkg/ghost-0.0.0-linux-amd64.tar.gz -C t
           t/ghost-0.0.0-linux-amd64/deploy/install.sh --dry-run --binaries t/ghost-0.0.0-linux-amd64/bin --admin ci --org CI | tail -3
+
+  too-old:
+    name: installer refuses ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:11", "ubuntu:22.04"]
+    container: ${{ matrix.image }}
+    steps:
+      # actions/download-artifact v8.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: ghost-packages
+          path: pkg
+      - name: Refused
+        run: |
+          mkdir t && tar -xzf pkg/ghost-0.0.0-linux-amd64.tar.gz -C t
+          if t/ghost-0.0.0-linux-amd64/deploy/install.sh --dry-run --binaries t/ghost-0.0.0-linux-amd64/bin --admin ci --org CI > out.log 2>&1; then cat out.log; exit 1; fi
+          grep -q "too old" out.log && echo refused
 
   msi-windows:
     name: .msi on Windows

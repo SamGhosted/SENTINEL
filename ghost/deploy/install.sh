@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install (or update) one GHOST instance on Debian 12 or Ubuntu 24.04
+# Install (or update) one GHOST instance on Debian 12+ or Ubuntu 24.04+
 # (roadmap A7, docs/ghost/GUIDE-DEPLOIEMENT.md "Installation rapide").
 #
 #   sudo ghost/deploy/install.sh --admin sam --org "Client" [options]
@@ -7,7 +7,7 @@
 #
 # What it does, each step only when needed (it can be run again: an update
 # keeps the data, the accounts and the settings already there):
-#   1. checks the system (Debian 12 or Ubuntu 24.04, systemd, nft, openssl);
+#   1. checks the system (Debian 12+ or Ubuntu 24.04+, systemd, nft, openssl);
 #   2. installs the programs ghostd, ghost-console, ghost-verify (built from
 #      this checkout with CGO_ENABLED=0, or copied from --binaries DIR);
 #   3. creates the service accounts "ghost" (ghostd) and "ghost-console"
@@ -130,10 +130,25 @@ say "1. system"
 if [ "$DRY" = 0 ] && [ "$(id -u)" -ne 0 ]; then die "run it with sudo (or --dry-run to see what it would do)"; fi
 if [ -r /etc/os-release ]; then
 	. /etc/os-release
-	case "${ID:-}:${VERSION_ID:-}" in
-	debian:12 | ubuntu:24.04) echo "  $PRETTY_NAME: supported" ;;
-	*) die "${PRETTY_NAME:-this system} is not supported (Debian 12 or Ubuntu 24.04)" ;;
+	# Minimum versions, not a fixed list: every later release is accepted.
+	# What GHOST needs from the system (systemd sandboxing, nftables) is
+	# present from Debian 12 and Ubuntu 24.04 on. Debian testing/sid have no
+	# VERSION_ID and are accepted too.
+	major=${VERSION_ID%%.*}
+	case "${ID:-}" in
+	ubuntu) min=24 ;;
+	debian) min=12 ;;
+	*) min= ;;
 	esac
+	if [ -z "$min" ]; then
+		die "${PRETTY_NAME:-this system} is not supported (Debian 12+ or Ubuntu 24.04+)"
+	elif [ -z "${VERSION_ID:-}" ] && [ "$ID" = debian ]; then
+		echo "  $PRETTY_NAME (Debian testing/unstable): supported"
+	elif ! [ "$major" -ge "$min" ] 2>/dev/null; then
+		die "$PRETTY_NAME is too old (Debian 12+ or Ubuntu 24.04+)"
+	else
+		echo "  $PRETTY_NAME: supported"
+	fi
 else
 	die "no /etc/os-release: unsupported system"
 fi

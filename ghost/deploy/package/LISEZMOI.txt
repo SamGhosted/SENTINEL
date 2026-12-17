@@ -5,7 +5,7 @@ Contenu
   bin/      programmes (ghostd, ghost-console, ghost-verify, ghost-enforce, ghost-updater, ghost-agent)
   deploy/   installeur, services systemd, sauvegarde, exemples
 
-Installer ou mettre à jour une instance (Debian 12 ou Ubuntu 24.04) :
+Installer ou mettre à jour une instance (Debian 12 ou plus récent, Ubuntu 24.04 ou plus récent) :
 
   sudo @ROOT@/deploy/install.sh --binaries @ROOT@/bin --admin NOM --org "ORGANISATION"
 

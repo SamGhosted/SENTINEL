@@ -4,7 +4,7 @@
 
 Ce qui a été vérifié de bout en bout avant d'écrire ce guide (vrai `ghostd`, vraie console, navigateur) : publication d'un mandat signé, évaluation L1 exécutée, demande L3 en attente puis approuvée par un autre approbateur et relancée par son demandeur, demande L4 bloquée faute d'approbations signées, auto-approbation impossible, arrêt d'urgence refusé à l'opérateur et engagé par la signataire cliente, mandat arrêté devenu inutilisable, journal de la console et registre de `ghostd` intègres, vues de surveillance chargées. Ce qui **n'a pas** pu être vérifié ici (pas de réseau ni de matériel) est listé au §9.
 
-## Installation rapide (Debian 12, Ubuntu 24.04)
+## Installation rapide (Debian 12 ou plus récent, Ubuntu 24.04 ou plus récent)
 
 *5 décembre 2026, chantier A7.* Une commande installe une instance complète sur une machine dédiée ; le reste de ce guide explique ce qu'elle fait et comment aller plus loin (collecte, agents, bases).
 
@@ -20,7 +20,7 @@ Ce que fait le script, chaque étape seulement si nécessaire :
 
 | Étape | Résultat |
 |---|---|
-| 1. Système | Debian 12 ou Ubuntu 24.04 vérifié ; `systemctl`, `nft`, `openssl` présents |
+| 1. Système | Debian 12 ou plus récent, Ubuntu 24.04 ou plus récent, vérifié ; `systemctl`, `nft`, `openssl` présents |
 | 2. Programmes | `ghostd`, `ghost-console`, `ghost-verify` construits depuis le dépôt (`CGO_ENABLED=0`, code tiers intégré : rien n'est téléchargé) ou copiés de `--binaries` ; `ghost-backup.sh` dans `/usr/local/lib/ghost` |
 | 3. Comptes | `ghost` (ghostd) et `ghost-console` (la console, membre du groupe `ghost` pour joindre le socket) |
 | 4. Portée | `/var/lib/ghost/INSTANCE/world.json` **seulement s'il n'existe pas** : premier administrateur, module `red`, `local_users` (le compte `ghost` agit comme cet administrateur), `socket_group_id`, `console_delegates` (la console n'agit que pour cet administrateur) |

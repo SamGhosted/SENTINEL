@@ -4,7 +4,7 @@ Chaque version (tag `ghost-vX.Y.Z`) publie, signés avec le reste via `SHA256SUM
 
 | Fichier | Pour quoi | Installation |
 |---|---|---|
-| `ghost_X.Y.Z_amd64.deb`, `ghost_X.Y.Z_arm64.deb` | serveur GHOST sur Debian 12 ou Ubuntu 24.04 | `sudo apt install ./ghost_X.Y.Z_amd64.deb` |
+| `ghost_X.Y.Z_amd64.deb`, `ghost_X.Y.Z_arm64.deb` | serveur GHOST sur Debian 12+ ou Ubuntu 24.04+ (toutes les versions suivantes) | `sudo apt install ./ghost_X.Y.Z_amd64.deb` |
 | `ghost-X.Y.Z-linux-amd64.tar.gz`, `…-arm64.tar.gz` | même contenu, sans gestionnaire de paquets | extraire l'archive, puis lancer `deploy/install.sh` |
 | `ghost-agent-X.Y.Z-x64.msi` | agent des postes et serveurs Windows | `msiexec /i …` (voir plus bas) |
 
