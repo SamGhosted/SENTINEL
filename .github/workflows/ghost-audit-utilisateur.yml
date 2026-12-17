@@ -53,10 +53,14 @@ jobs:
           sudo install -m 600 -o ghost-ro -g ghost-ro "$RUNNER_TEMP/ro.pub" /home/ghost-ro/.ssh/authorized_keys
           sudo systemctl start ssh
       - name: Install GHOST as a user would
-        run: sudo PATH="$PATH" ghost/deploy/install.sh --admin audit --org "Audit" --console-addr 0.0.0.0:8770 --allow "$TARGET/32" | tee "$RUNNER_TEMP/install.log"
+        shell: bash
+        run: set -o pipefail; sudo PATH="$PATH" ghost/deploy/install.sh --admin audit --org "Audit" --console-addr 0.0.0.0:8770 --allow "$TARGET/32" | tee "$RUNNER_TEMP/install.log"
       - name: Use every button of the console
+        shell: bash
         run: |
-          cd ghost && go run ./labo/ci/e2e -url "https://$TARGET:8770" -install-log "$RUNNER_TEMP/install.log" \
+          set -o pipefail
+          sudo cat /etc/ghost/main/tls/ca.crt > "$RUNNER_TEMP/ca.crt"
+          cd ghost && go run ./labo/ci/e2e -url "https://$TARGET:8770" -ca "$RUNNER_TEMP/ca.crt" -install-log "$RUNNER_TEMP/install.log" \
             -user audit -target "$TARGET" -ssh-user ghost-ro -ssh-key "$RUNNER_TEMP/ro" -iface "$IFACE" | tee "$RUNNER_TEMP/audit.txt"
       - name: Services logs on failure
         if: failure()
