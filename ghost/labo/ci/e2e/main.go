@@ -209,7 +209,7 @@ func main() {
 
 	// 8. Passive listening.
 	if *iface != "" {
-		c.action("listen.run", map[string]string{"iface": *iface, "duration": "1m"}, "")
+		c.action("listen.run", map[string]string{"iface": *iface, "duration": "1m"}, "blocked:CAP_NET_RAW")
 	}
 
 	// 9. Apicu agent.

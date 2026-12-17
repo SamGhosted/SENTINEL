@@ -197,6 +197,13 @@ for p in $PROGS; do
 done
 run install -d -m 0755 "$LIB"
 put "$LIB/ghost-backup.sh" 0755 root:root < "$HERE/ghost-backup.sh"
+# Read-only collectors the console's "Relever les machines" sends over SSH
+# or WinRM (ghostd collect's default paths).
+run install -d -m 0755 "$R/usr/local/share/ghost/collectors"
+for f in "$GHOSTSRC"/collectors/collect-*.sh "$GHOSTSRC"/collectors/collect-*.ps1; do
+	[ -f "$f" ] || die "missing collector $f"
+	put "$R/usr/local/share/ghost/collectors/$(basename "$f")" 0644 root:root < "$f"
+done
 
 # ---------------------------------------------------------------- 3. accounts
 say "3. service accounts"

@@ -166,7 +166,7 @@ var Actions = []Action{
 			if p["confirm"] != "oui" {
 				return "", nil, errors.New("l'évaluation demande la confirmation de l'autorisation")
 			}
-			args := base("assess", "-i-own-this-network", "-operator", a.User, "-range", p["range"], "-data", filepath.Join(a.Data, "assess"), "-format", "json", "-out", filepath.Join(a.JobDir, "assess.json"))
+			args := base("assess", "-i-own-this-network", "-operator", a.User, "-range", p["range"], "-data", filepath.Join(a.Data, "assess"), "-format", "json", "-out", filepath.Join(a.JobDir, "assess.json"), "-inventory", a.Inventory)
 			if p["ports"] != "" {
 				args = append(args, "-ports", p["ports"])
 			}
@@ -250,6 +250,9 @@ var Actions = []Action{
 		Explain: "Apprend les machines du segment en écoutant seulement ARP, DHCP, mDNS et LLDP : aucune trame envoyée. Le démon doit avoir le droit CAP_NET_RAW.",
 		Params:  []Param{pm("iface", "Interface", "text", `^[A-Za-z0-9][A-Za-z0-9._@-]{0,15}$`, "ex. eth0"), pm("duration", "Durée", "text", `^([1-9]|[1-5][0-9]|60)m$`, "1m à 60m")},
 		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			if !canCapture() {
+				return "", nil, errors.New("écoute passive indisponible : la console n'a pas le droit de capture réseau (CAP_NET_RAW), volontairement, car elle est exposée au réseau. La découverte active (« Évaluer le réseau ») trouve les mêmes machines")
+			}
 			return "ghostd", base("listen", "-data", a.Data, "-iface", p["iface"], "-duration", p["duration"], "-operator", a.User, "-inventory", a.Inventory), nil
 		}},
 	{ID: "agent.install", Title: "Créer et installer un agent Apicu", Role: RoleAdmin,
@@ -371,4 +374,24 @@ func (a Action) validate(p map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// canCapture tells whether this process may open a raw socket (CAP_NET_RAW,
+// capability 13, in its effective set). The installed console has no
+// capability on purpose; a laboratory run as root has it.
+func canCapture() bool {
+	raw, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return false
+	}
+	for _, l := range strings.Split(string(raw), "\n") {
+		if v, ok := strings.CutPrefix(l, "CapEff:"); ok {
+			var caps uint64
+			if _, err := fmt.Sscanf(strings.TrimSpace(v), "%x", &caps); err != nil {
+				return false
+			}
+			return caps&(1<<13) != 0
+		}
+	}
+	return false
 }

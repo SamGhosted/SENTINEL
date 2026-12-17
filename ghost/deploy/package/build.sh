@@ -35,7 +35,8 @@ build() { # os arch cmd out
 
 tree() { # arch dir: the common layout bin/ deploy/ LISEZMOI.txt
 	local arch=$1 d=$2
-	mkdir -p "$d/bin" "$d/deploy"
+	mkdir -p "$d/bin" "$d/deploy" "$d/collectors"
+	install -m 0644 "$GHOST"/collectors/collect-*.sh "$GHOST"/collectors/collect-*.ps1 "$d/collectors/"
 	for c in $SERVER_CMDS; do build linux "$arch" "$c" "$d/bin/$c"; done
 	for f in $DEPLOY_FILES; do install -m 0644 "$GHOST/deploy/$f" "$d/deploy/$f"; done
 	chmod 0755 "$d/deploy/install.sh" "$d/deploy/ghost-backup.sh" "$d/deploy/ghost-restore-test.sh"
