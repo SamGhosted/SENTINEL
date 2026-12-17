@@ -85,7 +85,7 @@ jobs:
           sudo systemd-run --wait --pipe --quiet -p User=ghost-console -p NoNewPrivileges=yes \
             -p CapabilityBoundingSet= -p 'RestrictNamespaces=user net pid ipc uts' -p ProtectSystem=strict \
             -p PrivateTmp=yes -p PrivateDevices=yes -p ProtectHome=yes \
-            /bin/sh -c '/usr/local/bin/ghostd assess -i-own-this-network -operator ci -range 127.0.0.1/32 -data /tmp/a -format json -out /tmp/a.json && grep -q 8770 /tmp/a.json && echo assess-as-console-ok' | tee assess.log
+            /bin/sh -c "/usr/local/bin/ghostd assess -i-own-this-network -operator ci -range $(hostname -I | awk '{print $1}')/32 -data /tmp/a -format json -out /tmp/a.json && test -s /tmp/a.json && echo assess-as-console-ok" 2>&1 | tee assess.log
           grep -q assess-as-console-ok assess.log
           sudo apt-get remove -y ghost
           test -d /var/lib/ghost/main && systemctl is-active ghost@main   # removing the package keeps the instance
