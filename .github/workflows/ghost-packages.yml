@@ -82,9 +82,11 @@ jobs:
           # The console's "Évaluer le réseau" runs ghostd as ghost-console,
           # without privilege, in the console's sandbox: the engines must
           # still get their isolation (AppArmor profile + namespaces allowed).
-          sudo systemd-run --wait --pipe --quiet -p User=ghost-console -p NoNewPrivileges=yes \
-            -p CapabilityBoundingSet= -p 'RestrictNamespaces=user net pid ipc uts' -p ProtectSystem=strict \
-            -p PrivateTmp=yes -p PrivateDevices=yes -p ProtectHome=yes \
+          # Every sandbox setting of the real console unit, not a copy.
+          props=()
+          while IFS= read -r l; do props+=(-p "$l"); done < <(grep -E '^(User|Group|SupplementaryGroups|NoNewPrivileges|CapabilityBoundingSet|Protect[A-Za-z]+|Private[A-Za-z]+|Restrict[A-Za-z]+|LockPersonality|MemoryDenyWriteExecute|SystemCallArchitectures|UMask)=' /etc/systemd/system/ghost-console@.service)
+          printf '%s\n' "${props[@]}"
+          sudo systemd-run --wait --pipe --quiet "${props[@]}" \
             /bin/sh -c "/usr/local/bin/ghostd assess -i-own-this-network -operator ci -range $(hostname -I | awk '{print $1}')/32 -data /tmp/a -format json -out /tmp/a.json && test -s /tmp/a.json && echo assess-as-console-ok" 2>&1 | tee assess.log
           grep -q assess-as-console-ok assess.log
           sudo apt-get remove -y ghost

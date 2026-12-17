@@ -197,7 +197,7 @@ V.assistant = async (ctx) => {
   }
   g.append(panel("Actions disponibles", "c12", actions.length ? acts : emptyState({ title: "Aucune action", text: "L'exécution des actions n'est pas configurée sur cette console (option -bin)." })));
   g.append(panel("Exécutions récentes", "c12", jobs.length ? el("div", "timeline", ...jobs.map((j) => el("div", "it",
-    el("div", null, pill(j.state === "réussi" ? "done" : j.state === "échec" ? "late" : "waiting"), " ", el("b", null, j.action), " · " + j.user + " · " + fmtDate(j.started)),
+    el("div", null, pill(j.state === "réussi" ? "done" : j.state === "échec" ? "error" : "waiting"), " ", el("b", null, j.action), " · " + j.user + " · " + fmtDate(j.started)),
     j.imported ? el("div", "note c-green", "Versé dans la console : " + j.imported) : null,
     j.output || j.errors ? el("details", "fx", el("summary", null, "Sortie"), el("pre", "out", (j.output || "") + (j.errors ? "\n" + j.errors : ""))) : null)))
     : el("div", "empty", "Aucune exécution pour l'instant")));
