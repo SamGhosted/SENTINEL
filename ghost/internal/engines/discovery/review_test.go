@@ -164,7 +164,8 @@ func TestReviewSilentRangeFitsTheTokenLifetime(t *testing.T) {
 	if el := time.Since(start); el > 6*time.Second {
 		t.Fatalf("64 silent addresses took %v", el)
 	}
-	if st.Attempts != 64*silentLimit || st.SkippedSilent != 64*(len(ports)-silentLimit) || int(d.dials.Load()) != 64*silentLimit {
+	tried := min(silentLimit, len(ports))
+	if st.Attempts != 64*tried || st.SkippedSilent != 64*(len(ports)-tried) || int(d.dials.Load()) != 64*tried {
 		t.Fatalf("%+v, %d dials", st, d.dials.Load())
 	}
 	if d.maxHost != 1 || d.maxAll > defaultParallelHosts {

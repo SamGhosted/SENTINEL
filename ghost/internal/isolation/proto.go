@@ -141,7 +141,13 @@ const (
 	cRate         = "rate"
 	cCanceled     = "canceled"
 	cDeadline     = "deadline"
-	cOther        = "other"
+	// cRefused and cUnreachable carry the target's own answer to a TCP
+	// dial: the port is closed (RST), or the address does not exist on the
+	// link (no ARP/NDP answer). Without them an isolated discovery engine
+	// took a closed port for silence and gave up on live machines.
+	cRefused     = "refused"
+	cUnreachable = "unreachable"
+	cOther       = "other"
 )
 
 type failedBody struct {

@@ -82,6 +82,9 @@ const (
 	stateOpen portState = iota
 	stateClosed
 	stateNoResponse
+	// stateUnreachable: the address does not exist on the link (no ARP or
+	// NDP answer): its remaining ports are not worth a connection.
+	stateUnreachable
 	stateNotProbed
 )
 
@@ -189,6 +192,14 @@ func (p *prober) host(ctx context.Context, ip netip.Addr, ports []int) hostResul
 			silent, answered = 0, true
 			r.st.Closed++
 			r.host.ClosedPorts++
+		case stateUnreachable:
+			r.st.Attempts++
+			r.st.NoResponse++
+			if !answered { // no machine at this address: stop here
+				r.st.SkippedSilent += len(ports) - i - 1
+				return r
+			}
+			silent++
 		default:
 			r.st.Attempts++
 			silent++
@@ -242,6 +253,9 @@ func (p *prober) probe(ctx context.Context, ip netip.Addr, port int) (observatio
 		}
 		if errors.Is(err, syscall.ECONNREFUSED) {
 			return observation{state: stateClosed}, nil // the host answered: it is up
+		}
+		if errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH) {
+			return observation{state: stateUnreachable}, nil
 		}
 		return observation{state: stateNoResponse}, nil
 	}
@@ -456,7 +470,7 @@ func nameForPort(port int) string {
 // a host behind a firewall that drops closed ports stays silent on 21, 22
 // and 23 and would be left alone before its web ports were tried (lab
 // correction C31). The report sorts services by port, whatever the order.
-var likelyOpen = []int{80, 443, 22, 445, 3389, 8080, 8443, 25, 53, 139, 21, 3306, 5432, 5900}
+var likelyOpen = []int{80, 443, 22, 445, 3389, 8080, 8443, 3000, 5000, 8000, 8888, 25, 53, 139, 21, 3306, 5432, 5900}
 
 // probeOrder returns ports with the likely open ones first, the others in
 // their given order; no port is added or dropped.

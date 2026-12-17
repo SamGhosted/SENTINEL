@@ -45,7 +45,12 @@ jobs:
           IP=$(hostname -I | awk '{print $1}')
           echo "TARGET=$IP" >> "$GITHUB_ENV"
           echo "IFACE=$(ip -o -4 addr show | awk -v ip="$IP" '$4 ~ "^"ip"/" {print $2}')" >> "$GITHUB_ENV"
-          docker run -d -p 3000:3000 bkimminich/juice-shop
+          docker run -d --name juice -p 3000:3000 bkimminich/juice-shop
+          # A machine behind a firewall that drops its closed ports and
+          # serves only 3000 (lab 17/12/2026: such a host was missed).
+          FW=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' juice)
+          echo "FIREWALLED=$FW" >> "$GITHUB_ENV"
+          sudo iptables -I OUTPUT -d "$FW" -p tcp ! --dport 3000 -j DROP
           docker run -d -p 8080:80 vulnerables/web-dvwa
           sudo useradd -m -s /bin/bash ghost-ro
           ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/ro"
@@ -61,7 +66,7 @@ jobs:
           set -o pipefail
           sudo cat /etc/ghost/main/tls/ca.crt > "$RUNNER_TEMP/ca.crt"
           cd ghost && go run ./labo/ci/e2e -url "https://$TARGET:8770" -ca "$RUNNER_TEMP/ca.crt" -install-log "$RUNNER_TEMP/install.log" \
-            -user audit -target "$TARGET" -ssh-user ghost-ro -ssh-key "$RUNNER_TEMP/ro" -iface "$IFACE" | tee "$RUNNER_TEMP/audit.txt"
+            -user audit -target "$TARGET" -ssh-user ghost-ro -ssh-key "$RUNNER_TEMP/ro" -iface "$IFACE" -firewalled "$FIREWALLED" | tee "$RUNNER_TEMP/audit.txt"
       - name: Services logs on failure
         if: failure()
         run: sudo journalctl -u 'ghost*' --no-pager -n 200

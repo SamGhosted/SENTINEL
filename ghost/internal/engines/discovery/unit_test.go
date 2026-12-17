@@ -144,7 +144,7 @@ func addrs(s ...string) []netip.Addr {
 func TestSilentHostIsLeftAlone(t *testing.T) {
 	d := &fakeDialer{fn: func(string) (net.Conn, error) { return nil, os.ErrDeadlineExceeded }}
 	p := newProber(d, 100)
-	ports := []int{21, 22, 25, 80, 110, 143, 993}
+	ports := []int{21, 22, 25, 80, 110, 143, 993, 995, 1433, 1521, 2049, 3306, 5432, 5900, 6379}
 	hosts, st, err := p.sweep(context.Background(), addrs("192.0.2.1"), ports)
 	if err != nil {
 		t.Fatal(err)
@@ -253,5 +253,37 @@ func TestFirewalledHostWebPortsTriedFirst(t *testing.T) {
 	hosts, _, err := newProber(d, 100).sweep(context.Background(), addrs("192.0.2.1"), []int{21, 22, 23, 25, 53, 80, 110, 443})
 	if err != nil || len(hosts) != 1 || len(hosts[0].Services) != 1 || hosts[0].Services[0].Port != 443 {
 		t.Fatalf("hosts %+v err %v", hosts, err)
+	}
+}
+
+// Lab (17/12/2026): a Docker host whose firewall drops the closed ports and
+// which serves only 3000, 5000 and 8080 was lost after 5 silent ports. A
+// silent machine is now probed long enough to reach its services.
+func TestFirewalledHostWithWebPortsIsFound(t *testing.T) {
+	d := &fakeDialer{fn: func(addr string) (net.Conn, error) {
+		if strings.HasSuffix(addr, ":8080") || strings.HasSuffix(addr, ":3000") {
+			c, s := net.Pipe()
+			go func() { _ = s.Close() }()
+			return c, nil
+		}
+		return nil, os.ErrDeadlineExceeded
+	}}
+	ports := []int{21, 22, 23, 25, 53, 80, 110, 111, 135, 139, 143, 443, 445, 3000, 3389, 5000, 8080}
+	hosts, _, err := newProber(d, 100).sweep(context.Background(), addrs("192.0.2.1"), ports)
+	if err != nil || len(hosts) != 1 || len(hosts[0].Services) != 2 {
+		t.Fatalf("hosts %+v err %v calls %v", hosts, err, d.calls)
+	}
+}
+
+// An address with no machine on the link (no ARP answer) is left at once:
+// the cost of an empty range does not grow with the silence limit.
+func TestUnreachableAddressStopsAtOnce(t *testing.T) {
+	d := &fakeDialer{fn: func(string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Err: syscall.EHOSTUNREACH}
+	}}
+	ports := []int{21, 22, 25, 80, 110, 143, 993, 995}
+	hosts, st, err := newProber(d, 100).sweep(context.Background(), addrs("192.0.2.1"), ports)
+	if err != nil || len(hosts) != 0 || len(d.calls) != 1 || st.SkippedSilent != len(ports)-1 {
+		t.Fatalf("calls %v stats %+v hosts %v err %v", d.calls, st, hosts, err)
 	}
 }

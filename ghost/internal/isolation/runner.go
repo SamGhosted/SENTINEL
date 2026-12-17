@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -661,6 +662,10 @@ func (x *execution) answerFailed(id uint64, cause error) error {
 		code = cDeadline
 	case errors.Is(cause, context.Canceled):
 		code = cCanceled
+	case errors.Is(cause, syscall.ECONNREFUSED):
+		code = cRefused
+	case errors.Is(cause, syscall.EHOSTUNREACH), errors.Is(cause, syscall.ENETUNREACH):
+		code = cUnreachable
 	}
 	return x.ch.send(tFailed, id, failedBody{Code: code, Message: clean(cause.Error())}, nil)
 }

@@ -134,6 +134,7 @@ func main() {
 	sshUser := flag.String("ssh-user", "", "read-only SSH account on the target (collect)")
 	sshKey := flag.String("ssh-key", "", "its private key file")
 	iface := flag.String("iface", "", "interface for the passive listening")
+	firewalled := flag.String("firewalled", "", "address of a machine whose firewall drops every port but 3000")
 	flag.Parse()
 
 	raw, err := os.ReadFile(*log)
@@ -173,7 +174,11 @@ func main() {
 
 	// 3. First-run assistant: authorized networks.
 	net := *target + "/32"
-	st, body, _ = c.call("POST", "/api/assistant/networks", map[string]any{"Ranges": []string{net}, "Confirm": true}, nil)
+	ranges := []string{net}
+	if *firewalled != "" {
+		ranges = append(ranges, *firewalled+"/32")
+	}
+	st, body, _ = c.call("POST", "/api/assistant/networks", map[string]any{"Ranges": ranges, "Confirm": true}, nil)
 	report(st == 200, "assistant: authorized networks "+net, map[bool]string{true: "", false: body}[st == 200])
 
 	// 4. Network assessment, with each kind of port value the form offers.
@@ -183,6 +188,11 @@ func main() {
 		if j.State == "réussi" && !strings.Contains(j.Imported, "") {
 			report(false, "assess import", j.Imported)
 		}
+	}
+	if *firewalled != "" {
+		j := c.action("assess", map[string]string{"range": *firewalled, "ports": "infra", "confirm": yes}, "")
+		ok := strings.Contains(j.Output, "3000")
+		report(ok, "machine behind a firewall: port 3000 found on "+*firewalled, map[bool]string{true: "", false: clip(j.Output)}[ok])
 	}
 	var inv any
 	st, body, _ = c.call("GET", "/api/inventory", nil, &inv)

@@ -330,6 +330,10 @@ func failure(f frame) error {
 		base = context.Canceled
 	case cDeadline:
 		base = context.DeadlineExceeded
+	case cRefused:
+		base = os.NewSyscallError("connect", syscall.ECONNREFUSED)
+	case cUnreachable:
+		base = os.NewSyscallError("connect", syscall.EHOSTUNREACH)
 	}
 	return &remoteError{msg: b.Message, base: base}
 }

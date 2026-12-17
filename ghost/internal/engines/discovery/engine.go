@@ -65,8 +65,12 @@ const (
 	// token's expiry.
 	deadlineMargin = 2 * time.Second
 	// silentLimit is the number of consecutive unanswered connections after
-	// which the remaining ports of an address are left alone.
-	silentLimit = 5
+	// which the remaining ports of an address that never answered are left
+	// alone. An absent address on the link stops at once (unreachable); a
+	// silent one is most often a machine whose firewall drops the closed
+	// ports, whose services must still be found (lab: a Docker host with
+	// only 3000, 5000 and 8080 open was lost after 5 silent ports).
+	silentLimit = 12
 )
 
 // defaultPorts is a short list of common service ports. The operator
