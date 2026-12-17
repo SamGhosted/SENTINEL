@@ -1,6 +1,9 @@
 package main
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"io"
 	"log"
 	"net/http"
@@ -67,5 +70,36 @@ func TestFrontLetsSettingsNameIPs(t *testing.T) {
 	}
 	if c := post("/api/login", body); c != 403 {
 		t.Fatalf("an IP URL elsewhere must stay blocked: %d", c)
+	}
+}
+
+// The Code source page drops a binary archive; Apicu agents send NDJSON.
+func TestFrontLetsArchivesAndAgentReportsThrough(t *testing.T) {
+	reached := 0
+	front, err := apicuFront(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached++ }), nil, log.New(io.Discard, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var arc bytes.Buffer
+	gz := gzip.NewWriter(&arc)
+	tw := tar.NewWriter(gz)
+	src := []byte("package main\n\nconst awsKey = \"AKIAIOSFODNN7EXAMPLE\"\n<script>alert(1)</script> ' OR 1=1 --\n")
+	_ = tw.WriteHeader(&tar.Header{Name: "app/main.go", Mode: 0o644, Size: int64(len(src))})
+	_, _ = tw.Write(src)
+	_ = tw.Close()
+	_ = gz.Close()
+	for _, c := range []struct{ path, ctype string }{{"/api/code", "application/octet-stream"}, {"/v1/apicu/agents/web/events?policy=1", "application/x-ndjson"}} {
+		r := httptest.NewRequest("POST", "https://console"+c.path, bytes.NewReader(arc.Bytes()))
+		r.ContentLength = int64(arc.Len())
+		r.Header.Set("Content-Type", c.ctype)
+		r.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0")
+		r.Header.Set("Accept", "*/*")
+		r.Header.Set("X-Ghost-Filename", "boutique.tar.gz")
+		w := httptest.NewRecorder()
+		before := reached
+		front.ServeHTTP(w, r)
+		if reached != before+1 {
+			t.Errorf("%s blocked by the front: %d %s", c.path, w.Code, w.Body)
+		}
 	}
 }

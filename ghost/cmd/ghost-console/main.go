@@ -409,7 +409,8 @@ func apicuFront(main http.Handler, watch *console.SelfWatch, lg *log.Logger) (ht
 		// Source archives (Code source) and the reports of Apicu agents
 		// (authenticated by their token) are binary or NDJSON: not
 		// inspected, parsed strictly by the console.
-		`SecRule REQUEST_URI "@rx ^/(api/code$|v1/apicu/)" "id:1003,phase:1,pass,nolog,ctl:requestBodyAccess=Off,ctl:ruleRemoveById=920420"`,
+		`SecRule REQUEST_URI "@beginsWith /api/code" "id:1003,phase:1,pass,nolog,ctl:requestBodyAccess=Off,ctl:ruleRemoveById=920420,ctl:ruleRemoveById=920180"`,
+		`SecRule REQUEST_URI "@beginsWith /v1/apicu/" "id:1004,phase:1,pass,nolog,ctl:requestBodyAccess=Off,ctl:ruleRemoveById=920420,ctl:ruleRemoveById=920180"`,
 		`SecRule REQUEST_URI "@rx ^/api/(actions/|apicu/|sso/)" "id:1002,phase:1,pass,nolog,ctl:ruleRemoveById=931100,ctl:ruleRemoveById=934110"`,
 	}
 	b, err := apicu.Build(pol, bans)

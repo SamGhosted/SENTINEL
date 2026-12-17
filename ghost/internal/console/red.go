@@ -180,7 +180,7 @@ func (s *Server) redEngines(w http.ResponseWriter, r *http.Request) {
 func (s *Server) redPublish(w http.ResponseWriter, r *http.Request) {
 	var m json.RawMessage
 	if err := readJSON(r, 1<<20, &m); err != nil {
-		fail(w, http.StatusBadRequest, "mandat signé attendu (JSON produit par ghostd mandate sign)")
+		fail(w, http.StatusBadRequest, "mandat signé attendu (fichier JSON)")
 		return
 	}
 	var probe struct {

@@ -417,8 +417,8 @@ V.mandats = async (ctx) => {
     { empty: "Aucun mandat publié." })));
   if (can("admin")) {
     g.append(panel("Publier un mandat signé", "c12",
-      el("p", "note", "Le mandat est rédigé et signé par le client hors de la console (ghostd mandate sign) ; la console le transmet à ghostd, qui vérifie chaque signature avant de l'accepter."),
-      dropZone("Mandat signé (JSON)", "Fichier produit par ghostd mandate sign", async (f) => {
+      el("p", "note", "Le plus simple : sur le serveur GHOST, « sudo ghost-perimetre » déclare les machines, signe et publie le mandat (voir le guide utilisateur §6). Ici, vous pouvez publier un mandat signé par le client hors de la console : ghostd vérifie chaque signature avant de l'accepter."),
+      dropZone("Mandat signé (JSON)", "Mandat signé par le client", async (f) => {
         let m; try { m = JSON.parse(await f.text()); } catch (e) { toast("JSON invalide : " + e.message, true); return; }
         if (!(await confirmDlg("Publier le mandat " + (m.ID || m.id || "") + " ?", "ghostd vérifie les signatures ; l'opération est journalisée.", "Publier"))) return;
         try { await api("/api/red/mandates", { method: "POST", json: m }); toast("Mandat publié"); ctx.refresh(); } catch (e) { toast("Refusé : " + e.message, true); }

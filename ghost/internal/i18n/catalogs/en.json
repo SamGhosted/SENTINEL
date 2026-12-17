@@ -114,5 +114,6 @@
  "aucune préparation pour ce mandat : lancez d'abord « Préparer les contrôles web »": "nothing prepared for this mandate: first run “Prepare the web checks”",
  "exécution des actions non configurée": "action execution not configured",
  "préparation illisible : préparez à nouveau": "unreadable preparation: prepare again",
- "donnez un mot de passe ou une clé privée SSH": "give a password or an SSH private key"
+ "donnez un mot de passe ou une clé privée SSH": "give a password or an SSH private key",
+ "mandat signé attendu (fichier JSON)": "signed mandate expected (JSON file)"
 }

@@ -114,5 +114,6 @@
  "aucune préparation pour ce mandat : lancez d'abord « Préparer les contrôles web »": "für dieses Mandat nichts vorbereitet: zuerst „Webprüfungen vorbereiten“ ausführen",
  "exécution des actions non configurée": "Ausführung von Aktionen nicht eingerichtet",
  "préparation illisible : préparez à nouveau": "Vorbereitung unlesbar: erneut vorbereiten",
- "donnez un mot de passe ou une clé privée SSH": "Passwort oder privaten SSH-Schlüssel angeben"
+ "donnez un mot de passe ou une clé privée SSH": "Passwort oder privaten SSH-Schlüssel angeben",
+ "mandat signé attendu (fichier JSON)": "signiertes Mandat erwartet (JSON-Datei)"
 }

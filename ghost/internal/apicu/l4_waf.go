@@ -57,9 +57,19 @@ func NewWAF(c WAFConfig) (*WAF, error) {
 	for _, v := range c.VirtualPatches {
 		d.WriteString(v + "\n")
 	}
+	// Runtime exclusions (ctl:...) must run before the CRS rules they lift,
+	// some of which fire in phase 1; configure-time ones (SecRuleRemove...,
+	// SecRuleUpdate...) must come after the rules they change.
+	for _, e := range c.Exclusions {
+		if strings.Contains(strings.ToLower(e), "ctl:") {
+			d.WriteString(e + "\n")
+		}
+	}
 	d.WriteString("Include @owasp_crs/*.conf\n")
 	for _, e := range c.Exclusions {
-		d.WriteString(e + "\n")
+		if !strings.Contains(strings.ToLower(e), "ctl:") {
+			d.WriteString(e + "\n")
+		}
 	}
 	w, err := coraza.NewWAF(coraza.NewWAFConfig().WithRootFS(coreruleset.FS).WithDirectives(d.String()))
 	if err != nil {
