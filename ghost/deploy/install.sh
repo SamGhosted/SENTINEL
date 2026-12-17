@@ -259,20 +259,30 @@ fi
 
 # ---------------------------------------------------------------- 5. certificate
 say "5. console certificate ($TLS)"
+# Names and addresses the console is reached by. Listening on every address
+# (0.0.0.0, ::): every address of this machine, so that the browser of an
+# administrator on the network trusts it without a warning. A change (new
+# address) issues a new certificate at the next run.
+host=${ADDR%:*}; host=${host#[}; host=${host%]}
+SAN="DNS:localhost,IP:127.0.0.1,DNS:$(hostname -f 2>/dev/null || hostname)"
+case "$host" in
+"" | 0.0.0.0 | "::")
+	for ip in $(hostname -I 2>/dev/null); do
+		case "$ip" in 127.* | ::1 | fe80:*) ;; *) SAN="$SAN,IP:$ip" ;; esac
+	done ;;
+127.0.0.1 | localhost) ;;
+*[!0-9.]*) [[ "$host" == *:* ]] && SAN="$SAN,IP:$host" || SAN="$SAN,DNS:$host" ;;
+*) SAN="$SAN,IP:$host" ;;
+esac
 if [ -n "$CERT" ]; then
 	put "$TLS/console.crt" 0644 "root:${OWN_C#*:}" < "$CERT"
 	put "$TLS/console.key" 0640 "root:${OWN_C#*:}" < "$KEY"
 elif [ -f "$TLS/console.crt" ] && [ -f "$TLS/console.key" ] && [ -f "$TLS/ca.crt" ] &&
+	[ "$(cat "$TLS/console.san" 2>/dev/null)" = "$SAN" ] &&
 	openssl x509 -in "$TLS/console.crt" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
-	echo "  = certificate valid for more than 30 days: kept"
+	echo "  = certificate valid for more than 30 days, same names and addresses: kept"
 else
-	host=${ADDR%:*}; host=${host#[}; host=${host%]}
-	san="DNS:localhost,IP:127.0.0.1,DNS:$(hostname -f 2>/dev/null || hostname)"
-	case "$host" in
-	"" | 0.0.0.0 | "::" | 127.0.0.1 | localhost) ;;
-	*[!0-9.]*) [[ "$host" == *:* ]] && san="$san,IP:$host" || san="$san,DNS:$host" ;;
-	*) san="$san,IP:$host" ;;
-	esac
+	san=$SAN
 	echo "  issuing a certificate for $san (authority of this instance: $TLS/ca.crt, to import in the administrators' browsers)"
 	if [ "$DRY" = 0 ]; then
 		if [ ! -f "$TLS/ca.key" ]; then
@@ -291,6 +301,7 @@ else
 	fi
 	put "$TLS/console.crt" 0644 "root:${OWN_C#*:}" < "$STAGE/console.crt"
 	put "$TLS/console.key" 0640 "root:${OWN_C#*:}" < "$STAGE/console.key"
+	printf '%s\n' "$san" | put "$TLS/console.san" 0644 root:root
 fi
 
 # Console settings (no secret).
