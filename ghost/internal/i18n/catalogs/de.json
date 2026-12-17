@@ -99,5 +99,6 @@
  "agent révoqué : réenrôler l'agent avec un nouveau jeton": "Agent widerrufen: den Agenten mit einem neuen Token erneut registrieren",
  "certificat d'agent non reconnu ou expiré : réenrôler l'agent": "Agentenzertifikat unbekannt oder abgelaufen: den Agenten erneut registrieren",
  "certificat d'agent requis (TLS mutuel)": "Agentenzertifikat erforderlich (gegenseitiges TLS)",
- "identifiant d'agent invalide": "ungültige Agentenkennung"
+ "identifiant d'agent invalide": "ungültige Agentenkennung",
+ "mise à jour des bases indisponible : aucun éditeur de bases signées n'est configuré (GHOST_UPDATER_TRUST et GHOST_UPDATER_MIRROR dans /etc/ghost/INSTANCE/console-secrets.env). En attendant, « Interroger OSV pour des paquets » fournit les CVE": "Aktualisierung der Datenbanken nicht verfügbar: kein Herausgeber signierter Datenbanken konfiguriert (GHOST_UPDATER_TRUST und GHOST_UPDATER_MIRROR in /etc/ghost/INSTANCE/console-secrets.env). Bis dahin liefert „OSV nach Paketen abfragen“ die CVEs"
 }

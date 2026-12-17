@@ -299,7 +299,7 @@ func (s *Server) actionRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	jobID := fmt.Sprintf("%s-%d", strings.ReplaceAll(a.ID, ".", "-"), s.cfg.Now().UnixNano())
-	env := ActionEnv{Data: s.ghostdData(), Sock: s.cfg.DaemonSock, JobDir: s.w.path("jobs", jobID), User: ss.User, Inventory: s.w.path("inventory", "inventory.json")}
+	env := ActionEnv{Data: s.ghostdData(), Sock: s.cfg.DaemonSock, JobDir: s.w.path("jobs", jobID), User: ss.User, Inventory: s.w.path("inventory", "inventory.json"), Workspace: s.w.path()}
 	journalParams := map[string]string{"action": a.ID, "job": jobID}
 	for _, x := range a.Params {
 		if x.Kind == "secret" {

@@ -58,6 +58,9 @@ type ActionEnv struct {
 	// Inventory is the console's central inventory file (Parc view).
 	Inventory string
 	User      string
+	// Workspace is the console's own workspace (the updater installs the
+	// bases there).
+	Workspace string
 }
 
 // Runner runs a program (exec in production, a fake in tests).
@@ -144,7 +147,10 @@ var Actions = []Action{
 	{ID: "bases.update", Title: "Mettre à jour les bases (OSV, KEV, EPSS, NVD, CSAF)", Role: RoleAdmin, Network: true,
 		Explain: "Télécharge et vérifie les bases de vulnérabilités et de veille, avec retour arrière automatique en cas de base invalide (programme ghost-updater). Demande un accès à Internet.",
 		build: func(a ActionEnv, _ map[string]string) (string, []string, error) {
-			return "ghost-updater", base("once", "-data", a.Data), nil
+			if os.Getenv("GHOST_UPDATER_TRUST") == "" {
+				return "", nil, errors.New("mise à jour des bases indisponible : aucun éditeur de bases signées n'est configuré (GHOST_UPDATER_TRUST et GHOST_UPDATER_MIRROR dans /etc/ghost/INSTANCE/console-secrets.env). En attendant, « Interroger OSV pour des paquets » fournit les CVE")
+			}
+			return "ghost-updater", base("once", "-workspace", a.Workspace), nil
 		}},
 	{ID: "bases.cve", Title: "Interroger OSV pour des paquets", Role: RoleAnalyst, Network: true,
 		Explain: "Construit le jeu de données CVE (ghost.cvedata.v1) que l'évaluation réseau utilise, pour une liste de paquets.",

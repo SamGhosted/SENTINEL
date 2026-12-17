@@ -80,6 +80,15 @@ func report(ok bool, step, detail string) {
 func (c *client) action(id string, params map[string]string, want string) job {
 	var started job
 	code, body, err := c.call("POST", "/api/actions/"+id, params, &started)
+	if msg, ok := strings.CutPrefix(want, "blocked:"); ok {
+		// Known to wait for a human decision: the console must say so clearly.
+		if code >= 300 && strings.Contains(body, msg) {
+			fmt.Printf("[WAIT] action %s (waits for a decision, the console says so)\n       %s\n", id, body)
+			return job{}
+		}
+		report(false, "action "+id, fmt.Sprintf("expected a clear refusal mentioning %q, got %d %s", msg, code, body))
+		return job{}
+	}
 	if err != nil || code >= 300 {
 		report(false, "action "+id, fmt.Sprintf("refused by the console: %d %s %v", code, body, err))
 		return job{}
@@ -187,7 +196,7 @@ func main() {
 
 	// 6. Vulnerability data (Internet).
 	c.action("bases.cve", map[string]string{"packages": "Debian:openssl"}, "")
-	c.action("bases.update", map[string]string{}, "")
+	c.action("bases.update", map[string]string{}, "blocked:éditeur de bases signées")
 
 	// 7. Vault and collection.
 	if *sshKey != "" {

@@ -159,7 +159,7 @@ fi
 
 # ---------------------------------------------------------------- 2. programs
 say "2. programs ($BIN)"
-PROGS="ghostd ghost-console ghost-verify"
+PROGS="ghostd ghost-console ghost-verify ghost-trust ghost-updater"
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 if [ -n "$BINDIR" ]; then
@@ -222,7 +222,7 @@ id ghost >/dev/null 2>&1 || OWN_G=root:root
 id ghost-console >/dev/null 2>&1 || OWN_C=root:root
 
 run install -d -m 0700 -o "${OWN_G%:*}" -g "${OWN_G#*:}" "$DATA" "$R/var/lib/ghost-anchors"
-run install -d -m 0700 -o "${OWN_C%:*}" -g "${OWN_C#*:}" "$CWS"
+run install -d -m 0700 -o "${OWN_C%:*}" -g "${OWN_C#*:}" "$CWS" "$CWS/work"
 run install -d -m 0755 "$ETC"
 run install -d -m 0750 -o root -g "${OWN_C#*:}" "$TLS"
 
@@ -313,6 +313,20 @@ GHOST_CONSOLE_CERT=/etc/ghost/$INST/tls/console.crt
 GHOST_CONSOLE_KEY=/etc/ghost/$INST/tls/console.key
 EOF
 
+# Secrets of the console's actions (never in Git, never in console.env):
+# the passphrase of the vault the console's "Confier un accès" fills.
+# Generated once, kept across updates.
+if [ ! -f "$ETC/console-secrets.env" ]; then
+	if [ "$DRY" = 1 ]; then
+		echo "  [dry-run] write $ETC/console-secrets.env (random vault passphrase, mode 0640, root:ghost-console)"
+	else
+		old_umask=$(umask); umask 077
+		printf '# Secrets of the GHOST console actions (deploy/install.sh). Never in Git.\nGHOST_VAULT_PASSPHRASE=%s\n' "$(openssl rand -base64 33 | tr -d '/+=\n')" > "$STAGE/console-secrets.env"
+		umask "$old_umask"
+		put "$ETC/console-secrets.env" 0640 "root:${OWN_C#*:}" < "$STAGE/console-secrets.env"
+	fi
+fi
+
 # ---------------------------------------------------------------- 6. console
 say "6. console"
 ADMIN_SECRET=""
@@ -402,7 +416,7 @@ fi
 # programs, the units and the settings this installer wrote, all readable by
 # the account ghost (selfcheck verifies them at every start). Not the secrets
 # (/etc/ghost/INSTANCE.env, the TLS key): unreadable by ghost, on purpose.
-FINGERPRINTED="$BIN/ghost-console $BIN/ghost-verify $LIB/ghost-backup.sh $ETC/console.env $ETC/firewall.nft"
+FINGERPRINTED="$BIN/ghost-console $BIN/ghost-verify $BIN/ghost-trust $BIN/ghost-updater $LIB/ghost-backup.sh $ETC/console.env $ETC/firewall.nft"
 for u in ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer; do FINGERPRINTED="$FINGERPRINTED $UNITS/$u"; done
 if [ "$CHANGED" = 1 ] || [ ! -f "$MANIFEST" ]; then
 	# shellcheck disable=SC2086 # a list of paths without spaces

@@ -525,7 +525,11 @@ func assessRanges(arg string) ([]netip.Prefix, error) {
 	if s := strings.TrimSpace(arg); s != "" {
 		p, err := netip.ParsePrefix(s)
 		if err != nil {
-			return nil, fmt.Errorf("%q is not a network range (CIDR)", arg)
+			a, aerr := netip.ParseAddr(s) // one machine: its own address
+			if aerr != nil {
+				return nil, fmt.Errorf("%q is not a network range (CIDR) or an address", arg)
+			}
+			p = netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen())
 		}
 		p = p.Masked()
 		last := lastAddr(p)

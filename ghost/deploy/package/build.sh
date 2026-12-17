@@ -25,7 +25,7 @@ trap 'rm -rf "$WORK"' EXIT
 export CGO_ENABLED=0
 EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$GHOST" log -1 --format=%ct 2>/dev/null || date +%s)}
 
-SERVER_CMDS="ghostd ghost-console ghost-verify ghost-enforce ghost-updater ghost-agent"
+SERVER_CMDS="ghostd ghost-console ghost-verify ghost-enforce ghost-updater ghost-agent ghost-trust"
 DEPLOY_FILES="install.sh ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer
 ghost-backup.sh ghost-restore-test.sh ghost-agent.service ghost-intel.service ghost-intel.timer ghost-updater.service world.example.json release-trust.json"
 

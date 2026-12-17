@@ -99,5 +99,6 @@
  "agent révoqué : réenrôler l'agent avec un nouveau jeton": "agente revocato: registrare di nuovo l'agente con un nuovo token",
  "certificat d'agent non reconnu ou expiré : réenrôler l'agent": "certificato dell'agente sconosciuto o scaduto: registrare di nuovo l'agente",
  "certificat d'agent requis (TLS mutuel)": "certificato dell'agente richiesto (TLS reciproco)",
- "identifiant d'agent invalide": "identificativo dell'agente non valido"
+ "identifiant d'agent invalide": "identificativo dell'agente non valido",
+ "mise à jour des bases indisponible : aucun éditeur de bases signées n'est configuré (GHOST_UPDATER_TRUST et GHOST_UPDATER_MIRROR dans /etc/ghost/INSTANCE/console-secrets.env). En attendant, « Interroger OSV pour des paquets » fournit les CVE": "aggiornamento delle basi non disponibile: nessun editore di basi firmate configurato (GHOST_UPDATER_TRUST e GHOST_UPDATER_MIRROR in /etc/ghost/INSTANCE/console-secrets.env). Nel frattempo, «Interroga OSV per pacchetti» fornisce le CVE"
 }
