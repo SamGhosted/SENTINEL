@@ -17,8 +17,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"sync"
+	"time"
 )
 
 // Hub is the SaaS side: it serves each agent its signed policy and

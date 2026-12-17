@@ -198,7 +198,7 @@ func (s *Server) analyseCodeArchive(r *http.Request, raw []byte) ([]byte, string
 	if err := s.w.Journal(sessionOf(r).User, "code.analyse", map[string]string{"target": target, "bytes": itoa(len(raw))}); err != nil {
 		return nil, "journal indisponible : rien n'est analysé"
 	}
-	out, errb, code, err := s.cfg.Assistant.Runner.Run(r.Context(), "ghostd", []string{"codeaudit", "-archive", arc, "-target", target, "-format", "json"}, dir)
+	out, errb, code, err := s.cfg.Assistant.Runner.Run(r.Context(), "ghostd", []string{"codeaudit", "-archive", arc, "-target", target, "-operator", sessionOf(r).User, "-data", filepath.Join(s.w.path(), "codeaudit"), "-format", "json"}, dir)
 	if err != nil || code != 0 {
 		m := strings.TrimSpace(string(errb))
 		if m == "" && err != nil {
