@@ -203,7 +203,8 @@ func cmdAutorun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 			files = append(files, f)
 			fmt.Fprintf(stdout, "autorun: %s/%s (%s) awaiting approval: %s\n", req.Engine, req.Technique, req.Level, f)
 		}
-		fmt.Fprintln(stdout, "next steps:")
+		fmt.Fprintf(stdout, "\n%d demande(s) en attente d'approbation. Dans la console : « Voir les demandes en attente », puis « Approuver les demandes en attente » (chaque approbateur, avec son compte), puis « Lancer les contrôles approuvés ».\n\n", len(files))
+		fmt.Fprintln(stdout, "next steps (command line):")
 		fmt.Fprintf(stdout, "  1. each approver, for each file: ghostd approval approve -data %s -in FILE -as <approver>\n", *c.data)
 		fmt.Fprintf(stdout, "  2. run the same command without -prepare, with: -resume %s\n", strings.Join(files, ","))
 		return exitOK

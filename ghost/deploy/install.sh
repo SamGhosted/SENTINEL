@@ -197,6 +197,8 @@ for p in $PROGS; do
 done
 run install -d -m 0755 "$LIB"
 put "$LIB/ghost-backup.sh" 0755 root:root < "$HERE/ghost-backup.sh"
+run install -d -m 0755 "$R/usr/local/sbin"
+put "$R/usr/local/sbin/ghost-perimetre" 0755 root:root < "$HERE/ghost-perimetre"
 # Read-only collectors the console's "Relever les machines" sends over SSH
 # or WinRM (ghostd collect's default paths).
 run install -d -m 0755 "$R/usr/local/share/ghost/collectors"
@@ -432,6 +434,9 @@ fi
 # (/etc/ghost/INSTANCE.env, the TLS key): unreadable by ghost, on purpose.
 FINGERPRINTED="$BIN/ghost-console $BIN/ghost-verify $BIN/ghost-trust $BIN/ghost-updater $BIN/ghost-pkgvuln $BIN/ghost-apicu $LIB/ghost-backup.sh $ETC/console.env $ETC/firewall.nft"
 for u in ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer; do FINGERPRINTED="$FINGERPRINTED $UNITS/$u"; done
+# For ghost-perimetre, which records the fingerprint again after a scope change.
+printf '%s\n' "$FINGERPRINTED" | put "$ETC/fingerprinted.list" 0644 root:root
+if [ -n "$ADMIN" ] && [ ! -f "$ETC/admin" ]; then printf '%s\n' "$ADMIN" | put "$ETC/admin" 0644 root:root; fi
 if [ "$CHANGED" = 1 ] || [ ! -f "$MANIFEST" ]; then
 	# shellcheck disable=SC2086 # a list of paths without spaces
 	run runuser -u "${OWN_G%:*}" -- "$BIN/ghostd" integrity record -data "$DATA" -note "install.sh $(date -u +%Y-%m-%dT%H:%M:%SZ)" $FINGERPRINTED

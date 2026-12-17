@@ -54,7 +54,7 @@ function renderActions(list) {
       }
       try {
         const r = await api('/api/actions/' + a.id, params);
-        out.hidden = false; out.textContent = r.install ? r.note + '\n\n' + r.install : 'Lancé : ' + r.id;
+        out.hidden = false; out.textContent = r.install ? r.note + '\n\n' + r.install : r.output !== undefined ? (r.message || '') + '\n\n' + r.output : 'Lancé : ' + r.id;
         refresh();
       } catch (e) { out.hidden = false; out.textContent = 'Refusé : ' + e.message; }
     });

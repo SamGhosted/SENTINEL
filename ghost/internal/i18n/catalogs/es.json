@@ -108,5 +108,10 @@
  "impossible de désactiver votre propre compte": "no puede desactivar su propia cuenta",
  "nom et rôle requis": "nombre y rol obligatorios",
  "nom requis": "nombre obligatorio",
- "rôle : admin, analyste ou lecteur": "rol: admin, analyste o lecteur"
+ "rôle : admin, analyste ou lecteur": "rol: admin, analyste o lecteur",
+ "aucune demande en attente : lancez d'abord « Préparer les contrôles web »": "ninguna solicitud pendiente: ejecute primero «Preparar los controles web»",
+ "aucune demande en attente : préparez puis faites approuver": "ninguna solicitud pendiente: prepare y luego haga aprobar",
+ "aucune préparation pour ce mandat : lancez d'abord « Préparer les contrôles web »": "nada preparado para este mandato: ejecute primero «Preparar los controles web»",
+ "exécution des actions non configurée": "ejecución de acciones no configurada",
+ "préparation illisible : préparez à nouveau": "preparación ilegible: prepare de nuevo"
 }

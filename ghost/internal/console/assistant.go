@@ -139,7 +139,7 @@ func finish(a Assistant) Assistant {
 // assistants builds the first-launch assistant and the objective ones.
 func (s *Server) assistants(ctx context.Context) []Assistant {
 	f := s.facts(ctx)
-	noDaemon := map[bool]string{false: "relier la console au démon GHOST (option -ghostd-sock)"}[f.daemon]
+	noDaemon := map[bool]string{false: "démon GHOST injoignable (sudo systemctl restart ghost@main)"}[f.daemon]
 	first := finish(Assistant{ID: "premier-lancement", Title: "Premier lancement", Steps: []Step{
 		step("networks", "Confirmer les réseaux", "Indiquez les réseaux de l'organisation. Votre confirmation est l'autorisation, journalisée, qu'utilise la découverte.", "", "assistant/networks", f.networks, ""),
 		step("ca", "Créer l'autorité et les certificats", "L'autorité interne signe le certificat de la console et ceux des agents ; le navigateur cesse d'avertir une fois l'autorité installée.", "trust.ca.init", "", f.ca && f.cert, ""),
@@ -149,21 +149,21 @@ func (s *Server) assistants(ctx context.Context) []Assistant {
 	}})
 	server := finish(Assistant{ID: "auditer-un-serveur", Title: "Auditer un serveur", Steps: []Step{
 		step("discovery", "Découvrir le serveur", "Services et versions exposés.", "assess", "", f.discovery, map[bool]string{false: "confirmer les réseaux"}[f.networks]),
-		step("config", "Relever sa configuration", "Lancer le collecteur en lecture sur le serveur (collect-linux.sh, collect-windows.ps1) et déposer le relevé.", "", "import", f.sets, ""),
+		step("config", "Relever sa configuration", "Confier un accès en lecture (coffre) pour la machine, puis « Relever les machines » : configuration et logiciels installés arrivent dans Résultats.", "collect.run", "", f.sets, ""),
 		step("cve", "Croiser avec les vulnérabilités", "Les versions relevées sont rapprochées des CVE, de KEV et d'EPSS.", "bases.cve", "", f.cve, ""),
 		step("report", "Produire le rapport", "Rapport scellé et horodaté, avec les corrections précises.", "", "rapports", false, map[bool]string{false: "déposer au moins un relevé"}[f.sets]),
 	}})
 	site := finish(Assistant{ID: "proteger-un-site", Title: "Protéger un site", Steps: []Step{
-		step("mandate", "Signer et publier le mandat", "Les contrôles web de niveau 3 se font sous un mandat signé, sur une campagne annoncée.", "mandate.publish", "", f.mandate, noDaemon),
-		step("prepare", "Préparer les contrôles web", "En-têtes de sécurité, fichiers exposés, redirections, encodage des sorties.", "autorun.prepare", "", false, map[bool]string{false: "publier le mandat"}[f.mandate]),
-		step("approve", "Faire approuver", "Le prestataire et le client approuvent chacun avec leur compte.", "approval.approve", "", false, ""),
+		step("mandate", "Déclarer le périmètre et le mandat", "Sur le serveur GHOST, un administrateur lance « sudo ghost-perimetre » : il déclare les machines autorisées, les opérateurs et approbateurs, puis signe et publie le mandat. Volontairement hors de la console : le périmètre ne s'étend jamais depuis une session web.", "", "", f.mandate, noDaemon),
+		step("prepare", "Préparer les contrôles web", "En-têtes de sécurité, fichiers exposés, pages d'administration. Rien n'est lancé à cette étape.", "autorun.prepare", "", false, map[bool]string{false: "déclarer le périmètre (ghost-perimetre)"}[f.mandate]),
+		step("approve", "Faire approuver", "Chaque approbateur se connecte avec son propre compte et approuve les demandes en attente.", "approval.approve", "", false, ""),
 		step("run", "Lancer les contrôles approuvés", "Le démon revérifie mandat, campagne et approbations.", "autorun.resume", "", false, ""),
 		step("apicu", "Mettre Apicu devant le site", "Pare-feu et WAF à huit couches, avec la politique initiale ; les règles se règlent ensuite dans la vue Apicu.", "agent.install", "apicu", f.agent, ""),
 	}})
 	monitor := finish(Assistant{ID: "surveiller-le-reseau", Title: "Surveiller le réseau", Steps: []Step{
-		step("daemon", "Relier le démon", "La surveillance (Blue Team) tourne dans le démon GHOST.", "", "", f.daemon, "lancer ghostd serve et donner -ghostd-sock à la console"),
-		step("mandate", "Publier le mandat", "Sans mandat publié, les journaux reçus sont refusés.", "mandate.publish", "", f.mandate, noDaemon),
-		step("sources", "Brancher les sources", "Syslog (GHOST_BLUE_SYSLOG_*), agents Apicu, flux réseau.", "agent.install", "blue", f.agent, ""),
+		step("daemon", "Relier le démon", "La surveillance (Blue Team) tourne dans le démon GHOST, installé et relié automatiquement.", "", "", f.daemon, "démon GHOST arrêté : sudo systemctl restart ghost@main"),
+		step("mandate", "Déclarer le périmètre", "Sans mandat publié, les journaux reçus sont refusés : sur le serveur, « sudo ghost-perimetre ».", "", "", f.mandate, noDaemon),
+		step("sources", "Brancher les sources", "Agents Apicu devant les sites (bouton ci-contre) ; journaux syslog et flux réseau des équipements.", "agent.install", "blue", f.agent, ""),
 		step("alerts", "Suivre les alertes", "Vue Blue Team : alertes expliquées en français, réponses proposées soumises à approbation.", "", "blue", f.daemon && f.mandate, ""),
 	}})
 	nis2 := finish(Assistant{ID: "preparer-nis2", Title: "Préparer un audit NIS2", Steps: []Step{
@@ -390,7 +390,15 @@ func (s *Server) runJob(j *Job, a Action, prog string, args []string, env Action
 	if a.ID == "collect.run" {
 		j.Imported = s.w.importCollected(filepath.Join(env.JobDir, "exports"))
 	}
-	if j.State == "réussi" && a.ID == "assess" {
+	if j.State == "réussi" && a.ID == "autorun.resume" {
+		// Done: the requests are kept apart, never resubmitted.
+		done := filepath.Join(env.Data, "autorun-faites")
+		_ = os.MkdirAll(done, 0o700)
+		for _, f := range pendingRequests(env.Data) {
+			_ = os.Rename(f, filepath.Join(done, filepath.Base(f)))
+		}
+	}
+	if j.State == "réussi" && (a.ID == "assess" || a.ID == "autorun.resume") {
 		if msg, err := s.w.importAssess(filepath.Join(env.JobDir, "assess.json")); err == nil {
 			j.Imported = msg
 		} else {

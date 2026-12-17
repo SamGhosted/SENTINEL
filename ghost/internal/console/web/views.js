@@ -191,6 +191,7 @@ V.assistant = async (ctx) => {
       }
       for (const p of a.params || []) if (p.kind === "secret") f.elements[p.name].value = "";
       try { const r = await api("/api/actions/" + a.id, { method: "POST", json: params }); out.hidden = false; if (r.install) { out.replaceChildren(el("div", "note c-amber", r.note), el("button", { class: "btn small", type: "button", onclick: () => { navigator.clipboard.writeText(r.install).then(() => toast("Commande copiée")); } }, "Copier la commande"), el("pre", "out", r.install)); }
+        else if (r.output !== undefined) { out.replaceChildren(el("div", "note c-green", r.message || "Fait"), el("pre", "out", r.output)); }
         else { out.textContent = "Lancé : suivez l'avancement dans « Exécutions récentes » ci-dessous."; setTimeout(() => ctx.refresh(), 1500); }
         toast("Action lancée"); }
       catch (e) { out.hidden = false; out.textContent = "Refusé : " + e.message; }

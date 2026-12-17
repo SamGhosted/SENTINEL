@@ -108,5 +108,10 @@
  "impossible de désactiver votre propre compte": "impossibile disattivare il proprio account",
  "nom et rôle requis": "nome e ruolo obbligatori",
  "nom requis": "nome obbligatorio",
- "rôle : admin, analyste ou lecteur": "ruolo: admin, analyste o lecteur"
+ "rôle : admin, analyste ou lecteur": "ruolo: admin, analyste o lecteur",
+ "aucune demande en attente : lancez d'abord « Préparer les contrôles web »": "nessuna richiesta in attesa: eseguire prima «Preparare i controlli web»",
+ "aucune demande en attente : préparez puis faites approuver": "nessuna richiesta in attesa: preparare e poi far approvare",
+ "aucune préparation pour ce mandat : lancez d'abord « Préparer les contrôles web »": "nulla di preparato per questo mandato: eseguire prima «Preparare i controlli web»",
+ "exécution des actions non configurée": "esecuzione delle azioni non configurata",
+ "préparation illisible : préparez à nouveau": "preparazione illeggibile: preparare di nuovo"
 }

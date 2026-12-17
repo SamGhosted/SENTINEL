@@ -35,6 +35,7 @@ const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 's
 type Config struct {
 	Workspace  *Workspace
 	Secure     bool   // served over TLS: cookies marked Secure
+	CertFile   string // the TLS certificate served (its authority is handed to agents)
 	DaemonSock string // ghostd socket for the Blue Team, mandates and engines (optional)
 	TSA        string // RFC 3161 time-stamping authority: sealed reports are also time-stamped (optional)
 	CTBase     string // Certificate Transparency search service (default crt.sh)

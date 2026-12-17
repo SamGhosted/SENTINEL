@@ -6,7 +6,9 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -16,6 +18,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -62,6 +65,42 @@ type job struct {
 }
 
 var failures int
+
+// upload sends a file as the drop zones of the page do.
+func (c *client) upload(path, name string, data []byte) (int, string) {
+	req, _ := http.NewRequest("POST", c.base+path, bytes.NewReader(data))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("X-Ghost-Filename", name)
+	req.Header.Set("X-Ghost-CSRF", c.csrf)
+	resp, err := c.h.Do(req)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, string(raw)
+}
+
+// signIn logs a person in with a password and a TOTP key.
+func signIn(base string, tr http.RoundTripper, user, password, secret string) (*client, error) {
+	jar, _ := cookiejar.New(nil)
+	c := &client{base: base, h: &http.Client{Jar: jar, Timeout: 120 * time.Second, Transport: tr}}
+	code, _ := totp.GenerateCode(secret, time.Now())
+	var who struct{ User, Role, CSRF string }
+	st, body, err := c.call("POST", "/api/login", map[string]string{"User": user, "Password": password, "Code": code}, &who)
+	if err != nil || st != 200 {
+		return nil, fmt.Errorf("%d %s %v", st, body, err)
+	}
+	c.csrf = who.CSRF
+	return c, nil
+}
+
+func ok(cond bool, step, detail string) {
+	if cond {
+		detail = ""
+	}
+	report(cond, step, detail)
+}
 
 func report(ok bool, step, detail string) {
 	tag := "OK  "
@@ -214,7 +253,19 @@ func main() {
 		must(err)
 		c.action("vault.add", map[string]string{"id": "ssh-audit", "kind": "ssh", "scope": net, "user": *sshUser, "secret": string(k)}, "")
 		c.action("vault.list", map[string]string{}, "ssh-audit")
-		c.action("collect.run", map[string]string{}, "")
+		j := c.action("collect.run", map[string]string{}, "relevé réussi")
+		ok(strings.Contains(j.Imported, "configuration"), "collection versée dans la console (configuration, Parc)", j.Imported)
+		// The distribution's base, named by the collection itself.
+		eco := regexp.MustCompile(`« ([A-Za-z]+:[0-9.]+(:LTS)?) »`).FindStringSubmatch(j.Imported)
+		if eco == nil {
+			ok(strings.Contains(j.Imported, "vulnérabilité"), "relevé : vulnérabilités ou base à télécharger nommée", j.Imported)
+		} else {
+			d := c.action("bases.distro", map[string]string{"ecosystem": eco[1]}, "")
+			ok(strings.Contains(d.Imported, "vulnérabilité"), "base "+eco[1]+" puis réévaluation des machines relevées", d.Imported)
+		}
+		var vr []any
+		st, body, _ := c.call("GET", "/api/vulns", nil, &vr)
+		ok(st == 200 && len(vr) > 0, "page Vulnérabilités remplie par le relevé", clip(body))
 	}
 
 	// 8. Passive listening.
@@ -222,8 +273,64 @@ func main() {
 		c.action("listen.run", map[string]string{"iface": *iface, "duration": "1m"}, "blocked:CAP_NET_RAW")
 	}
 
-	// 9. Apicu agent.
-	c.action("agent.install", map[string]string{"id": "audit-web", "upstream": "http://" + *target + ":8080", "hub": "https://" + *target + ":8443"}, "")
+	// 9. Apicu agent, installed with the command the console shows, on the
+	// machine it protects (here the same machine).
+	var ag map[string]string
+	st, body, _ = c.call("POST", "/api/actions/agent.install", map[string]string{"id": "audit-web", "upstream": "http://127.0.0.1:3000", "hub": strings.TrimRight(*url, "/")}, &ag)
+	ok(st == 200 && strings.Contains(ag["install"], "/download/ghost-apicu"), "agent Apicu : commande d'installation", body)
+	if ag["install"] != "" {
+		out, err := exec.Command("sudo", "bash", "-c", ag["install"]).CombinedOutput() // #nosec G204 -- the command the console shows the user
+		ok(err == nil, "agent Apicu : la commande copiée s'exécute sur la machine protégée", string(out))
+		seen := false
+		for i := 0; i < 30 && !seen; i++ {
+			time.Sleep(2 * time.Second)
+			_, b, _ := c.call("GET", "/api/apicu", nil, nil)
+			seen = strings.Contains(b, `"online":true`)
+		}
+		ok(seen, "agent Apicu vu en ligne dans la console", "")
+		r, err := http.Get("http://127.0.0.1/") // #nosec G107 -- the protected test site
+		ok(err == nil && r.StatusCode < 500, "site servi au travers de l'agent", fmt.Sprint(err))
+	}
+
+	// 10. Users, from the console only.
+	var en struct{ User, Password, Otp_key string }
+	st, body, _ = c.call("POST", "/api/users", map[string]string{"Name": "ana", "Role": "analyste"}, &en)
+	ok(st == 200 && en.Password != "", "Administration › Utilisateurs : création d'un compte", body)
+	var ana *client
+	if en.Password != "" {
+		var err error
+		ana, err = signIn(*url, c.h.Transport, "ana", en.Password, en.Otp_key)
+		ok(err == nil, "le nouveau compte se connecte (mot de passe + TOTP)", fmt.Sprint(err))
+	}
+
+	// 11. Code source: an archive dropped on the page.
+	var arc bytes.Buffer
+	gz := gzip.NewWriter(&arc)
+	tw := tar.NewWriter(gz)
+	src := []byte("package main\n\nconst awsKey = \"AKIAIOSFODNN7EXAMPLE\"\nconst awsSecret = \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\"\n")
+	_ = tw.WriteHeader(&tar.Header{Name: "app/main.go", Mode: 0o644, Size: int64(len(src))})
+	_, _ = tw.Write(src)
+	_ = tw.Close()
+	_ = gz.Close()
+	st, body = c.upload("/api/code", "boutique.tar.gz", arc.Bytes())
+	ok(st == 200, "Résultats › Code source : archive analysée", body)
+
+	// 12. Defense module on.
+	st, body, _ = c.call("GET", "/api/daemon/blue/status", nil, nil)
+	ok(st == 200 && !strings.Contains(body, "not enabled"), "module de défense actif", body)
+
+	// 13. Level 3: scope declared on the server, then everything in the console.
+	if ana != nil {
+		out, err := exec.Command("sudo", "ghost-perimetre", "--mandate", "m-audit", "--org", "audit", "--targets", *target,
+			"--operators", *user, "--providers", *user+",ana", "--clients", "ana", "--days", "2", "--yes").CombinedOutput()
+		ok(err == nil, "ghost-perimetre : périmètre déclaré, mandat signé et publié", string(out))
+		lv := map[string]string{"mandate": "m-audit", "targets": *target, "ports": "3000"}
+		c.action("autorun.prepare", lv, "en attente d'approbation")
+		c.action("approval.present", map[string]string{}, "")
+		ana.action("approval.approve", map[string]string{"reason": "audit automatique"}, "")
+		j := c.action("autorun.resume", map[string]string{"mandate": "m-audit"}, "")
+		ok(strings.Contains(j.Imported, "constat") && !strings.Contains(j.Imported, "non versé") && j.Imported != "aucun constat", "niveau 3 : constats web versés dans la console", j.Imported)
+	}
 
 	fmt.Printf("\n%d failure(s)\n", failures)
 	if failures > 0 {

@@ -27,7 +27,7 @@ EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$GHOST" log -1 --format=%ct 2>/dev/null || 
 
 SERVER_CMDS="ghostd ghost-console ghost-verify ghost-enforce ghost-updater ghost-agent ghost-trust ghost-pkgvuln ghost-apicu"
 DEPLOY_FILES="install.sh ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer
-ghost-backup.sh ghost-restore-test.sh ghost-agent.service ghost-intel.service ghost-intel.timer ghost-updater.service world.example.json release-trust.json"
+ghost-backup.sh ghost-restore-test.sh ghost-perimetre ghost-agent.service ghost-intel.service ghost-intel.timer ghost-updater.service world.example.json release-trust.json"
 
 build() { # os arch cmd out
 	(cd "$GHOST" && GOOS=$1 GOARCH=$2 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$4" "./cmd/$3")
@@ -39,7 +39,7 @@ tree() { # arch dir: the common layout bin/ deploy/ LISEZMOI.txt
 	install -m 0644 "$GHOST"/collectors/collect-*.sh "$GHOST"/collectors/collect-*.ps1 "$d/collectors/"
 	for c in $SERVER_CMDS; do build linux "$arch" "$c" "$d/bin/$c"; done
 	for f in $DEPLOY_FILES; do install -m 0644 "$GHOST/deploy/$f" "$d/deploy/$f"; done
-	chmod 0755 "$d/deploy/install.sh" "$d/deploy/ghost-backup.sh" "$d/deploy/ghost-restore-test.sh"
+	chmod 0755 "$d/deploy/install.sh" "$d/deploy/ghost-backup.sh" "$d/deploy/ghost-restore-test.sh" "$d/deploy/ghost-perimetre"
 	sed "s/@VERSION@/$VERSION/g; s|@ROOT@|${3:-.}|g" "$HERE/LISEZMOI.txt" > "$d/LISEZMOI.txt"
 	echo "$VERSION" > "$d/VERSION"
 }

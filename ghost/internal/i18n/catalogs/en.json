@@ -108,5 +108,10 @@
  "impossible de désactiver votre propre compte": "you cannot disable your own account",
  "nom et rôle requis": "name and role required",
  "nom requis": "name required",
- "rôle : admin, analyste ou lecteur": "role: admin, analyste or lecteur"
+ "rôle : admin, analyste ou lecteur": "role: admin, analyste or lecteur",
+ "aucune demande en attente : lancez d'abord « Préparer les contrôles web »": "no pending request: first run “Prepare the web checks”",
+ "aucune demande en attente : préparez puis faites approuver": "no pending request: prepare, then have it approved",
+ "aucune préparation pour ce mandat : lancez d'abord « Préparer les contrôles web »": "nothing prepared for this mandate: first run “Prepare the web checks”",
+ "exécution des actions non configurée": "action execution not configured",
+ "préparation illisible : préparez à nouveau": "unreadable preparation: prepare again"
 }

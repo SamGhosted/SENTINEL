@@ -266,7 +266,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				agentsCfg.CertSHA256 = hex.EncodeToString(sum[:])
 			}
 		}
-		main := console.New(console.Config{Workspace: w, Secure: true, Agents: agentsCfg, DaemonSock: *sock, TSA: *tsa, Watch: watch, BehindApicu: *useApicu, Assistant: assistant(*bin, *ghostdData), Channels: chans, Backups: backups,
+		main := console.New(console.Config{Workspace: w, Secure: true, CertFile: *cert, Agents: agentsCfg, DaemonSock: *sock, TSA: *tsa, Watch: watch, BehindApicu: *useApicu, Assistant: assistant(*bin, *ghostdData), Channels: chans, Backups: backups,
 			Keys: console.KeysConfig{RPID: *waRPID, Origins: splitComma(*waOrigins), RequireAdminKey: *requireKey}, SSO: ssoc})
 		var front http.Handler = main
 		if *useApicu {

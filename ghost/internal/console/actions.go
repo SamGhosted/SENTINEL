@@ -185,46 +185,50 @@ var Actions = []Action{
 			}
 			return "ghostd", args, nil
 		}},
-	{ID: "mandate.sign", Title: "Signer un mandat", Role: RoleAdmin,
-		Explain: "Signe le mandat déposé (fichier JSON) par l'officier de mandat, avec sa clé.",
-		Params:  []Param{pm("mandate", "Mandat (JSON)", "file", `^.+$`, ""), pm("signer", "Signataire", "text", reID, "ex. officer"), pm("keyid", "Identifiant de clé", "text", reID, "ex. k1")},
-		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
-			return "ghostd", base("mandate", "sign", "-data", a.Data, "-in", filepath.Join(a.JobDir, "mandate"), "-signer", p["signer"], "-key-id", p["keyid"], "-out", filepath.Join(a.Data, "mandates", "signed-"+time.Now().UTC().Format("20060102T150405")+".json")), nil
-		}},
-	{ID: "mandate.publish", Title: "Publier un mandat signé", Role: RoleAdmin,
-		Explain: "Publie le mandat signé auprès du démon GHOST : le point de décision vérifie sa signature et son périmètre.",
-		Params:  []Param{pm("mandate", "Mandat signé (JSON)", "file", `^.+$`, ""), pm("as", "Publié par", "text", reID, "ex. officer")},
-		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
-			return "ghostd", base("mandate", "publish", "-data", a.Data, "-sock", a.Sock, "-in", filepath.Join(a.JobDir, "mandate"), "-as", p["as"]), nil
-		}},
 	{ID: "autorun.prepare", Title: "Préparer les contrôles web (niveau 3)", Role: RoleAnalyst,
-		Explain: "Prépare, sous le mandat publié, les demandes de contrôles qui exigent une approbation. Rien n'est lancé tant que les approbateurs n'ont pas approuvé.",
-		Params: []Param{pm("mandate", "Mandat", "text", reID, "ex. m-labo"), pm("campaign", "Campagne", "text", reID, "ex. c-labo"), pm("targets", "Cibles", "text", reNames, "ex. 10.66.0.20"),
-			pm("host", "Nom du site", "text", reNames, "ex. web.labo")},
+		Explain: "Prépare, sous le mandat déclaré par « ghost-perimetre », les contrôles web d'une machine du périmètre : en-têtes de sécurité, fichiers exposés (/.git, /.env…), pages d'administration. Rien n'est lancé : chaque demande attend l'approbation.",
+		Params: []Param{pm("mandate", "Mandat", "text", reID, "ex. m-labo"), pm("targets", "Machine(s) du périmètre", "text", reNames, "ex. 10.66.0.40"),
+			pm("ports", "Ports web", "text", `^[0-9]{1,5}(,[0-9]{1,5}){0,7}$`, "ex. 80 ou 3000,8080")},
 		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
-			return "ghostd", base("autorun", "-data", a.Data, "-sock", a.Sock, "-mandate", p["mandate"], "-campaign", p["campaign"], "-targets", p["targets"], "-host", p["host"], "-as", a.User, "-prepare"), nil
+			args := autorunArgs(a, p)
+			raw, _ := json.Marshal(p)
+			if err := os.WriteFile(filepath.Join(a.Data, "autorun-"+p["mandate"]+".params.json"), raw, 0o600); err != nil {
+				return "", nil, err
+			}
+			return "ghostd", append(args, "-prepare"), nil
 		}},
-	{ID: "approval.present", Title: "Voir une demande d'approbation", Role: RoleReader,
-		Explain: "Affiche ce qui sera fait exactement si la demande est approuvée.",
-		Params:  []Param{pm("request", "Demande (fichier d'attente)", "text", reFiles, "autorun-attente-….json")},
-		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
-			return "ghostd", base("approval", "present", "-data", a.Data, "-in", filepath.Join(a.Data, filepath.Base(p["request"]))), nil
+	{ID: "approval.present", Title: "Voir les demandes en attente", Role: RoleReader,
+		Explain: "Affiche exactement ce qui sera fait pour chaque demande en attente d'approbation.",
+		run: func(s *Server, r *http.Request, a ActionEnv, _ map[string]string) (any, error) {
+			return eachPending(s, r, a, func(f string) []string {
+				return []string{"approval", "present", "-data", a.Data, "-sock", a.Sock, "-in", f}
+			})
 		}},
-	{ID: "approval.approve", Title: "Approuver une demande", Role: RoleAnalyst,
-		Explain: "Approuve la demande au nom de l'utilisateur connecté (chaque approbateur approuve avec son propre compte). GHOST n'approuve jamais à la place d'un approbateur.",
-		Params:  []Param{pm("request", "Demande (fichier d'attente)", "text", reFiles, ""), pm("reason", "Motif", "text", reName, "")},
-		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
-			return "ghostd", base("approval", "approve", "-data", a.Data, "-in", filepath.Join(a.Data, filepath.Base(p["request"])), "-as", a.User, "-reason", p["reason"]), nil
+	{ID: "approval.approve", Title: "Approuver les demandes en attente", Role: RoleAnalyst,
+		Explain: "Approuve, au nom de l'utilisateur connecté, toutes les demandes en attente (chaque approbateur approuve avec son propre compte ; GHOST n'approuve jamais à sa place). Lisez-les d'abord avec « Voir les demandes en attente ».",
+		Params:  []Param{pm("reason", "Motif", "text", reName, "ex. contrôles prévus avec le client")},
+		run: func(s *Server, r *http.Request, a ActionEnv, p map[string]string) (any, error) {
+			return eachPending(s, r, a, func(f string) []string {
+				return []string{"approval", "approve", "-data", a.Data, "-sock", a.Sock, "-in", f, "-as", a.User, "-reason", p["reason"]}
+			})
 		}},
 	{ID: "autorun.resume", Title: "Lancer les contrôles approuvés", Role: RoleAnalyst,
-		Explain: "Soumet au démon les demandes approuvées, telles quelles. Le point de décision revérifie mandat, campagne et approbations.",
-		Params:  []Param{pm("requests", "Demandes approuvées", "text", reFiles, "séparées par des virgules")},
+		Explain: "Soumet au démon les demandes approuvées, telles quelles : le point de décision revérifie mandat, campagne et approbations. Les constats arrivent dans Résultats.",
+		Params:  []Param{pm("mandate", "Mandat", "text", reID, "ex. m-labo")},
 		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
-			var files []string
-			for _, f := range strings.Split(p["requests"], ",") {
-				files = append(files, filepath.Join(a.Data, filepath.Base(f)))
+			raw, err := os.ReadFile(filepath.Join(a.Data, "autorun-"+p["mandate"]+".params.json")) // #nosec G304 -- written by autorun.prepare
+			if err != nil {
+				return "", nil, errors.New("aucune préparation pour ce mandat : lancez d'abord « Préparer les contrôles web »")
 			}
-			return "ghostd", base("autorun", "-data", a.Data, "-sock", a.Sock, "-as", a.User, "-resume", strings.Join(files, ","), "-out", filepath.Join(a.JobDir, "autorun.md")), nil
+			var prep map[string]string
+			if json.Unmarshal(raw, &prep) != nil {
+				return "", nil, errors.New("préparation illisible : préparez à nouveau")
+			}
+			files := pendingRequests(a.Data)
+			if len(files) == 0 {
+				return "", nil, errors.New("aucune demande en attente : préparez puis faites approuver")
+			}
+			return "ghostd", append(autorunArgs(a, prep), "-resume", strings.Join(files, ","), "-format", "json", "-out", filepath.Join(a.JobDir, "assess.json")), nil
 		}},
 	{ID: "vault.add", Title: "Confier un accès en lecture (coffre)", Role: RoleAdmin,
 		Explain: "Enregistre un compte en lecture seule dans le coffre chiffré (Argon2id, AES-256-GCM), limité aux réseaux indiqués. Le secret n'est ni journalisé ni conservé par la console : il est remis au démon puis effacé.",
@@ -287,7 +291,7 @@ var Actions = []Action{
 				return nil, err
 			}
 			files := "sudo tee /etc/ghost-apicu/apicu.pub.pem >/dev/null <<'EOF'\n" + strings.TrimSpace(string(pub)) + "\nEOF\n"
-			if ca, err := os.ReadFile(s.w.path("keys", "console.crt")); err == nil { // #nosec G304 -- the workspace's own certificate
+			if ca, err := s.consoleAuthority(); err == nil {
 				cfg["saas_ca"] = "/etc/ghost-apicu/hub-ca.pem"
 				files += "sudo tee /etc/ghost-apicu/hub-ca.pem >/dev/null <<'EOF'\n" + strings.TrimSpace(string(ca)) + "\nEOF\n"
 			}
@@ -451,4 +455,72 @@ func agentBinarySum() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// autorunArgs are the level 3 web checks of a prepared campaign; the same
+// arguments are given when the approved requests are resumed.
+func autorunArgs(a ActionEnv, p map[string]string) []string {
+	campaign := "c-" + strings.TrimPrefix(p["mandate"], "m-")
+	return []string{"autorun", "-data", a.Data, "-sock", a.Sock, "-mandate", p["mandate"], "-as", a.User, "-targets", p["targets"],
+		"-max-level", "L3", "-campaign", campaign, "-campaign-techniques", "exposed-resource-check,web-exposure-check",
+		"-ports", p["ports"], "-scheme", "http", "-rate", "4", "-run-id", "web-" + p["mandate"],
+		"-active-paths", "/.git/config,/.env,/admin/,/backup/,/server-status,/phpinfo.php", "-web-paths", "/,/admin/,/login"}
+}
+
+// pendingRequests lists the requests saved by a preparation.
+func pendingRequests(dir string) []string {
+	files, _ := filepath.Glob(filepath.Join(dir, "autorun-attente-*.json"))
+	sort.Strings(files)
+	return files
+}
+
+// eachPending runs one ghostd command per pending request and returns
+// their combined output.
+func eachPending(s *Server, r *http.Request, a ActionEnv, args func(string) []string) (any, error) {
+	files := pendingRequests(a.Data)
+	if len(files) == 0 {
+		return nil, errors.New("aucune demande en attente : lancez d'abord « Préparer les contrôles web »")
+	}
+	if s.cfg.Assistant.Runner == nil {
+		return nil, errors.New("exécution des actions non configurée")
+	}
+	var b strings.Builder
+	failed := 0
+	for _, f := range files {
+		out, errb, code, err := s.cfg.Assistant.Runner.Run(r.Context(), "ghostd", args(f), a.Data)
+		fmt.Fprintf(&b, "— %s\n%s", strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "autorun-attente-"), ".json"), out)
+		if err != nil || code != 0 {
+			failed++
+			fmt.Fprintf(&b, "refusé : %s %v\n", strings.TrimSpace(string(errb)), errOrEmpty(err))
+		}
+		b.WriteString("\n")
+	}
+	if failed == len(files) {
+		return nil, errors.New(strings.TrimSpace(b.String()))
+	}
+	return map[string]string{"message": fmt.Sprintf("%d demande(s) traitée(s)", len(files)-failed), "output": b.String()}, nil
+}
+
+func errOrEmpty(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// consoleAuthority is what an agent must trust to reach this console: the
+// authority beside the certificate served (installer layout: tls/ca.crt),
+// else the certificate itself (self-signed), else the workspace's own.
+func (s *Server) consoleAuthority() ([]byte, error) {
+	var paths []string
+	if s.cfg.CertFile != "" {
+		paths = append(paths, filepath.Join(filepath.Dir(s.cfg.CertFile), "ca.crt"), s.cfg.CertFile)
+	}
+	paths = append(paths, s.w.path("keys", "console.crt"))
+	for _, p := range paths {
+		if b, err := os.ReadFile(p); err == nil { // #nosec G304 -- the console's own TLS files
+			return b, nil
+		}
+	}
+	return nil, os.ErrNotExist
 }
