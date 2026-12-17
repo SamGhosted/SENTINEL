@@ -32,7 +32,9 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
-RestrictNamespaces=yes
+# The engines the console starts run isolated in their own user, network,
+# PID, IPC and UTS namespaces (internal/isolation); no other namespace.
+RestrictNamespaces=user net pid ipc uts
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes

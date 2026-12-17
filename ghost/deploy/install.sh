@@ -358,6 +358,27 @@ EOF
 # Secrets of this GHOST instance (environment of ghostd), never in Git.
 EOF
 
+# The console runs the engines (network assessment...) without privilege:
+# their isolation needs unprivileged user namespaces, which Ubuntu 23.10+
+# restricts with AppArmor. Allow them for ghostd only (Ubuntu's own way, as
+# for browsers); the engines stay confined by GHOST's isolation (no network,
+# empty root). Nothing changes for other programs.
+if [ -d "$R/etc/apparmor.d" ]; then
+	put "$R/etc/apparmor.d/ghostd" 0644 root:root <<EOF
+# GHOST (deploy/install.sh): lets ghostd create the user namespace that
+# isolates its engines. Nothing else is granted or confined.
+abi <abi/4.0>,
+include <tunables/global>
+profile ghostd $PREFIX/ghostd flags=(unconfined) {
+  userns,
+  include if exists <local/ghostd>
+}
+EOF
+	if [ "$SYSTEMD" = 1 ] && [ "$DRY" = 0 ] && command -v apparmor_parser >/dev/null && [ -d /sys/kernel/security/apparmor ]; then
+		apparmor_parser -r "$R/etc/apparmor.d/ghostd" || die "the AppArmor profile for ghostd does not load"
+	fi
+fi
+
 # ---------------------------------------------------------------- 9. fingerprint, checks, start
 say "9. fingerprint, checks, start"
 if [ "$DRY" = 1 ]; then

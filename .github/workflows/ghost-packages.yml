@@ -67,6 +67,8 @@ jobs:
           path: pkg
       - name: Install the package
         run: sudo apt-get install -y -q ./pkg/ghost_0.0.0_amd64.deb
+      - name: Keep Ubuntu's default restriction on user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
       - name: Set up an instance
         run: sudo /opt/ghost/deploy/install.sh --binaries /opt/ghost/bin --admin ci --org "Paquet CI" | tee install.log
       - name: Check
@@ -77,6 +79,14 @@ jobs:
           echo "console: $code"; test "$code" = 200
           sudo /opt/ghost/deploy/install.sh --binaries /opt/ghost/bin --admin ci --org "Paquet CI" > again.log 2>&1
           grep -q 'console already initialized' again.log
+          # The console's "Évaluer le réseau" runs ghostd as ghost-console,
+          # without privilege, in the console's sandbox: the engines must
+          # still get their isolation (AppArmor profile + namespaces allowed).
+          sudo systemd-run --wait --pipe --quiet -p User=ghost-console -p NoNewPrivileges=yes \
+            -p CapabilityBoundingSet= -p 'RestrictNamespaces=user net pid ipc uts' -p ProtectSystem=strict \
+            -p PrivateTmp=yes -p PrivateDevices=yes -p ProtectHome=yes \
+            /bin/sh -c '/usr/local/bin/ghostd assess -i-own-this-network -operator ci -range 127.0.0.1/32 -data /tmp/a -format json -out /tmp/a.json && grep -q 8770 /tmp/a.json && echo assess-as-console-ok' | tee assess.log
+          grep -q assess-as-console-ok assess.log
           sudo apt-get remove -y ghost
           test -d /var/lib/ghost/main && systemctl is-active ghost@main   # removing the package keeps the instance
 
