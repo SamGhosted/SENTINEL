@@ -98,6 +98,12 @@ func New(cfg Config) *Server {
 	sub, _ := fs.Sub(webFS, "web")
 	s.mux.Handle("GET /", http.FileServerFS(sub))
 	s.mux.HandleFunc("POST /api/login", s.login)
+	// The Apicu agent program is public (its integrity is checked against
+	// the fingerprint in the install command an administrator copied).
+	s.mux.HandleFunc("GET /download/ghost-apicu", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		http.ServeFile(w, r, agentBinary())
+	})
 	s.mux.HandleFunc("GET /api/demo", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"demo": s.demo})
 	})

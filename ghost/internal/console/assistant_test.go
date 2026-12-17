@@ -102,6 +102,7 @@ func TestAssistantLabScenario(t *testing.T) {
 	if len(w.Sets()) != 1 {
 		t.Fatal("assessment not imported")
 	}
+	t.Setenv("GHOST_APICU_BINARY", os.Args[0])
 	// The agent: token and install command.
 	r = admin.do("POST", "/api/actions/agent.install", map[string]string{"id": "web-labo", "upstream": "http://127.0.0.1:8080", "hub": "https://192.168.48.129:8443"})
 	var ag map[string]string

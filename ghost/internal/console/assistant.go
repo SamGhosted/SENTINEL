@@ -384,6 +384,12 @@ func (s *Server) runJob(j *Job, a Action, prog string, args []string, env Action
 		j.State = "réussi"
 	}
 	_ = s.w.Journal(j.User, "action."+a.ID+".end", map[string]string{"job": j.ID, "state": j.State, "code": fmt.Sprint(code)})
+	if j.State == "réussi" && a.ID == "bases.distro" {
+		j.Imported = s.w.reassessPackages()
+	}
+	if a.ID == "collect.run" {
+		j.Imported = s.w.importCollected(filepath.Join(env.JobDir, "exports"))
+	}
 	if j.State == "réussi" && a.ID == "assess" {
 		if msg, err := s.w.importAssess(filepath.Join(env.JobDir, "assess.json")); err == nil {
 			j.Imported = msg

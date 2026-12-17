@@ -262,7 +262,7 @@ func (w *Workspace) assessPackages(raw []byte, name string) (string, error) {
 	inv := *e.Data.Packages
 	f, err := os.Open(w.path("pkgdb", "osv-"+strings.NewReplacer(":", "_", " ", "_").Replace(inv.Ecosystem)+".idx.gz"))
 	if err != nil {
-		return "base de vulnérabilités " + inv.Ecosystem + " absente (ghost-pkgvuln update)", nil
+		return "base de vulnérabilités « " + inv.Ecosystem + " » absente : lancez « Télécharger la base d'une distribution » avec " + inv.Ecosystem, nil
 	}
 	defer f.Close()
 	db, _, err := pkgvuln.ReadIndex(f, inv.Ecosystem, inv.Names())
@@ -561,4 +561,55 @@ func tailLines(path string, max int) []string {
 		}
 	}
 	return lines
+}
+
+// importCollected folds every export a collection job wrote into the
+// console (configuration review, Parc, package vulnerabilities) and says
+// what was imported, machine by machine.
+func (w *Workspace) importCollected(dir string) string {
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	if len(files) == 0 {
+		return ""
+	}
+	sort.Strings(files)
+	var msgs []string
+	for _, f := range files {
+		raw, err := os.ReadFile(f) // #nosec G304 -- written by the collection job in its own directory
+		if err != nil {
+			continue
+		}
+		host := strings.TrimSuffix(filepath.Base(f), ".json")
+		if m, err := w.AddExport(raw); err != nil {
+			msgs = append(msgs, host+" : non versé ("+err.Error()+")")
+		} else {
+			msgs = append(msgs, host+" : "+m)
+		}
+		_ = os.Remove(f)
+	}
+	return strings.Join(msgs, " · ")
+}
+
+// reassessPackages re-runs the package review of every stored export, after
+// a distribution base was downloaded.
+func (w *Workspace) reassessPackages() string {
+	files, _ := filepath.Glob(w.path("exports", "*.json"))
+	sort.Strings(files)
+	var msgs []string
+	for _, f := range files {
+		raw, err := os.ReadFile(f) // #nosec G304 -- inside the console's own workspace directory
+		if err != nil {
+			continue
+		}
+		name := strings.TrimSuffix(filepath.Base(f), ".json")
+		w.mu.Lock()
+		m, err := w.assessPackages(raw, name)
+		w.mu.Unlock()
+		if err == nil && m != "" {
+			msgs = append(msgs, name+" : "+m)
+		}
+	}
+	if len(msgs) == 0 {
+		return "aucune machine relevée à réévaluer"
+	}
+	return strings.Join(msgs, " · ")
 }

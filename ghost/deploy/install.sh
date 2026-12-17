@@ -159,7 +159,7 @@ fi
 
 # ---------------------------------------------------------------- 2. programs
 say "2. programs ($BIN)"
-PROGS="ghostd ghost-console ghost-verify ghost-trust ghost-updater"
+PROGS="ghostd ghost-console ghost-verify ghost-trust ghost-updater ghost-pkgvuln ghost-apicu"
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 if [ -n "$BINDIR" ]; then
@@ -423,7 +423,7 @@ fi
 # programs, the units and the settings this installer wrote, all readable by
 # the account ghost (selfcheck verifies them at every start). Not the secrets
 # (/etc/ghost/INSTANCE.env, the TLS key): unreadable by ghost, on purpose.
-FINGERPRINTED="$BIN/ghost-console $BIN/ghost-verify $BIN/ghost-trust $BIN/ghost-updater $LIB/ghost-backup.sh $ETC/console.env $ETC/firewall.nft"
+FINGERPRINTED="$BIN/ghost-console $BIN/ghost-verify $BIN/ghost-trust $BIN/ghost-updater $BIN/ghost-pkgvuln $BIN/ghost-apicu $LIB/ghost-backup.sh $ETC/console.env $ETC/firewall.nft"
 for u in ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer; do FINGERPRINTED="$FINGERPRINTED $UNITS/$u"; done
 if [ "$CHANGED" = 1 ] || [ ! -f "$MANIFEST" ]; then
 	# shellcheck disable=SC2086 # a list of paths without spaces

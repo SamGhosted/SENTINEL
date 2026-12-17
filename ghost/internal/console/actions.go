@@ -3,9 +3,13 @@ package console
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"net/http"
 	"net/netip"
@@ -74,7 +78,7 @@ type ExecRunner struct {
 	Timeout time.Duration
 }
 
-var allowedPrograms = map[string]bool{"ghostd": true, "ghost-trust": true, "ghost-updater": true, "ghost-apicu-hub": true}
+var allowedPrograms = map[string]bool{"ghostd": true, "ghost-trust": true, "ghost-updater": true, "ghost-apicu-hub": true, "ghost-pkgvuln": true}
 
 func (e ExecRunner) Run(ctx context.Context, prog string, args []string, dir string) ([]byte, []byte, int, error) {
 	if !allowedPrograms[prog] {
@@ -157,6 +161,12 @@ var Actions = []Action{
 		Params:  []Param{pm("packages", "Paquets (écosystème:nom)", "text", rePackages, "ex. Debian:openssl,PyPI:django")},
 		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
 			return "ghostd", base("cve", "update", "-out", filepath.Join(a.Data, "cvedata.json"), "-packages", p["packages"]), nil
+		}},
+	{ID: "bases.distro", Title: "Télécharger la base d'une distribution", Role: RoleAdmin, Network: true,
+		Explain: "Télécharge les vulnérabilités connues d'une distribution (OSV, quelques minutes) : le relevé des machines les compare aux paquets installés. Le nom exact est donné par le relevé, ex. Ubuntu:24.04:LTS ou Debian:12.",
+		Params:  []Param{pm("ecosystem", "Distribution", "text", `^(Debian|Ubuntu|Alpine|AlmaLinux|Rocky Linux|Red Hat|openSUSE|SUSE):[A-Za-z0-9.:_-]{1,40}$`, "ex. Ubuntu:24.04:LTS")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			return "ghost-pkgvuln", base("update", "-ecosystem", p["ecosystem"], "-out", filepath.Join(a.Workspace, "pkgdb")), nil
 		}},
 	{ID: "assess", Title: "Évaluer le réseau", Role: RoleAnalyst,
 		Explain: "Découverte des machines, de leurs services et de leurs versions (niveau 2, lecture seule), sur des réseaux confirmés dans l'assistant de premier lancement. Le résultat est versé dans la console.",
@@ -244,7 +254,7 @@ var Actions = []Action{
 	{ID: "collect.run", Title: "Relever les machines avec les accès du coffre", Role: RoleAnalyst,
 		Explain: "Un cycle de collecte en lecture seule (SSH, WinRM, SNMPv3, hyperviseurs) sur les machines de l'inventaire couvertes par un accès ; chaque connexion est journalisée avant d'être ouverte.",
 		build: func(a ActionEnv, _ map[string]string) (string, []string, error) {
-			return "ghostd", base("collect", "-data", a.Data, "-once", "-operator", a.User, "-inventory", a.Inventory), nil
+			return "ghostd", base("collect", "-data", a.Data, "-once", "-operator", a.User, "-inventory", a.Inventory, "-exports", filepath.Join(a.JobDir, "exports")), nil
 		}},
 	{ID: "listen.run", Title: "Écouter le réseau local (passif)", Role: RoleAnalyst,
 		Explain: "Apprend les machines du segment en écoutant seulement ARP, DHCP, mDNS et LLDP : aucune trame envoyée. Le démon doit avoir le droit CAP_NET_RAW.",
@@ -282,12 +292,34 @@ var Actions = []Action{
 				files += "sudo tee /etc/ghost-apicu/hub-ca.pem >/dev/null <<'EOF'\n" + strings.TrimSpace(string(ca)) + "\nEOF\n"
 			}
 			cj, _ := json.MarshalIndent(cfg, "", "  ")
-			cmd := "sudo install -d -m 0750 /etc/ghost-apicu /var/lib/ghost-apicu\n" +
-				"printf '%s' '" + tok + "' | sudo tee /etc/ghost-apicu/token >/dev/null && sudo chmod 0600 /etc/ghost-apicu/token\n" +
+			sum, err := agentBinarySum()
+			if err != nil {
+				return nil, err
+			}
+			hub := strings.TrimRight(p["hub"], "/")
+			cacert := ""
+			if _, ok := cfg["saas_ca"]; ok {
+				cacert = "--cacert /etc/ghost-apicu/hub-ca.pem "
+			}
+			cmd := "# À copier et exécuter en entier sur la machine à protéger (pas sur le serveur GHOST).\n" +
+				"set -e\n" +
+				"sudo install -d -m 0750 /etc/ghost-apicu /var/lib/ghost-apicu\n" +
 				files +
+				"curl -fsS " + cacert + hub + "/api/demo >/dev/null || { echo \"GHOST injoignable depuis cette machine : autorisez son réseau sur le pare-feu de GHOST\"; exit 1; }\n" +
+				"curl -fsS " + cacert + "-o /tmp/ghost-apicu " + hub + "/download/ghost-apicu\n" +
+				"echo '" + sum + "  /tmp/ghost-apicu' | sha256sum -c --quiet\n" +
+				"sudo install -m 0755 /tmp/ghost-apicu /usr/local/bin/ghost-apicu && rm -f /tmp/ghost-apicu\n" +
+				"printf '%s' '" + tok + "' | sudo tee /etc/ghost-apicu/token >/dev/null && sudo chmod 0600 /etc/ghost-apicu/token\n" +
 				"sudo tee /etc/ghost-apicu/agent.json >/dev/null <<'EOF'\n" + string(cj) + "\nEOF\n" +
-				"sudo ghost-apicu -config /etc/ghost-apicu/agent.json"
-			return map[string]string{"token": tok, "install": cmd, "note": "jeton affiché une seule fois : le copier maintenant"}, nil
+				"sudo tee /etc/systemd/system/ghost-apicu.service >/dev/null <<'EOF'\n" +
+				"[Unit]\nDescription=GHOST Apicu agent\nAfter=network-online.target\n[Service]\nExecStart=/usr/local/bin/ghost-apicu -config /etc/ghost-apicu/agent.json\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target\nEOF\n" +
+				"sudo systemctl daemon-reload && sudo systemctl enable --now ghost-apicu\n" +
+				"echo \"Agent installé : le service protégé est maintenant servi sur le port 80 de cette machine.\""
+			return map[string]string{
+				"note":    "À FAIRE : copiez tout le bloc ci-dessous et exécutez-le sur la machine à protéger (ex. lnx), pas sur le serveur GHOST. Il télécharge l'agent depuis GHOST, vérifie son empreinte et le démarre ; l'agent apparaît ensuite dans Surveiller › Supervision. Le jeton n'est affiché qu'une fois. Le port 80 de la machine protégée doit être ouvert (ex. sudo ufw allow 80/tcp).",
+				"install": cmd,
+				"token":   tok,
+			}, nil
 		}},
 }
 
@@ -394,4 +426,29 @@ func canCapture() bool {
 		}
 	}
 	return false
+}
+
+// agentBinary is the Apicu agent the console hands to protected machines:
+// the one installed next to the console.
+func agentBinary() string {
+	if p := os.Getenv("GHOST_APICU_BINARY"); p != "" {
+		return p
+	}
+	if exe, err := os.Executable(); err == nil {
+		return filepath.Join(filepath.Dir(exe), "ghost-apicu")
+	}
+	return "/usr/local/bin/ghost-apicu"
+}
+
+func agentBinarySum() (string, error) {
+	f, err := os.Open(agentBinary())
+	if err != nil {
+		return "", errors.New("programme de l'agent Apicu absent du serveur GHOST : réinstallez GHOST avec une version à jour")
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

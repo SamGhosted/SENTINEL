@@ -86,6 +86,11 @@ type Scheduler struct {
 	// BeforeEach, when set, runs before a target is contacted (the journal
 	// entry); an error skips that target: nothing unjournaled is collected.
 	BeforeEach func(Target) error
+	// OnExport, when set, receives each raw collector export (SSH, WinRM),
+	// so the caller can keep it for the configuration and package reviews.
+	OnExport func(host string, export []byte)
+	// OnPlan, when set, receives the planned targets before any contact.
+	OnPlan func([]Target)
 }
 
 // RunOnce collects from every planned target once and saves the inventory.
@@ -94,7 +99,11 @@ func (s *Scheduler) RunOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, t := range Plan(s.Vault, inv) {
+	plan := Plan(s.Vault, inv)
+	if s.OnPlan != nil {
+		s.OnPlan(plan)
+	}
+	for _, t := range plan {
 		if s.BeforeEach != nil {
 			if err := s.BeforeEach(t); err != nil {
 				s.report(t.Host, "", fmt.Errorf("journal unavailable, not collected: %w", err))
@@ -117,6 +126,7 @@ func (s *Scheduler) one(ctx context.Context, t Target, sec vault.Secret, inv *in
 	switch t.Kind {
 	case vault.KindSSH:
 		res, err := LinuxCollector{Runner: SSHRunner{Cred: sec, HostKey: s.Known.Callback(), Dial: s.Dial}, Script: s.Script}.Collect(ctx, t.Host, inv)
+		s.export(t.Host, res, err)
 		return res.DeviceID, err
 	case vault.KindWinRM:
 		if len(s.WindowsScript) == 0 {
@@ -127,6 +137,7 @@ func (s *Scheduler) one(ctx context.Context, t Target, sec vault.Secret, inv *in
 			r.Dial = func(n, a string) (net.Conn, error) { return s.Dial(ctx, n, a) }
 		}
 		res, err := LinuxCollector{Runner: r, Script: s.WindowsScript}.Collect(ctx, t.Host, inv)
+		s.export(t.Host, res, err)
 		return res.DeviceID, err
 	case vault.KindSNMPv3:
 		o, err := SNMPCollector{Cred: sec, Dial: s.Dial}.Collect(ctx, t.Host, nil)
@@ -139,6 +150,12 @@ func (s *Scheduler) one(ctx context.Context, t Target, sec vault.Secret, inv *in
 		return fmt.Sprintf("%d machines", len(obs)), err
 	}
 	return "", fmt.Errorf("collect: no method for credential kind %q", t.Kind)
+}
+
+func (s *Scheduler) export(host string, res Result, err error) {
+	if err == nil && s.OnExport != nil && len(res.Export) > 0 {
+		s.OnExport(host, res.Export)
+	}
 }
 
 func (s *Scheduler) report(host, dev string, err error) {
