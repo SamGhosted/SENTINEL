@@ -65,6 +65,10 @@ type Step struct {
 	Action  string `json:"action,omitempty"` // console action that does it
 	View    string `json:"view,omitempty"`   // console view that does it
 	Done    bool   `json:"done"`
+	// Status is the verified state: "à jour", "jamais exécuté", "en échec"
+	// or "périmé" (never a green tick for data that is absent or old).
+	Status  string `json:"status,omitempty"`
+	Detail  string `json:"detail,omitempty"`
 	Missing string `json:"missing,omitempty"` // unmet prerequisite
 }
 
@@ -78,18 +82,61 @@ type Assistant struct {
 
 type facts struct {
 	networks, ca, cert, bases, cve, discovery, daemon, mandate, sets, agent, answers bool
+	// verified states of the steps that depend on data
+	status map[string][2]string // step id -> status, detail
+}
+
+// basesStatus reads the updater's state: KEV installed and fresh.
+func (s *Server) basesStatus() (bool, string, string) {
+	v, err := s.w.Bases(s.cfg.Now())
+	if err != nil || len(v.Bases) == 0 {
+		return false, "jamais exécuté", "aucune base installée par ghost-updater"
+	}
+	ok := false
+	for _, b := range v.Bases {
+		if b.State == "failed" && b.Version == "" {
+			return false, "en échec", b.Base + " : " + b.LastError
+		}
+		if b.Base == "kev" && b.Version != "" {
+			ok = true
+		}
+	}
+	if !ok {
+		return false, "jamais exécuté", "base KEV absente"
+	}
+	if len(v.Stale) > 0 {
+		return false, "périmé", "absente(s) ou de plus de 7 jours : " + strings.Join(v.Stale, ", ")
+	}
+	for _, b := range v.Bases {
+		if b.State == "failed" {
+			return true, "à jour", "dernier essai en échec pour " + b.Base + ", version précédente en service"
+		}
+	}
+	return true, "à jour", ""
 }
 
 func (s *Server) facts(ctx context.Context) facts {
 	d := s.ghostdData()
 	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
 	f := facts{ca: exists(filepath.Join(d, "ca")), cert: exists(filepath.Join(d, "console-tls.crt")) || exists(filepath.Join(d, "console-tls")),
-		cve: exists(filepath.Join(d, "cvedata.json")), bases: exists(filepath.Join(d, "bases")) || exists(filepath.Join(d, "cvedata.json"))}
+		status: map[string][2]string{}}
+	var st, det string
+	f.bases, st, det = s.basesStatus()
+	f.status["bases"] = [2]string{st, det}
+	// Crossing with vulnerabilities is done only once a package inventory
+	// has really been assessed against a distribution base.
+	f.cve = len(s.w.VulnReports()) > 0
+	if !f.cve {
+		f.status["cve"] = [2]string{"jamais exécuté", "aucun relevé de paquets évalué : relever une machine Linux, puis télécharger la base de sa distribution"}
+	}
 	_, f.networks = s.w.networks()
 	f.sets = len(s.w.Sets()) > 0
 	for _, j := range s.jobs.list() {
 		if j.Action == "assess" && j.State == "réussi" {
 			f.discovery = true
+		}
+		if j.Action == "collect.run" && j.State != "réussi" && j.State != "en cours" && !f.sets {
+			f.status["config"] = [2]string{"en échec", "dernier relevé en échec : voir Accueil › Travaux"}
 		}
 		if j.Action == "agent.install" && j.State == "réussi" {
 			f.agent = true
@@ -123,7 +170,21 @@ func step(id, title, explain, action, view string, done bool, missing string) St
 	if done {
 		missing = ""
 	}
-	return Step{ID: id, Title: title, Explain: explain, Action: action, View: view, Done: done, Missing: missing}
+	st := map[bool]string{true: "à jour", false: "jamais exécuté"}[done]
+	return Step{ID: id, Title: title, Explain: explain, Action: action, View: view, Done: done, Missing: missing, Status: st}
+}
+
+// verified applies the verified states to the steps.
+func verified(f facts, as []Assistant) []Assistant {
+	for i := range as {
+		for j, st := range as[i].Steps {
+			if v, ok := f.status[st.ID]; ok {
+				as[i].Steps[j].Status, as[i].Steps[j].Detail = v[0], v[1]
+				as[i].Steps[j].Done = v[0] == "à jour"
+			}
+		}
+	}
+	return as
 }
 
 func finish(a Assistant) Assistant {
@@ -147,14 +208,14 @@ func (s *Server) assistants(ctx context.Context) []Assistant {
 	first := finish(Assistant{ID: "premier-lancement", Title: "Premier lancement", Steps: []Step{
 		step("networks", "Confirmer les réseaux", "Indiquez les réseaux de l'organisation. Votre confirmation est l'autorisation, journalisée, qu'utilise la découverte.", "", "assistant/networks", f.networks, ""),
 		step("ca", "Créer l'autorité et les certificats", "L'autorité interne signe le certificat de la console et ceux des agents ; le navigateur cesse d'avertir une fois l'autorité installée.", "trust.ca.init", "", f.ca && f.cert, ""),
-		step("bases", "Télécharger les bases", "Vulnérabilités (OSV, NVD), exploitations actives (KEV), probabilités (EPSS) et avis (CSAF).", "bases.update", "", f.bases, ""),
+		step("bases", "Télécharger les bases", "Exploitations actives (KEV), probabilités (EPSS) et bases des distributions (OSV), depuis l'éditeur signé ou les sources officielles.", "bases.update", "", f.bases, ""),
 		step("discovery", "Lancer la première découverte", "Machines, services et versions des réseaux confirmés, en lecture seule.", "assess", "", f.discovery, map[bool]string{false: "confirmer les réseaux"}[f.networks]),
 		step("access", "Ajouter des accès", "Un compte en lecture (SSH, WinRM, API) ou un agent permet d'aller plus loin : configuration, paquets, journaux.", "agent.install", "parc", f.agent, ""),
 	}})
 	server := finish(Assistant{ID: "auditer-un-serveur", Title: "Auditer un serveur", Steps: []Step{
 		step("discovery", "Découvrir le serveur", "Services et versions exposés.", "assess", "", f.discovery, map[bool]string{false: "confirmer les réseaux"}[f.networks]),
 		step("config", "Relever sa configuration", "Confier un accès en lecture (coffre) pour la machine, puis « Relever les machines » : configuration et logiciels installés arrivent dans Résultats.", "collect.run", "", f.sets, ""),
-		step("cve", "Croiser avec les vulnérabilités", "Les versions relevées sont rapprochées des CVE, de KEV et d'EPSS.", "bases.cve", "", f.cve, ""),
+		step("cve", "Croiser avec les vulnérabilités", "Les paquets relevés sont rapprochés des CVE de la base de leur distribution, de KEV et d'EPSS.", "bases.distro", "", f.cve, ""),
 		step("report", "Produire le rapport", "Rapport scellé et horodaté, avec les corrections précises.", "", "rapports", false, map[bool]string{false: "déposer au moins un relevé"}[f.sets]),
 	}})
 	site := finish(Assistant{ID: "proteger-un-site", Title: "Protéger un site", Steps: []Step{
@@ -176,7 +237,11 @@ func (s *Server) assistants(ctx context.Context) []Assistant {
 		step("conformity", "Lire l'état de conformité", "Mesures NIS2, ISO 27001 et assurance, avec les écarts.", "", "conformite", f.answers && (f.discovery || f.sets), ""),
 		step("register", "Tenir le registre des incidents", "Déclaration en 24 h, 72 h et un mois.", "", "nis2", false, ""),
 	}})
-	return []Assistant{first, server, site, monitor, nis2}
+	as := verified(f, []Assistant{first, server, site, monitor, nis2})
+	for i := range as {
+		as[i] = finish(as[i])
+	}
+	return as
 }
 
 //go:embed assistantui

@@ -220,7 +220,8 @@ V.assistant = async (ctx) => {
   g.append(panel("Réseaux autorisés", "c12", netState, can("admin") ? netForm : el("p", "note", "Seul un administrateur peut confirmer les réseaux.")));
   for (const a of s.assistants || []) {
     g.append(panel(a.title, "c6", el("ol", "steps", ...a.steps.map((st) => el("li", { class: st.done ? "done" : "" },
-      el("div", null, el("b", null, st.title), el("div", "miss", st.explain), st.missing ? el("div", "miss c-amber", "Prérequis : " + st.missing) : null),
+      el("div", null, el("b", null, st.title), " ", st.status ? pill(st.status, { "à jour": "ok", "en échec": "high", "périmé": "medium" }[st.status] || "info") : null,
+        el("div", "miss", st.explain), st.detail ? el("div", "miss c-amber", st.detail) : null, st.missing ? el("div", "miss c-amber", "Prérequis : " + st.missing) : null),
       !st.done && st.action ? el("button", { class: "btn ghost small", type: "button", onclick: () => { const f = document.getElementById("act-" + st.action); if (f) f.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" }); } }, "Faire")
         : !st.done && st.view ? el("button", { class: "btn ghost small", type: "button", onclick: () => go(st.view) }, "Ouvrir") : el("span")))),
     el("p", "note", el("b", null, "Ensuite : "), a.next)));
@@ -1067,9 +1068,10 @@ V.bases = async (ctx) => {
   const now = el("button", { class: "btn small", type: "button", onclick: async () => {
     try { const r = await api("/api/bases/update", { method: "POST" }); toast(r.message || "Mise à jour demandée"); ctx.refresh(); } catch (e) { toast(e.message, true); }
   } }, "Mettre à jour maintenant");
-  g.append(panelT("Bases de vulnérabilités et de détection", "c12", can("admin") ? [now] : [],
+  if (v.service !== "seen") g.append(el("div", "c12", alertBox("warn", "Le service de mise à jour n'a encore jamais tourné : lancez « Mettre à jour maintenant » ou, dans l'Assistant, « Mettre à jour les bases ». Sans éditeur configuré, GHOST télécharge depuis les sources officielles (CISA, EPSS, OSV).")));
+  g.append(panelT("Bases de vulnérabilités et de détection", "c12", can("analyst") ? [now] : [],
     v.requested && !v.requested.startsWith("0001") ? el("p", "note", "Mise à jour demandée le " + fmtDate(v.requested) + " ; le service ghost-updater la traitera.") : null,
-    table(["Base", "Version", "Source", "Installée", "État", "Prochaine", "Détail"], v.bases || [], (b) => [el("b", null, b.base), el("span", "mono", b.version || "—"), b.source || "—", fmtDate(b.installed),
+    table(["Base", "Version", "Source", "Installée", "Dernière vérification", "État", "Prochaine", "Détail"], v.bases || [], (b) => [el("b", null, b.base), el("span", "mono", b.version || "—"), b.source || "—", fmtDate(b.installed), fmtDate(b.checked),
       pill((states[b.state] || b.state) + (b.stale ? " · plus de 7 j" : ""), b.state === "ok" && !b.stale ? "ok" : b.state === "failed" || b.state === "missing" ? "high" : "medium"), fmtDate(b.next), b.last_error || b.summary || "—"],
     { empty: "Aucune base : le service ghost-updater n'a pas encore tourné." })));
   return g;

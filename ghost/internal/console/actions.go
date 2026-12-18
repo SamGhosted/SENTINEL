@@ -161,7 +161,7 @@ var Actions = []Action{
 		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
 			return "ghost-trust", base("ca", "issue", "-dir", filepath.Join(a.Data, "ca"), "-names", p["names"], "-days", "90", "-out", filepath.Join(a.Data, "console-tls")), nil
 		}},
-	{ID: "bases.update", Title: "Mettre à jour les bases (KEV, EPSS, distributions)", Role: RoleAdmin, Network: true,
+	{ID: "bases.update", Title: "Mettre à jour les bases (KEV, EPSS, distributions)", Role: RoleAnalyst, Network: true,
 		Explain: "Télécharge et vérifie les bases KEV, EPSS et les distributions déjà téléchargées, depuis l'éditeur signé s'il est configuré, sinon directement depuis les sources officielles (CISA, EPSS, OSV), avec retour arrière automatique en cas de base invalide (programme ghost-updater). Demande un accès à Internet.",
 		build: func(a ActionEnv, _ map[string]string) (string, []string, error) {
 			// Without a signed publisher, ghost-updater takes the bases from
