@@ -30,3 +30,9 @@ dist/
 
 # SENTINEL développement : clés jetables de la cérémonie de dev (D12)
 .sentinel-dev/
+
+# Programs built in place (go build . or go build ./cmd/x)
+/ghost/cmd/*/ghost*
+!/ghost/cmd/*/*.go
+/ghost/ghostd
+/ghost/ghost-console
