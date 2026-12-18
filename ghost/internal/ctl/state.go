@@ -118,10 +118,16 @@ func (s *Server) listMandates(ctx context.Context) (any, error) {
 }
 
 // killRecord is one engaged kill switch, as kept in kill.jsonl.
+// Lifted marks a later lift of that stop (kill.lift): kill.jsonl is read in
+// order, so a stop engaged again after a lift is in force again.
 type killRecord struct {
-	Scope string `json:"scope"`
-	ID    string `json:"id"`
+	Scope  string `json:"scope"`
+	ID     string `json:"id"`
+	Lifted bool   `json:"lifted,omitempty"`
 }
+
+// KindKillLifted is the ledger kind of a lifted stop.
+const KindKillLifted = "killswitch.lifted"
 
 // kill engages a kill switch through the approval service, which checks that
 // the subject is entitled to the scope and journals it. Once engaged the stop
@@ -131,7 +137,7 @@ func (s *Server) kill(ctx context.Context, k KillRequest, who string) (any, erro
 		return nil, errors.New("-as is required: who engages the kill switch")
 	}
 	var err error
-	rec := killRecord(k)
+	rec := killRecord{Scope: k.Scope, ID: k.ID}
 	switch approval.KillScope(k.Scope) {
 	case approval.ScopeMandate:
 		err = s.app.Approvals.EngageMandate(ctx, k.ID, who)
@@ -159,6 +165,47 @@ func (s *Server) kill(ctx context.Context, k KillRequest, who string) (any, erro
 		return nil, err
 	}
 	return map[string]string{"engaged": k.Scope, "id": rec.ID}, nil
+}
+
+// killLift lifts an organisation or instance stop. Only an instance
+// administrator (world.json instance_admins) may, never the person who would
+// simply like to go on: the lift is a separate, privileged decision. It is
+// journaled in the ledger before anything changes (fail closed); every later
+// step that fails leaves the stop in force. Nothing is erased: the engagement
+// stays in the ledger and kill.jsonl, followed by its lift. A mandate stop is
+// not lifted here: the mandate is republished instead.
+func (s *Server) killLift(ctx context.Context, k KillRequest, who string) (any, error) {
+	n, ok := policy.NormalizeSubject(who)
+	if !ok {
+		return nil, errors.New("-as is required: who lifts the stop")
+	}
+	if !s.app.IsInstanceAdmin(n) {
+		return nil, errors.New("kill.lift: only an instance administrator (world.json instance_admins) may lift a stop")
+	}
+	id := k.ID
+	switch approval.KillScope(k.Scope) {
+	case approval.ScopeOrganisation:
+		if id == "" || id == policy.GlobalKillSwitch {
+			return nil, errors.New("kill.lift: -id ORGANISATION is required")
+		}
+	case approval.ScopeInstance:
+		id = policy.GlobalKillSwitch
+	case approval.ScopeMandate:
+		return nil, errors.New("kill.lift: a mandate stop is lifted by republishing the mandate (ghostd mandate publish)")
+	default:
+		return nil, fmt.Errorf("scope must be organisation or instance, not %q", k.Scope)
+	}
+	if err := s.journal(ctx, KindKillLifted, "", "", n, map[string]string{"scope": k.Scope, "id": truncate(id)}); err != nil {
+		return nil, fmt.Errorf("lift not journaled, stop still in force: %w", err)
+	}
+	if err := s.appendKill(killRecord{Scope: k.Scope, ID: id, Lifted: true}); err != nil {
+		return nil, fmt.Errorf("lift journaled but not saved for a restart, stop still in force: %w", err)
+	}
+	if err := s.app.ApprovalData.Release(ctx, id); err != nil {
+		return nil, fmt.Errorf("stop still in force: %w", err)
+	}
+	s.app.Stores.SetKillSwitch(id, false)
+	return map[string]string{"lifted": k.Scope, "id": id}, nil
 }
 
 func (s *Server) appendKill(r killRecord) error {
@@ -328,8 +375,11 @@ func (s *Server) ledgerStops() ([]killRecord, error) {
 	}
 	var out []killRecord
 	_, err = audit.ReadVerified(s.app.Dir, pubs, nil, func(e audit.Entry) error {
-		if e.Event.Kind == approval.KindKill {
+		switch e.Event.Kind {
+		case approval.KindKill:
 			out = append(out, killRecord{Scope: e.Event.Data["scope"], ID: e.Event.Data["id"]})
+		case KindKillLifted:
+			out = append(out, killRecord{Scope: e.Event.Data["scope"], ID: e.Event.Data["id"], Lifted: true})
 		}
 		return nil
 	})
@@ -348,20 +398,24 @@ func (s *Server) restoreStops(ctx context.Context, warn func(string)) error {
 	if err != nil {
 		return err
 	}
-	seen := map[killRecord]bool{}
+	// Each source is read in order; a stop is in force when either source
+	// ends with it engaged (fail closed: a lift counts only once it is in
+	// both, which killLift ensures by journaling first).
+	fileOn, fileOrder := foldStops(fromFile)
+	ledgerOn, ledgerOrder := foldStops(fromLedger)
 	var stops []killRecord
-	for _, r := range fromFile {
-		if !seen[r] {
-			seen[r] = true
+	for _, r := range fileOrder {
+		if fileOn[r] || ledgerOn[r] {
 			stops = append(stops, r)
 		}
 	}
-	for _, r := range fromLedger {
-		if seen[r] {
+	for _, r := range ledgerOrder {
+		if !ledgerOn[r] || fileOn[r] {
 			continue
 		}
-		seen[r] = true
-		stops = append(stops, r)
+		if _, inFile := fileOn[r]; !inFile {
+			stops = append(stops, r)
+		}
 		warn(fmt.Sprintf("stop %s %q is in the ledger but not in %s: restored and written back", r.Scope, r.ID, KillFile))
 		if err := s.appendKill(r); err != nil {
 			return fmt.Errorf("writing back the stop %s %q: %w", r.Scope, r.ID, err)
@@ -391,6 +445,22 @@ func (s *Server) restoreStops(ctx context.Context, warn func(string)) error {
 		}
 	}
 	return nil
+}
+
+// foldStops reads stops in order: the last record of a stop (engaged or
+// lifted) wins. It returns whether each stop is in force and the stops in
+// order of first appearance.
+func foldStops(recs []killRecord) (map[killRecord]bool, []killRecord) {
+	on := map[killRecord]bool{}
+	var order []killRecord
+	for _, r := range recs {
+		key := killRecord{Scope: r.Scope, ID: r.ID}
+		if _, ok := on[key]; !ok {
+			order = append(order, key)
+		}
+		on[key] = !r.Lifted
+	}
+	return on, order
 }
 
 func truncate(s string) string {

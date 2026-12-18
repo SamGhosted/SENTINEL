@@ -35,6 +35,7 @@ func (s *Server) redRoutes() {
 	s.mux.HandleFunc("POST /api/red/approval", s.need(RoleAnalyst, s.redApproval))
 	s.mux.HandleFunc("POST /api/red/execute", s.need(RoleAnalyst, s.redExecute))
 	s.mux.HandleFunc("POST /api/red/kill", s.need(RoleAnalyst, s.redKill))
+	s.mux.HandleFunc("POST /api/red/kill/lift", s.need(RoleAdmin, s.redKillLift))
 	s.mux.HandleFunc("POST /api/red/checkpoint", s.need(RoleAnalyst, s.redCheckpoint))
 	s.mux.HandleFunc("GET /api/red/sweeps", s.need(RoleReader, s.redSweeps))
 	s.mux.HandleFunc("POST /api/red/sweep", s.need(RoleAnalyst, s.redSweep))
@@ -406,6 +407,19 @@ func (s *Server) redKill(w http.ResponseWriter, r *http.Request) {
 	}
 	s.act(w, r, "red.kill", map[string]string{"scope": in.Scope, "id": in.ID}, func() (any, error) {
 		return s.callDaemon(r.Context(), ctl.OpKill, sessionOf(r).User, in)
+	})
+}
+
+// redKillLift lifts an organisation or instance stop. ghostd allows it only
+// to an instance administrator and journals it before it takes effect.
+func (s *Server) redKillLift(w http.ResponseWriter, r *http.Request) {
+	var in ctl.KillRequest
+	if err := readJSON(r, 4096, &in); err != nil || (in.Scope != "organisation" && in.Scope != "instance") {
+		fail(w, http.StatusBadRequest, "portée : organisation ou instance (un mandat arrêté se republie)")
+		return
+	}
+	s.act(w, r, "red.kill.lift", map[string]string{"scope": in.Scope, "id": in.ID}, func() (any, error) {
+		return s.callDaemon(r.Context(), ctl.OpKillLift, sessionOf(r).User, in)
 	})
 }
 

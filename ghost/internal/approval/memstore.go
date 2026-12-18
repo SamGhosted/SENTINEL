@@ -97,6 +97,15 @@ func (s *MemStore) Engage(_ context.Context, orgID string) error {
 	return nil
 }
 
+// Release lifts the kill switch of orgID (policy.GlobalKillSwitch for the
+// instance). Who may lift is decided by the caller.
+func (s *MemStore) Release(_ context.Context, orgID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.killed, orgID)
+	return nil
+}
+
 // MarkStarted records that the action of a request has begun.
 func (s *MemStore) MarkStarted(d [32]byte) {
 	s.mu.Lock()

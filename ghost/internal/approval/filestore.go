@@ -23,6 +23,8 @@ type Data interface {
 	ExecutionState
 	// RecordStart records that the action of a request has begun.
 	RecordStart(ctx context.Context, d [32]byte) error
+	// Release lifts an organisation or instance kill switch.
+	Release(ctx context.Context, orgID string) error
 }
 
 var (
@@ -136,6 +138,11 @@ func (s *FileStore) replay(p []byte) error {
 			return errors.New("engage without organisation")
 		}
 		return s.mem.Engage(ctx, r.Org)
+	case "release":
+		if r.Org == "" {
+			return errors.New("release without organisation")
+		}
+		return s.mem.Release(ctx, r.Org)
 	}
 	return fmt.Errorf("unknown operation %q", r.Op)
 }
@@ -256,6 +263,20 @@ func (s *FileStore) Engage(ctx context.Context, org string) error {
 		return fmt.Errorf("approval: kill switch in force but not saved for a restart: %w", err)
 	}
 	return nil
+}
+
+// Release lifts a kill switch. Unlike Engage it is saved before it is
+// applied: when it cannot be saved the switch stays engaged (fail closed).
+func (s *FileStore) Release(ctx context.Context, org string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if org == "" {
+		return errors.New("approval: release without organisation")
+	}
+	if err := s.append(journalRecord{Op: "release", At: time.Now().UTC(), Org: org}); err != nil {
+		return fmt.Errorf("approval: kill switch still engaged, release not saved: %w", err)
+	}
+	return s.mem.Release(ctx, org)
 }
 
 // RecordStart saves, then records, that the action has begun; if it cannot be

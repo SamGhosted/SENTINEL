@@ -33,7 +33,7 @@ var errHelps = []errHelp{
 	{regexp.MustCompile(`(?i)unknown mandate|mandat inconnu`), "Le mandat indiqué n'est pas connu du démon.",
 		"Vérifiez son nom dans Évaluer › Mandats, ou publiez-le avec « sudo ghost-perimetre ».", whoAdmin},
 	{regexp.MustCompile(`(?i)mandate inactive|kill switch|arrêt d'urgence`), "Le mandat est inactif ou un arrêt d'urgence est en vigueur.",
-		"Aucune évaluation ne peut partir tant que l'arrêt n'est pas levé ou que le mandat n'est pas renouvelé.", whoMandate},
+		"Aucune évaluation ne peut partir tant que l'arrêt n'est pas levé (administrateur d'instance : palette Ctrl+K « Lever l'arrêt d'urgence », ou ghostd kill -lift) ou que le mandat n'est pas renouvelé.", whoMandate},
 	{regexp.MustCompile(`(?i)exceeds the mandate level`), "Le niveau demandé dépasse celui autorisé par le mandat.",
 		"Choisissez un niveau inférieur, ou faites signer un mandat de niveau supérieur.", whoMandate},
 	{regexp.MustCompile(`(?i)requester cannot approve their own`), "Le demandeur ne peut pas approuver sa propre demande.",

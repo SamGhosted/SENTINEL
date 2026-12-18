@@ -147,7 +147,8 @@ type App struct {
 	Mandates     *MandateBook
 	ApprovalData approval.Data // approvals, kill switches, execution state
 	PubPath      string        // public key PEM for ghost-verify
-	Dir          string        // ledger directory
+	admins       map[string]bool
+	Dir          string // ledger directory
 	// UnsignedApprovals is true when approvals are not strongly
 	// authenticated (no Verifier configured).
 	UnsignedApprovals bool
@@ -420,7 +421,7 @@ func New(cfg Config) (*App, error) {
 		Engine: eng, Orchestrator: orch, Approvals: svc, Egress: ctl, Ledger: ledger, Stores: stores,
 		Mandates: book, ApprovalData: data, PubPath: pubPath, Dir: dir,
 		UnsignedApprovals: cfg.Verifier == nil && cfg.ApproverKeys == nil, closers: closers,
-		Emergency: emj, EmergencyAtStart: atStart, OOB: oobReg,
+		Emergency: emj, EmergencyAtStart: atStart, OOB: oobReg, admins: adminSet,
 	}, nil
 }
 
@@ -478,6 +479,10 @@ func (unsignedUpToL3) VerifyApproval(ctx context.Context, a model.Approval, req 
 	}
 	return approval.AcceptUnsigned{}.VerifyApproval(ctx, a, req)
 }
+
+// IsInstanceAdmin tells whether subject (normalized) is an administrator of
+// the instance (Config.InstanceAdmins): the only ones who may lift a stop.
+func (a *App) IsInstanceAdmin(subject string) bool { return a.admins[subject] }
 
 // anyKillSwitch is engaged when any of its stores is; a read error fails
 // closed (every reader refuses on error).

@@ -61,7 +61,7 @@ const helpText = `ghostd: drive the GHOST core on this machine (docs/ghost/GHOST
   ghostd web      [-sock FILE] [-addr 127.0.0.1:PORT] [-as NAME] [-report FINDINGS.json] [-netmap MAP.json]   local read-only console (loopback only)
   ghostd approval present|status|approve|refuse|revoke -in REQUEST.json -as NAME [-reason TEXT] [-key-id ID -signing-key FILE | -signature B64]
   ghostd approval sign -in REQUEST.json -as NAME -key-id ID -signing-key FILE     offline: print the approval signature to paste in the console
-  ghostd kill     -scope mandate|organisation|instance [-id ID] -as NAME
+  ghostd kill     -scope mandate|organisation|instance [-id ID] -as NAME [-lift]
   ghostd checkpoint [-anchors FILE]
   ghostd verify                                        checks the ledger like ghost-verify
   ghostd decommission -instance N -out DIR [-confirm N] [-retain-days 1825]   retire a stopped instance: verify, archive, remove secrets (ledger kept)
@@ -645,11 +645,16 @@ func cmdKill(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	scope := fs.String("scope", "", "mandate, organisation or instance")
 	id := fs.String("id", "", "the mandate or organisation (not for instance)")
 	as := fs.String("as", "", "who engages it: a client signatory (instance: an instance administrator)")
+	lift := fs.Bool("lift", false, "lift an organisation or instance stop instead (instance administrators only; journaled)")
 	if fs.Parse(args) != nil || fs.NArg() != 0 || *scope == "" || *as == "" {
 		fs.Usage()
 		return exitUsage
 	}
-	data, code := call(ctx, c, ctl.OpKill, *as, ctl.KillRequest{Scope: *scope, ID: *id}, stdout, stderr)
+	op := ctl.OpKill
+	if *lift {
+		op = ctl.OpKillLift
+	}
+	data, code := call(ctx, c, op, *as, ctl.KillRequest{Scope: *scope, ID: *id}, stdout, stderr)
 	if code == exitOK {
 		printJSON(stdout, data)
 	}

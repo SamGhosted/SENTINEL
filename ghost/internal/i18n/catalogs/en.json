@@ -66,6 +66,7 @@
  "plan invalide": "invalid plan",
  "planning d'astreinte invalide": "invalid on-call rota",
  "portée : mandate, organisation ou instance": "scope: mandate, organisation or instance",
+ "portée : organisation ou instance (un mandat arrêté se republie)": "scope: organisation or instance (a stopped mandate is republished)",
  "rapport d'audit de code attendu (ghostd codeaudit -format json)": "code audit report expected (ghostd codeaudit -format json)",
  "rapport introuvable": "report not found",
  "requête invalide": "invalid request",

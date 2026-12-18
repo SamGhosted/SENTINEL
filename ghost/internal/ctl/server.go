@@ -65,6 +65,7 @@ const (
 	OpRefuse         = "approval.refuse"
 	OpRevoke         = "approval.revoke"
 	OpKill           = "kill"
+	OpKillLift       = "kill.lift"
 	OpCheckpoint     = "checkpoint"
 	OpVerify         = "verify"
 )
@@ -902,6 +903,12 @@ func (s *Server) run(ctx context.Context, env Envelope) (any, error) {
 			return nil, err
 		}
 		return s.kill(ctx, k, env.As)
+	case OpKillLift:
+		var k KillRequest
+		if err := decode(env.Data, &k); err != nil {
+			return nil, err
+		}
+		return s.killLift(ctx, k, env.As)
 	case OpCheckpoint:
 		cp, err := s.app.Checkpoint(ctx)
 		if errors.Is(err, audit.ErrNothingToCheckpoint) {

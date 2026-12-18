@@ -535,6 +535,7 @@ function commands() {
   out.push({ grp: "Actions", label: "Agrandir le texte", run: () => { P.fs = Math.min(1.25, Math.round((P.fs + 0.05) * 100) / 100); savePrefs(); } });
   out.push({ grp: "Actions", label: "Réduire le texte", run: () => { P.fs = Math.max(0.9, Math.round((P.fs - 0.05) * 100) / 100); savePrefs(); } });
   if (can("analyste")) out.push({ grp: "Actions", label: "Arrêt d'urgence des évaluations", run: killDialog });
+  if (can("admin")) out.push({ grp: "Actions", label: "Lever l'arrêt d'urgence", run: liftDialog });
   out.push({ grp: "Actions", label: "Se déconnecter", run: logout });
   return out.concat(paletteExtra);
 }
@@ -609,6 +610,20 @@ async function killDialog() {
   if (!r) return;
   try { await api("/api/red/kill", { method: "POST", json: { scope: r.scope, id: r.id.trim() } }); toast("Arrêt d'urgence engagé (" + r.scope + ")"); render(false); }
   catch (e) { toast("Arrêt refusé" + (/not allowed/.test(e.message) ? " : vous n'avez pas le droit d'arrêter cette portée (mandat : signataire client ; instance : administrateur d'instance)." : " : " + e.message), true); }
+}
+
+async function liftDialog() {
+  const r = await ask({
+    title: "Lever l'arrêt d'urgence", ok: "Lever l'arrêt",
+    text: "Réservé à un administrateur d'instance. Vérifiez d'abord que la cause de l'arrêt est réglée. La levée est journalisée avant d'agir ; l'arrêt et sa levée restent dans le registre. Un mandat arrêté ne se lève pas ici : il se republie.",
+    fields: [
+      { name: "scope", label: "Portée", type: "choice", options: [["organisation", "Une organisation"], ["instance", "Toute l'instance"]], value: "organisation" },
+      { name: "id", label: "Identifiant de l'organisation (vide pour toute l'instance)", placeholder: "Labo" },
+    ],
+  });
+  if (!r) return;
+  try { await api("/api/red/kill/lift", { method: "POST", json: { scope: r.scope, id: r.id.trim() } }); toast("Arrêt d'urgence levé (" + r.scope + ")"); render(false); }
+  catch (e) { toast("Levée refusée : " + e.message, true); }
 }
 
 // ---------- Session ----------

@@ -66,6 +66,7 @@
  "plan invalide": "piano non valido",
  "planning d'astreinte invalide": "turno di reperibilità non valido",
  "portée : mandate, organisation ou instance": "ambito: mandate, organisation o instance",
+ "portée : organisation ou instance (un mandat arrêté se republie)": "ambito: organizzazione o istanza (un mandato fermato si ripubblica)",
  "rapport d'audit de code attendu (ghostd codeaudit -format json)": "atteso un rapporto di audit del codice (ghostd codeaudit -format json)",
  "rapport introuvable": "rapporto non trovato",
  "requête invalide": "richiesta non valida",

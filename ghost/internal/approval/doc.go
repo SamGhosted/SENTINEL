@@ -40,8 +40,8 @@
 // and organisation switches through policy.KillSwitch and the mandate switch
 // through model.Mandate.Suspended (MandateSuspender). Who may engage
 // is decided by KillAuthority (§7: any client-side signatory of the mandate).
-// There is deliberately no release operation here: lifting a kill switch is
-// a separate, privileged flow. Engaging never waits for the lock that
+// Lifting is a separate, privileged flow (ctl kill.lift, instance
+// administrators only): Data.Release is journaled before it applies. Engaging never waits for the lock that
 // serialises approvals (§7: the kill switch takes priority over everything),
 // and organisation identifiers are taken verbatim: one with spaces or
 // non-printable characters is refused rather than engaged on a key the
