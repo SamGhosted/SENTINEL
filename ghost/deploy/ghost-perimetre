@@ -83,15 +83,31 @@ fi
 # left for the console, the form removed.
 if [ "$DEPOT" = 1 ]; then
 	BOX=/var/lib/ghost-console/$INST/mandats
+	# Each form is first moved into a directory only root can write, then
+	# checked there: the console's account can no longer swap it for a link
+	# to a file it may not read (no check-then-use race).
+	# On the same file system as the drop box, so that mv is a rename.
+	STAGE=$(mktemp -d /var/lib/ghost/.perimetre-XXXXXX)
+	trap 'rm -rf "$STAGE"' EXIT
+	result() { # name, then the text: renamed into place, never written through a link
+		printf '%s\n' "$2" > "$STAGE/.r"
+		chown ghost-console:ghost-console "$STAGE/.r" && chmod 0600 "$STAGE/.r"
+		mv -fT -- "$STAGE/.r" "$BOX/resultats/$1.txt"
+	}
 	shopt -s nullglob
 	for f in "$BOX"/depot/*.txt; do
 		name=$(basename "$f" .txt)
-		if [ -L "$f" ] || [ ! -f "$f" ] || ! [[ "$name" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || [ "$(stat -c %s "$f")" -gt 65536 ]; then
-			rm -f "$f"; continue
+		[[ "$name" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || { rm -f -- "$f"; continue; }
+		mv -fT -- "$f" "$STAGE/$name.txt" 2>/dev/null || continue
+		g=$STAGE/$name.txt
+		if [ -L "$g" ] || [ ! -f "$g" ] || [ "$(stat -c '%U %h' "$g")" != "ghost-console 1" ] || [ "$(stat -c %s "$g")" -gt 65536 ]; then
+			rm -f -- "$g"
+			result "$name" "$(printf 'refusé\nfichier déposé invalide (lien, propriétaire ou taille)')"
+			continue
 		fi
-		if out=$("$0" --instance "$INST" --depuis "$f" --signe --yes 2>&1); then st=appliqué; else st=refusé; fi
-		rm -f "$f"
-		printf '%s\n%s\n' "$st" "$out" | install -o ghost-console -g ghost-console -m 0600 /dev/stdin "$BOX/resultats/$name.txt"
+		if out=$("$0" --instance "$INST" --depuis "$g" --signe --yes 2>&1); then st=appliqué; else st=refusé; fi
+		rm -f -- "$g"
+		result "$name" "$(printf '%s\n%s' "$st" "$out")"
 	done
 	exit 0
 fi

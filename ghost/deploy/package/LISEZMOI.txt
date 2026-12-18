@@ -1,17 +1,35 @@
 GHOST @VERSION@
 ================
 
+GHOST est un outil d'audit de sécurité qui n'agit que dans un cadre autorisé :
+il n'évalue que les machines déclarées dans un mandat signé, et journalise
+chaque action avant de l'exécuter.
+
 Contenu
-  bin/      programmes (ghostd, ghost-console, ghost-verify, ghost-enforce, ghost-updater, ghost-agent)
-  deploy/   installeur, services systemd, sauvegarde, exemples
+  bin/       programmes du serveur (ghostd, ghost-console, ghost-verify, ghost-enforce,
+             ghost-updater, ghost-agent, ghost-trust, ghost-pkgvuln, ghost-apicu)
+  outils/    ghost-cle pour le poste de chaque approbateur (Windows, macOS, Linux),
+             aussi téléchargeable depuis la console (Évaluer › Mandats)
+  deploy/    installeur, services systemd, sauvegarde, ghost-perimetre, exemples
+  collectors/ relevés en lecture seule envoyés aux machines (SSH, WinRM)
 
-Installer ou mettre à jour une instance (Debian 12 ou plus récent, Ubuntu 24.04 ou plus récent) :
+Installer ou mettre à jour une instance (Debian 12 ou plus récent, Ubuntu 24.04 ou plus récent),
+sur une machine dédiée :
 
-  sudo @ROOT@/deploy/install.sh --binaries @ROOT@/bin --admin NOM --org "ORGANISATION"
+  sudo @ROOT@/deploy/install.sh --binaries @ROOT@/bin --admin NOM --org "ORGANISATION" \
+       --console-addr 0.0.0.0:8770 --allow RÉSEAU-DES-ADMINISTRATEURS
 
 Ajouter --dry-run pour voir chaque étape sans rien changer.
 L'installeur peut être relancé : une mise à jour garde les données, les comptes et les réglages.
 Le mot de passe et le lien TOTP du premier administrateur ne sont affichés qu'une fois.
+
+Ensuite, tout se fait dans la console (https://ADRESSE:8770). Le guide complet est
+dans la console elle-même : menu Aide (installation, chaque écran, chaque action,
+chaque message d'erreur). Une seule étape reste sur le serveur, une fois :
+enregistrer la clé de l'administrateur (sudo ghost-perimetre --cle-admin, voir Aide › Mandats).
+
+Laboratoire : n'évaluez que des machines qui vous appartiennent ou pour lesquelles vous
+avez une autorisation écrite. Les cibles volontairement vulnérables restent sur un réseau isolé.
 
 Vérifier l'origine du paquet avant de l'installer : SHA256SUMS et sa signature,
 publiés avec la version (voir docs/ghost/VERSIONS.md et docs/ghost/PAQUETS.md).

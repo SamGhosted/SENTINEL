@@ -64,14 +64,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(errors.New("-id : minuscules, chiffres, . _ @ -"))
 		}
 		path := filepath.Join(*dir, *name+"_"+*id+".cle")
-		if _, err := os.Stat(path); err == nil {
+		if _, err := os.Stat(path); err == nil { // #nosec G703 -- a local tool: the user's own folder
 			return fail(fmt.Errorf("%s existe déjà : choisissez un autre -id (une clé ne s'écrase jamais)", path))
 		}
 		priv, pub, err := ctl.NewApproverKey()
 		if err != nil {
 			return fail(err)
 		}
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- the user's own choice
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 G703 -- a local tool: the user's own choice
 		if err != nil {
 			return fail(err)
 		}
@@ -110,7 +110,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				*id = i
 			}
 		}
-		raw, err := os.ReadFile(*keyPath) // #nosec G304 -- the user's own key
+		raw, err := os.ReadFile(*keyPath) // #nosec G304 G703 -- a local tool: the user's own key
 		if err != nil {
 			return fail(err)
 		}
@@ -122,7 +122,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			if *req == "" {
 				return fail(errors.New("-demande requis"))
 			}
-			b, err := os.ReadFile(*req) // #nosec G304 -- the user's own file
+			b, err := os.ReadFile(*req) // #nosec G304 G703 -- a local tool: the user's own file
 			if err != nil {
 				return fail(err)
 			}
@@ -140,7 +140,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if *form == "" {
 			return fail(errors.New("-formulaire requis"))
 		}
-		b, err := os.ReadFile(*form) // #nosec G304 -- the user's own file
+		b, err := os.ReadFile(*form) // #nosec G304 G703 -- a local tool: the user's own file
 		if err != nil {
 			return fail(err)
 		}
@@ -149,7 +149,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(fmt.Errorf("formulaire : %w", err))
 		}
 		out := strings.TrimSuffix(*form, filepath.Ext(*form)) + "-signe.txt"
-		if err := os.WriteFile(out, signed, 0o600); err != nil {
+		if err := os.WriteFile(out, signed, 0o600); err != nil { // #nosec G703 -- a local tool: next to the user's own form
 			return fail(err)
 		}
 		fmt.Fprintf(stdout, "Formulaire signé : %s\nChargez-le dans la console : Évaluer › Mandats › « Charger un formulaire signé ».\n", out)
