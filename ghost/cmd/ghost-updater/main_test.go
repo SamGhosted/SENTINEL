@@ -79,9 +79,6 @@ func TestSealImportStatus(t *testing.T) {
 	if code := run(context.Background(), append([]string{"once"}, common...), env, &out, &errb); code == 0 {
 		t.Fatal("a round without a mirror")
 	}
-	if code := run(context.Background(), []string{"once", "-workspace", ws, "-bases", "kev"}, env, &out, &errb); code == 0 {
-		t.Fatal("no trust file accepted")
-	}
 }
 
 func hybridPub(priv ed25519.PrivateKey) []byte {

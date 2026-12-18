@@ -82,6 +82,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	source := fs.String("source", "", "seal: where the base comes from")
 	out := fs.String("out", "", "seal: output file")
 	classical := fs.Bool("classical", false, "seal: Ed25519 alone (installations not yet migrated)")
+	official := fs.Bool("official", false, "once, run: fetch from the official sources (CISA, EPSS, OSV) when no publisher is configured")
 	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
 		return 2
 	}
@@ -96,6 +97,18 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		}
 		return printJSON(stdout, st)
 	}
+	// Official mode: used when asked, or when no publisher is configured.
+	// The signed publisher stays preferred.
+	useOfficial := (cmd == "once" || cmd == "run") && (*official || (*trust == "" && *mirror == ""))
+	if useOfficial && getenv(EnvBases) == "" && !flagSet(fs, "bases") {
+		// Keep up to date the distribution indexes already downloaded.
+		idx, _ := filepath.Glob(filepath.Join(*ws, "pkgdb", "osv-*.idx.gz"))
+		for _, p := range idx {
+			if b := strings.TrimSuffix(filepath.Base(p), ".idx.gz"); updater.BaseRE.MatchString(b) {
+				*bases += "," + b
+			}
+		}
+	}
 	u, closeLedger, err := open(*ws, *trust, *bases, getenv)
 	if err != nil {
 		return fail(err)
@@ -103,7 +116,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	defer closeLedger()
 	switch cmd {
 	case "once", "run":
-		f, err := fetcher(*mirror)
+		var f updater.Fetcher
+		if useOfficial {
+			f, err = officialFetcher(*ws)
+		} else {
+			f, err = fetcher(*mirror)
+		}
 		if err != nil {
 			return fail(err)
 		}
@@ -161,6 +179,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	return usage(stderr)
 }
 
+func flagSet(fs *flag.FlagSet, name string) (set bool) {
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
 func def(v, d string) string {
 	if v == "" {
 		return d
@@ -170,18 +193,30 @@ func def(v, d string) string {
 
 // open builds the updater with its own signed ledger and alerting.
 func open(ws, trustPath, bases string, getenv func(string) string) (*updater.Updater, func(), error) {
-	if trustPath == "" {
-		return nil, nil, errors.New("a trust file of the signing keys is required (-trust or " + EnvTrust + ")")
-	}
-	raw, err := os.ReadFile(trustPath) // #nosec G304 G703 -- chosen by the administrator
-	if err != nil {
-		return nil, nil, err
-	}
-	trusted, err := threatintel.ParseTrusted(raw)
-	if err != nil {
-		return nil, nil, err
-	}
 	state := filepath.Join(ws, "bases")
+	// The instance key of the official mode is always trusted, so that
+	// rollback works on bases taken from the official sources.
+	local, _, err := app.LoadOrCreateKey(filepath.Join(state, "keys", "official.key"))
+	if err != nil {
+		return nil, nil, err
+	}
+	trusted := updater.LocalTrust(local)
+	if trustPath != "" {
+		raw, err := os.ReadFile(trustPath) // #nosec G304 G703 -- chosen by the administrator
+		if err != nil {
+			return nil, nil, err
+		}
+		pub, err := threatintel.ParseTrusted(raw)
+		if err != nil {
+			return nil, nil, err
+		}
+		for id, k := range pub {
+			if id == updater.LocalKeyID {
+				return nil, nil, errors.New("the trust file must not use the reserved key id " + updater.LocalKeyID)
+			}
+			trusted[id] = k
+		}
+	}
 	priv, _, err := app.LoadOrCreateKey(filepath.Join(state, "keys", "updater.key"))
 	if err != nil {
 		return nil, nil, err
@@ -232,6 +267,16 @@ func fetcher(mirror string) (updater.Fetcher, error) {
 		return updater.DirFetcher{Dir: strings.TrimPrefix(mirror, "file://")}, nil
 	}
 	return updater.NewHTTPFetcher(mirror)
+}
+
+// officialFetcher downloads from the publishers of the bases and seals
+// with the instance key.
+func officialFetcher(ws string) (updater.Fetcher, error) {
+	key, _, err := app.LoadOrCreateKey(filepath.Join(ws, "bases", "keys", "official.key"))
+	if err != nil {
+		return nil, err
+	}
+	return updater.NewOfficialFetcher(filepath.Join(ws, "pkgdb"), key), nil
 }
 
 // alerter journals then notifies.

@@ -29,7 +29,7 @@ var briefs = map[string]Brief{
 		Effect: "Émet un certificat de 90 jours pour la console.", Risk: "faible", RiskWhy: "Le certificat ne sert qu'après un redémarrage de la console.",
 		Approval: "Administrateur. " + noApproval, Expect: "Un certificat et sa clé dans l'espace de la console."},
 	"bases.update": {Target: "Les bases de vulnérabilités de la console", Scope: "Téléchargement depuis Internet",
-		Effect: "Télécharge et vérifie les bases ; une base invalide est refusée et l'ancienne est gardée.", Risk: "aucun", RiskWhy: "Aucune machine de votre réseau n'est contactée.",
+		Effect: "Télécharge et vérifie les bases (éditeur signé, sinon sources officielles CISA, EPSS, OSV) ; une base invalide est refusée et l'ancienne est gardée.", Risk: "aucun", RiskWhy: "Aucune machine de votre réseau n'est contactée.",
 		Approval: "Administrateur. " + noApproval, Expect: "Des bases à jour : les vulnérabilités sont recalculées."},
 	"bases.cve": {Target: "Les paquets {packages}", Scope: "Interrogation de la base publique OSV",
 		Effect: "Recherche les vulnérabilités connues de ces paquets.", Risk: "aucun", RiskWhy: "Seuls les noms des paquets partent vers OSV ; aucune machine n'est contactée.",

@@ -100,3 +100,15 @@ Vérifié par les tests :
 - fuzzing de l'ouverture des enveloppes.
 
 **Non vérifié** (pas de réseau dans le bac à sable) : le téléchargement depuis un vrai miroir de l'éditeur. La construction des bases chez l'éditeur et la création de ses clés de signature restent à organiser par le propriétaire, comme pour les clés de version. Le critère de fin d'E21 (« une entrée KEV de test qui concerne un paquet de `lnx` produit une alerte sans nouvelle évaluation ») est couvert par les tests, pas encore en laboratoire.
+
+## Mode « sources officielles » (sans éditeur de bases)
+
+Quand ni `GHOST_UPDATER_TRUST` ni `GHOST_UPDATER_MIRROR` ne sont configurés, ou avec `ghost-updater once -official`, GHOST télécharge directement :
+
+- KEV depuis cisa.gov ;
+- EPSS depuis epss.empiricalsecurity.com ;
+- chaque distribution déjà téléchargée (« Télécharger la base d'une distribution ») depuis OSV, l'index étant reconstruit localement.
+
+La confiance repose alors sur HTTPS vers ces sites. Chaque base est scellée par une clé propre à l'instance (`<espace>/bases/keys/official.key`, identifiant `local-official`), puis passe par les mêmes contrôles qu'une base signée : lecture complète du contenu, version croissante, journalisation avant installation, conservation de l'ancienne version pour le retour arrière.
+
+L'éditeur signé reste prioritaire dès qu'il est configuré. La base `intel` ne vient que d'un éditeur.

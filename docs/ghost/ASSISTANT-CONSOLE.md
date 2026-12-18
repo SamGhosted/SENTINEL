@@ -10,7 +10,7 @@ Chaque commande du labo devient une action.
 |---|---|---|
 | Créer l'autorité interne | `ghost-trust ca init` | admin |
 | Émettre le certificat de la console | `ghost-trust ca issue` | admin |
-| Mettre à jour les bases (OSV, KEV, EPSS, NVD, CSAF) | `ghost-updater once` (E21) | admin |
+| Mettre à jour les bases (KEV, EPSS, distributions) | `ghost-updater once -force` (E21) : éditeur signé, sinon sources officielles | admin |
 | Interroger OSV pour des paquets | `ghostd cve update` | analyste |
 | Évaluer le réseau | `ghostd assess -i-own-this-network` | analyste |
 | Signer, publier un mandat | `ghostd mandate sign`, `publish` | admin |
