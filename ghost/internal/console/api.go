@@ -40,25 +40,82 @@ type shownFinding struct {
 	finding.Finding
 	Risk        string `json:"risk,omitempty"`
 	Remediation string `json:"remediation"`
+	// Merged observations of the same weakness (same target, rule and
+	// title) across scans and sources.
+	FirstSeen    string   `json:"first_seen"`
+	LastSeen     string   `json:"last_seen"`
+	Observations int      `json:"observations"`
+	Sources      []string `json:"sources"`
+	Proofs       []string `json:"proofs"`
+}
+
+var sevRank = map[finding.Severity]int{finding.Info: 1, finding.Low: 2, finding.Medium: 3, finding.High: 4}
+
+// mergeFindings groups the repeated findings of every stored set: one row
+// per weakness, with its first and last observation, sources and proofs.
+func mergeFindings(sets []finding.Set) []shownFinding {
+	idx := map[string]int{}
+	var out []shownFinding
+	add := func(list []string, v string) []string {
+		if v == "" {
+			return list
+		}
+		for _, x := range list {
+			if x == v {
+				return list
+			}
+		}
+		return append(list, v)
+	}
+	var all []finding.Finding
+	src := map[string]string{}
+	for _, set := range sets {
+		for _, f := range set.Findings {
+			all = append(all, f)
+			src[f.ID+"|"+f.ObservedAt] = set.Source.Engine + " " + set.Source.Technique
+		}
+	}
+	finding.Sort(all)
+	for _, f := range all {
+		k := f.Target + "\x00" + f.Rule + "\x00" + f.Title
+		i, ok := idx[k]
+		if !ok {
+			i = len(out)
+			idx[k] = i
+			out = append(out, shownFinding{Finding: f, FirstSeen: f.ObservedAt, LastSeen: f.ObservedAt})
+		}
+		x := &out[i]
+		x.Observations++
+		if f.ObservedAt != "" && (x.FirstSeen == "" || f.ObservedAt < x.FirstSeen) {
+			x.FirstSeen = f.ObservedAt
+		}
+		if f.ObservedAt > x.LastSeen {
+			x.LastSeen = f.ObservedAt
+		}
+		if sevRank[f.Severity] > sevRank[x.Severity] {
+			x.Severity = f.Severity
+		}
+		x.Sources = add(x.Sources, strings.TrimSpace(src[f.ID+"|"+f.ObservedAt]))
+		x.Proofs = add(x.Proofs, f.Evidence.Ref)
+	}
+	return out
 }
 
 func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
-	var all []finding.Finding
-	for _, set := range s.w.Sets() {
-		all = append(all, set.Findings...)
-	}
-	finding.Sort(all)
 	checks := map[string]confaudit.Check{}
 	for _, c := range confaudit.Checks("") {
 		checks[c.ID] = c
 	}
-	out := make([]shownFinding, 0, len(all))
-	for _, f := range all {
-		x := shownFinding{Finding: f, Remediation: report.Remediation(f.Rule)}
+	out := mergeFindings(s.w.Sets())
+	for i := range out {
+		f := &out[i]
+		f.Remediation = report.Remediation(f.Rule)
 		if c, ok := checks[f.Rule]; ok && f.Engine == confaudit.Engine {
-			x.Risk, x.Remediation = c.Risk, c.Remediation
+			f.Risk, f.Remediation = c.Risk, c.Remediation
 		}
-		out = append(out, x)
+	}
+	if out == nil {
+		out = []shownFinding{}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -556,7 +613,61 @@ func (s *Server) hostRetire(w http.ResponseWriter, r *http.Request) {
 // their merged fields, for the network-map / asset view.
 func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
 	inv := s.w.Inventory()
-	writeJSON(w, http.StatusOK, map[string]any{"devices": inv.List(), "history": lastChanges(inv, 50)})
+	devs := inv.List()
+	writeJSON(w, http.StatusOK, map[string]any{"devices": devs, "history": lastChanges(inv, 50), "stages": s.stages(devs)})
+}
+
+// deviceStage tells how far GHOST went with one machine: discovered on the
+// network only, inventoried (configuration read with an access), or
+// evaluated (its packages compared with the vulnerability bases).
+type deviceStage struct {
+	Stage     string `json:"stage"` // découvert, inventorié, évalué
+	Collected string `json:"collected,omitempty"`
+	Packages  int    `json:"packages,omitempty"`
+	Vulns     int    `json:"vulns"`
+	Ecosystem string `json:"ecosystem,omitempty"`
+	Missing   string `json:"missing,omitempty"` // what is needed to go further
+}
+
+func (s *Server) stages(devs []*inventory.Device) map[string]deviceStage {
+	names := func(d *inventory.Device) map[string]bool {
+		m := map[string]bool{}
+		for _, a := range d.Addresses {
+			m[a] = true
+		}
+		if d.Hostname.Value != "" {
+			m[d.Hostname.Value] = true
+		}
+		for _, a := range d.Aliases {
+			m[a] = true
+		}
+		return m
+	}
+	confs, vulns := s.w.ConfigReports(), s.w.VulnReports()
+	out := map[string]deviceStage{}
+	for _, d := range devs {
+		n := names(d)
+		st := deviceStage{Stage: "découvert", Missing: "confier un accès en lecture (coffre) puis « Relever les machines »"}
+		for _, c := range confs {
+			hit := n[c.Host]
+			if c.Identity != nil {
+				for _, a := range c.Identity.Addresses {
+					hit = hit || n[a]
+				}
+			}
+			if hit && c.CollectedAt > st.Collected {
+				st.Stage, st.Collected = "inventorié", c.CollectedAt
+				st.Missing = "télécharger la base de sa distribution pour comparer ses paquets aux CVE"
+			}
+		}
+		for _, r := range vulns {
+			if n[r.Host] {
+				st.Stage, st.Packages, st.Vulns, st.Ecosystem, st.Missing = "évalué", r.Packages, len(r.Vulns), r.Ecosystem, ""
+			}
+		}
+		out[d.ID] = st
+	}
+	return out
 }
 
 func lastChanges(inv *inventory.Inventory, n int) []inventory.Change {

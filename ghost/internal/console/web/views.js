@@ -62,7 +62,8 @@ V.synthese = async () => {
   g.append(more);
   const prioBox = el("div");
   const P_ = {
-    posture: () => panel("Posture globale", "c12", el("div", "gauges", ring(evaluated ? o.score : null, { label: "Indice de sécurité", big: true })),
+    posture: () => panel("Posture globale", "c12", el("div", "gauges", ring(evaluated && !noScore(o) ? o.score : null, { label: noScore(o) ? "Indice non calculé" : "Indice de sécurité", big: true })),
+      noScore(o) ? el("p", "note c-amber", "Indice non calculé faute de données mesurées : ce n'est pas une note de 0. Le niveau de risque ci-dessous vient des constats.") : null,
       el("div", "gauges", el("span", { class: "risk " + o.risk }, "Risque " + o.risk)), whyScore(o.score_factors, o.risk_why)),
     indicateurs: () => panel("Indicateurs", "c12",
       el("div", "gauges", ring(o.maturity ? o.maturity.score : null, { label: "Maturité" }), ring(conf, { label: "Configuration" }), ring(nisPct, { label: "NIS2 art. 21" })),
@@ -106,7 +107,9 @@ function nextSteps(o, src, s) {
   const hi = (s.high || 0) + (s.critical || 0);
   if (hi) out.push({ tone: "warn", what: `Traiter ${plural(hi, "constat")} de gravité élevée`, why: "Ils exposent directement des machines ou des données.", go: "resultats/constats", cta: "Voir" });
   if (rel && rel.state === "absent") out.push({ tone: "info", what: "Relever les paquets installés sur vos machines", why: "Sans relevé, les vulnérabilités des logiciels installés restent invisibles.", go: "accueil/assistant", cta: "Configurer" });
-  for (const x of [ev, rel, db]) if (x && x.state === "ancien") out.push({ tone: "info", what: "Actualiser : " + x.label.toLowerCase(), why: "Dernier relevé le " + fmtDate(x.at) + " : la situation a pu changer.", go: x.go, cta: "Actualiser" });
+  const kv = st.veille;
+  if (kv && kv.state === "absent") out.push({ tone: "warn", what: "Télécharger les bases KEV et EPSS", why: "Sans elles, GHOST ne sait pas quelles vulnérabilités sont activement exploitées : les priorités affichées sont incomplètes.", go: "admin/bases", cta: "Mettre à jour" });
+  for (const x of [ev, rel, db, kv]) if (x && x.state === "ancien") out.push({ tone: "info", what: "Actualiser : " + x.label.toLowerCase(), why: "Dernier relevé le " + fmtDate(x.at) + " : la situation a pu changer.", go: x.go, cta: "Actualiser" });
   if (ag && ag.state === "indisponible") out.push({ tone: "warn", what: "Vérifier les agents de protection", why: "Aucun agent ne répond : les sites qu'ils protègent ne sont plus surveillés.", go: "admin/agents", cta: "Vérifier" });
   if (o.vulns.Fixable) out.push({ tone: "info", what: `Appliquer ${plural(o.vulns.Fixable, "mise")} à jour disponible(s)`, why: "Les éditeurs ont déjà publié la correction.", go: "resultats/vulns", cta: "Voir" });
   return out;
@@ -168,11 +171,25 @@ async function customizeHome() {
   P.homeOrder = order; P.homeHidden = [...hidden]; savePrefs(); render(false);
 }
 
+// The score is "not computed" (not 0/100) when nothing was measured.
+const noScore = (o) => !o.score && !(o.score_factors || []).length;
+
+// What a running job is doing, step by step (the programs report only at the end).
+const JOB_PHASES = {
+  assess: "découverte des machines, puis identification des services et versions, puis rapprochement avec les vulnérabilités (quelques minutes pour un /24)",
+  "collect.run": "connexion à chaque machine avec les accès du coffre, puis relevé de la configuration et des paquets",
+  "bases.update": "téléchargement de KEV, EPSS et des bases de distribution, puis vérification complète avant installation",
+  "bases.distro": "téléchargement de l'archive OSV de la distribution, puis construction de l'index (quelques minutes)",
+  "site.run": "contrôles du site autorisé (DNS, TLS, en-têtes, fichiers exposés), puis versement des constats",
+};
+
 V.direction = async () => {
   const g = el("div", "grid");
   let d;
   try { d = await api("/api/direction"); } catch (e) { g.append(panel("Vue de direction", "c12", alertBox("warn", e.message))); return g; }
-  g.append(panel("Niveau de sécurité", "c4", el("div", "gauges", ring(d.score, { label: "sur 100", big: true })), el("p", "note", "Risque : " + (d.risk || "—")), whyScore(d.score_factors, d.risk_why)));
+  g.append(panel("Niveau de sécurité", "c4", el("div", "gauges", ring(noScore(d) ? null : d.score, { label: noScore(d) ? "non calculé" : "sur 100", big: true })),
+    noScore(d) ? el("p", "note c-amber", "Score non calculé faute de données mesurées : ce n'est pas une note de 0. Le risque indiqué vient des constats relevés.") : null,
+    el("p", "note", "Risque : " + (d.risk || "—")), whyScore(d.score_factors, d.risk_why)));
   const pts = (d.evolution && d.evolution.points) || [], labels = (d.evolution && d.evolution.labels) || [];
   g.append(panel("Évolution sur 12 mois", "c8", pts.some((p) => p !== null)
     ? area(pts.map((p) => (p === null ? 0 : Math.round(p))), { labels: labels.map((l) => l.slice(5)) })
@@ -219,12 +236,16 @@ V.assistant = async (ctx) => {
   });
   g.append(panel("Réseaux autorisés", "c12", netState, can("admin") ? netForm : el("p", "note", "Seul un administrateur peut confirmer les réseaux.")));
   for (const a of s.assistants || []) {
-    g.append(panel(a.title, "c6", el("ol", "steps", ...a.steps.map((st) => el("li", { class: st.done ? "done" : "" },
+    const ok = a.steps.filter((x) => x.done).length;
+    const list = el("ol", "steps", ...a.steps.map((st) => el("li", { class: st.done ? "done" : "" },
       el("div", null, el("b", null, st.title), " ", st.status ? pill(st.status, { "à jour": "ok", "en échec": "high", "périmé": "medium" }[st.status] || "info") : null,
         el("div", "miss", st.explain), st.detail ? el("div", "miss c-amber", st.detail) : null, st.missing ? el("div", "miss c-amber", "Prérequis : " + st.missing) : null),
       !st.done && st.action ? el("button", { class: "btn ghost small", type: "button", onclick: () => { const f = document.getElementById("act-" + st.action); if (f) f.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" }); } }, "Faire")
-        : !st.done && st.view ? el("button", { class: "btn ghost small", type: "button", onclick: () => go(st.view) }, "Ouvrir") : el("span")))),
-    el("p", "note", el("b", null, "Ensuite : "), a.next)));
+        : !st.done && st.view ? el("button", { class: "btn ghost small", type: "button", title: "Ouvre la page " + st.view, onclick: () => go(st.view) }, "Ouvrir") : el("span"))));
+    const bar = el("div", { class: "progress", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": a.steps.length, "aria-valuenow": ok }, el("i", { style: "width:" + Math.round(100 * ok / Math.max(1, a.steps.length)) + "%" }));
+    const done = ok === a.steps.length;
+    g.append(panel(a.title + " · " + ok + "/" + a.steps.length, "c6", bar, el("p", "note", el("b", null, "Ensuite : "), a.next),
+      done ? el("details", "fx", el("summary", null, "Voir les étapes (terminées)"), list) : list));
   }
   const acts = el("div", "cards");
   for (const a of actions) {
@@ -269,7 +290,7 @@ V.assistant = async (ctx) => {
   const since = (t) => { const m = Math.max(0, Math.round((Date.now() - new Date(t)) / 60000)); return m < 1 ? "moins d'une minute" : m + " min"; };
   g.append(panel("Exécutions récentes", "c12", jobs.length ? el("div", "timeline", ...jobs.map((j) => el("div", "it",
     el("div", null, pill(j.state === "réussi" ? "done" : j.state === "échec" ? "error" : "waiting"), " ", el("b", null, titleOf[j.action] || j.action), " · " + j.user + " · " + fmtDate(j.started)),
-    j.state !== "réussi" && j.state !== "échec" ? el("div", "note c-amber", "En cours depuis " + since(j.started) + " (la page se met à jour seule ; une évaluation d'un réseau /24 prend quelques minutes).") : null,
+    j.state !== "réussi" && j.state !== "échec" ? el("div", "note c-amber", el("span", { class: "busy", "aria-hidden": "true" }), " En cours depuis " + since(j.started) + " · " + (JOB_PHASES[j.action] || "programme en cours d'exécution") + ". La page se met à jour seule ; le détail complet s'affiche à la fin.") : null,
     j.imported ? el("div", "note c-green", "Versé dans la console : " + j.imported) : null,
     j.output || j.errors ? el("details", "fx", el("summary", null, "Sortie"), el("pre", "out", (j.output || "") + (j.errors ? "\n" + j.errors : ""))) : null)))
     : el("div", "empty", "Aucune exécution pour l'instant")));
@@ -287,16 +308,20 @@ V.constats = async () => {
   }
   const bySev = {}; fs.forEach((f) => (bySev[f.severity] = (bySev[f.severity] || 0) + 1));
   g.append(panel("Synthèse", "c12", el("div", "kpis", kpi(fs.length, "Constats"), kpi(bySev.high || 0, "Élevés", bySev.high ? "c-red" : ""), kpi(bySev.medium || 0, "Moyens", bySev.medium ? "c-amber" : ""),
-    kpi(bySev.low || 0, "Faibles"), kpi(conf.length, "Hôtes évalués"))));
+    kpi(bySev.low || 0, "Faibles"), kpi(new Set(fs.map((f) => f.target)).size, "Cibles avec constats"), kpi(conf.length, "Machines à configuration relevée")),
+    el("p", "note", "Un constat observé plusieurs fois (scans répétés, plusieurs sources) n'apparaît qu'une fois, avec le nombre d'observations et ses dates. Aucune machine à configuration relevée ne veut pas dire aucune faiblesse : seulement qu'aucun accès en lecture n'a encore servi.")));
   if (conf.length) g.append(panel("Conformité de configuration", "c12", bars(conf.map((r) => ({ label: r.host + (r.identity && r.identity.addresses && r.identity.addresses[0] ? " (" + r.identity.addresses[0] + ")" : "") + " · " + r.platform, value: r.score, tone: scoreTone(r.score) })), { max: 100, suffix: "/100" }),
     el("p", "note", "Score d'une machine : part des contrôles de configuration réussis parmi ceux évalués (source : revue de configuration). Le détail de chaque contrôle est ci-dessous.")));
   const sel = el("select", { "aria-label": "Gravité" }, el("option", { value: "" }, "Toutes gravités"), ...["high", "medium", "low", "info"].map((x) => el("option", { value: x }, sevFR[x])));
   const eng = el("select", { "aria-label": "Volet" }, el("option", { value: "" }, "Tous volets"), ...[...new Set(fs.map((f) => f.engine))].map((x) => el("option", { value: x }, engineFR[x] || x)));
   const box = el("div");
-  const draw = () => box.replaceChildren(table(["Gravité", "Confiance", "Constat", "Cible", "Volet"], fs.filter((f) => (!sel.value || f.severity === sel.value) && (!eng.value || f.engine === eng.value)),
+  const seen = (f) => f.observations > 1 ? fmtDate(f.first_seen) + " → " + fmtDate(f.last_seen) + " (" + f.observations + " fois)" : fmtDate(f.last_seen || f.observed_at);
+  const draw = () => box.replaceChildren(table(["Gravité", "Confiance", "Constat", "Cible", "Volet", "Observé"], fs.filter((f) => (!sel.value || f.severity === sel.value) && (!eng.value || f.engine === eng.value)),
     (f) => [sevPill(f.severity), confFR[f.confidence] || f.confidence,
-      el("details", "fx", el("summary", null, f.title), f.risk ? el("p", "note", el("b", null, "Risque : "), f.risk) : null, el("p", "note", el("b", null, "Correction : "), f.remediation || "—"), el("p", "note mono dim", f.rule)),
-      el("span", "mono dim", f.target), engineFR[f.engine] || f.engine], { search: true }));
+      el("details", "fx", el("summary", null, f.title), f.risk ? el("p", "note", el("b", null, "Risque : "), f.risk) : null, el("p", "note", el("b", null, "Correction : "), f.remediation || "—"), el("p", "note mono dim", f.rule),
+        el("p", "note", el("b", null, "Méthode et source : "), (f.sources || []).join(", ") || engineFR[f.engine] || f.engine, " · confiance ", confFR[f.confidence] || f.confidence),
+        (f.proofs || []).length ? el("p", "note mono dim", "Preuve(s) : " + f.proofs.join(" ; ")) : el("p", "note dim", "Pas de preuve jointe à ce constat.")),
+      el("span", "mono dim", f.target), engineFR[f.engine] || f.engine, seen(f)], { search: true }));
   sel.addEventListener("change", draw); eng.addEventListener("change", draw); draw();
   g.append(panel("Constats", "c12", el("div", "toolbar", el("label", null, "Gravité", sel), el("label", null, "Volet", eng)), box));
   return g;
@@ -322,8 +347,15 @@ V.parc = async () => {
   const showDetail = (d) => {
     if (!d) { detail.replaceChildren(); return; }
     const parts = [dl([["Type", TYPE_FR[fv(d.type)] || fv(d.type)], ["Adresses", (d.addresses || []).join(", ")], ["Système", fv(d.os)], ["Constructeur", fv(d.vendor)],
-      ["Modèle", fv(d.model)], ["État", d.present ? "présent" : "absent"], ["Pire constat", sevOf[d.id] ? sevFR[sevOf[d.id]] : "aucun"], ["Hébergé par", d.hosted_by]])];
-    if ((d.services || []).length) parts.push(el("h3", null, "Services"), table(["Port", "Protocole", "Service", "Version"], d.services, (s) => [String(s.port), s.protocol, s.name || "—", s.version || "—"], { search: false }));
+      ["Modèle", fv(d.model)], ["État", d.present ? "présent" : "absent"], ["Pire constat", sevOf[d.id] ? sevFR[sevOf[d.id]] : ((data.stages || {})[d.id] || {}).stage === "évalué" ? "aucun" : "aucun constat connu (machine pas encore évaluée)"], ["Hébergé par", d.hosted_by],
+      ["Couverture", (() => { const st = (data.stages || {})[d.id] || {}; return (st.stage || "découvert") + (st.collected ? ", relevé le " + fmtDate(st.collected) : "") + (st.stage === "évalué" ? " · " + st.packages + " paquets " + (st.ecosystem || "") + ", " + st.vulns + " vulnérabilité(s)" : ""); })()],
+      ["Pour aller plus loin", ((data.stages || {})[d.id] || {}).missing],
+      ["Dernière observation", fmtDate(d.last_seen)], ["Sources", Object.entries(d.sources || {}).map(([k, v]) => k + " (" + fmtDate(v) + ")").join(", ")]])];
+    if ((d.services || []).length) parts.push(el("h3", null, "Services"), table(["Port", "Protocole", "Service", "Version", "Vu le", "Source"], d.services, (s) => {
+      const old = s.last_seen && d.last_seen && new Date(d.last_seen) - new Date(s.last_seen) > 3600e3;
+      return [String(s.port), s.protocol, s.name || "—", s.version || "—", s.last_seen ? el("span", old ? "c-amber" : "", fmtDate(s.last_seen) + (old ? " (pas revu au dernier relevé)" : "")) : "—", s.source || "—"];
+    }, { search: false }),
+      el("p", "note", "« Vu le » : dernière observation du service. Un service non revu lors du dernier relevé de la machine vient d'une observation plus ancienne ou d'une autre source."));
     if ((d.software || []).length) parts.push(el("h3", null, "Logiciels (" + d.software.length + ")"), el("p", "note mono", d.software.slice(0, 60).join(", ") + (d.software.length > 60 ? " …" : "")));
     if ((d.hosts || []).length) parts.push(el("h3", null, "Machines virtuelles hébergées"), el("p", "note", d.hosts.join(", ")));
     detail.replaceChildren(panelT(devName(d), "c12 detail", [el("button", { class: "btn ghost small", type: "button", onclick: () => showDetail(null) }, "Fermer")], ...parts));
@@ -355,9 +387,19 @@ V.parc = async () => {
   const obs = new MutationObserver(() => { if (!document.body.contains(map) && stop) { stop(); stop = null; obs.disconnect(); } });
   obs.observe($("view"), { childList: true });
   g.append(detail);
-  g.append(panel("Équipements (" + devs.length + ")", "c12", table(["Type", "Nom", "Adresse", "Système", "Services", "État", "Pire constat"], devs, (d) => [
-    TYPE_FR[fv(d.type)] || fv(d.type), el("b", null, devName(d)), el("span", "mono", (d.addresses || []).join(", ") || "—"), fv(d.os), String((d.services || []).length),
-    d.present ? "présent" : el("span", "dim", "absent"), sevOf[d.id] ? sevPill(sevOf[d.id]) : "—"], { onRow: showDetail })));
+  const stages = data.stages || {};
+  const cnt = { "découvert": 0, "inventorié": 0, "évalué": 0 };
+  devs.forEach((d) => { const st = (stages[d.id] || {}).stage || "découvert"; cnt[st] = (cnt[st] || 0) + 1; });
+  g.append(panel("Couverture du parc", "c12", el("div", "kpis", kpi(devs.length, "Découverts"), kpi(cnt["inventorié"] + cnt["évalué"], "Inventoriés (accès en lecture)"),
+    kpi(cnt["évalué"], "Évalués (paquets × CVE)", cnt["évalué"] ? "c-green" : "c-amber"), kpi(cnt["découvert"], "Sans inventaire", cnt["découvert"] ? "c-amber" : "")),
+    el("p", "note", "Découvert : vu sur le réseau seulement. Inventorié : configuration et paquets relevés avec un accès du coffre. Évalué : paquets comparés aux CVE de la distribution. Une machine sans inventaire n'a pas « zéro vulnérabilité » : elle n'a pas été vérifiée.")));
+  const stagePill = (st) => pill(st.stage || "découvert", { "évalué": "ok", "inventorié": "info" }[st.stage] || "medium");
+  g.append(panel("Équipements (" + devs.length + ")", "c12", table(["Type", "Nom", "Adresse", "Système", "Services", "Couverture", "État", "Pire constat"], devs, (d) => {
+    const st = stages[d.id] || {};
+    return [TYPE_FR[fv(d.type)] || fv(d.type), el("b", null, devName(d)), el("span", "mono", (d.addresses || []).join(", ") || "—"), fv(d.os), String((d.services || []).length),
+      el("span", { title: st.missing || (st.stage === "évalué" ? st.packages + " paquets, " + st.vulns + " vulnérabilité(s)" : "") }, stagePill(st)),
+      d.present ? "présent" : el("span", "dim", "absent"), sevOf[d.id] ? sevPill(sevOf[d.id]) : "—"];
+  }, { onRow: showDetail })));
   if ((data.history || []).length) g.append(panel("Changements récents", "c12", table(["Quand", "Équipement", "Quoi", "Avant", "Après"], data.history,
     (c) => [fmtDate(c.at), el("span", "mono dim", c.device), c.what, c.from || "—", c.to || "—"])));
   // Les équipements deviennent cherchables dans la palette (Ctrl+K).
@@ -370,8 +412,8 @@ V.vulns = async () => {
   const reps = await api("/api/vulns");
   const g = el("div", "grid");
   if (!reps.length) {
-    g.append(panel(null, "c12", emptyState({ icon: "shield", title: "Aucune analyse de vulnérabilités", text: "Importez le relevé d'un serveur Linux (collect-linux.sh) ; la base de la distribution doit être présente (voir Administration › Bases).",
-      actions: [{ label: "Importer un relevé", primary: true, go: "admin/import" }, { label: "État des bases", go: "admin/bases" }] })));
+    g.append(panel(null, "c12", emptyState({ icon: "shield", title: "Aucune analyse de vulnérabilités", text: "Aucun relevé de paquets n'a encore été comparé aux CVE : ce n'est pas une absence de vulnérabilités. Trois étapes : 1) confier un accès SSH en lecture (coffre) ; 2) « Relever les machines » ; 3) « Télécharger la base d'une distribution » (nom exact donné par le relevé). Un relevé importé à la main (collect-linux.sh) fonctionne aussi.",
+      actions: [{ label: "Ouvrir l'assistant", primary: true, go: "accueil/assistant" }, { label: "Importer un relevé", go: "admin/import" }, { label: "État des bases", go: "admin/bases" }] })));
     return g;
   }
   let fix = 0, pro = 0, pending = 0, info = 0, kev = 0, cves = 0, kevLoaded = true;
@@ -463,13 +505,15 @@ V.code = async (ctx) => {
   const stFR = { open: "à revoir", confirmed: "confirmée", "false-positive": "faux positif", "accepted-risk": "risque accepté" };
   for (const r of reps) {
     g.append(panel(r.target + " · " + (r.at || ""), "c12",
-      el("p", "note", `${r.files} fichier(s) · ` + Object.entries(r.counts || {}).map(([k, v]) => (sevFR[k] || k) + " " + v).join(" · ")),
-      table(["Gravité", "Faiblesse", "Fichier", "Correction", "Revue"], r.issues || [], (i) => [sevPill(i.severity), el("b", null, i.title),
+      el("p", "note", `${r.files} fichier(s) analysé(s)` + (Object.keys(r.counts || {}).length ? " · " + Object.entries(r.counts).map(([k, v]) => (sevFR[k] || k) + " " + v).join(" · ") : "")),
+      !r.files ? alertBox("warn", "Aucun fichier analysable dans ce dépôt (langage non pris en charge ou archive vide) : le résultat ne dit rien du code.")
+        : !(r.issues || []).length ? alertBox("ok", "Analyse terminée sur " + r.files + " fichier(s) : aucune faiblesse détectée par les règles appliquées. Cela ne prouve pas l'absence de faiblesse : seules les règles de l'analyseur ont été vérifiées.") : null,
+      (r.issues || []).length ? table(["Gravité", "Faiblesse", "Fichier", "Correction", "Revue"], r.issues || [], (i) => [sevPill(i.severity), el("b", null, i.title),
         el("span", "mono", i.file + ":" + i.line), i.fix, can("analyste") ? el("button", { class: "btn ghost small", type: "button", onclick: async () => {
           const x = await ask({ title: "Revue : " + i.title, fields: [{ name: "status", label: "Décision", type: "choice", options: Object.entries(stFR), value: i.status || "open" }, { name: "note", label: "Note (facultative)" }] });
           if (!x) return;
           try { await api("/api/code/review", { method: "POST", json: { ID: i.id, Status: x.status, Note: x.note } }); toast("Revue enregistrée"); ctx.refresh(); } catch (e) { toast(e.message, true); }
-        } }, stFR[i.status] || "à revoir") : stFR[i.status] || "—"])));
+        } }, stFR[i.status] || "à revoir") : stFR[i.status] || "—"]) : null));
   }
   return g;
 };
@@ -478,7 +522,14 @@ V.code = async (ctx) => {
 V.alertes = async () => {
   const [o, evs] = await Promise.all([api("/api/overview"), api("/api/apicu/events")]);
   const g = el("div", "grid");
-  g.append(panel("Situation", "c12", el("div", "kpis", kpi(o.apicu.events_24h, "Événements 24 h"), kpi(o.apicu.blocked_24h, "Bloqués", "c-red"),
+  // A zero must never read as "nothing happened" when the sensors are not
+  // reporting: say first whether the collection is complete.
+  const health = o.apicu.agents === 0 ? ["warn", "Aucun agent Apicu installé : aucun événement ne peut être reçu. Les compteurs à zéro ne disent rien de l'activité."]
+    : o.apicu.online < o.apicu.agents ? ["bad", (o.apicu.agents - o.apicu.online) + " agent(s) Apicu hors ligne sur " + o.apicu.agents + " : données incomplètes, les compteurs ne couvrent que les agents en ligne."]
+    : ["ok", "Collecte opérationnelle : " + o.apicu.agents + " agent(s) en ligne. Zéro signifie ici qu'aucun événement n'a été reçu."];
+  g.append(el("div", "c12", alertBox(health[0], health[1])));
+  const partial = health[0] !== "ok";
+  g.append(panel("Situation", "c12", el("div", "kpis", kpi(partial && !o.apicu.events_24h ? "—" : o.apicu.events_24h, partial ? "Événements 24 h (incomplet)" : "Événements 24 h"), kpi(o.apicu.blocked_24h, "Bloqués", "c-red"),
     kpi(o.apicu.top_sources.length, "Sources signalées"), kpi(o.apicu.online + "/" + o.apicu.agents, "Agents en ligne", "c-green"),
     kpi((o.findings.by_severity || {}).high || 0, "Constats élevés", "c-amber", "resultats/constats"))));
   let blue = el("div", "empty", "Démon GHOST non relié : lancer la console avec -ghostd-sock pour voir les alertes de détection.");

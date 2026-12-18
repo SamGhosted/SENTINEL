@@ -62,6 +62,9 @@ type Service struct {
 	Product  string `json:"product,omitempty"`
 	Version  string `json:"version,omitempty"`
 	Source   string `json:"source"`
+	// LastSeen is the last observation of this service: an old service is
+	// told apart from one seen by the latest scan.
+	LastSeen time.Time `json:"last_seen,omitempty"`
 }
 
 // Device is one machine.
@@ -232,7 +235,14 @@ func (inv *Inventory) Apply(o Observation) string {
 	d.Addresses = union(d.Addresses, o.Addresses)
 	d.MACs = union(d.MACs, lower(o.MACs))
 	d.Software = union(d.Software, o.Software)
-	d.Services = mergeServices(d.Services, o.Services)
+	seen := make([]Service, len(o.Services))
+	for i, sv := range o.Services {
+		if sv.LastSeen.IsZero() {
+			sv.LastSeen = o.Seen
+		}
+		seen[i] = sv
+	}
+	d.Services = mergeServices(d.Services, seen)
 	if o.HostedBy != "" {
 		d.HostedBy = o.HostedBy
 	}
@@ -389,7 +399,17 @@ func mergeServices(a, b []Service) []Service {
 		m[key(s)] = s
 	}
 	for _, s := range b {
-		if cur, ok := m[key(s)]; !ok || s.Product != "" && cur.Product == "" {
+		cur, ok := m[key(s)]
+		switch {
+		case !ok:
+			m[key(s)] = s
+		case s.LastSeen.After(cur.LastSeen) || s.Product != "" && cur.Product == "":
+			if cur.LastSeen.After(s.LastSeen) {
+				s.LastSeen = cur.LastSeen
+			}
+			if s.Product == "" {
+				s.Product, s.Version = cur.Product, cur.Version
+			}
 			m[key(s)] = s
 		}
 	}

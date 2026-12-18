@@ -65,6 +65,21 @@ func (w *Workspace) sourceStates(now time.Time) []SourceState {
 		out = append(out, SourceState{ID: "bases", Label: "Base des vulnérabilités connues", State: ageState(db, now, 14*day), At: db,
 			Views: []string{"resultats/vulns"}, Action: "Lancer « Télécharger la base d'une distribution »", Go: "accueil/assistant"})
 	}
+	// KEV and EPSS, from the updater's own state (never from a folder's
+	// mere presence).
+	kv := SourceState{ID: "veille", Label: "Exploitations actives (KEV) et probabilités (EPSS)", Views: []string{"admin/bases", "resultats/vulns"},
+		Action: "Lancer « Mettre à jour les bases » dans l'Assistant", Go: "admin/bases", State: "absent"}
+	if bv, err := w.Bases(now); err == nil {
+		for _, b := range bv.Bases {
+			if b.Base == "kev" && !b.Installed.IsZero() {
+				kv.At, kv.State = b.Installed, ageState(b.Installed, now, 7*day)
+				if b.State == "failed" {
+					kv.Label += " (dernier essai en échec : " + b.LastError + ")"
+				}
+			}
+		}
+	}
+	out = append(out, kv)
 	agents, online := w.apicuCounts(now)
 	ag := SourceState{ID: "agents", Label: "Agents de protection Apicu", Views: []string{"surveiller/alertes", "admin/apicu"},
 		Action: "Installer un agent depuis l'Assistant", Go: "accueil/assistant"}

@@ -537,3 +537,16 @@ a.kpi:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; bor
 .first-access .fa-title { font-size: 1.15rem; font-weight: 700; margin: 0; }
 .first-access .fa-step { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
 .first-access .fa-qr { display: block; margin: 4px auto; background: #fff; padding: 8px; border-radius: 10px; width: 200px; height: 200px; }
+
+/* Secondary tabs on a narrow screen: a fade on the edges shows that the
+   row scrolls; the active tab is underlined and brought into view. */
+@media (max-width: 900px) {
+  .subtabs { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 28px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 28px), transparent 100%); padding-right: 28px; }
+  .subtabs > * { scroll-snap-align: center; flex: 0 0 auto; }
+  .subtabs .on { box-shadow: inset 0 -2px 0 currentColor; }
+}
+.busy { display: inline-block; width: .8em; height: .8em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: busy 1s linear infinite; vertical-align: -1px; }
+@keyframes busy { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .busy { animation: none; } }
+.progress { height: 6px; border-radius: 3px; background: color-mix(in srgb, currentColor 12%, transparent); overflow: hidden; margin: 2px 0 8px; }
+.progress > i { display: block; height: 100%; background: var(--green, #2bb673); }

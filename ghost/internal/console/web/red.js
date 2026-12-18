@@ -210,7 +210,11 @@ function campaignForm(ctx, mandates, engines, owned) {
     const lv = levelNum(draft.level);
     const just = el("textarea", { "aria-label": "Justification", placeholder: "Pourquoi cette action, dans quel objectif du mandat ?" }, draft.justification);
     just.addEventListener("input", () => (draft.justification = just.value));
-    const campaign = el("input", { "aria-label": "Campagne annoncée", placeholder: "c-2026-q1", value: draft.campaign });
+    // The signed mandate form declares the campaign "c-<mandate without m->"
+    // with the SOC contact, its window and the announced techniques.
+    const declared = "c-" + String(m().id || "").replace(/^m-/, "");
+    if (lv >= 3 && !draft.campaign && m().id) draft.campaign = declared;
+    const campaign = el("input", { "aria-label": "Campagne annoncée", placeholder: declared, value: draft.campaign });
     campaign.addEventListener("input", () => (draft.campaign = campaign.value));
     const rate = el("input", { "aria-label": "Débit maximal", type: "number", min: "1", max: "50", value: draft.rate });
     rate.addEventListener("input", () => (draft.rate = rate.value));
@@ -243,7 +247,8 @@ function campaignForm(ctx, mandates, engines, owned) {
     // replaceChildren écrirait « null » pour une partie absente : on les retire.
     box.replaceChildren(...[
       el("div", "toolbar", el("label", null, "1 · Mandat", mandSel), el("label", null, "2 · Moteur", engSel), el("label", null, "3 · Technique", techSel)),
-      tech().impact ? el("p", "note", el("b", null, "Effet de la technique : "), tech().impact) : null,
+      techHelp(draft.technique) ? el("p", "note", el("b", null, "Effet de la technique : "), techHelp(draft.technique)) : null,
+      tech().impact ? el("details", "fx", el("summary", null, "Détail technique du moteur (en anglais)"), el("p", "note mono", tech().impact)) : null,
       el("div", null, el("div", "note", "4 · Cibles (actifs du mandat dont la propriété est prouvée)"), (m().assets || []).length ? targets : el("p", "empty", "Ce mandat ne déclare aucun actif."),
         el("label", "field", el("span", null, "Autres cibles dans le périmètre (facultatif)"), extra)),
       el("div", null, el("div", "note", "5 · Niveau (plafonné par le mandat à " + m().max_level + ")"), levels),
@@ -251,6 +256,7 @@ function campaignForm(ctx, mandates, engines, owned) {
         : lv === 4 ? alertBox("warn", "L4 : la demande attendra la double approbation (prestataire et client), signée hors ligne.") : null,
       el("div", "toolbar", el("label", null, "Campagne annoncée au SOC du client" + (lv >= 3 ? " (obligatoire dès L3)" : " (facultatif)"), campaign),
         el("label", null, "Débit maximal (requêtes par seconde)", rate)),
+      lv >= 3 ? el("p", "note", "Comment c'est vérifié : la campagne doit avoir été déclarée avec le mandat signé (contact SOC du client, fenêtre de dates, techniques annoncées). Le point de décision refuse un identifiant inconnu, une date hors fenêtre ou une technique non annoncée. Le mandat créé par le formulaire unique déclare la campagne « " + declared + " », déjà remplie ici. Labo sans SOC : indiquez dans le mandat la personne responsable du labo comme contact SOC.") : null,
       el("label", "field", el("span", null, "6 · Justification (obligatoire)"), just),
       lv >= 5 && derivedRollback() ? el("p", "note", "7 · Plan de retour arrière : GHOST le rédige à partir des champs du retour arrière ci-dessous (méthode, point d'accès, corps) ; les approbateurs lisent ce texte exact.")
         : lv >= 5 ? el("label", "field", el("span", null, "7 · Plan de retour arrière (obligatoire en L5)"), rollback) : null,
