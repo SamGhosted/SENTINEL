@@ -415,7 +415,7 @@ func (s *Server) redKill(w http.ResponseWriter, r *http.Request) {
 func (s *Server) redKillLift(w http.ResponseWriter, r *http.Request) {
 	var in ctl.KillRequest
 	if err := readJSON(r, 4096, &in); err != nil || (in.Scope != "organisation" && in.Scope != "instance") {
-		fail(w, http.StatusBadRequest, "portée : organisation ou instance (un mandat arrêté se republie)")
+		fail(w, http.StatusBadRequest, "portée : organisation ou instance (mandat arrêté : sudo ghost-perimetre --remplacer NOM)")
 		return
 	}
 	s.act(w, r, "red.kill.lift", map[string]string{"scope": in.Scope, "id": in.ID}, func() (any, error) {

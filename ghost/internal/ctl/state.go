@@ -173,7 +173,7 @@ func (s *Server) kill(ctx context.Context, k KillRequest, who string) (any, erro
 // journaled in the ledger before anything changes (fail closed); every later
 // step that fails leaves the stop in force. Nothing is erased: the engagement
 // stays in the ledger and kill.jsonl, followed by its lift. A mandate stop is
-// not lifted here: the mandate is republished instead.
+// never lifted: it is replaced by a new mandate (ghost-perimetre --remplacer).
 func (s *Server) killLift(ctx context.Context, k KillRequest, who string) (any, error) {
 	n, ok := policy.NormalizeSubject(who)
 	if !ok {
@@ -191,7 +191,7 @@ func (s *Server) killLift(ctx context.Context, k KillRequest, who string) (any, 
 	case approval.ScopeInstance:
 		id = policy.GlobalKillSwitch
 	case approval.ScopeMandate:
-		return nil, errors.New("kill.lift: a mandate stop is lifted by republishing the mandate (ghostd mandate publish)")
+		return nil, errors.New("kill.lift: a stopped mandate is never lifted; replace it with a new mandate: sudo ghost-perimetre --remplacer MANDATE")
 	default:
 		return nil, fmt.Errorf("scope must be organisation or instance, not %q", k.Scope)
 	}

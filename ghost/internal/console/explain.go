@@ -32,6 +32,8 @@ var errHelps = []errHelp{
 		"Retirez cette adresse de la demande : le client l'a explicitement exclue.", whoMandate},
 	{regexp.MustCompile(`(?i)unknown mandate|mandat inconnu`), "Le mandat indiqué n'est pas connu du démon.",
 		"Vérifiez son nom dans Évaluer › Mandats, ou publiez-le avec « sudo ghost-perimetre ».", whoAdmin},
+	{regexp.MustCompile(`(?i)kill switch is recorded for this mandate|stopped mandate is never lifted`), "Ce mandat a été arrêté en urgence : il reste arrêté pour de bon.",
+		"Créez un mandat de remplacement au même périmètre, sur le serveur : sudo ghost-perimetre --remplacer NOM-DU-MANDAT (il sera nommé NOM-2).", whoMandate},
 	{regexp.MustCompile(`(?i)mandate inactive|kill switch|arrêt d'urgence`), "Le mandat est inactif ou un arrêt d'urgence est en vigueur.",
 		"Aucune évaluation ne peut partir tant que l'arrêt n'est pas levé (administrateur d'instance : palette Ctrl+K « Lever l'arrêt d'urgence », ou ghostd kill -lift) ou que le mandat n'est pas renouvelé.", whoMandate},
 	{regexp.MustCompile(`(?i)exceeds the mandate level`), "Le niveau demandé dépasse celui autorisé par le mandat.",

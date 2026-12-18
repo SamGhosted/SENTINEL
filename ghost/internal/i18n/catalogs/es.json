@@ -66,7 +66,7 @@
  "plan invalide": "plan no válido",
  "planning d'astreinte invalide": "calendario de guardias no válido",
  "portée : mandate, organisation ou instance": "alcance: mandate, organisation o instance",
- "portée : organisation ou instance (un mandat arrêté se republie)": "ámbito: organización o instancia (un mandato detenido se vuelve a publicar)",
+ "portée : organisation ou instance (mandat arrêté : sudo ghost-perimetre --remplacer NOM)": "ámbito: organización o instancia (mandato detenido: sudo ghost-perimetre --remplacer NOMBRE)",
  "rapport d'audit de code attendu (ghostd codeaudit -format json)": "se espera un informe de auditoría de código (ghostd codeaudit -format json)",
  "rapport introuvable": "informe no encontrado",
  "requête invalide": "solicitud no válida",

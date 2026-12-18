@@ -66,7 +66,7 @@
  "plan invalide": "ungültiger Plan",
  "planning d'astreinte invalide": "ungültiger Bereitschaftsplan",
  "portée : mandate, organisation ou instance": "Geltungsbereich: mandate, organisation oder instance",
- "portée : organisation ou instance (un mandat arrêté se republie)": "Geltungsbereich: Organisation oder Instanz (ein gestopptes Mandat wird neu veröffentlicht)",
+ "portée : organisation ou instance (mandat arrêté : sudo ghost-perimetre --remplacer NOM)": "Geltungsbereich: Organisation oder Instanz (gestopptes Mandat: sudo ghost-perimetre --remplacer NAME)",
  "rapport d'audit de code attendu (ghostd codeaudit -format json)": "Code-Audit-Bericht erwartet (ghostd codeaudit -format json)",
  "rapport introuvable": "Bericht nicht gefunden",
  "requête invalide": "ungültige Anfrage",

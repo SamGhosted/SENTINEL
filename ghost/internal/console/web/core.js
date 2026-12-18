@@ -615,7 +615,7 @@ async function killDialog() {
 async function liftDialog() {
   const r = await ask({
     title: "Lever l'arrêt d'urgence", ok: "Lever l'arrêt",
-    text: "Réservé à un administrateur d'instance. Vérifiez d'abord que la cause de l'arrêt est réglée. La levée est journalisée avant d'agir ; l'arrêt et sa levée restent dans le registre. Un mandat arrêté ne se lève pas ici : il se republie.",
+    text: "Réservé à un administrateur d'instance. Vérifiez d'abord que la cause de l'arrêt est réglée. La levée est journalisée avant d'agir ; l'arrêt et sa levée restent dans le registre. Un mandat arrêté ne se lève pas : on le remplace par un nouveau mandat au même périmètre (sur le serveur : sudo ghost-perimetre --remplacer NOM).",
     fields: [
       { name: "scope", label: "Portée", type: "choice", options: [["organisation", "Une organisation"], ["instance", "Toute l'instance"]], value: "organisation" },
       { name: "id", label: "Identifiant de l'organisation (vide pour toute l'instance)", placeholder: "Labo" },
