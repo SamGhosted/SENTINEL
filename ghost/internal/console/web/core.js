@@ -60,7 +60,13 @@ async function api(path, opts) {
   if (r.status === 401) { showLogin(); throw new Error("session expirée"); }
   const ct = r.headers.get("Content-Type") || "";
   const data = ct.includes("json") ? await r.json() : await r.text();
-  if (!r.ok) { const e = new Error((data && data.error) || r.statusText); e.status = r.status; throw e; }
+  if (!r.ok) {
+    // Cause, prochaine étape et personne à contacter (fournies par la console).
+    const d = data && typeof data === "object" ? data : {};
+    const e = new Error([(d.error || (typeof data === "string" && data) || r.statusText), d.next ? "À faire : " + d.next : "", d.contact ? "Contact : " + d.contact : ""].filter(Boolean).join(" — "));
+    e.status = r.status; e.cause_ = d.error; e.next = d.next; e.contact = d.contact; e.detail = d.detail;
+    throw e;
+  }
   return data;
 }
 
@@ -80,7 +86,7 @@ const plural = (n, one, many) => n + " " + (n > 1 ? many || one + "s" : one);
 function toast(msg, bad) {
   const t = el("div", { class: "toast" + (bad ? " bad" : ""), role: bad ? "alert" : "status" }, msg);
   $("toasts").append(t);
-  setTimeout(() => t.remove(), bad ? 7000 : 4500);
+  setTimeout(() => t.remove(), bad ? Math.max(7000, String(msg).length * 60) : 4500);
 }
 
 function panel(title, cls, ...kids) {
@@ -202,6 +208,28 @@ function ask(o) {
     const first = f.querySelector("input:not([type=radio]),select,textarea"); if (first) first.focus();
   });
 }
+// Fiche avant lancement : cible, périmètre, effet, risque, approbations, résultat.
+const RISK = { aucun: ["ok", "Aucun risque"], faible: ["ok", "Risque faible"], "modéré": ["warn", "Risque modéré"], "élevé": ["bad", "Risque élevé"] };
+function briefCard(b, vals) {
+  const fill = (t) => String(t || "").replace(/\{(\w+)\}/g, (_, k) => (vals && vals[k]) || "(non précisé)");
+  const [tone, label] = RISK[b.risk] || ["warn", "Risque : " + b.risk];
+  return el("div", "brief",
+    dl([["Cible", fill(b.target)], ["Périmètre", fill(b.scope)], ["Ce qui va se passer", fill(b.effect)]]),
+    el("div", { class: "alert " + tone }, el("b", null, label + " :"), b.risk_why ? el("span", null, b.risk_why) : null),
+    dl([["Approbations", b.approval], ["Résultat attendu", fill(b.expect)]]));
+}
+// Fiche d'une demande d'évaluation selon son niveau (L1 à L5).
+const LEVEL_BRIEF = {
+  1: ["aucun", "Lecture d'informations déjà publiques ou collectées : rien n'est envoyé aux cibles.", "Aucune."],
+  2: ["faible", "Des connexions sont ouvertes vers les cibles pour lister leurs services ; rien n'est modifié. Un pare-feu peut le signaler.", "Aucune au-delà du mandat."],
+  3: ["modéré", "Des requêtes de vérification sont envoyées ; elles ne modifient rien et ne lisent aucune donnée réelle, mais apparaissent dans les journaux des cibles.", "Approbation d'un approbateur du mandat."],
+  4: ["élevé", "Les cibles sont sollicitées de façon contrôlée ; un service fragile peut ralentir.", "Deux approbations : prestataire et client."],
+  5: ["élevé", "Preuve d'exploitation encadrée, en préproduction uniquement, avec un plan de retour arrière.", "Deux approbations : prestataire et client, et la barrière préproduction."],
+};
+function levelBrief(level, target, scope, effect, expect) {
+  const [risk, why, appr] = LEVEL_BRIEF[parseInt(String(level || "").replace(/\D/g, ""), 10)] || LEVEL_BRIEF[2];
+  return briefCard({ target, scope, effect, risk, risk_why: why, approval: appr + " Votre identité (" + me.user + ") est journalisée comme demandeur.", expect });
+}
 const confirmDlg = (title, text, ok, danger) => ask({ title, text, ok, danger }).then((r) => r !== null);
 
 // Menu flottant ancré sur un élément (devient une feuille sur mobile).
@@ -226,7 +254,7 @@ function popover(anchor, items) {
 function closeMenus() { $("menus").replaceChildren(); }
 
 // ---------- Préférences (par navigateur) ----------
-const PREF_DEFAULTS = { theme: "auto", fs: 1, density: "comfortable", mode: "analyste", motion: "auto", hero: "off", refresh: 30, fold: 0, homeHidden: [], homeOrder: [], parcColor: "type" };
+const PREF_DEFAULTS = { theme: "auto", fs: 1, density: "comfortable", mode: "analyste", motion: "auto", hero: "off", refresh: 30, fold: 0, homeMore: false, homeHidden: [], homeOrder: [], parcColor: "type" };
 let P = Object.assign({}, PREF_DEFAULTS);
 function loadPrefs() {
   try { Object.assign(P, JSON.parse(localStorage.getItem("ghost.prefs") || "{}")); } catch (_) { /* navigation privée */ }
@@ -375,6 +403,33 @@ function drawNav() {
 }
 function skeleton() { return el("div", "skel", el("div", "w12"), el("div"), el("div", "w8"), el("div", "w8"), el("div")); }
 
+// État des données (aucune, ancienne, source indisponible, à jour) en tête
+// de chaque page qui les montre : une page vide ne doit jamais passer pour
+// une situation saine.
+let sourcesCache = { at: 0, list: [] };
+async function sources() {
+  if (Date.now() - sourcesCache.at > 20000) {
+    try { sourcesCache = { at: Date.now(), list: await api("/api/sources") }; } catch { sourcesCache = { at: Date.now(), list: [] }; }
+  }
+  return sourcesCache.list;
+}
+const DATA_STATE = {
+  absent: ["warn", "Aucune donnée", (x) => x.label + " : rien n'a encore été relevé. Une page vide ici ne veut pas dire qu'il n'y a aucun problème."],
+  ancien: ["warn", "Données anciennes", (x) => x.label + " : dernier relevé le " + fmtDate(x.at) + ". La situation a pu changer depuis."],
+  indisponible: ["bad", "Source indisponible", (x) => x.label + " : la source ne répond pas. Ce qui est affiché peut être incomplet."],
+  ok: ["ok", "À jour", (x) => x.label + ", relevé le " + fmtDate(x.at) + " : ce qui n'apparaît pas n'a pas été détecté."],
+};
+async function addDataState(node, key) {
+  if (!(node instanceof Element) || node.querySelector(":scope > .datastate")) return;
+  const mine = (await sources()).filter((x) => (x.views || []).includes(key));
+  if (!mine.length) return;
+  const box = el("div", { class: "datastate c12", role: "status" }, ...mine.map((x) => {
+    const [tone, title, text] = DATA_STATE[x.state] || DATA_STATE.absent;
+    return el("div", { class: "alert " + tone + (x.state === "ok" ? " quiet" : "") }, el("b", null, title + " :"), el("span", null, text(x)), el("span", "sp"),
+      x.state !== "ok" && x.go ? el("button", { class: "btn ghost small", type: "button", onclick: () => go(x.go) }, x.action) : null);
+  }));
+  node.prepend(box);
+}
 // render : affiche la vue courante ; `fresh` montre le squelette et remonte en haut.
 async function render(fresh) {
   const seq = ++renderSeq, view = $("view");
@@ -385,6 +440,8 @@ async function render(fresh) {
   try {
     if (!V[t.view]) throw new Error("vue indisponible : " + t.view);
     const node = await V[t.view]({ space: s, tab: t, refresh: () => render(false) });
+    if (seq !== renderSeq) return;
+    await addDataState(node, key);
     if (seq !== renderSeq) return;
     const y = window.scrollY;
     view.replaceChildren(node);

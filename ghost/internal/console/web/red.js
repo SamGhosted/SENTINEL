@@ -13,6 +13,25 @@ const LEVELS = [
   ["L4", "Sollicitation contrôlée", "Double approbation prestataire et client"],
   ["L5", "Exploitation encadrée", "Préproduction uniquement, double approbation, retour arrière"],
 ];
+// Ce que fait chaque technique, en langage courant (fiche avant lancement).
+const TECH_FR = {
+  "surface-discovery": "Repérer les machines présentes et leurs services ouverts",
+  "scan": "Repérer les services ouverts des cibles",
+  "service-fingerprint": "Identifier les logiciels et versions des services ouverts",
+  "udp-service-discovery": "Repérer les services réseau qui répondent en UDP",
+  "exposed-resource-check": "Vérifier si des fichiers sensibles sont accessibles sur les sites (/.git, /.env, sauvegardes…)",
+  "web-exposure-check": "Vérifier les protections des sites web (en-têtes de sécurité, pages d'administration visibles)",
+  "host-header-check": "Vérifier qu'un site ne se laisse pas tromper sur son propre nom",
+  "cors-witness-check": "Vérifier qu'un autre site ne peut pas lire les réponses de l'application",
+  "bola-witness-check": "Vérifier qu'un compte témoin ne peut pas lire les données d'un autre compte témoin",
+  "ntlm-info-check": "Lire les informations que les services Windows donnent à tout le monde",
+  "snmp-default-community-check": "Vérifier si les équipements répondent au mot de passe SNMP d'usine",
+  "ssh-inventory": "Relever la configuration SSH annoncée",
+  "smb-inventory": "Relever les partages Windows annoncés",
+  "ldap-inventory": "Relever les informations publiques de l'annuaire",
+  "database-inventory": "Relever les bases de données exposées sur le réseau",
+};
+const techHelp = (t) => TECH_FR[t] || "";
 const levelNum = (l) => parseInt(String(l || "L0").replace(/\D/g, ""), 10) || 0;
 // Paramètres des moteurs (déclarés par ghostd, C10) : libellé et aide en français.
 const PARAM_FR = {
@@ -273,8 +292,11 @@ async function submitRequest(ctx, mandate, tech, asSweep) {
     return;
   }
   const ok = await confirmDlg(lv >= 4 ? "Demander l'approbation ?" : "Lancer l'évaluation ?",
-    el("div", null, dl([["Mandat", mandate.id], ["Moteur · technique", draft.engine + " · " + draft.technique], ["Cibles", all.join(", ")], ["Niveau", draft.level], ["Justification", draft.justification]]),
-      el("p", "note", "Votre identité (" + me.user + ") est celle du demandeur, journalisée.")), lv >= 4 ? "Envoyer pour approbation" : "Lancer", lv >= 4);
+    el("div", null, levelBrief(draft.level, all.join(", "), "Mandat " + mandate.id + " (" + mandate.org + "), niveau " + draft.level + (params.ports ? ", ports " + params.ports : ""),
+      (techHelp(draft.technique) || draft.technique) + ". Le point de décision revérifie le mandat, les dates et le périmètre avant d'agir.",
+      lv >= 4 ? "La demande attend les approbations ; elle ne part qu'ensuite." : "Les constats arrivent dans Résultats › Constats."),
+      el("details", "fx", el("summary", null, "Détails techniques"), dl([["Moteur · technique", draft.engine + " · " + draft.technique], ["Justification", draft.justification]]))),
+    lv >= 4 ? "Envoyer pour approbation" : "Lancer", lv >= 4);
   if (!ok) return;
   try {
     toast("Demande envoyée à ghostd : point de décision, puis exécution si elle est permise…");
@@ -292,7 +314,8 @@ async function startSweep(ctx, mandate, targets, params) {
   const ports = params.ports; delete params.ports;
   const n = portCount(ports);
   const ok = await confirmDlg("Lancer le balayage complet ?",
-    el("div", null, dl([["Mandat", mandate.id], ["Moteur · technique", draft.engine + " · " + draft.technique], ["Cibles", targets.join(", ")], ["Ports", ports + " (" + n + ")"], ["Débit", (params.rate_rps || "?") + " par seconde"]]),
+    el("div", null, levelBrief("L2", targets.join(", "), "Mandat " + mandate.id + ", ports " + ports + " (" + n + "), " + (params.rate_rps || "?") + " connexions par seconde au plus",
+      "Recherche des services ouverts, par lots de ports.", "Les services trouvés dans Surface exposée et Résultats."),
       el("p", "note", "ghostd découpe les ports en lots et soumet chaque lot comme une demande L2 ordinaire : point de décision, jeton, journal. Le balayage s'arrête au premier lot refusé ou en échec ; « Arrêter le balayage » et l'arrêt d'urgence interrompent le lot en cours.")), "Lancer le balayage");
   if (!ok) return;
   try {
@@ -342,7 +365,9 @@ async function sweepsPanel(ctx) {
 function executeAction(ctx, r) {
   if (r.status !== "approved" || r.by !== me.user || !can("analyste")) return [];
   return [el("button", { class: "btn small", type: "button", onclick: async () => {
-    if (!(await confirmDlg("Exécuter la demande approuvée ?", "Elle part telle qu'approuvée ; ghostd vérifie les approbations sur son empreinte.", "Exécuter"))) return;
+    const q = r.request || {};
+    if (!(await confirmDlg("Exécuter la demande approuvée ?", levelBrief(q.level, (q.targets || []).join(", "), "Mandat " + (q.mandate || "?") + ", niveau " + (q.level || "?"),
+      (techHelp(q.technique) || q.technique || "Contrôle") + ". Elle part exactement telle qu'approuvée : GHOST revérifie les approbations avant d'agir.", "Les constats arrivent dans Résultats › Constats."), "Exécuter"))) return;
     try {
       toast("Évaluation en cours : ghostd vérifie les approbations puis exécute le moteur…");
       const res = await api("/api/red/execute", { method: "POST", json: { id: r.id } });

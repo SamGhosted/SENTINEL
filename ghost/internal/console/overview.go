@@ -37,6 +37,9 @@ func topN(m map[string]int, n int) []kv {
 // Overview is everything the dashboard shows, from every module.
 type Overview struct {
 	Org       string    `json:"org"`
+	// Sources says, for each kind of data, whether there is any and how
+	// old it is, so that an empty page never reads as "all is well".
+	Sources []SourceState `json:"sources"`
 	Generated time.Time `json:"generated"`
 	Score     int       `json:"score"` // 0..100, higher is better
 	Risk      string    `json:"risk"`
@@ -99,6 +102,7 @@ func avg(xs []int) (int, bool) {
 func (w *Workspace) Snapshot(now time.Time) Overview {
 	var o Overview
 	o.Org, o.Generated = w.Org, now.UTC()
+	o.Sources = w.sourceStates(now)
 	o.Findings.BySev = map[string]int{}
 	byEng := map[string]int{}
 	var all []finding.Finding

@@ -237,6 +237,9 @@ func (s *Server) redSubmitAs(ctx context.Context, user string, in ctl.RequestJSO
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return ctl.SubmitResult{}, err
 	}
+	for i, why := range res.Decision.Reasons {
+		res.Decision.Reasons[i] = explainReason(why)
+	}
 	rec := redRequest{ID: res.Request.ID, At: time.Now().UTC(), By: user, Request: res.Request,
 		Status: res.Status, Reasons: res.Decision.Reasons, Approval: res.Approval}
 	if res.Result != nil {

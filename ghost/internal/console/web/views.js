@@ -29,39 +29,37 @@ async function apicuModes() {
 
 // ================= ACCUEIL =================
 const HOME_PANELS = [
-  ["posture", "Posture globale"], ["priorites", "À faire maintenant"], ["indicateurs", "Indicateurs"], ["activite", "Activité défensive · 24 h"],
+  ["posture", "Posture globale"], ["indicateurs", "Indicateurs"], ["activite", "Activité défensive · 24 h"],
   ["bouclier", "Bouclier Apicu"], ["gravite", "Constats par gravité"], ["volets", "Constats par volet"], ["nis2", "Échéances NIS2"],
   ["top", "Constats prioritaires"], ["majs", "Mises à jour à appliquer"],
 ];
 V.synthese = async () => {
-  const o = await api("/api/overview");
+  if (P.mode === "direction") return homeDirection();
+  const [o, src] = await Promise.all([api("/api/overview"), sources()]);
   const s = o.findings.by_severity || {};
   const nisC = o.conformity.nis2 || {}, nisTot = (nisC["couvert"] || 0) + (nisC["partiel"] || 0) + (nisC["écart"] || 0);
   const nisPct = nisTot ? Math.round((100 * (nisC["couvert"] || 0) + 50 * (nisC["partiel"] || 0)) / nisTot) : null;
   const conf = o.config && o.config.length ? Math.round(o.config.reduce((a, c) => a + c.score, 0) / o.config.length) : null;
   const evaluated = o.risk !== "Non évalué" || o.findings.total > 0;
   const g = el("div", "grid");
-  if (!evaluated) {
-    g.append(panel(null, "c12 hero-panel", emptyState({ icon: "target", title: "Bienvenue dans GHOST",
-      text: "Aucune évaluation pour l'instant. Commencez par confirmer vos réseaux et lancer une découverte en lecture seule, ou importez le relevé d'un collecteur.",
-      actions: [{ label: "Lancer l'assistant", primary: true, go: "accueil/assistant" }, { label: "Importer un relevé", go: "admin/import" }, can("analyste") && P.mode !== "direction" ? { label: "Préparer une campagne", go: "evaluer/campagnes" } : null].filter(Boolean) })));
-  }
-  // Trois priorités, en clair, chacune avec son action.
-  const prio = [];
-  if (o.vulns.KEV) prio.push(["bad", `${plural(o.vulns.KEV, "faiblesse")} activement exploitée(s) (catalogue KEV) : à corriger en premier.`, "resultats/vulns"]);
-  if (o.nis2.late) prio.push(["bad", `${plural(o.nis2.late, "échéance")} NIS2 en retard.`, "agir/incidents"]);
-  if ((s.high || 0) + (s.critical || 0)) prio.push(["warn", `${plural((s.high || 0) + (s.critical || 0), "constat")} de gravité élevée à traiter.`, "resultats/constats"]);
-  if (o.vulns.Fixable) prio.push(["warn", `${plural(o.vulns.Fixable, "mise")} à jour disponible(s).`, "resultats/vulns"]);
-  if (badges.evaluer) prio.push(["warn", `${plural(badges.evaluer, "demande")} d'évaluation en attente d'approbation.`, "evaluer/approbations"]);
-  const prioBox = prio.length ? el("div", null, ...prio.slice(0, 3).map(([k, t, to]) => el("div", { class: "alert " + k }, el("span", null, t), el("span", "sp"),
-    el("button", { class: "btn ghost small", type: "button", onclick: () => go(to) }, "Voir"))))
-    : alertBox("ok", "Aucune action urgente. " + (evaluated ? "Continuez à suivre les corrections." : ""));
-  prioBox.classList.add("layers");
-
+  // « Que faire maintenant ? » : quelques actions, chacune avec sa raison.
+  const todo = nextSteps(o, src, s);
+  g.append(panel("Que faire maintenant ?", "c12 hero-panel", todo.length
+    ? el("ol", "todo", ...todo.slice(0, 5).map((t) => el("li", { class: "todo-it " + t.tone },
+      el("div", null, el("b", null, t.what), el("div", "note", el("span", "why", "Pourquoi : "), t.why)),
+      el("button", { class: "btn small" + (t.tone === "bad" ? "" : " ghost"), type: "button", onclick: () => go(t.go) }, t.cta || "Ouvrir"))))
+    : alertBox("ok", el("span", null, el("b", null, "Rien d'urgent. "), "Les données sont à jour et aucun problème prioritaire n'a été détecté lors du dernier relevé."))));
+  // Le reste (scores, graphes, détails) s'ouvre volontairement.
+  const more = el("details", { class: "c12 more", open: P.homeMore ? true : null });
+  more.addEventListener("toggle", () => { P.homeMore = more.open; savePrefs(); });
+  more.append(el("summary", null, "Indicateurs, graphes et détails"));
+  const inner = el("div", "grid");
+  more.append(inner);
+  g.append(more);
+  const prioBox = el("div");
   const P_ = {
-    posture: () => panel("Posture globale", "c5", el("div", "gauges", ring(evaluated ? o.score : null, { label: "Indice de sécurité", big: true })),
+    posture: () => panel("Posture globale", "c12", el("div", "gauges", ring(evaluated ? o.score : null, { label: "Indice de sécurité", big: true })),
       el("div", "gauges", el("span", { class: "risk " + o.risk }, "Risque " + o.risk)), whyScore(o.score_factors, o.risk_why)),
-    priorites: () => panel("À faire maintenant", "c7", prioBox),
     indicateurs: () => panel("Indicateurs", "c12",
       el("div", "gauges", ring(o.maturity ? o.maturity.score : null, { label: "Maturité" }), ring(conf, { label: "Configuration" }), ring(nisPct, { label: "NIS2 art. 21" })),
       whyScore(o.score_factors, []),
@@ -83,14 +81,69 @@ V.synthese = async () => {
   for (const k of order) {
     if (P.homeHidden.includes(k) || !P_[k]) continue;
     const node = P_[k]();
-    if (node) g.append(node);
+    if (node) inner.append(node);
   }
-  const sh = g.querySelector("[data-shield]");
+  const sh = inner.querySelector("[data-shield]");
   if (sh) apicuModes().then((modes) => sh.replaceWith(shield(o.apicu.by_layer, modes, null)));
   const custom = el("button", { class: "btn ghost small", type: "button", onclick: customizeHome }, icon("gear"), "Personnaliser");
-  g.prepend(el("div", "c12 toolbar", el("span", "note", "Mise à jour " + new Date().toLocaleTimeString("fr-FR") + (P.refresh ? " · actualisation toutes les " + P.refresh + " s" : "")), el("span", "sp"), custom));
+  inner.prepend(el("div", "c12 toolbar", el("span", "note", "Mise à jour " + new Date().toLocaleTimeString("fr-FR") + (P.refresh ? " · actualisation toutes les " + P.refresh + " s" : "")), el("span", "sp"), custom));
+  void prioBox; void evaluated;
   return g;
 };
+// Les prochaines actions, de la plus urgente à la moins urgente, avec leur raison.
+function nextSteps(o, src, s) {
+  const out = [];
+  const st = Object.fromEntries((src || []).map((x) => [x.id, x]));
+  const ev = st.evaluation, rel = st.releve, db = st.bases, ag = st.agents;
+  if (ev && ev.state === "absent") out.push({ tone: "warn", what: "Lancer une première évaluation du réseau", why: "Sans elle, GHOST ne connaît ni vos machines ni leurs faiblesses : les pages restent vides, ce qui ne veut pas dire que tout va bien.", go: "accueil/assistant", cta: "Démarrer" });
+  if (o.vulns.KEV) out.push({ tone: "bad", what: `Corriger ${plural(o.vulns.KEV, "faiblesse")} activement exploitée(s)`, why: "Des attaques utilisent déjà ces faiblesses ailleurs : ce sont les plus urgentes.", go: "resultats/vulns", cta: "Voir" });
+  if (o.nis2.late) out.push({ tone: "bad", what: `Déposer ${plural(o.nis2.late, "notification")} NIS2 en retard`, why: "Le délai légal est dépassé pour un incident déclaré.", go: "agir/incidents", cta: "Voir" });
+  if (badges.evaluer) out.push({ tone: "warn", what: `Examiner ${plural(badges.evaluer, "demande")} d'évaluation en attente`, why: "Rien ne part sans approbation : les contrôles prévus sont bloqués tant qu'elles ne sont pas examinées.", go: "evaluer/approbations", cta: "Examiner" });
+  const hi = (s.high || 0) + (s.critical || 0);
+  if (hi) out.push({ tone: "warn", what: `Traiter ${plural(hi, "constat")} de gravité élevée`, why: "Ils exposent directement des machines ou des données.", go: "resultats/constats", cta: "Voir" });
+  if (rel && rel.state === "absent") out.push({ tone: "info", what: "Relever les paquets installés sur vos machines", why: "Sans relevé, les vulnérabilités des logiciels installés restent invisibles.", go: "accueil/assistant", cta: "Configurer" });
+  for (const x of [ev, rel, db]) if (x && x.state === "ancien") out.push({ tone: "info", what: "Actualiser : " + x.label.toLowerCase(), why: "Dernier relevé le " + fmtDate(x.at) + " : la situation a pu changer.", go: x.go, cta: "Actualiser" });
+  if (ag && ag.state === "indisponible") out.push({ tone: "warn", what: "Vérifier les agents de protection", why: "Aucun agent ne répond : les sites qu'ils protègent ne sont plus surveillés.", go: "admin/agents", cta: "Vérifier" });
+  if (o.vulns.Fixable) out.push({ tone: "info", what: `Appliquer ${plural(o.vulns.Fixable, "mise")} à jour disponible(s)`, why: "Les éditeurs ont déjà publié la correction.", go: "resultats/vulns", cta: "Voir" });
+  return out;
+}
+
+// Accueil en mode Direction : risques, conséquences et décisions, en langage courant.
+async function homeDirection() {
+  const [o, src] = await Promise.all([api("/api/overview"), sources()]);
+  let d = {};
+  try { d = await api("/api/direction"); } catch (_) { /* vue partielle */ }
+  const g = el("div", "grid");
+  const ev = (src || []).find((x) => x.id === "evaluation");
+  const unknown = !ev || ev.state === "absent";
+  const level = { Faible: "faible", Modéré: "modéré", "Élevé": "élevé", Critique: "critique" }[o.risk] || null;
+  g.append(panel("Où en sommes-nous ?", "c12 hero-panel", unknown
+    ? alertBox("warn", el("span", null, el("b", null, "Situation inconnue. "), "Aucune évaluation n'a encore été faite : on ne peut pas dire si l'organisation est exposée. Demandez à l'équipe de lancer une première évaluation."))
+    : el("div", null, el("p", "lead", "Le niveau de risque est ", el("b", null, level || o.risk), "."),
+      (o.risk_why || []).length ? el("ul", "plain", ...o.risk_why.slice(0, 3).map((w) => el("li", null, w))) : null,
+      ev.state === "ancien" ? alertBox("warn", "Ces informations datent du " + fmtDate(ev.at) + " : demandez une nouvelle évaluation.") : null)));
+  const risks = d.top_risks || [];
+  g.append(panel("Les risques principaux et leurs conséquences", "c12", risks.length
+    ? el("ol", "todo", ...risks.slice(0, 5).map((r) => el("li", { class: "todo-it " + (r.severity === "high" || r.severity === "critical" ? "bad" : "warn") },
+      el("div", null, el("b", null, r.title), el("div", "note", "Conséquence : " + (r.plain || "—")), el("div", "note", "Concerne : " + (r.target || "l'organisation"))),
+      el("div", "acts", el("button", { class: "btn small", type: "button", onclick: () => go("agir/corrections") }, "Action prévue"),
+        el("button", { class: "btn ghost small", type: "button", onclick: () => go("resultats/constats") }, "Preuve")))))
+    : el("p", "note", unknown ? "Aucun risque ne peut être listé sans évaluation." : "Aucun risque important relevé lors de la dernière évaluation.")));
+  const dec = [];
+  if (badges.evaluer) dec.push(["Autoriser ou refuser " + plural(badges.evaluer, "contrôle") + " de sécurité prévus", "Ils sont bloqués tant que personne n'a décidé.", "evaluer/approbations"]);
+  if (o.nis2.late) dec.push(["Faire déposer " + plural(o.nis2.late, "notification") + " NIS2 en retard", "Obligation légale ; le retard engage la responsabilité de la direction.", "agir/incidents"]);
+  if (o.vulns.KEV) dec.push(["Prioriser la correction de " + plural(o.vulns.KEV, "faiblesse") + " déjà exploitée(s) par des attaquants", "C'est le risque le plus probable à court terme.", "agir/corrections"]);
+  if (unknown) dec.push(["Faire lancer une première évaluation", "Sans elle, aucune décision ne peut s'appuyer sur des faits.", "accueil/assistant"]);
+  g.append(panel("Décisions attendues de vous", "c12", dec.length
+    ? el("ol", "todo", ...dec.map(([w, why, to]) => el("li", "todo-it warn", el("div", null, el("b", null, w), el("div", "note", why)),
+      el("button", { class: "btn ghost small", type: "button", onclick: () => go(to) }, "Voir"))))
+    : el("p", "note", "Aucune décision en attente.")));
+  const p = d.progress || {};
+  if (!unknown) g.append(panel("Sur les 30 derniers jours", "c12", el("p", null, `${plural((p.fixed || []).length, "problème")} corrigé(s), ${(p.new || []).length} nouveau(x), ${plural((p.persistent || []).length, "problème")} toujours ouvert(s).`)));
+  g.append(pdfPanel("c12"));
+  return g;
+}
+
 // Choisir et ordonner les panneaux de l'accueil (sans glisser-déposer).
 async function customizeHome() {
   let order = P.homeOrder.length ? P.homeOrder.slice() : HOME_PANELS.map((x) => x[0]);
@@ -170,7 +223,8 @@ V.assistant = async (ctx) => {
   }
   const acts = el("div", "cards");
   for (const a of actions) {
-    const f = el("form", { id: "act-" + a.id, class: "card" }, el("div", "t", icon("play"), a.title), el("p", "note", a.explain + (a.network ? " (accès Internet requis)" : "")));
+    const f = el("form", { id: "act-" + a.id, class: "card" }, el("div", "t", icon("play"), a.title), el("p", "note", a.explain + (a.network ? " (accès Internet requis)" : "")),
+      a.brief ? el("div", { class: "risktag " + (RISK[a.brief.risk] || ["warn"])[0] }, (RISK[a.brief.risk] || [, a.brief.risk])[1]) : null);
     for (const p of a.params || []) {
       if (p.kind === "bool") f.append(el("label", null, el("input", { type: "checkbox", name: p.name }), " " + p.label));
       else if (p.kind === "file" || p.kind === "optfile") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "file", name: p.name, accept: p.name === "sshkey" ? null : p.kind === "optfile" ? ".pem,.crt,.cer" : ".json" })));
@@ -188,6 +242,10 @@ V.assistant = async (ctx) => {
         else if (p.kind === "file" || p.kind === "optfile") { if (i.files[0]) params[p.name] = await i.files[0].text(); }
         else if (p.kind === "secret") { if (i.value) params[p.name] = i.value; }
         else if (i.value) params[p.name] = i.value.trim();
+      }
+      if (a.brief) {
+        const shown = {}; for (const p of a.params || []) if (p.kind !== "secret" && p.kind !== "file" && p.kind !== "optfile") shown[p.name] = params[p.name];
+        if (!(await ask({ title: a.title, text: briefCard(a.brief, shown), ok: "Lancer", danger: a.brief.risk === "élevé" }))) return;
       }
       for (const p of a.params || []) if (p.kind === "secret") f.elements[p.name].value = "";
       try { const r = await api("/api/actions/" + a.id, { method: "POST", json: params }); out.hidden = false; if (r.install) { out.replaceChildren(el("div", "note c-amber", r.note), el("button", { class: "btn small", type: "button", onclick: () => { navigator.clipboard.writeText(r.install).then(() => toast("Commande copiée")); } }, "Copier la commande"), el("pre", "out", r.install)); }
@@ -695,7 +753,10 @@ V.corrections = async (ctx) => {
   // Nouveau test (B47) : rejoue l'évaluation d'origine ; elle repasse par le
   // point de décision et ses approbations, puis prouve ou non la correction.
   const retest = async (a) => {
-    if (!(await confirmDlg("Retester « " + a.title + " » ?", "GHOST relance la même évaluation (même mandat, cible et paramètres). Elle repasse par le point de décision : une évaluation L3 ou plus attend ses approbations.", "Retester"))) return;
+    if (!(await confirmDlg("Retester « " + a.title + " » ?", briefCard({ target: a.target, scope: "Le même mandat et les mêmes paramètres que l'évaluation d'origine",
+      effect: "GHOST relance la même vérification pour voir si la correction a fonctionné.", risk: "faible",
+      risk_why: "Même effet que l'évaluation d'origine ; si elle était de niveau 3 ou plus, elle attend de nouveau ses approbations.",
+      approval: "Celles de l'évaluation d'origine, redemandées au point de décision.", expect: "La correction passe à « vérifiée » si le problème a disparu." }), "Retester"))) return;
     toast("Nouveau test envoyé à ghostd…");
     try {
       const r = await api("/api/remediation/" + encodeURIComponent(a.id) + "/retest", { method: "POST", json: {} });

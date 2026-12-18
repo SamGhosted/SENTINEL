@@ -156,6 +156,9 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/remediation/{id}", s.need(RoleAnalyst, s.remediationPost))
 	s.mux.HandleFunc("POST /api/remediation/{id}/retest", s.need(RoleAnalyst, s.remediationRetest))
 	s.mux.HandleFunc("GET /api/direction", s.need(RoleReader, s.directionGet))
+	s.mux.HandleFunc("GET /api/sources", s.need(RoleReader, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, s.w.sourceStates(s.cfg.Now()))
+	}))
 	s.mux.HandleFunc("GET /api/trends", s.need(RoleReader, s.trendsGet))
 	s.mux.HandleFunc("POST /api/report/pdf", s.need(RoleAnalyst, s.reportPDF))
 	s.mux.HandleFunc("GET /api/report/pdf/{name}", s.need(RoleReader, s.reportPDFGet))
@@ -216,7 +219,18 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func fail(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]string{"error": tr(w, msg)})
+	cause, next, contact := explainError(msg)
+	out := map[string]string{"error": tr(w, cause)}
+	if cause != msg {
+		out["detail"] = msg // the original, often the daemon's own words
+	}
+	if next != "" {
+		out["next"] = tr(w, next)
+	}
+	if contact != "" {
+		out["contact"] = tr(w, contact)
+	}
+	writeJSON(w, code, out)
 }
 
 type ctxKey struct{}
