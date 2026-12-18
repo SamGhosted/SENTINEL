@@ -125,7 +125,6 @@ var (
 	rePorts    = `^(infra|web|[0-9]{1,5}(-[0-9]{1,5})?(,[0-9]{1,5}(-[0-9]{1,5})?)*)$`
 	rePackages = `^[A-Za-z0-9][A-Za-z0-9.:+_-]*(,[A-Za-z0-9][A-Za-z0-9.:+_-]*)*$`
 	reYes      = `^(oui|non)$`
-	reFiles    = `^[A-Za-z0-9][A-Za-z0-9._-]*(,[A-Za-z0-9][A-Za-z0-9._-]*)*$`
 )
 
 func pm(name, label, kind, pattern, help string) Param {
