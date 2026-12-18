@@ -478,3 +478,28 @@ a.kpi:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; bor
 .capstate { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: .84rem; color: var(--fg2); }
 .capstate .captag { font-weight: 600; font-size: .74rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-hi); color: var(--fg); white-space: nowrap; }
 .capstate.ok .captag { border-color: var(--green); } .capstate.warn .captag { border-color: var(--amber); } .capstate.bad .captag { border-color: var(--red); }
+
+/* Aide */
+.helpsearch input { width: 100%; padding: 10px 12px; font-size: 1rem; }
+.helphits { list-style: none; padding: 0; margin: 8px 0 0; }
+.helphits li { margin: 4px 0; }
+.linkbtn { background: none; border: 0; padding: 4px 0; color: var(--accent); cursor: pointer; text-align: left; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.linkbtn:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.linkbtn.on { font-weight: 700; text-decoration: none; }
+.helptoc ol { padding-left: 1.4em; margin: 0; }
+.helptoc li { margin: 6px 0; }
+.helptoc .linkbtn { display: inline; padding: 0; }
+.helpdoc { line-height: 1.6; max-width: 80ch; }
+.helpdoc h1 { font-size: 1.5rem; margin: 0 0 12px; }
+.helpdoc h2 { font-size: 1.2rem; margin: 24px 0 8px; }
+.helpdoc h3 { font-size: 1.05rem; margin: 18px 0 6px; }
+.helpdoc code { font-family: var(--mono, monospace); font-size: .92em; padding: 1px 5px; border-radius: 4px; background: var(--surface-2); overflow-wrap: anywhere; }
+.helpcode { margin: 10px 0; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.helpcode pre { margin: 0; padding: 12px 14px; align-self: stretch; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); overflow-x: auto; white-space: pre; }
+.helpcode pre code { background: none; padding: 0; }
+.helptable { width: 100%; border-collapse: collapse; margin: 10px 0; }
+.helptable th, .helptable td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+.tablewrap { overflow-x: auto; }
+.helpact { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.helpact summary { cursor: pointer; }
+.helpact[open] summary { margin-bottom: 8px; }

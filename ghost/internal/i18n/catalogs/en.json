@@ -1,4 +1,5 @@
 {
+ "aide illisible": "help unreadable",
  " requis": " required",
  "1 à 200 points d'accès (hôte:port)": "1 to 200 endpoints (host:port)",
  "action : status, approve, refuse ou revoke": "action: status, approve, refuse or revoke",

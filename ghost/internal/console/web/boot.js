@@ -46,7 +46,8 @@ async function boot() {
   $("kill").hidden = !(me.daemon && can("analyste"));
   const h = parseHash();
   cur = resolve(h.space || "accueil", h.tab);
-  history.replaceState(null, "", "#" + cur.space + "/" + cur.tab);
+  cur.arg = h.arg || "";
+  history.replaceState(null, "", "#" + cur.space + "/" + cur.tab + (cur.arg ? "/" + encodeURIComponent(cur.arg) : ""));
   drawNav();
   render(true);
   if (me.daemon) refreshRedBadges();

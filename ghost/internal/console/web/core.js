@@ -43,6 +43,7 @@ const ICONS = {
   play: "M7 4l13 8-13 8z",
   cube: "M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7",
   map: "M9 4l6 2 6-2v16l-6 2-6-2-6 2V6z M9 4v16 M15 6v16",
+  help: "M12 21a9 9 0 1 0 .01 0 M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7v.5 M12 17h.01",
 };
 function icon(name) {
   const s = document.createElementNS(SVGNS_UI, "svg");
@@ -352,6 +353,10 @@ const SPACES = [
     { id: "utilisateurs", label: "Utilisateurs", view: "utilisateurs", role: "admin" },
     { id: "journal", label: "Journal", view: "journal" },
     { id: "preferences", label: "Préférences", view: "preferences" }] },
+  { id: "aide", label: "Aide", icon: "help", tabs: [
+    { id: "guide", label: "Guide", view: "aide" },
+    { id: "fonctions", label: "Écrans et actions", view: "aideFonctions" },
+    { id: "erreurs", label: "Messages d'erreur", view: "aideErreurs" }] },
 ];
 const RANK = { lecteur: 1, analyste: 2, admin: 3 };
 const can = (need) => !need || (me && RANK[me.role] >= RANK[need]);
@@ -363,8 +368,8 @@ const badges = {};       // compteurs affichés sur les espaces (approbations, a
 let cur = { space: "accueil", tab: "synthese" }, timer = null, renderSeq = 0;
 
 function parseHash() {
-  const [s, t] = location.hash.replace(/^#/, "").split("/");
-  return { space: s, tab: t };
+  const [s, t, a] = location.hash.replace(/^#/, "").split("/");
+  return { space: s, tab: t, arg: a ? decodeURIComponent(a) : "" };
 }
 function resolve(space, tab) {
   let s = SPACES.find((x) => x.id === space && visibleSpace(x));
@@ -376,15 +381,16 @@ function resolve(space, tab) {
   const t = s.tabs.find((x) => x.id === tab && visibleTab(x)) || s.tabs.find(visibleTab);
   return { space: s.id, tab: t.id };
 }
-function go(space, tab) {
+function go(space, tab, arg) {
   if (space && space.includes("/")) [space, tab] = space.split("/");
   cur = resolve(space, tab);
-  const h = "#" + cur.space + "/" + cur.tab;
+  cur.arg = arg || "";
+  const h = "#" + cur.space + "/" + cur.tab + (cur.arg ? "/" + encodeURIComponent(cur.arg) : "");
   if (location.hash !== h) history.pushState(null, "", h);
   drawNav();
   render(true);
 }
-window.addEventListener("popstate", () => { const h = parseHash(); cur = resolve(h.space, h.tab); drawNav(); render(true); });
+window.addEventListener("popstate", () => { const h = parseHash(); cur = resolve(h.space, h.tab); cur.arg = h.arg; drawNav(); render(true); });
 
 function drawNav() {
   const spaces = SPACES.filter(visibleSpace);
@@ -501,7 +507,7 @@ async function render(fresh) {
   if (fresh) { view.replaceChildren(viewCache.get(key) || skeleton()); window.scrollTo(0, 0); }
   try {
     if (!V[t.view]) throw new Error("vue indisponible : " + t.view);
-    const node = await V[t.view]({ space: s, tab: t, refresh: () => render(false) });
+    const node = await V[t.view]({ space: s, tab: t, arg: cur.arg || "", refresh: () => render(false) });
     if (seq !== renderSeq) return;
     await addDataState(node, key);
     if (seq !== renderSeq) return;
@@ -536,6 +542,9 @@ function commands() {
   out.push({ grp: "Actions", label: "Réduire le texte", run: () => { P.fs = Math.max(0.9, Math.round((P.fs - 0.05) * 100) / 100); savePrefs(); } });
   if (can("analyste")) out.push({ grp: "Actions", label: "Arrêt d'urgence des évaluations", run: killDialog });
   if (can("admin")) out.push({ grp: "Actions", label: "Lever l'arrêt d'urgence", run: liftDialog });
+  out.push({ grp: "Aide", label: "Aide : guide complet de GHOST", run: () => go("aide", "guide"), k: "help documentation" });
+  out.push({ grp: "Aide", label: "Aide : chaque écran et chaque action", run: () => go("aide", "fonctions"), k: "help" });
+  out.push({ grp: "Aide", label: "Aide : messages d'erreur", run: () => go("aide", "erreurs"), k: "help erreur refus" });
   out.push({ grp: "Actions", label: "Se déconnecter", run: logout });
   return out.concat(paletteExtra);
 }

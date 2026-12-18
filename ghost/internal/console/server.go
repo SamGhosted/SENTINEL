@@ -156,6 +156,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/remediation/{id}", s.need(RoleAnalyst, s.remediationPost))
 	s.mux.HandleFunc("POST /api/remediation/{id}/retest", s.need(RoleAnalyst, s.remediationRetest))
 	s.mux.HandleFunc("GET /api/direction", s.need(RoleReader, s.directionGet))
+	s.mux.HandleFunc("GET /api/help", s.need(RoleReader, s.helpGet))
 	s.mux.HandleFunc("GET /api/sources", s.need(RoleReader, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.w.sourceStates(s.cfg.Now()))
 	}))

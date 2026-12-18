@@ -1,0 +1,77 @@
+package console
+
+import (
+	"embed"
+	"io/fs"
+	"net/http"
+	"sort"
+	"strings"
+)
+
+// helpFS holds the help topics shown in the console (Aide). 02-installer.md
+// is a copy of docs/ghost/GUIDE-UTILISATEUR.md (help_test.go keeps them equal).
+//
+//go:embed help/*.md
+var helpFS embed.FS
+
+// HelpTopic is one page of the help, in Markdown.
+type HelpTopic struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Text  string `json:"text"`
+}
+
+// HelpError is one refusal or error the console explains.
+type HelpError struct {
+	Cause   string `json:"cause"`
+	Next    string `json:"next"`
+	Contact string `json:"contact,omitempty"`
+}
+
+// Help is the whole help: topics, plus the explained errors. The actions
+// come from /api/actions, the screens from the client.
+type Help struct {
+	Topics []HelpTopic `json:"topics"`
+	Errors []HelpError `json:"errors"`
+}
+
+func loadHelp() (Help, error) {
+	var h Help
+	names, err := fs.Glob(helpFS, "help/*.md")
+	if err != nil {
+		return h, err
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		b, err := helpFS.ReadFile(n)
+		if err != nil {
+			return h, err
+		}
+		text := string(b)
+		title, _, _ := strings.Cut(text, "\n")
+		id := strings.TrimSuffix(strings.TrimPrefix(n, "help/"), ".md")
+		if i := strings.IndexByte(id, '-'); i > 0 {
+			id = id[i+1:]
+		}
+		t := strings.TrimSpace(strings.TrimLeft(title, "#"))
+		if id == "installer" {
+			t = "Installer GHOST et premiers pas"
+		}
+		h.Topics = append(h.Topics, HelpTopic{ID: id, Title: t, Text: text})
+	}
+	for _, e := range errHelps {
+		if e.fr != "" {
+			h.Errors = append(h.Errors, HelpError{Cause: e.fr, Next: e.next, Contact: e.contact})
+		}
+	}
+	return h, nil
+}
+
+func (s *Server) helpGet(w http.ResponseWriter, _ *http.Request) {
+	h, err := loadHelp()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "aide illisible")
+		return
+	}
+	writeJSON(w, http.StatusOK, h)
+}
