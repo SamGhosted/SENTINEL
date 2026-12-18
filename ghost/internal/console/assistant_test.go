@@ -199,7 +199,7 @@ func TestVaultCollectListenActions(t *testing.T) {
 	if r := admin.do("POST", "/api/actions/listen.run", map[string]string{"iface": "eth0;rm", "duration": "5m"}); r.Code != 400 {
 		t.Fatalf("bad interface accepted: %d", r.Code)
 	}
-	if r := admin.do("POST", "/api/actions/listen.run", map[string]string{"iface": "eth0", "duration": "5m"}); r.Code != 200 {
+	if r := admin.do("POST", "/api/actions/listen.run", map[string]string{"iface": "eth0", "duration": "5m"}); r.Code != 200 && (canCapture() || r.Code != 400) {
 		t.Fatalf("listen: %d %s", r.Code, r.Body)
 	}
 	if r := admin.do("POST", "/api/actions/collect.run", map[string]string{}); r.Code != 200 {
@@ -212,7 +212,11 @@ func TestVaultCollectListenActions(t *testing.T) {
 	for _, c := range fr.calls {
 		all += strings.Join(c, " ") + "\n"
 	}
-	for _, want := range []string{"ghostd vault add", "-kind snmpv3", "ghostd listen", "-iface eth0", "ghostd collect", "-once"} {
+	wants := []string{"ghostd vault add", "-kind snmpv3", "ghostd collect", "-once"}
+	if canCapture() {
+		wants = append(wants, "ghostd listen", "-iface eth0")
+	}
+	for _, want := range wants {
 		if !strings.Contains(all, want) {
 			t.Fatalf("missing %q in\n%s", want, all)
 		}
