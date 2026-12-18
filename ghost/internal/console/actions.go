@@ -261,6 +261,12 @@ var Actions = []Action{
 			}
 			return "ghostd", args, nil
 		}},
+	{ID: "vault.del", Title: "Supprimer un accès du coffre", Role: RoleAdmin,
+		Explain: "Retire un accès du coffre (par exemple un accès en double ou au mot de passe erroné). Pour corriger un mot de passe, il suffit aussi d'enregistrer de nouveau l'accès sous le même nom.",
+		Params:  []Param{pm("id", "Nom de l'accès", "text", reID, "ex. ssh-lnx1")},
+		build: func(a ActionEnv, p map[string]string) (string, []string, error) {
+			return "ghostd", base("vault", "del", "-path", filepath.Join(a.Data, "vault.json"), "-id", p["id"]), nil
+		}},
 	{ID: "vault.list", Title: "Lister les accès du coffre", Role: RoleAdmin,
 		Explain: "Noms, types et portées des accès enregistrés ; jamais les secrets.",
 		build: func(a ActionEnv, _ map[string]string) (string, []string, error) {
