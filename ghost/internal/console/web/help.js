@@ -8,6 +8,7 @@ const SCREEN_HELP = {
   "accueil/synthese": "Ce qu'il faut faire maintenant, par priorité, puis l'état général (risques, données, activité).",
   "accueil/direction": "Pour la direction : où en est-on, les risques majeurs et leur conséquence, l'action prévue, la preuve, les décisions à prendre, le rapport PDF.",
   "accueil/assistant": "Les étapes de mise en route dans l'ordre et toutes les actions (évaluer, coffre, relevé, bases, certificats, agents, contrôles web). Chaque action montre sa fiche avant de partir ; « Exécutions récentes » garde la sortie de chacune.",
+  "accueil/terminal": "Une ligne de commande GHOST : /help liste toutes les commandes. Ce n'est pas un shell du serveur : chaque commande passe par les mêmes contrôles que les écrans (rôle, journal, fiche de risque).",
   "evaluer/campagnes": "Les campagnes d'évaluation d'un mandat : demandes, niveau, cible, état. Préparer, lancer ce qui est approuvé, voir le résultat.",
   "evaluer/approbations": "Les demandes qui attendent une décision : la fiche de risque, approuver, refuser ou révoquer. Nul n'approuve sa propre demande.",
   "evaluer/mandats": "Les mandats publiés : organisation, machines, niveau maximum, validité, signataires, arrêt éventuel. Un mandat se crée sur le serveur (sudo ghost-perimetre).",

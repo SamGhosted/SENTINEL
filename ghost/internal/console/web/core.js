@@ -318,7 +318,8 @@ const SPACES = [
   { id: "accueil", label: "Accueil", icon: "home", tabs: [
     { id: "synthese", label: "Synthèse", view: "synthese", live: true },
     { id: "direction", label: "Direction", view: "direction" },
-    { id: "assistant", label: "Assistant", view: "assistant" }] },
+    { id: "assistant", label: "Assistant", view: "assistant" },
+    { id: "terminal", label: "Terminal", view: "terminal", mode: "analyste" }] },
   { id: "evaluer", label: "Évaluer", sub: "Red · évaluation autorisée", icon: "target", mode: "analyste", tabs: [
     { id: "campagnes", label: "Campagnes", view: "campagnes", live: true },
     { id: "approbations", label: "Approbations", view: "approbations", live: true },

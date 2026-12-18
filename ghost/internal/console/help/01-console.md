@@ -40,3 +40,22 @@ Le message donne la **cause**, **ce qu'il faut faire** et **qui contacter**. La 
 ## Préférences
 
 Administration › Préférences : thème (sombre, clair, contraste élevé), taille du texte, rafraîchissement automatique, animations. Elles sont gardées dans votre navigateur.
+
+## Le terminal GHOST
+
+**Accueil › Terminal** offre une ligne de commande dans la console. Tapez `/help` pour la liste des commandes avec leurs explications, ou `/help site` pour le détail d'une commande. **Tab** complète, **↑ ↓** rappellent les commandes précédentes, **Ctrl+L** efface l'écran.
+
+Exemples :
+
+```
+/site ouvrir boutique.exemple.fr
+/reseau evaluer 10.66.0.0/24 web
+/demandes
+/approuver contrôles prévus avec le client
+/constats high
+/jobs
+/sortie 1
+/lancer bases.cve packages=npm:lodash
+```
+
+Ce n'est **pas** un shell du serveur. Chaque commande passe par les mêmes contrôles que les écrans : votre rôle, le journal (avant l'exécution) et la fiche de risque à confirmer. Les opérations qui demandent les droits du serveur ou une clé hors ligne restent au terminal du serveur ; `/help` les liste avec la commande à y taper.
