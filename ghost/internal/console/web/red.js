@@ -468,6 +468,14 @@ V.mandats = async (ctx) => {
     (m.assets || []).join(", "), fmtDate(m.not_before) + " → " + fmtDate(m.not_after),
     m.suspended ? pill("suspendu (signature invalide)", "high") : m.active ? pill("actif", "ok") : new Date(m.not_after) < now ? pill("expiré", "info") : pill("pas encore valide", "waiting")],
     { empty: "Aucun mandat publié." })));
+  const step = (n, t, txt, id) => el("li", null, el("div", null, el("b", null, n + ". " + t), el("div", "miss", txt)),
+    can("analyste") ? el("button", { class: "btn ghost small", type: "button", onclick: () => go("accueil", "assistant", id) }, "Ouvrir") : el("span"));
+  g.append(panel("Site web en ligne (Internet)", "c12",
+    el("p", "note", "Un site public ne passe pas par un mandat : GHOST demande une preuve que le site est à vous (ou que son propriétaire vous autorise par écrit), puis l'évalue en lecture seule (niveau 2). Pour le site d'un client, c'est le client qui publie la preuve ; gardez son autorisation écrite."),
+    el("ol", "steps",
+      step(1, "Ouvrir l'évaluation", "Donnez le domaine : GHOST affiche un jeton à publier en DNS (TXT) ou dans le fichier /.well-known/ghost-verification du site.", "site.open"),
+      step(2, "Vérifier la preuve", "Une fois le jeton publié (le DNS peut prendre jusqu'à une heure).", "site.verify"),
+      step(3, "Évaluer", "Services exposés, versions, certificat et faiblesses connues ; les constats arrivent dans Résultats.", "site.run"))));
   if (can("admin")) {
     g.append(panel("Publier un mandat signé", "c12",
       el("p", "note", "Pour les utilisateurs avancés : un mandat déjà signé au format JSON (ghostd mandate sign). ghostd vérifie chaque signature avant de l'accepter."),

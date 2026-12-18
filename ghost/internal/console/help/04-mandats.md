@@ -115,3 +115,37 @@ Une approbation se **révoque** tant que l'action n'a pas commencé.
 ## L'enchaînement automatique (autorun)
 
 L'autorun enchaîne découverte, identification, contrôles actifs, contrôles web, puis investigation, **en s'arrêtant à chaque étape qui demande une approbation** et au premier refus (« HALTED (fail closed) »). Le message d'arrêt dit l'étape et la raison.
+
+## Évaluer un site web en ligne (Internet)
+
+Un site public ne passe pas par un mandat : GHOST demande une **preuve que le site est à vous**, ou que son propriétaire vous autorise. Pour le site d'un client, c'est le client qui publie la preuve ; gardez aussi son autorisation écrite. Sans preuve valide, GHOST refuse.
+
+Dans **Évaluer › Mandats › Site web en ligne** (ou **Accueil › Assistant**) :
+
+1. **Site en ligne : ouvrir l'évaluation** : saisissez le domaine (ex. `boutique.exemple.fr`, sans `https://`) et cochez la confirmation. GHOST affiche un jeton. Relancer cette action réaffiche le même jeton.
+2. Publiez le jeton, **au choix** :
+   - chez l'hébergeur ou le registraire, un enregistrement DNS `TXT` nommé `_ghost-verification.boutique.exemple.fr` ;
+   - ou un fichier `https://boutique.exemple.fr/.well-known/ghost-verification` contenant la ligne affichée.
+3. **Site en ligne : vérifier la preuve** (le DNS peut prendre jusqu'à une heure). La preuve a une date d'expiration : revérifiez-la quand elle est dépassée.
+4. **Site en ligne : évaluer** : services exposés (ports 80 et 443), versions, certificat et faiblesses connues, en lecture seule (niveau 2). Les constats arrivent dans **Résultats** ; le rapport complet est dans la **Sortie** de l'exécution.
+
+Le serveur GHOST doit pouvoir joindre Internet (DNS et HTTPS) pour les étapes 3 et 4.
+
+## Autres analyses depuis la console
+
+Dans **Accueil › Assistant** :
+
+- **Lire l'annuaire Active Directory** : lecture seule en LDAPS avec un compte de lecture confié au coffre ; comptes à privilèges et chemins qui y mènent.
+- **Lire les identités du cloud** : Entra ou Azure (jeton de lecture confié au coffre), ou AWS (chargez la sortie de `aws iam get-account-authorization-details`).
+- **Lire une description d'API** : OpenAPI ou Postman ; routes sans authentification déclarée, identifiants d'objet à revoir.
+- **Analyser la configuration d'un équipement** : MikroTik, pfSense, Cisco IOS, FortiGate, nginx, PostgreSQL, à partir du fichier exporté ; constats dans **Résultats › Conformité**.
+- **Revoir un schéma d'architecture** : export draw.io non compressé ; réseau à plat, flux non justifiés, administration exposée, points uniques de défaillance.
+
+## Ce qui reste volontairement au terminal
+
+Ces opérations demandent les droits du serveur ou une clé que la console ne doit jamais détenir. Une session web volée ne peut donc pas les faire :
+
+- déclarer la clé d'un administrateur (`ghost-perimetre --cle-admin`, une seule fois) ;
+- installer, mettre à jour, démanteler ou répliquer GHOST (`install.sh`, `ghostd upgrade`, `decommission`, `ha`) ;
+- signer une version, une base de menaces ou une clé post-quantique (`ghostd release`, `intel`, `pqkey`, `agent-release`) ;
+- la criminalistique sous scellés (`ghostd forensics`) et la supervision de plusieurs clients par un prestataire (`ghostd msp`).

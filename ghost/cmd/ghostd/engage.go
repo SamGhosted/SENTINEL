@@ -40,7 +40,7 @@ const EngagementFormat = "ghost.engagement.v1"
 var engagePorts = []int{80, 443}
 
 func cmdEngage(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	usage := "usage: ghostd engage init -domain DOMAIN -operator NAME -out FILE | verify -in FILE [-method dns|wellknown] | run -in FILE [-out REPORT.md] [-pack PACK.json -trust TRUST.json]"
+	usage := "usage: ghostd engage init -domain DOMAIN -operator NAME -out FILE | show -in FILE | verify -in FILE [-method dns|wellknown] | run -in FILE [-out REPORT.md] [-pack PACK.json -trust TRUST.json]"
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
 		return exitUsage
@@ -48,6 +48,8 @@ func cmdEngage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	switch args[0] {
 	case "init":
 		return engageInit(args[1:], stdout, stderr)
+	case "show":
+		return engageShow(args[1:], stdout, stderr)
 	case "verify":
 		return engageVerify(ctx, args[1:], stdout, stderr)
 	case "run":
@@ -102,6 +104,13 @@ func engageInit(args []string, stdout, stderr io.Writer) int {
 	if err := writeEngagement(*out, e); err != nil {
 		return fail(stderr, err)
 	}
+	engageInstructions(stdout, e, filepath.Base(*out))
+	return exitOK
+}
+
+// engageInstructions prints how to publish the proof of ownership.
+func engageInstructions(stdout io.Writer, e Engagement, file string) {
+	d, tok := e.Domain, e.Token
 	fmt.Fprintf(stdout, `GHOST — évaluation de %s
 
 Avant toute vérification, prouvez que ce site est à vous. Choisissez UNE méthode :
@@ -117,7 +126,23 @@ Avant toute vérification, prouvez que ce site est à vous. Choisissez UNE méth
 
 Puis lancez :  ghostd engage verify -in %s
 Le jeton est personnel : ne le réutilisez pas pour un autre site.
-`, d, ownership.DNSRecordPrefix, d, ownership.TokenPrefix, tok, d, ownership.WellKnownPath, ownership.TokenPrefix, tok, filepath.Base(*out))
+`, d, ownership.DNSRecordPrefix, d, ownership.TokenPrefix, tok, d, ownership.WellKnownPath, ownership.TokenPrefix, tok, file)
+}
+
+func engageShow(args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("engage show", stderr)
+	in := fs.String("in", "", "engagement `file`")
+	if fs.Parse(args) != nil || *in == "" {
+		return exitUsage
+	}
+	e, err := readEngagement(*in)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	engageInstructions(stdout, e, filepath.Base(*in))
+	if e.Proof != nil && e.Proof.ValidAt(time.Now().UTC()) {
+		fmt.Fprintf(stdout, "\nPreuve déjà vérifiée (%s), valable jusqu'au %s.\n", e.Proof.Method, e.Proof.ExpiresAt.Format("2006-01-02 15:04 UTC"))
+	}
 	return exitOK
 }
 
@@ -190,6 +215,7 @@ func engageRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs := newFlags("engage run", stderr)
 	in := fs.String("in", "", "engagement `file`, verified (ghostd engage verify)")
 	out := fs.String("out", "", "write the full report (Markdown) to this `file`")
+	jsonOut := fs.String("json", "", "also write the report as JSON (ghostd assess -format json) to this `file`")
 	data := fs.String("data", envOr("GHOST_DATA_DIR", ".ghost-dev"), "data directory for the journal of this evaluation")
 	packPath := fs.String("pack", "", "threat intelligence pack (optional): known weaknesses of the versions seen")
 	trustPath := fs.String("trust", "", "trust file of the pack")
@@ -243,10 +269,19 @@ func engageRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}
 		fmt.Fprint(stdout, "\n"+intelText(ir))
 	}
+	rep.Scope = fmt.Sprintf("website %s (%s, proof %s verified %s); ports %v; read-only, up to L2",
+		e.Domain, joinPrefixes(targets), e.Proof.Method, e.Proof.VerifiedAt.Format(time.RFC3339), engagePorts)
+	rep.Title = "GHOST — évaluation du site " + e.Domain
+	if *jsonOut != "" {
+		b, err := rep.Marshal()
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if err := os.WriteFile(*jsonOut, b, 0o600); err != nil {
+			return fail(stderr, err)
+		}
+	}
 	if *out != "" {
-		rep.Scope = fmt.Sprintf("website %s (%s, proof %s verified %s); ports %v; read-only, up to L2",
-			e.Domain, joinPrefixes(targets), e.Proof.Method, e.Proof.VerifiedAt.Format(time.RFC3339), engagePorts)
-		rep.Title = "GHOST — évaluation du site " + e.Domain
 		if err := os.WriteFile(*out, []byte(rep.RenderMarkdown()), 0o600); err != nil {
 			return fail(stderr, err)
 		}

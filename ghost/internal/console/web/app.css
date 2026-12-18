@@ -300,6 +300,8 @@ button.chip { cursor: pointer; font: inherit; font-size: .8rem; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--surface-2); min-width: 0; }
 .card .t { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 8px; flex-wrap: wrap; }
+.card .t svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--accent); stroke-width: 2; }
+form.card .t { flex-wrap: nowrap; align-items: flex-start; } form.card .t svg { margin-top: 2px; }
 .card.action { cursor: pointer; transition: border-color var(--t), transform var(--t); }
 .card.action:hover { border-color: var(--line-hi); transform: translateY(-1px); }
 .timeline { border-left: 1px solid var(--line-hi); margin-left: 6px; padding-left: 16px; }

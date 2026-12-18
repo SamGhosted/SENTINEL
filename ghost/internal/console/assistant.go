@@ -299,7 +299,7 @@ func (s *Server) actionRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	jobID := fmt.Sprintf("%s-%d", strings.ReplaceAll(a.ID, ".", "-"), s.cfg.Now().UnixNano())
-	env := ActionEnv{Data: s.ghostdData(), Sock: s.cfg.DaemonSock, JobDir: s.w.path("jobs", jobID), User: ss.User, Inventory: s.w.path("inventory", "inventory.json"), Workspace: s.w.path()}
+	env := ActionEnv{Data: s.ghostdData(), Sock: s.cfg.DaemonSock, JobDir: s.w.path("jobs", jobID), User: ss.User, Org: s.w.Org, Inventory: s.w.path("inventory", "inventory.json"), Workspace: s.w.path()}
 	journalParams := map[string]string{"action": a.ID, "job": jobID}
 	for _, x := range a.Params {
 		if x.Kind == "secret" {
@@ -384,6 +384,9 @@ func (s *Server) runJob(j *Job, a Action, prog string, args []string, env Action
 		j.State = "réussi"
 	}
 	_ = s.w.Journal(j.User, "action."+a.ID+".end", map[string]string{"job": j.ID, "state": j.State, "code": fmt.Sprint(code)})
+	if a.after != nil {
+		a.after(s, env, j)
+	}
 	if j.State == "réussi" && a.ID == "bases.distro" {
 		j.Imported = s.w.reassessPackages()
 	}

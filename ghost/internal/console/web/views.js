@@ -227,7 +227,7 @@ V.assistant = async (ctx) => {
       a.brief ? el("div", { class: "risktag " + (RISK[a.brief.risk] || ["warn"])[0] }, (RISK[a.brief.risk] || [, a.brief.risk])[1]) : null);
     for (const p of a.params || []) {
       if (p.kind === "bool") f.append(el("label", null, el("input", { type: "checkbox", name: p.name }), " " + p.label));
-      else if (p.kind === "file" || p.kind === "optfile") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "file", name: p.name, accept: p.name === "sshkey" ? null : p.kind === "optfile" ? ".pem,.crt,.cer" : ".json" })));
+      else if (p.kind === "file" || p.kind === "optfile") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "file", name: p.name, accept: p.accept ? (p.accept === "*" ? null : p.accept) : p.name === "sshkey" ? null : p.kind === "optfile" ? ".pem,.crt,.cer" : ".json" })));
       else if (p.kind === "secret") f.append(el("label", "field", el("span", null, p.label), el("input", { type: "password", name: p.name, autocomplete: "off" })));
       else f.append(el("label", "field", el("span", null, p.label), el("input", { name: p.name, placeholder: p.help || "" })));
     }
@@ -256,6 +256,7 @@ V.assistant = async (ctx) => {
     });
     acts.append(f);
   }
+  if (ctx.arg) setTimeout(() => { const n = document.getElementById("act-" + ctx.arg); if (n) { n.scrollIntoView({ block: "start" }); const i = n.querySelector("input"); if (i) i.focus(); } }, 50);
   g.append(panel("Actions disponibles", "c12", actions.length ? acts : emptyState({ title: "Aucune action", text: "L'exécution des actions n'est pas configurée sur cette console (option -bin)." })));
   const titleOf = {}; for (const a of actions) titleOf[a.id] = a.title;
   const running = jobs.filter((j) => j.state !== "réussi" && j.state !== "échec");

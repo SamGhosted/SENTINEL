@@ -38,7 +38,9 @@ type Param struct {
 	Kind    string `json:"kind"`  // text, network, file (uploaded content), bool
 	Pattern string `json:"-"`
 	Help    string `json:"help,omitempty"`
-	re      *regexp.Regexp
+	// Accept lists the file types offered by the browser ("*": any).
+	Accept string `json:"accept,omitempty"`
+	re     *regexp.Regexp
 }
 
 // Action is one console action.
@@ -55,6 +57,9 @@ type Action struct {
 	// build returns the program and its arguments; internal actions set run.
 	build func(a ActionEnv, p map[string]string) (string, []string, error)
 	run   func(s *Server, r *http.Request, a ActionEnv, p map[string]string) (any, error)
+	// after runs once the program has ended (job locked): it may reword
+	// the output or pour the result into the console.
+	after func(s *Server, env ActionEnv, j *Job)
 }
 
 // ActionEnv is what an action may use.
@@ -65,6 +70,8 @@ type ActionEnv struct {
 	// Inventory is the console's central inventory file (Parc view).
 	Inventory string
 	User      string
+	// Org is the console's organisation.
+	Org string
 	// Workspace is the console's own workspace (the updater installs the
 	// bases there).
 	Workspace string

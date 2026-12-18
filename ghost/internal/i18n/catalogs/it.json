@@ -1,4 +1,10 @@
 {
+ "pour AWS, indiquez le compte et chargez la sortie de get-account-authorization-details": "AWS: indicate l'account e caricate l'output di get-account-authorization-details",
+ "pour Azure, indiquez l'accès du coffre et l'abonnement": "Azure: indicate l'accesso della cassaforte e la sottoscrizione",
+ "pour Entra, indiquez l'accès du coffre": "Entra: indicate l'accesso della cassaforte",
+ "aucune évaluation ouverte pour ce site : lancez d'abord « Site en ligne : ouvrir l'évaluation »": "nessuna valutazione aperta per questo sito: avviate prima «Sito online: aprire la valutazione»",
+ "l'évaluation d'un site demande la confirmation de l'autorisation": "valutare un sito richiede la conferma dell'autorizzazione",
+ "nom de domaine refusé": "nome di dominio rifiutato",
  "système inconnu": "sistema sconosciuto",
  "nom de mandat invalide": "nome di mandato non valido",
  "ghost-cle n'est pas installé sur ce serveur (installez GHOST depuis un paquet publié)": "ghost-cle non è installato su questo server (installare GHOST da un pacchetto pubblicato)",

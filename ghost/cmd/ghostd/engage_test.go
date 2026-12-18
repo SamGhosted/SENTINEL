@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/report"
 )
 
 // The client's journey: declare the site, get the proof instructions; no
@@ -65,17 +67,27 @@ func TestEngageJourney(t *testing.T) {
 	engagePorts = []int{8080}
 	e.Proof = &model.OwnershipProof{Method: model.ProofDNSTXT, VerifiedAt: time.Now(), ExpiresAt: time.Now().Add(24 * time.Hour), Valid: true}
 	_ = writeEngagement(file, e)
-	report := filepath.Join(dir, "rapport.md")
+	reportMD := filepath.Join(dir, "rapport.md")
 	out.Reset()
 	errb.Reset()
-	if code := cmdEngage(context.Background(), []string{"run", "-in", file, "-data", dir, "-out", report, "-engine-isolation", "off"}, &out, &errb); code != exitOK {
+	jsonRep := filepath.Join(dir, "assess.json")
+	if code := cmdEngage(context.Background(), []string{"run", "-in", file, "-data", dir, "-out", reportMD, "-json", jsonRep, "-engine-isolation", "off"}, &out, &errb); code != exitOK {
 		t.Fatalf("run: %d %s", code, errb.String())
 	}
 	if !strings.Contains(out.String(), "bilan du site boutique.example") || !strings.Contains(out.String(), "sans chiffrement") {
 		t.Fatalf("summary:\n%s\n%s", out.String(), errb.String())
 	}
-	md, _ := os.ReadFile(report)
+	md, _ := os.ReadFile(reportMD)
 	if !strings.Contains(string(md), "évaluation du site boutique.example") || !strings.Contains(string(md), "proof dns_txt") {
 		t.Fatalf("report:\n%s", md)
+	}
+	var rep report.Report
+	raw, _ := os.ReadFile(jsonRep)
+	if err := json.Unmarshal(raw, &rep); err != nil || len(rep.Findings) == 0 || !strings.Contains(rep.Title, "boutique.example") {
+		t.Fatalf("json report (%v): %s", err, raw)
+	}
+	out.Reset()
+	if code := cmdEngage(context.Background(), []string{"show", "-in", file}, &out, io.Discard); code != exitOK || !strings.Contains(out.String(), e.Token) || !strings.Contains(out.String(), "Preuve déjà vérifiée") {
+		t.Fatalf("show: %d\n%s", code, out.String())
 	}
 }
