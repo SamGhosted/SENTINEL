@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+
+	"github.com/SamGhosted/SENTINEL/ghost/internal/ctl"
 )
 
 // helpFS holds the help topics shown in the console (Aide). 02-installer.md
@@ -74,4 +76,13 @@ func (s *Server) helpGet(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, h)
+}
+
+// mandateForm serves the blank mandate form the client fills in once for
+// levels 3 to 5. The console only hands it out: the filled form is loaded on
+// the server (sudo ghost-perimetre --depuis), never through a web session.
+func (s *Server) mandateForm(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="mandat-ghost.txt"`)
+	_, _ = w.Write([]byte(ctl.MandateFormTemplate))
 }

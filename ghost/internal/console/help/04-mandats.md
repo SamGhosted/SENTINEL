@@ -6,28 +6,47 @@
 |---|---|---|
 | L1 | observation passive, inventaire | réseaux déclarés comme vous appartenant |
 | L2 | découverte active (ports, services, versions) | réseaux confirmés dans l'Assistant |
-| L3 | contrôles actifs des faiblesses (contrôles web) | un **mandat signé** et des approbations |
+| L3 | contrôles actifs des faiblesses (contrôles web) | un **mandat signé** (niveau 3 ou plus) et des approbations |
 | L4 | investigation approfondie | approbations **signées par la clé personnelle** de chaque approbateur |
-| L5 | correction approuvée (changement, blocage) | idem L4, plus une validation client |
+| L5 | correction approuvée (changement réversible) | idem L4, sur une machine de **préproduction** seulement, avec un plan de retour arrière |
 
 ## Le mandat
 
 Le mandat dit **qui** peut évaluer **quoi**, **jusqu'à quand**, et qui approuve. Il se déclare **sur le serveur**, jamais depuis la console : si la console pouvait élargir un périmètre, une session volée suffirait à diriger GHOST vers n'importe quelle cible.
 
-### Créer un mandat
+### Le plus simple : un formulaire, rempli une seule fois par le client
 
-Sur le serveur GHOST :
+Un **seul mandat** couvre les niveaux 3, 4 et 5 : le client choisit le niveau maximum.
+
+1. **Évaluer › Mandats › Télécharger le formulaire de mandat** (ou, sur le serveur : `ghost-perimetre --modele > mandat.txt`).
+2. Envoyez-le au client. Il remplit une fois :
+   - le nom du mandat, son organisation, le **niveau maximum** (3, 4 ou 5), la durée ;
+   - les machines autorisées et, pour le niveau 5, celles de **préproduction** (sans données réelles, seules à pouvoir recevoir une correction) ;
+   - qui lance, qui approuve côté auditeur, qui approuve côté client (obligatoire dès le niveau 4) ;
+   - pour les niveaux 4 et 5, la **clé publique** de chaque approbateur (une ligne `cle:` par personne) ;
+   - son nom, sa fonction, la date et « oui » à l'autorisation écrite.
+3. Il vous le renvoie. Sur le serveur GHOST :
+
+```
+sudo ghost-perimetre --depuis mandat-rempli.txt
+```
+
+Le script affiche le formulaire, demande une confirmation, vérifie tout (champs, niveaux, clés, autorisation), signe, redémarre le démon et publie. Le formulaire du client est gardé à côté du mandat (`/var/lib/ghost/main/perimetre/NOM.formulaire.txt`). La console ne reprend jamais le formulaire : un périmètre ne s'élargit pas depuis une session web.
+
+Même avec un mandat de niveau 5, **chaque action** de niveau 4 ou 5 doit encore être approuvée au moment voulu par un approbateur de l'auditeur et un du client, chacun avec sa clé personnelle. Le mandat autorise ; il ne lance rien.
+
+### Sans formulaire, en répondant aux questions
 
 ```
 sudo ghost-perimetre
 ```
 
-Le script demande : le nom du mandat (ex. `m-labo`), l'organisation, les machines autorisées, les utilisateurs qui lancent les contrôles, ceux qui approuvent (côté auditeur, côté client), le contact prévenu, la durée. Il signe, redémarre le démon et publie le mandat. Créez d'abord les comptes des approbateurs dans Administration › Utilisateurs.
+Le script demande : nom du mandat, organisation, machines, qui lance, qui approuve, contact, puis le niveau maximum (3, 4 ou 5) ; pour le niveau 4 ou 5, les approbateurs du client ; pour le niveau 5, les machines de préproduction. Créez d'abord les comptes des approbateurs dans Administration › Utilisateurs.
 
 Tout peut être passé en options :
 
 ```
-sudo ghost-perimetre --mandate m-labo --org labo --targets 10.66.0.30,10.66.0.40 --operators sam --providers sam --clients ana --soc soc@labo.local --days 30 --yes
+sudo ghost-perimetre --mandate m-labo --org labo --targets 10.66.0.30,10.66.0.40 --operators sam --providers sam --clients ana --soc soc@labo.local --days 30 --niveau 5 --preprod 10.66.0.40 --yes
 ```
 
 ### Remplacer un mandat arrêté

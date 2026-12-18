@@ -1,19 +1,23 @@
 #!/bin/bash
-# ghost-perimetre — declares, on the GHOST server, what level 3 checks may
-# touch, then signs and publishes the mandate. Run by an administrator with
+# ghost-perimetre — declares, on the GHOST server, what level 3 to 5 actions
+# may touch, then signs and publishes the mandate (one mandate for all levels). Run by an administrator with
 # sudo; never from the console (the scope is never extended from a web
 # session). Interactive by default; every answer can be given as an option.
 #
 #   sudo ghost-perimetre
 #   sudo ghost-perimetre --mandate m-labo --org labo --targets 10.66.0.30,10.66.0.40 \
 #        --operators sam --providers sam --soc soc@labo.local [--clients ana] [--days 30] [--instance main] --yes
+#   ghost-perimetre --modele > mandat.txt      (blank form for the client)
+#   sudo ghost-perimetre --depuis mandat-rempli.txt
+#        (the client's filled and authorised form: nothing else to type)
+#   sudo ghost-perimetre ... --niveau 5 --preprod 10.66.0.40
 #   sudo ghost-perimetre --remplacer m-labo
 #        (after an emergency stop: same scope under a new name, m-labo-2,
 #         m-labo-3…; the stopped mandate stays stopped and on record)
 set -euo pipefail
 
 die() { echo "ghost-perimetre : $*" >&2; exit 1; }
-INST=main REPLACE="" MANDATE="" ORG="" TARGETS="" OPERATORS="" PROVIDERS="" CLIENTS="" SOC="" DAYS=30 YES=0
+INST=main REPLACE="" LEVEL=3 PREPROD="" FROM=""  MANDATE="" ORG="" TARGETS="" OPERATORS="" PROVIDERS="" CLIENTS="" SOC="" DAYS=30 YES=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--instance) INST=${2:?}; shift 2 ;;
@@ -26,8 +30,12 @@ while [ $# -gt 0 ]; do
 	--clients) CLIENTS=${2:?}; shift 2 ;;
 	--days) DAYS=${2:?}; shift 2 ;;
 	--soc) SOC=${2:?}; shift 2 ;;
+	--niveau) LEVEL=${2:?}; shift 2 ;;
+	--preprod) PREPROD=${2:?}; shift 2 ;;
+	--depuis) FROM=${2:?}; shift 2 ;;
+	--modele) GHOSTD=$(command -v ghostd || echo /usr/local/bin/ghostd); exec "$GHOSTD" perimeter -template ;;
 	--yes) YES=1; shift ;;
-	-h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+	-h|--help) sed -n '2,18p' "$0"; exit 0 ;;
 	*) die "option inconnue : $1" ;;
 	esac
 done
@@ -39,10 +47,41 @@ GHOSTD=$(command -v ghostd || echo /usr/local/bin/ghostd)
 [ -f "$ETC/admin" ] && [ -f "$ETC/fingerprinted.list" ] || die "installation trop ancienne : relancez l'installation de GHOST (mise à jour), puis recommencez"
 ADMIN=$(cat "$ETC/admin")
 PDIR=$DATA/perimetre
+[[ "$LEVEL" =~ ^[345]$ ]] || die "--niveau : 3, 4 ou 5"
+as_ghost() { runuser -u ghost -- "$@"; }
+
+# --depuis: the client's filled form says everything; ghostd checks it (fields,
+# levels, keys, written authorisation) before anything changes.
+if [ -n "$FROM" ]; then
+	[ -f "$FROM" ] || die "formulaire introuvable : $FROM"
+	install -d -o ghost -g ghost -m 0700 "$PDIR"
+	FORM=$PDIR/.formulaire-recu.txt
+	install -o ghost -g ghost -m 0600 "$FROM" "$FORM"
+	field() { sed -nE "s/^$1:[[:space:]]*(.*[^[:space:]])[[:space:]]*\$/\1/p" "$FORM" | head -1; }
+	MANDATE=$(field mandat)
+	[[ "$MANDATE" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || die "formulaire : nom de mandat absent ou invalide"
+	echo "Formulaire du client :"
+	grep -vE '^[[:space:]]*(#|$)' "$FORM" | sed -E 's/^(cle:[[:space:]]*[^ ]+ [^ ]+) .*/\1 (clé publique)/; s/^/  /'
+	if [ "$YES" = 0 ]; then
+		read -r -p "Ce formulaire est signé par le client et je le charge [oui/non] : " ok
+		[ "$ok" = oui ] || die "abandon : rien n'a été modifié"
+	fi
+	echo "1/4 vérification de l'empreinte de l'installation"
+	as_ghost "$GHOSTD" integrity verify -data "$DATA" >/dev/null || die "l'installation ne correspond plus à son empreinte : rien n'a été modifié"
+	echo "2/4 déclaration du périmètre et signature du mandat"
+	as_ghost "$GHOSTD" perimeter -data "$DATA" -from "$FORM" || { rm -f "$FORM"; die "formulaire refusé : rien n'a été modifié"; }
+	nospace() { tr -d ' ' <<<"$1"; }
+	printf 'ORG=%s\nTARGETS=%s\nOPERATORS=%s\nPROVIDERS=%s\nCLIENTS=%s\nSOC=%s\nDAYS=%s\nLEVEL=%s\nPREPROD=%s\n' \
+		"$(field organisation)" "$(nospace "$(field machines)")" "$(nospace "$(field operateurs)")" "$(nospace "$(field approbateurs_auditeur)")" \
+		"$(nospace "$(field approbateurs_client)")" "$(field contact)" "$(field duree_jours)" "$(field niveau)" "$(nospace "$(field preproduction)")" \
+		| as_ghost tee "$PDIR/$MANDATE.answers" >/dev/null
+	rm -f "$FORM"
+	SKIP_DECLARE=1
+fi
 
 # --remplacer: reuse the answers saved for the stopped mandate. The file is
 # parsed line by line against strict patterns, never sourced.
-if [ -n "$REPLACE" ]; then
+if [ -n "$REPLACE" ] && [ -z "$FROM" ]; then
 	[[ "$REPLACE" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || die "nom de mandat invalide : $REPLACE"
 	SAVED=$PDIR/$REPLACE.answers
 	[ -f "$SAVED" ] || { echo "Aucune réponse enregistrée pour $REPLACE (mandat créé avant cette version) : répondez une dernière fois aux questions."; SAVED=/dev/null; }
@@ -52,6 +91,8 @@ if [ -n "$REPLACE" ]; then
 		ORG) ORG=${ORG:-$v} ;; TARGETS) TARGETS=${TARGETS:-$v} ;; OPERATORS) OPERATORS=${OPERATORS:-$v} ;;
 		PROVIDERS) PROVIDERS=${PROVIDERS:-$v} ;; CLIENTS) CLIENTS=${CLIENTS:-$v} ;; SOC) SOC=${SOC:-$v} ;;
 		DAYS) [[ "$v" =~ ^[0-9]{1,3}$ ]] && DAYS=$v ;;
+		LEVEL) [[ "$v" =~ ^[345]$ ]] && LEVEL=$v ;;
+		PREPROD) PREPROD=${PREPROD:-$v} ;;
 		*) die "$SAVED : clé inconnue $k" ;;
 		esac
 	done < "$SAVED"
@@ -68,7 +109,8 @@ ask() { # ask VAR "question" "example"
 	while [ -z "$v" ]; do read -r -p "$2 (ex. $3) : " v; done
 	printf -v "$1" '%s' "$v"
 }
-echo "Périmètre des contrôles web (niveau 3) — instance $INST"
+if [ -z "${SKIP_DECLARE:-}" ]; then
+echo "Mandat d'évaluation (niveaux 3 à 5) — instance $INST"
 echo "Ne déclarez que des machines qui vous appartiennent ou que vous avez l'autorisation écrite d'évaluer."
 ask MANDATE "Nom du mandat" "m-labo"
 ask ORG "Organisation" "labo"
@@ -76,10 +118,19 @@ ask TARGETS "Machines autorisées (adresses, séparées par des virgules)" "10.6
 ask OPERATORS "Utilisateurs de la console qui lancent les contrôles" "$ADMIN"
 ask PROVIDERS "Utilisateurs qui approuvent pour l'auditeur" "$ADMIN"
 ask SOC "Contact prévenu de la campagne (équipe de sécurité ou responsable des machines)" "soc@exemple.fr"
-if [ "$YES" = 0 ] && [ -z "$CLIENTS" ] && [ -z "$REPLACE" ]; then read -r -p "Utilisateurs qui approuvent pour le client (facultatif au niveau 3) : " CLIENTS || true; fi
+if [ "$YES" = 0 ] && [ -z "$REPLACE" ]; then
+	read -r -p "Niveau maximum : 3 (contrôles), 4 (investigation) ou 5 (correction en préproduction) [$LEVEL] : " l || true
+	LEVEL=${l:-$LEVEL}; [[ "$LEVEL" =~ ^[345]$ ]] || die "niveau : 3, 4 ou 5"
+fi
+if [ "$YES" = 0 ] && [ -z "$CLIENTS" ] && [ -z "$REPLACE" ]; then
+	if [ "$LEVEL" -ge 4 ]; then ask CLIENTS "Utilisateurs qui approuvent pour le client (obligatoire dès le niveau 4)" "ana"
+	else read -r -p "Utilisateurs qui approuvent pour le client (facultatif au niveau 3) : " CLIENTS || true; fi
+fi
+[ "$LEVEL" = 5 ] && ask PREPROD "Machines de PRÉPRODUCTION, sans données réelles, seules où une correction est permise" "10.66.0.40"
 
 echo
-echo "  mandat       $MANDATE (organisation $ORG), valable $DAYS jours"
+echo "  mandat       $MANDATE (organisation $ORG), niveaux 3 à $LEVEL, valable $DAYS jours"
+[ -n "$PREPROD" ] && echo "  préproduction $PREPROD (seules machines où une correction est permise)"
 echo "  machines     $TARGETS"
 echo "  contact      $SOC"
 echo "  opérateurs   $OPERATORS ; approbateurs $PROVIDERS${CLIENTS:+, $CLIENTS (client)}"
@@ -88,20 +139,20 @@ if [ "$YES" = 0 ]; then
 	[ "$ok" = oui ] || die "abandon : rien n'a été modifié"
 fi
 
-as_ghost() { runuser -u ghost -- "$@"; }
 echo "1/4 vérification de l'empreinte de l'installation"
 as_ghost "$GHOSTD" integrity verify -data "$DATA" >/dev/null || die "l'installation ne correspond plus à son empreinte : rien n'a été modifié (sudo $GHOSTD integrity verify -data $DATA)"
 echo "2/4 déclaration du périmètre et signature du mandat"
 as_ghost "$GHOSTD" perimeter -data "$DATA" -mandate "$MANDATE" -org "$ORG" -targets "$TARGETS" -operators "$OPERATORS" \
-	-providers "$PROVIDERS" ${CLIENTS:+-clients "$CLIENTS"} -days "$DAYS" -soc "$SOC"
+	-providers "$PROVIDERS" ${CLIENTS:+-clients "$CLIENTS"} -days "$DAYS" -soc "$SOC" -level "$LEVEL" ${PREPROD:+-preprod "$PREPROD"}
+printf 'ORG=%s\nTARGETS=%s\nOPERATORS=%s\nPROVIDERS=%s\nCLIENTS=%s\nSOC=%s\nDAYS=%s\nLEVEL=%s\nPREPROD=%s\n' \
+	"$ORG" "$TARGETS" "$OPERATORS" "$PROVIDERS" "$CLIENTS" "$SOC" "$DAYS" "$LEVEL" "$PREPROD" | as_ghost tee "$PDIR/$MANDATE.answers" >/dev/null
+fi
 # shellcheck disable=SC2046 # a list of paths without spaces
 as_ghost "$GHOSTD" integrity record -data "$DATA" -note "ghost-perimetre $MANDATE $(date -u +%Y-%m-%dT%H:%M:%SZ)" $(cat "$ETC/fingerprinted.list") >/dev/null
 echo "3/4 redémarrage du démon GHOST"
 systemctl restart "ghost@$INST.service"
 for _ in $(seq 1 50); do [ -S "$SOCK" ] && break; sleep 0.2; done
 [ -S "$SOCK" ] || die "le démon ne redémarre pas : journalctl -u ghost@$INST"
-printf 'ORG=%s\nTARGETS=%s\nOPERATORS=%s\nPROVIDERS=%s\nCLIENTS=%s\nSOC=%s\nDAYS=%s\n' \
-	"$ORG" "$TARGETS" "$OPERATORS" "$PROVIDERS" "$CLIENTS" "$SOC" "$DAYS" | as_ghost tee "$PDIR/$MANDATE.answers" >/dev/null
 echo "4/4 publication du mandat"
 as_ghost "$GHOSTD" mandate publish -data "$DATA" -sock "$SOCK" -in "$DATA/perimetre/$MANDATE.signed.json" -as "$ADMIN" >/dev/null \
 	|| die "publication refusée (voir ci-dessus)"

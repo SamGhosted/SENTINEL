@@ -43,11 +43,33 @@ func cmdPerimeter(_ context.Context, args []string, stdout, stderr io.Writer) in
 	rate := fs.Int("rate", 20, "maximum requests per second under this mandate")
 	soc := fs.String("soc", "", "SOC or client contact warned of the campaign")
 	out := fs.String("out", "", "signed mandate `file` (default DATA/perimetre/MANDATE.signed.json)")
+	level := fs.Int("level", 3, "highest level the mandate allows: 3, 4 or 5")
+	preprod := fs.String("preprod", "", "level 5: preproduction targets (no real data), the only ones a change may touch")
+	template := fs.Bool("template", false, "print the blank mandate form for the client, then stop")
+	from := fs.String("from", "", "read everything from a filled mandate form `file` (see -template)")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
-	if err := perimeter(perimeterInput{Data: *data, Mandate: *mandate, Org: *org, Targets: uniqueList(*targets), Operators: uniqueList(*operators),
-		Providers: uniqueList(*providers), Clients: uniqueList(*clients), Days: *days, Rate: *rate, SOC: *soc, Out: *out, Now: time.Now().UTC()}, stdout); err != nil {
+	if *template {
+		fmt.Fprint(stdout, ctl.MandateFormTemplate)
+		return exitOK
+	}
+	in := perimeterInput{Data: *data, Mandate: *mandate, Org: *org, Targets: uniqueList(*targets), Operators: uniqueList(*operators),
+		Providers: uniqueList(*providers), Clients: uniqueList(*clients), Days: *days, Rate: *rate, SOC: *soc, Out: *out, Now: time.Now().UTC(),
+		Level: model.Level(*level), Preprod: uniqueList(*preprod)}
+	if *from != "" {
+		b, err := os.ReadFile(*from) // #nosec G304 -- the administrator's own form
+		if err != nil {
+			return fail(stderr, err)
+		}
+		f, err := ctl.ParseMandateForm(b)
+		if err != nil {
+			return fail(stderr, fmt.Errorf("formulaire %s : %w", *from, err))
+		}
+		in.Mandate, in.Org, in.Targets, in.Operators, in.Providers, in.Clients = f.Mandate, f.Org, f.Targets, f.Operators, f.Providers, f.Clients
+		in.Days, in.Rate, in.SOC, in.Level, in.Preprod, in.Keys, in.Form = f.Days, f.Rate, f.SOC, f.Level, f.Preprod, f.Keys, b
+	}
+	if err := perimeter(in, stdout); err != nil {
 		return fail(stderr, err)
 	}
 	return exitOK
@@ -58,6 +80,10 @@ type perimeterInput struct {
 	Targets, Operators, Providers, Clients []string
 	Days, Rate                             int
 	Now                                    time.Time
+	Level                                  model.Level // 3 when zero
+	Preprod                                []string    // level 5 targets
+	Keys                                   []ctl.WorldApprovalKey
+	Form                                   []byte // the client's filled form, kept with the mandate
 }
 
 var (
@@ -65,9 +91,6 @@ var (
 	rePerimeterHost = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
 	rePerimeterUser = regexp.MustCompile(`^[a-z0-9][a-z0-9._@-]{0,63}$`)
 )
-
-// perimeterTechniques are the level 3 web checks a campaign announces.
-var perimeterTechniques = []string{"exposed-resource-check", "web-exposure-check"}
 
 func uniqueList(s string) []string {
 	var out []string
@@ -80,6 +103,15 @@ func uniqueList(s string) []string {
 }
 
 func perimeter(in perimeterInput, stdout io.Writer) error {
+	if in.Level == 0 {
+		in.Level = model.L3
+	}
+	if in.Level < model.L3 || in.Level > model.L5 {
+		return errors.New("-level : 3, 4 ou 5")
+	}
+	if err := (ctl.MandateForm{Level: in.Level, Targets: in.Targets, Preprod: in.Preprod, Clients: in.Clients}).CheckLevel(); err != nil {
+		return err
+	}
 	switch {
 	case !rePerimeterID.MatchString(in.Mandate):
 		return errors.New("-mandate : identifiant attendu (minuscules, chiffres, . _ -), ex. m-labo")
@@ -127,8 +159,11 @@ func perimeter(in perimeterInput, stdout io.Writer) error {
 			id = id[:64]
 		}
 		assetIDs = append(assetIDs, id)
-		if !slices.ContainsFunc(w.Assets, func(a ctl.WorldAsset) bool { return a.ID == id }) {
-			w.Assets = append(w.Assets, ctl.WorldAsset{ID: id, Org: in.Org, Kind: model.AssetHost, Identifier: t})
+		pre := slices.Contains(in.Preprod, t)
+		if i := slices.IndexFunc(w.Assets, func(a ctl.WorldAsset) bool { return a.ID == id }); i < 0 {
+			w.Assets = append(w.Assets, ctl.WorldAsset{ID: id, Org: in.Org, Kind: model.AssetHost, Identifier: t, Preproduction: pre})
+		} else if pre {
+			w.Assets[i].Preproduction = true
 		}
 		if !slices.ContainsFunc(w.Proofs, func(p ctl.WorldProof) bool { return p.Asset == id }) {
 			w.Proofs = append(w.Proofs, ctl.WorldProof{Asset: id, Method: model.ProofAttested})
@@ -151,10 +186,14 @@ func perimeter(in perimeterInput, stdout io.Writer) error {
 	for _, u := range in.Clients {
 		addApprover(u, "client")
 	}
+	for _, k := range in.Keys {
+		w.ApprovalKeys = slices.DeleteFunc(w.ApprovalKeys, func(o ctl.WorldApprovalKey) bool { return o.Subject == k.Subject && o.KeyID == k.KeyID })
+		w.ApprovalKeys = append(w.ApprovalKeys, k)
+	}
 	nb, na := in.Now.Add(-time.Minute).Truncate(time.Second), in.Now.AddDate(0, 0, in.Days).Truncate(time.Second)
 	campaign := "c-" + strings.TrimPrefix(in.Mandate, "m-")
 	w.Notifications = slices.DeleteFunc(w.Notifications, func(n ctl.WorldNotification) bool { return n.Mandate == in.Mandate && n.Campaign == campaign })
-	w.Notifications = append(w.Notifications, ctl.WorldNotification{Mandate: in.Mandate, Campaign: campaign, Techniques: perimeterTechniques, NotBefore: nb, NotAfter: na})
+	w.Notifications = append(w.Notifications, ctl.WorldNotification{Mandate: in.Mandate, Campaign: campaign, Techniques: ctl.TechniquesUpTo(in.Level), NotBefore: nb, NotAfter: na})
 	// The console may act for these people (they log in to it themselves).
 	for i := range w.ConsoleDelegates {
 		for _, u := range people {
@@ -191,7 +230,7 @@ func perimeter(in perimeterInput, stdout io.Writer) error {
 			version = om.Version + 1 // a new declaration publishes a new version
 		}
 	}
-	m := model.Mandate{ID: in.Mandate, OrgID: in.Org, AssetIDs: assetIDs, MaxLevel: model.L3, NotBefore: nb, NotAfter: na, Version: version,
+	m := model.Mandate{ID: in.Mandate, OrgID: in.Org, AssetIDs: assetIDs, MaxLevel: in.Level, NotBefore: nb, NotAfter: na, Version: version,
 		Rules: model.RulesOfEngagement{MaxRequestsPerSecond: in.Rate, SOCContact: in.SOC}}
 	signed, err := ctl.SignMandate(in.Data, m, "officer", "officer-k1", in.Now)
 	if err != nil {
@@ -204,8 +243,25 @@ func perimeter(in perimeterInput, stdout io.Writer) error {
 	if err := os.WriteFile(dst, b, 0o600); err != nil {
 		return err
 	}
+	if in.Form != nil {
+		// The client's written authorisation stays next to the mandate.
+		if err := os.WriteFile(strings.TrimSuffix(dst, ".signed.json")+".formulaire.txt", in.Form, 0o600); err != nil {
+			return err
+		}
+	}
 	fmt.Fprintf(stdout, "Périmètre enregistré : %d cible(s) %s, opérateurs %s, approbateurs %s.\n", len(in.Targets), strings.Join(in.Targets, ", "),
 		strings.Join(in.Operators, ", "), strings.Join(slices.Concat(in.Providers, in.Clients), ", "))
-	fmt.Fprintf(stdout, "Mandat %s version %d (niveau 3, campagne %s) signé, valable jusqu'au %s : %s\n", in.Mandate, version, campaign, na.Format("02/01/2006"), dst)
+	fmt.Fprintf(stdout, "Mandat %s version %d (niveaux 3 à %d, campagne %s) signé, valable jusqu'au %s : %s\n", in.Mandate, version, in.Level, campaign, na.Format("02/01/2006"), dst)
+	if in.Level >= model.L4 {
+		missing := []string{}
+		for _, u := range slices.Concat(in.Providers, in.Clients) {
+			if !slices.ContainsFunc(w.ApprovalKeys, func(k ctl.WorldApprovalKey) bool { return k.Subject == u }) {
+				missing = append(missing, u)
+			}
+		}
+		if len(missing) > 0 {
+			fmt.Fprintf(stdout, "Attention : pas de clé d'approbation pour %s ; les actions de niveau 4 et 5 resteront refusées tant que leur clé publique n'est pas déclarée (section 4 du formulaire).\n", strings.Join(missing, ", "))
+		}
+	}
 	return nil
 }

@@ -436,6 +436,13 @@ V.mandats = async (ctx) => {
   const ms = await api("/api/red/mandates");
   const g = el("div", "grid");
   const now = Date.now();
+  g.append(panel("Un seul mandat pour les niveaux 3, 4 et 5", "c12",
+    el("ol", null,
+      el("li", null, "Téléchargez le formulaire et envoyez-le au client."),
+      el("li", null, "Le client le remplit une fois : machines, niveau maximum, approbateurs, clés publiques des approbateurs (niveaux 4-5), et son autorisation écrite."),
+      el("li", null, "Sur le serveur GHOST : ", el("code", null, "sudo ghost-perimetre --depuis mandat-rempli.txt"), " vérifie, signe et publie le mandat.")),
+    el("p", "note", "Même avec ce mandat, chaque action de niveau 4 ou 5 doit encore être approuvée au moment voulu, avec la clé personnelle de chaque approbateur. La console ne reprend jamais le formulaire : un périmètre ne s'élargit pas depuis une session web."),
+    el("a", { class: "btn", href: "/api/mandate/form", download: "mandat-ghost.txt" }, "Télécharger le formulaire de mandat")));
   g.append(panel("Mandats publiés", "c12", table(["Mandat", "Organisation", "Niveau max", "Actifs", "Validité", "État"], ms || [], (m) => [el("b", "mono", m.id), m.org, el("span", { class: "pill " + (levelNum(m.max_level) >= 4 ? "high" : "cyan") }, m.max_level),
     (m.assets || []).join(", "), fmtDate(m.not_before) + " → " + fmtDate(m.not_after),
     m.suspended ? pill("suspendu (signature invalide)", "high") : m.active ? pill("actif", "ok") : new Date(m.not_after) < now ? pill("expiré", "info") : pill("pas encore valide", "waiting")],

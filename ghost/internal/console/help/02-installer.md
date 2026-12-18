@@ -1,6 +1,6 @@
 # GHOST : guide de prise en main
 
-*17 décembre 2026. Ce guide s'adresse à une personne qui découvre GHOST, sans connaissances en ligne de commande. Il suit l'ordre réel d'une première utilisation. Pour le détail technique, voir [GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md).*
+*18 décembre 2026. Ce guide s'adresse à une personne qui découvre GHOST, sans connaissances en ligne de commande. Il suit l'ordre réel d'une première utilisation. Pour le détail technique, voir [GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md).*
 
 ## 1. Ce qu'il faut
 
@@ -107,6 +107,14 @@ sudo ghost-perimetre
 
 Elle pose les questions une par une : nom du mandat (ex. `m-labo`), organisation, machines autorisées (ex. `10.66.0.30,10.66.0.40`), utilisateurs qui lancent les contrôles, utilisateurs qui approuvent. Elle déclare le périmètre, signe et publie le mandat, puis redémarre GHOST. Créez d'abord les utilisateurs approbateurs dans la console (§4).
 
+**Plus simple encore : un formulaire rempli une seule fois par le client.** Un seul mandat couvre les niveaux 3, 4 et 5. Téléchargez le formulaire dans **Évaluer › Mandats** (ou `ghost-perimetre --modele > mandat.txt`), faites-le remplir et autoriser par le client, puis sur le serveur :
+
+```
+sudo ghost-perimetre --depuis mandat-rempli.txt
+```
+
+Le détail est dans l'Aide de la console, thème « Mandats, niveaux et approbations ».
+
 **Ensuite, tout se fait dans la console (Accueil › Assistant) :**
 
 1. **Préparer les contrôles web (niveau 3)** : mandat, machine, ports web (ex. `3000,8080`). Rien n'est lancé.
@@ -116,7 +124,7 @@ Elle pose les questions une par une : nom du mandat (ex. `m-labo`), organisation
 
 L'arrêt d'urgence (bouton rouge en haut) coupe tout à tout moment.
 
-**Niveaux 4 et 5.** Ils exigent des approbations **signées par la clé personnelle de chaque approbateur**, qu'aucun logiciel ne détient à sa place (pas même la console). Ils restent réservés aux évaluations encadrées décrites dans [GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md) §4.
+**Niveaux 4 et 5.** Le mandat peut les autoriser (niveau maximum 4 ou 5 dans le formulaire). Chaque action reste soumise à des approbations **signées par la clé personnelle de chaque approbateur**, qu'aucun logiciel ne détient à sa place (pas même la console) ; le niveau 5 n'est permis que sur les machines de préproduction déclarées.
 
 ## 7. Laboratoire de test conseillé
 
