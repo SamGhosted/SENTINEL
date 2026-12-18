@@ -57,7 +57,7 @@ var briefs = map[string]Brief{
 		Approval: "Administrateur. " + noApproval, Expect: "L'accès apparaît dans « Lister les accès du coffre »."},
 	"vault.del": {Target: "L'accès {id}", Scope: "Le coffre de ce serveur",
 		Effect: "Supprime l'accès et son secret chiffré. Les machines qu'il couvrait ne seront plus relevées avec lui.", Risk: "faible",
-		RiskWhy: "Rien n'est changé sur les machines ; il faudra réenregistrer l'accès pour les relever de nouveau.",
+		RiskWhy:  "Rien n'est changé sur les machines ; il faudra réenregistrer l'accès pour les relever de nouveau.",
 		Approval: "Administrateur. " + noApproval, Expect: "« … supprimé » ; l'accès disparaît de « Lister les accès du coffre »."},
 	"vault.list": {Target: "Le coffre", Scope: "Lecture seule", Effect: "Liste les noms, types et portées des accès ; jamais les secrets.",
 		Risk: "aucun", RiskWhy: "Rien n'est modifié.", Approval: noApproval, Expect: "La liste des accès."},
