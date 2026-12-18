@@ -43,15 +43,15 @@ type Param struct {
 
 // Action is one console action.
 type Action struct {
-	ID      string  `json:"id"`
-	Title   string  `json:"title"`
-	Explain string  `json:"explain"`
-	Role    string  `json:"role"`
-	Network bool    `json:"network"` // needs Internet (bases)
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Explain string `json:"explain"`
+	Role    string `json:"role"`
+	Network bool   `json:"network"` // needs Internet (bases)
 	// Brief says, in plain French, what the action will do before it is
 	// launched (see briefs.go).
-	Brief *Brief `json:"brief,omitempty"`
-	Params  []Param `json:"params"`
+	Brief  *Brief  `json:"brief,omitempty"`
+	Params []Param `json:"params"`
 	// build returns the program and its arguments; internal actions set run.
 	build func(a ActionEnv, p map[string]string) (string, []string, error)
 	run   func(s *Server, r *http.Request, a ActionEnv, p map[string]string) (any, error)

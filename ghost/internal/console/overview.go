@@ -36,13 +36,13 @@ func topN(m map[string]int, n int) []kv {
 
 // Overview is everything the dashboard shows, from every module.
 type Overview struct {
-	Org       string    `json:"org"`
+	Org string `json:"org"`
 	// Sources says, for each kind of data, whether there is any and how
 	// old it is, so that an empty page never reads as "all is well".
-	Sources []SourceState `json:"sources"`
-	Generated time.Time `json:"generated"`
-	Score     int       `json:"score"` // 0..100, higher is better
-	Risk      string    `json:"risk"`
+	Sources   []SourceState `json:"sources"`
+	Generated time.Time     `json:"generated"`
+	Score     int           `json:"score"` // 0..100, higher is better
+	Risk      string        `json:"risk"`
 	// Factors explain the score (B20): each part averaged into it, with
 	// its value and its source; RiskWhy the reasons for the risk level.
 	Factors  []Factor `json:"score_factors"`

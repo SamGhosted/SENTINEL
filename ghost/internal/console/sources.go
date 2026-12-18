@@ -52,7 +52,7 @@ func (w *Workspace) sourceStates(now time.Time) []SourceState {
 	db := newest(w.path("pkgdb", "osv-*.idx.gz"))
 	out := []SourceState{
 		{ID: "evaluation", Label: "Évaluation du réseau et constats", State: ageState(eval, now, 30*day), At: eval,
-			Views: []string{"resultats/constats", "resultats/parc", "resultats/surface", "resultats/certificats"},
+			Views:  []string{"resultats/constats", "resultats/parc", "resultats/surface", "resultats/certificats"},
 			Action: "Lancer « Évaluer le réseau » dans l'Assistant", Go: "accueil/assistant"},
 		{ID: "releve", Label: "Relevé des machines (paquets installés)", State: ageState(pkg, now, 14*day), At: pkg,
 			Views: []string{"resultats/vulns"}, Action: "Lancer « Relever les machines » dans l'Assistant", Go: "accueil/assistant"},
