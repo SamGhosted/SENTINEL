@@ -226,7 +226,7 @@ function popover(anchor, items) {
 function closeMenus() { $("menus").replaceChildren(); }
 
 // ---------- Préférences (par navigateur) ----------
-const PREF_DEFAULTS = { theme: "auto", fs: 1, density: "comfortable", mode: "analyste", motion: "auto", hero: "on", refresh: 30, fold: 0, homeHidden: [], homeOrder: [], parcColor: "type" };
+const PREF_DEFAULTS = { theme: "auto", fs: 1, density: "comfortable", mode: "analyste", motion: "auto", hero: "off", refresh: 30, fold: 0, homeHidden: [], homeOrder: [], parcColor: "type" };
 let P = Object.assign({}, PREF_DEFAULTS);
 function loadPrefs() {
   try { Object.assign(P, JSON.parse(localStorage.getItem("ghost.prefs") || "{}")); } catch (_) { /* navigation privée */ }
@@ -283,8 +283,7 @@ const SPACES = [
     { id: "reponses", label: "Réponses", view: "reponses", live: true }] },
   { id: "agir", label: "Agir", icon: "check", tabs: [
     { id: "corrections", label: "Corrections", view: "corrections" },
-    { id: "sauvegardes", label: "Sauvegardes", view: "sauvegardes" },
-    { id: "incidents", label: "Incidents NIS2", view: "incidents" }] },
+    { id: "sauvegardes", label: "Sauvegardes", view: "sauvegardes" }] },
   { id: "conformite", label: "Conformité", icon: "doc", tabs: [
     { id: "referentiels", label: "Référentiels", view: "referentiels" },
     { id: "gouvernance", label: "Gouvernance", view: "gouvernance" },
@@ -303,6 +302,7 @@ const can = (need) => !need || (me && RANK[me.role] >= RANK[need]);
 const visibleTab = (t) => can(t.role) && !(t.mode === "analyste" && P.mode === "direction");
 const visibleSpace = (s) => can(s.role) && !(s.mode === "analyste" && P.mode === "direction") && s.tabs.some(visibleTab);
 const V = {};            // vues : V[nom] = async (ctx) => Node
+const viewCache = new Map(); // last page shown per view: displayed at once while it reloads
 const badges = {};       // compteurs affichés sur les espaces (approbations, alertes…)
 let cur = { space: "accueil", tab: "synthese" }, timer = null, renderSeq = 0;
 
@@ -334,9 +334,18 @@ function drawNav() {
   const spaces = SPACES.filter(visibleSpace);
   $("spaces").replaceChildren(...spaces.map((s) => {
     const b = el("button", { class: "nav-item" + (s.id === cur.space ? " on" : ""), type: "button", title: s.label, "aria-current": s.id === cur.space ? "page" : null },
-      icon(s.icon), el("span", "txt", el("span", null, s.label), s.sub ? el("small", null, s.sub) : null), badges[s.id] ? el("span", "badge lbl", String(badges[s.id])) : null);
+      icon(s.icon), el("span", "txt", el("span", null, s.label)), badges[s.id] ? el("span", "badge lbl", String(badges[s.id])) : null);
     b.addEventListener("click", () => go(s.id));
-    return b;
+    const tabs = s.tabs.filter(visibleTab);
+    if (s.id !== cur.space || tabs.length < 2) return b;
+    // The current space unfolds its pages: any page is one click away.
+    const tree = el("div", "nav-tree", ...tabs.map((t) => {
+      const n = el("button", { class: "nav-sub" + (t.id === cur.tab ? " on" : ""), type: "button", "aria-current": t.id === cur.tab ? "page" : null }, t.label,
+        badges[s.id + "/" + t.id] ? el("span", "badge", String(badges[s.id + "/" + t.id])) : null);
+      n.addEventListener("click", () => go(s.id, t.id));
+      return n;
+    }));
+    return el("div", null, b, tree);
   }));
   // Barre inférieure (mobile) : 4 espaces + « Plus ».
   const primary = spaces.slice(0, 4), rest = spaces.slice(4);
@@ -371,13 +380,15 @@ async function render(fresh) {
   const seq = ++renderSeq, view = $("view");
   const s = SPACES.find((x) => x.id === cur.space), t = s.tabs.find((x) => x.id === cur.tab);
   clearTimeout(timer);
-  if (fresh) { view.replaceChildren(skeleton()); window.scrollTo(0, 0); }
+  const key = s.id + "/" + t.id;
+  if (fresh) { view.replaceChildren(viewCache.get(key) || skeleton()); window.scrollTo(0, 0); }
   try {
     if (!V[t.view]) throw new Error("vue indisponible : " + t.view);
     const node = await V[t.view]({ space: s, tab: t, refresh: () => render(false) });
     if (seq !== renderSeq) return;
     const y = window.scrollY;
     view.replaceChildren(node);
+    viewCache.set(key, node);
     if (fresh) { view.classList.remove("enter"); void view.offsetWidth; view.classList.add("enter"); view.focus({ preventScroll: true }); }
     else window.scrollTo(0, y);
     $("live").className = "dot";

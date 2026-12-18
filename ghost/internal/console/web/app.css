@@ -418,3 +418,27 @@ dialog.dlg.danger { border-color: var(--red); }
 /* A7 : bandeau de l'espace de démonstration, toujours visible. */
 #demo-banner { position: sticky; top: 0; z-index: 1000; padding: 6px 16px; text-align: center; font-weight: 700; letter-spacing: .04em;
   background: var(--amber); color: #1a1000; border-bottom: 2px solid var(--red); }
+
+/* ===== Épure : texte calme, fond uni, navigation en arbre ===== */
+body::before { display: none; }
+h2 { font-size: .92rem; text-transform: none; letter-spacing: 0; color: var(--fg); font-weight: 600; }
+.btn { text-transform: none; letter-spacing: 0; font-size: .86rem; box-shadow: none; }
+.btn.small { font-size: .8rem; }
+.topbar .crumb { text-transform: none; letter-spacing: 0; font-size: .78rem; }
+.kpi .l, .gauge .cap, .toolbar label, .tbl th, .tbl td::before, .field > span { text-transform: none; letter-spacing: 0; }
+.kpi .l, .tbl th { font-size: .78rem; }
+.logo b { letter-spacing: .22em; }
+[data-theme="dark"] .panel::before { display: none; }
+.panel { backdrop-filter: none; }
+.nav-item { min-height: 38px; padding: 8px 12px; }
+.nav-item.on { background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: none; border-color: transparent; }
+.nav-tree { display: grid; gap: 1px; margin: 2px 0 8px 22px; padding-left: 10px; border-left: 1px solid var(--line); }
+.nav-sub { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; min-height: 32px; border: 0; border-radius: 8px; background: none;
+  color: var(--fg2); font: 400 .84rem var(--sans); text-align: left; cursor: pointer; white-space: nowrap; }
+.nav-sub:hover { color: var(--fg); background: var(--surface-2); }
+.nav-sub.on { color: var(--accent); font-weight: 600; }
+.nav-sub .badge { margin-left: auto; font: 700 .66rem var(--mono); background: var(--red); color: #fff; border-radius: 999px; padding: 0 6px; }
+[data-fold="1"] .nav-tree { display: none; }
+@media (min-width: 901px) { [data-fold="0"] .subtabs, html:not([data-fold]) .subtabs { display: none; } }
+#view.enter { animation: viewin .14s ease-out; }
+@keyframes viewin { from { opacity: .4; } }
