@@ -94,7 +94,7 @@ func (e ExecRunner) Run(ctx context.Context, prog string, args []string, dir str
 	}
 	ctx, cancel := context.WithTimeout(ctx, t)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- fixed program, arguments built from validated parameters
+	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 G702 -- fixed program, arguments built from validated parameters
 	cmd.Dir = dir
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &limited{b: &out}, &limited{b: &errb}

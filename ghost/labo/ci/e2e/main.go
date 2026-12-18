@@ -321,6 +321,7 @@ func main() {
 
 	// 13. Level 3: scope declared on the server, then everything in the console.
 	if ana != nil {
+		// #nosec G204 -- test harness: fixed program, flags from the CI command line
 		out, err := exec.Command("sudo", "ghost-perimetre", "--mandate", "m-audit", "--org", "audit", "--targets", *target,
 			"--operators", *user, "--providers", *user+",ana", "--clients", "ana", "--soc", "soc@audit.local", "--days", "2", "--yes").CombinedOutput()
 		ok(err == nil, "ghost-perimetre : périmètre déclaré, mandat signé et publié", string(out))
