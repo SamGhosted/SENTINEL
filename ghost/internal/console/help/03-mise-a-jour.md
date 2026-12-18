@@ -20,8 +20,8 @@ Reprenez **les mêmes valeurs** qu'à l'installation :
 ```
 cd ~/SENTINEL && git pull
 export PATH=$PATH:/usr/local/go/bin
-ghost/deploy/package/build.sh 0.0.1 /tmp/ghost-pkg deb
-sudo apt install --reinstall /tmp/ghost-pkg/ghost_0.0.1_amd64.deb
+ghost/deploy/package/build.sh 0.1.0 /tmp/ghost-pkg deb
+sudo apt install --reinstall /tmp/ghost-pkg/ghost_0.1.0_amd64.deb
 sudo /opt/ghost/deploy/install.sh --binaries /opt/ghost/bin --admin VOTRE_NOM --org "VOTRE ORGANISATION" --console-addr 0.0.0.0:8770 --allow RÉSEAUX
 ```
 
