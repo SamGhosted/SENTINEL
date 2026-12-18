@@ -47,11 +47,19 @@ func cmdPerimeter(_ context.Context, args []string, stdout, stderr io.Writer) in
 	preprod := fs.String("preprod", "", "level 5: preproduction targets (no real data), the only ones a change may touch")
 	template := fs.Bool("template", false, "print the blank mandate form for the client, then stop")
 	from := fs.String("from", "", "read everything from a filled mandate form `file` (see -template)")
+	signed := fs.Bool("require-admin-signature", false, "with -from: the form must be signed by an instance administrator's registered key (forms left by the console)")
+	adminKey := fs.String("admin-key", "", "register an instance administrator's approval key, given as the line \"cle: NAME ID PUBLIC\" printed by ghost-cle creer, then stop")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
 	if *template {
 		fmt.Fprint(stdout, ctl.MandateFormTemplate)
+		return exitOK
+	}
+	if *adminKey != "" {
+		if err := registerAdminKey(*data, *adminKey, stdout); err != nil {
+			return fail(stderr, err)
+		}
 		return exitOK
 	}
 	in := perimeterInput{Data: *data, Mandate: *mandate, Org: *org, Targets: uniqueList(*targets), Operators: uniqueList(*operators),
@@ -61,6 +69,21 @@ func cmdPerimeter(_ context.Context, args []string, stdout, stderr io.Writer) in
 		b, err := os.ReadFile(*from) // #nosec G304 -- the administrator's own form
 		if err != nil {
 			return fail(stderr, err)
+		}
+		if *signed {
+			raw, err := os.ReadFile(filepath.Join(*data, "world.json"))
+			if err != nil {
+				return fail(stderr, err)
+			}
+			var w ctl.World
+			if err := json.Unmarshal(raw, &w); err != nil {
+				return fail(stderr, fmt.Errorf("world.json illisible : %w", err))
+			}
+			who, err := ctl.VerifyMandateForm(w, b)
+			if err != nil {
+				return fail(stderr, err)
+			}
+			fmt.Fprintf(stdout, "Formulaire signé par %s (administrateur de l'instance), signature vérifiée.\n", who)
 		}
 		f, err := ctl.ParseMandateForm(b)
 		if err != nil {
@@ -202,19 +225,7 @@ func perimeter(in perimeterInput, stdout io.Writer) error {
 			}
 		}
 	}
-	nw, err := json.MarshalIndent(w, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".new"
-	if err := os.WriteFile(tmp, append(nw, '\n'), 0o600); err != nil {
-		return err
-	}
-	if _, err := ctl.LoadWorld(tmp); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("périmètre refusé, world.json inchangé : %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := writeWorld(path, w); err != nil {
 		return err
 	}
 	dst := in.Out
@@ -264,4 +275,57 @@ func perimeter(in perimeterInput, stdout io.Writer) error {
 		}
 	}
 	return nil
+}
+
+// registerAdminKey adds an instance administrator's approval key to
+// world.json. It is the one step that stays on the server: that key then
+// vouches for the mandate forms loaded from the console, so it must never
+// be registrable from a web session.
+func registerAdminKey(data, line string, stdout io.Writer) error {
+	p := strings.Fields(strings.TrimPrefix(strings.TrimSpace(line), "cle:"))
+	if len(p) != 3 {
+		return errors.New("-admin-key : la ligne « cle: NOM ID CLÉ-PUBLIQUE » affichée par ghost-cle creer est attendue")
+	}
+	form := "cle: " + strings.Join(p, " ") + "\n"
+	f, err := ctl.ParseMandateFormKeys([]byte(form))
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(data, "world.json")
+	raw, err := os.ReadFile(path) // #nosec G304 -- the daemon's own scope file
+	if err != nil {
+		return err
+	}
+	var w ctl.World
+	if err := json.Unmarshal(raw, &w); err != nil {
+		return fmt.Errorf("world.json illisible : %w", err)
+	}
+	if !slices.Contains(w.InstanceAdmins, p[0]) {
+		return fmt.Errorf("%s n'est pas administrateur de l'instance (world.json instance_admins)", p[0])
+	}
+	k := f[0]
+	w.ApprovalKeys = slices.DeleteFunc(w.ApprovalKeys, func(o ctl.WorldApprovalKey) bool { return o.Subject == k.Subject && o.KeyID == k.KeyID })
+	w.ApprovalKeys = append(w.ApprovalKeys, k)
+	if err := writeWorld(path, w); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "Clé %s de %s enregistrée : les formulaires qu'il signe peuvent désormais être chargés depuis la console.\n", k.KeyID, k.Subject)
+	return nil
+}
+
+// writeWorld replaces world.json only once the new one loads.
+func writeWorld(path string, w ctl.World) error {
+	nw, err := json.MarshalIndent(w, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, append(nw, '\n'), 0o600); err != nil {
+		return err
+	}
+	if _, err := ctl.LoadWorld(tmp); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("refusé, world.json inchangé : %w", err)
+	}
+	return os.Rename(tmp, path)
 }

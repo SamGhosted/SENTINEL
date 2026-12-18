@@ -113,7 +113,7 @@ Elle pose les questions une par une : nom du mandat (ex. `m-labo`), organisation
 sudo ghost-perimetre --depuis mandat-rempli.txt
 ```
 
-Le détail est dans l'Aide de la console, thème « Mandats, niveaux et approbations ».
+Vous pouvez aussi tout faire depuis la console (**Évaluer › Mandats › Charger un formulaire signé**) : l'administrateur signe le formulaire sur son poste avec **ghost-cle**, après avoir fait enregistrer sa clé une seule fois sur le serveur (`sudo ghost-perimetre --cle-admin`). Les approbateurs créent leur clé personnelle et signent les approbations de niveau 4 et 5 avec ce même outil. Le détail est dans l'Aide de la console, thème « Mandats, niveaux et approbations ».
 
 **Ensuite, tout se fait dans la console (Accueil › Assistant) :**
 

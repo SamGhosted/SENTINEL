@@ -410,7 +410,7 @@ async function decide(ctx, r, action) {
     const lv = levelNum(r.request.level);
     const fields = lv >= 4 ? [
       { name: "key_id", label: "Identifiant de votre clé d'approbation", required: true, placeholder: "cle-client-2026" },
-      { name: "signature", label: "Signature (base64)", type: "textarea", required: true, help: "Sur votre poste, avec la demande téléchargée : ghostd approval sign -in DEMANDE.json -as " + me.user + " -key-id ID -signing-key CLÉ — puis collez la signature affichée." }] : [];
+      { name: "signature", label: "Signature (base64)", type: "textarea", required: true, help: "Sur votre poste, avec la demande téléchargée : ghost-cle approuver -cle " + me.user + "_" + me.user + "-k1.cle -demande DEMANDE.json — puis collez la signature affichée (ghost-cle se télécharge dans Évaluer › Mandats)." }] : [];
     const x = await ask({ title: "Approuver " + r.request.engine + " · " + r.request.technique + " (" + r.request.level + ")", ok: "Approuver",
       text: el("div", null, dl([["Cibles", r.request.targets.join(", ")], ["Mandat", r.request.mandate], ["Demandée par", r.by]]),
         lv >= 4 ? el("p", "note", "Téléchargez la demande, signez-la sur votre poste, puis collez la signature.") : null), fields });
@@ -436,20 +436,41 @@ V.mandats = async (ctx) => {
   const ms = await api("/api/red/mandates");
   const g = el("div", "grid");
   const now = Date.now();
-  g.append(panel("Un seul mandat pour les niveaux 3, 4 et 5", "c12",
-    el("ol", null,
-      el("li", null, "Téléchargez le formulaire et envoyez-le au client."),
-      el("li", null, "Le client le remplit une fois : machines, niveau maximum, approbateurs, clés publiques des approbateurs (niveaux 4-5), et son autorisation écrite."),
-      el("li", null, "Sur le serveur GHOST : ", el("code", null, "sudo ghost-perimetre --depuis mandat-rempli.txt"), " vérifie, signe et publie le mandat.")),
-    el("p", "note", "Même avec ce mandat, chaque action de niveau 4 ou 5 doit encore être approuvée au moment voulu, avec la clé personnelle de chaque approbateur. La console ne reprend jamais le formulaire : un périmètre ne s'élargit pas depuis une session web."),
-    el("a", { class: "btn", href: "/api/mandate/form", download: "mandat-ghost.txt" }, "Télécharger le formulaire de mandat")));
+  const tool = (os, label) => el("a", { class: "btn ghost small", href: "/api/tools/ghost-cle/" + os, download: "" }, label);
+  g.append(panel("Ajouter un mandat (niveaux 3, 4 et 5) — tout depuis la console", "c12",
+    el("ol", "steps",
+      el("li", null, el("b", null, "Une seule fois, par l'administrateur : "), "créer sa clé personnelle avec ghost-cle (ci-dessous) sur son poste, puis la faire enregistrer sur le serveur : ",
+        el("code", null, "sudo ghost-perimetre --cle-admin \"cle: …\""), ". C'est la seule étape hors de la console : elle empêche qu'une session volée puisse déclarer un périmètre."),
+      el("li", null, "Téléchargez le formulaire et envoyez-le au client. Il le remplit une fois (machines, niveau maximum, approbateurs, leurs clés publiques, autorisation écrite)."),
+      el("li", null, "L'administrateur signe le formulaire reçu sur son poste : ", el("code", null, "ghost-cle signer-formulaire -cle sam_sam-k1.cle -formulaire mandat.txt")),
+      el("li", null, "Chargez ici le formulaire signé : le serveur vérifie la signature, déclare le périmètre, signe et publie le mandat. Le résultat s'affiche ci-dessous.")),
+    el("div", "toolbar",
+      el("a", { class: "btn", href: "/api/mandate/form", download: "mandat-ghost.txt" }, "Télécharger le formulaire de mandat"),
+      el("span", "note", "ghost-cle pour le poste de chaque approbateur :"),
+      tool("windows", "Windows"), tool("macos-arm64", "macOS (Apple)"), tool("macos-intel", "macOS (Intel)"), tool("linux", "Linux")),
+    el("p", "note", "Même avec un mandat de niveau 5, chaque action de niveau 4 ou 5 doit encore être approuvée au moment voulu, avec la clé personnelle de chaque approbateur (ghost-cle approuver).")));
+  if (can("admin")) {
+    g.append(panel("Charger un formulaire signé", "c12",
+      dropZone("Formulaire de mandat signé (.txt)", "Le fichier « …-signe.txt » produit par ghost-cle signer-formulaire", async (f) => {
+        const text = await f.text();
+        const name = (/^mandat:\s*(\S+)/m.exec(text) || [])[1] || "?", level = (/^niveau:\s*(\d)/m.exec(text) || [])[1] || "3";
+        if (!(await confirmDlg("Charger le mandat " + name + " (niveaux 3 à " + level + ") ?", "Le serveur vérifie la signature de l'administrateur avant tout changement. L'opération est journalisée.", "Charger"))) return;
+        try { const r = await api("/api/mandate/depot", { method: "POST", json: { form: text } }); toast(r.message || "Formulaire déposé"); ctx.refresh(); } catch (e) { toast(e.message, true); }
+      }, ".txt")));
+  }
+  if (can("analyste")) {
+    const box = await api("/api/mandate/depot").catch(() => []);
+    g.append(panel("Formulaires chargés", "c12", table(["Formulaire", "État", "Quand", "Détail"], box || [], (b) => [el("span", "mono", b.name),
+      pill(b.state, b.state === "appliqué" ? "ok" : b.state === "refusé" ? "high" : "waiting"), fmtDate(b.at), b.output ? el("pre", "mono small", b.output) : "en cours de vérification sur le serveur"],
+      { empty: "Aucun formulaire chargé." })));
+  }
   g.append(panel("Mandats publiés", "c12", table(["Mandat", "Organisation", "Niveau max", "Actifs", "Validité", "État"], ms || [], (m) => [el("b", "mono", m.id), m.org, el("span", { class: "pill " + (levelNum(m.max_level) >= 4 ? "high" : "cyan") }, m.max_level),
     (m.assets || []).join(", "), fmtDate(m.not_before) + " → " + fmtDate(m.not_after),
     m.suspended ? pill("suspendu (signature invalide)", "high") : m.active ? pill("actif", "ok") : new Date(m.not_after) < now ? pill("expiré", "info") : pill("pas encore valide", "waiting")],
     { empty: "Aucun mandat publié." })));
   if (can("admin")) {
     g.append(panel("Publier un mandat signé", "c12",
-      el("p", "note", "Le plus simple : sur le serveur GHOST, « sudo ghost-perimetre » déclare les machines, signe et publie le mandat (voir le guide utilisateur §6). Ici, vous pouvez publier un mandat signé par le client hors de la console : ghostd vérifie chaque signature avant de l'accepter."),
+      el("p", "note", "Pour les utilisateurs avancés : un mandat déjà signé au format JSON (ghostd mandate sign). ghostd vérifie chaque signature avant de l'accepter."),
       dropZone("Mandat signé (JSON)", "Mandat signé par le client", async (f) => {
         let m; try { m = JSON.parse(await f.text()); } catch (e) { toast("JSON invalide : " + e.message, true); return; }
         if (!(await confirmDlg("Publier le mandat " + (m.ID || m.id || "") + " ?", "ghostd vérifie les signatures ; l'opération est journalisée.", "Publier"))) return;

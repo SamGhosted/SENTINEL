@@ -1,4 +1,10 @@
 {
+ "système inconnu": "unknown system",
+ "nom de mandat invalide": "invalid mandate name",
+ "ghost-cle n'est pas installé sur ce serveur (installez GHOST depuis un paquet publié)": "ghost-cle is not installed on this server (install GHOST from a published package)",
+ "ghost-cle illisible": "ghost-cle unreadable",
+ "formulaire non signé : un administrateur d'instance le signe sur son poste (ghost-cle signer-formulaire)": "unsigned form: an instance administrator signs it on their own computer (ghost-cle signer-formulaire)",
+ "formulaire attendu (64 Kio au plus)": "form expected (64 KiB at most)",
  "aide illisible": "help unreadable",
  " requis": " required",
  "1 à 200 points d'accès (hôte:port)": "1 to 200 endpoints (host:port)",

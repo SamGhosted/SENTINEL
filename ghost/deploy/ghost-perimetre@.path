@@ -1,0 +1,14 @@
+# GHOST: applies the signed mandate forms the console leaves in its drop box
+# (Évaluer › Mandats › « Charger un formulaire signé »). ghost-perimetre
+# --depot applies a form only when it is signed by an instance
+# administrator's key registered on the server (sudo ghost-perimetre
+# --cle-admin): a console session alone can never extend a scope.
+[Unit]
+Description=GHOST mandate forms left by the console (%i)
+
+[Path]
+PathExistsGlob=/var/lib/ghost-console/%i/mandats/depot/*.txt
+Unit=ghost-perimetre@%i.service
+
+[Install]
+WantedBy=multi-user.target

@@ -14,26 +14,64 @@
 
 Le mandat dit **qui** peut évaluer **quoi**, **jusqu'à quand**, et qui approuve. Il se déclare **sur le serveur**, jamais depuis la console : si la console pouvait élargir un périmètre, une session volée suffirait à diriger GHOST vers n'importe quelle cible.
 
-### Le plus simple : un formulaire, rempli une seule fois par le client
+### Le plus simple : tout depuis la console
 
-Un **seul mandat** couvre les niveaux 3, 4 et 5 : le client choisit le niveau maximum.
+Un **seul mandat** couvre les niveaux 3, 4 et 5 : le client choisit le niveau maximum. Tout se fait dans **Évaluer › Mandats**, sauf une étape unique à l'installation.
 
-1. **Évaluer › Mandats › Télécharger le formulaire de mandat** (ou, sur le serveur : `ghost-perimetre --modele > mandat.txt`).
-2. Envoyez-le au client. Il remplit une fois :
-   - le nom du mandat, son organisation, le **niveau maximum** (3, 4 ou 5), la durée ;
-   - les machines autorisées et, pour le niveau 5, celles de **préproduction** (sans données réelles, seules à pouvoir recevoir une correction) ;
+**Une seule fois : la clé de l'administrateur.**
+
+1. Évaluer › Mandats : téléchargez **ghost-cle** pour votre système (Windows, macOS, Linux).
+2. Sur **votre poste** (pas sur le serveur) :
+
+```
+ghost-cle creer -nom sam
+```
+
+Il écrit `sam_sam-k1.cle` (votre clé privée : gardez-la pour vous) et affiche une ligne `cle: sam sam-k1 …`.
+
+3. Sur le serveur GHOST, une seule fois :
+
+```
+sudo ghost-perimetre --cle-admin "cle: sam sam-k1 …"
+```
+
+C'est la seule étape hors de la console, et c'est voulu : cette clé garantit les formulaires chargés depuis la console, donc une session web volée ne doit jamais pouvoir l'enregistrer.
+
+**Pour chaque mandat :**
+
+1. **Télécharger le formulaire de mandat** et l'envoyer au client. Il remplit une fois :
+   - nom du mandat, organisation, **niveau maximum** (3, 4 ou 5), durée ;
+   - machines autorisées et, pour le niveau 5, celles de **préproduction** (sans données réelles, seules à pouvoir recevoir une correction) ;
    - qui lance, qui approuve côté auditeur, qui approuve côté client (obligatoire dès le niveau 4) ;
-   - pour les niveaux 4 et 5, la **clé publique** de chaque approbateur (une ligne `cle:` par personne) ;
+   - pour les niveaux 4 et 5, la ligne `cle:` de chaque approbateur (chacun la crée avec `ghost-cle creer -nom SON_NOM`) ;
    - son nom, sa fonction, la date et « oui » à l'autorisation écrite.
-3. Il vous le renvoie. Sur le serveur GHOST :
+2. Vous signez le formulaire reçu, sur votre poste :
+
+```
+ghost-cle signer-formulaire -cle sam_sam-k1.cle -formulaire mandat.txt
+```
+
+3. **Charger un formulaire signé** : déposez `mandat-signe.txt`. Le serveur vérifie la signature, déclare le périmètre, signe et publie le mandat (environ une minute). Le tableau **Formulaires chargés** montre « appliqué » ou « refusé » avec la raison.
+
+Un formulaire modifié après signature, ou signé par quelqu'un qui n'est pas administrateur de l'instance, est refusé sans rien changer.
+
+### Approuver une action de niveau 4 ou 5
+
+Dans **Évaluer › Approbations**, téléchargez la demande, puis sur votre poste :
+
+```
+ghost-cle approuver -cle ana_ana-k1.cle -demande DEMANDE.json
+```
+
+Collez la signature affichée dans la console. Votre clé privée ne quitte jamais votre poste.
+
+### Sur le serveur, avec le formulaire
 
 ```
 sudo ghost-perimetre --depuis mandat-rempli.txt
 ```
 
-Le script affiche le formulaire, demande une confirmation, vérifie tout (champs, niveaux, clés, autorisation), signe, redémarre le démon et publie. Le formulaire du client est gardé à côté du mandat (`/var/lib/ghost/main/perimetre/NOM.formulaire.txt`). La console ne reprend jamais le formulaire : un périmètre ne s'élargit pas depuis une session web.
-
-Même avec un mandat de niveau 5, **chaque action** de niveau 4 ou 5 doit encore être approuvée au moment voulu par un approbateur de l'auditeur et un du client, chacun avec sa clé personnelle. Le mandat autorise ; il ne lance rien.
+Même vérification du formulaire, sans signature exigée (vous êtes sur le serveur).
 
 ### Sans formulaire, en répondant aux questions
 

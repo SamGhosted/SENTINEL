@@ -113,3 +113,69 @@ func TestLevelTechniquesMatchEngines(t *testing.T) {
 		t.Fatal("ctl.LevelTechniques no longer names the engines' techniques")
 	}
 }
+
+// The console path: the administrator's key is registered on the server
+// once; then a form is applied only when that key signed it.
+func TestPerimeterSignedForm(t *testing.T) {
+	d := t.TempDir()
+	world := `{"instance_admins": ["sam"], "modules": ["red"], "assets": [], "proofs": [], "operators": [], "approvers": [],
+ "notifications": [], "presence": [], "resolve": {}, "local_users": [{"uid": 990, "subject": "sam"}], "socket_group_id": 990,
+ "console_delegates": [{"uid": 991, "subjects": ["sam"]}]}`
+	_ = os.WriteFile(filepath.Join(d, "world.json"), []byte(world), 0o600)
+	priv, pub, _ := ctl.NewApproverKey()
+	k, _ := ctl.ReadApproverKey([]byte(priv))
+	_, evePub, _ := ctl.NewApproverKey()
+	var out, errb bytes.Buffer
+	run := func(args ...string) int {
+		out.Reset()
+		errb.Reset()
+		return cmdPerimeter(context.Background(), append([]string{"-data", d}, args...), &out, &errb)
+	}
+	if run("-admin-key", "cle: eve eve-k1 "+evePub) == exitOK {
+		t.Fatal("a non-administrator's key was registered as an administrator key")
+	}
+	if code := run("-admin-key", "cle: sam sam-k1 "+pub); code != exitOK {
+		t.Fatal(errb.String())
+	}
+	form := []byte(strings.Replace(filledFormForTest, "j_autorise:", "j_autorise: oui", 1))
+	path := filepath.Join(d, "f.txt")
+	_ = os.WriteFile(path, form, 0o600)
+	if run("-from", path, "-require-admin-signature") == exitOK || !strings.Contains(errb.String(), "non signé") {
+		t.Fatalf("unsigned form applied: %s", errb.String())
+	}
+	signed, err := ctl.SignMandateForm(k, "sam", "sam-k1", form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(path, []byte(strings.Replace(string(signed), "10.66.0.30", "10.66.0.99", 1)), 0o600)
+	if run("-from", path, "-require-admin-signature") == exitOK {
+		t.Fatal("a form changed after signature was applied")
+	}
+	_ = os.WriteFile(path, signed, 0o600)
+	if code := run("-from", path, "-require-admin-signature"); code != exitOK || !strings.Contains(out.String(), "signé par sam") {
+		t.Fatalf("%d %s %s", code, out.String(), errb.String())
+	}
+	if _, err := os.Stat(filepath.Join(d, "perimetre", "m-web.signed.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const filledFormForTest = `mandat: m-web
+organisation: acme
+niveau: 3
+machines: 10.66.0.30
+contact: soc@acme.local
+operateurs: sam
+approbateurs_auditeur: sam
+signataire_nom: Ana Martin
+signataire_fonction: DSI
+signataire_date: 2026-12-18
+j_autorise:
+`
+
+// ghost-cle and ghostd derive the same approval key.
+func TestApprovalLabelShared(t *testing.T) {
+	if ctl.ApprovalKeyLabel != labelApproval {
+		t.Fatal("ctl.ApprovalKeyLabel differs from ghostd's labelApproval: keys made by ghost-cle would not match")
+	}
+}

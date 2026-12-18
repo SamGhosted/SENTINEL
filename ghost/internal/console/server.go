@@ -158,6 +158,9 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/direction", s.need(RoleReader, s.directionGet))
 	s.mux.HandleFunc("GET /api/help", s.need(RoleReader, s.helpGet))
 	s.mux.HandleFunc("GET /api/mandate/form", s.need(RoleReader, s.mandateForm))
+	s.mux.HandleFunc("POST /api/mandate/depot", s.need(RoleAdmin, s.mandateBoxPut))
+	s.mux.HandleFunc("GET /api/mandate/depot", s.need(RoleAnalyst, s.mandateBoxList))
+	s.mux.HandleFunc("GET /api/tools/ghost-cle/{os}", s.need(RoleReader, s.toolGet))
 	s.mux.HandleFunc("GET /api/sources", s.need(RoleReader, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.w.sourceStates(s.cfg.Now()))
 	}))

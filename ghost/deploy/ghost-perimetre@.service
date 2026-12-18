@@ -1,0 +1,12 @@
+# GHOST: applies the signed mandate forms left by the console (see
+# ghost-perimetre@.path). It runs as root because it records the scope,
+# restarts the daemon and publishes the mandate, exactly as an
+# administrator running sudo ghost-perimetre --depuis would.
+[Unit]
+Description=GHOST mandate forms left by the console (%i)
+After=ghost@%i.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ghost-perimetre --instance %i --depot
+UMask=0077

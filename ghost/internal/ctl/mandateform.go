@@ -3,7 +3,6 @@ package ctl
 import (
 	"bufio"
 	"bytes"
-	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/model"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/pqsig"
 )
 
 // MandateForm is the single form a client fills in once to authorise levels
@@ -153,7 +153,7 @@ func ParseMandateForm(b []byte) (MandateForm, error) {
 			return f, fmt.Errorf("ligne %d : « clé: valeur » attendu", n)
 		}
 		k, v = strings.TrimSpace(strings.ToLower(k)), strings.TrimSpace(v)
-		if k != "cle" && seen[k] {
+		if k != "cle" && k != FormSignatureField && seen[k] {
 			return f, fmt.Errorf("ligne %d : « %s » donné deux fois", n, k)
 		}
 		seen[k] = true
@@ -190,8 +190,8 @@ func ParseMandateForm(b []byte) (MandateForm, error) {
 			if len(p) != 3 {
 				return f, fmt.Errorf("ligne %d : « cle: NOM ID CLÉ-PUBLIQUE » attendu", n)
 			}
-			if pk, e := base64.StdEncoding.DecodeString(p[2]); e != nil || len(pk) != ed25519.PublicKeySize {
-				return f, fmt.Errorf("ligne %d : la clé publique de %s n'est pas une clé Ed25519 en base64 (32 octets)", n, p[0])
+			if pk, e := base64.StdEncoding.DecodeString(p[2]); e != nil || !pqsig.ValidPublicKey(pk) {
+				return f, fmt.Errorf("ligne %d : la clé publique de %s n'est pas une clé d'approbation GHOST (créez-la avec ghost-cle creer)", n, p[0])
 			}
 			f.Keys = append(f.Keys, WorldApprovalKey{Subject: p[0], KeyID: p[1], PublicKey: p[2]})
 		case "signataire_nom":
@@ -200,6 +200,8 @@ func ParseMandateForm(b []byte) (MandateForm, error) {
 			f.ClientRole = v
 		case "signataire_date":
 			f.ClientDate = v
+		case FormSignatureField:
+			// checked by VerifyMandateForm
 		case "j_autorise":
 			f.Authorised = strings.EqualFold(v, "oui")
 		default:
@@ -238,4 +240,28 @@ func (f MandateForm) CheckLevel() error {
 		return errors.New("préproduction : utile au niveau 5 seulement")
 	}
 	return nil
+}
+
+// ParseMandateFormKeys reads only "cle:" lines (an administrator's key).
+func ParseMandateFormKeys(b []byte) ([]WorldApprovalKey, error) {
+	var out []WorldApprovalKey
+	for _, l := range strings.Split(string(b), "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" {
+			continue
+		}
+		k, v, _ := strings.Cut(l, ":")
+		p := strings.Fields(v)
+		if strings.TrimSpace(k) != "cle" || len(p) != 3 {
+			return nil, errors.New("« cle: NOM ID CLÉ-PUBLIQUE » attendu")
+		}
+		if pk, e := base64.StdEncoding.DecodeString(p[2]); e != nil || !pqsig.ValidPublicKey(pk) {
+			return nil, fmt.Errorf("la clé publique de %s n'est pas une clé d'approbation GHOST (créez-la avec ghost-cle creer)", p[0])
+		}
+		out = append(out, WorldApprovalKey{Subject: p[0], KeyID: p[1], PublicKey: p[2]})
+	}
+	if len(out) == 0 {
+		return nil, errors.New("aucune clé")
+	}
+	return out, nil
 }

@@ -11,13 +11,18 @@
 #   sudo ghost-perimetre --depuis mandat-rempli.txt
 #        (the client's filled and authorised form: nothing else to type)
 #   sudo ghost-perimetre ... --niveau 5 --preprod 10.66.0.40
+#   sudo ghost-perimetre --cle-admin "cle: sam sam-k1 PUBLIQUE"
+#        (once: the administrator's key, printed by ghost-cle creer; the forms
+#         it signs can then be loaded from the console)
+#   ghost-perimetre --depot   (run by ghost-perimetre@INSTANCE.path: applies
+#        the signed forms the console left; nothing unsigned is applied)
 #   sudo ghost-perimetre --remplacer m-labo
 #        (after an emergency stop: same scope under a new name, m-labo-2,
 #         m-labo-3…; the stopped mandate stays stopped and on record)
 set -euo pipefail
 
 die() { echo "ghost-perimetre : $*" >&2; exit 1; }
-INST=main REPLACE="" LEVEL=3 PREPROD="" FROM=""  MANDATE="" ORG="" TARGETS="" OPERATORS="" PROVIDERS="" CLIENTS="" SOC="" DAYS=30 YES=0
+INST=main SIGNED=0 DEPOT=0 ADMINKEY="" REPLACE="" LEVEL=3 PREPROD="" FROM=""  MANDATE="" ORG="" TARGETS="" OPERATORS="" PROVIDERS="" CLIENTS="" SOC="" DAYS=30 YES=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--instance) INST=${2:?}; shift 2 ;;
@@ -33,9 +38,12 @@ while [ $# -gt 0 ]; do
 	--niveau) LEVEL=${2:?}; shift 2 ;;
 	--preprod) PREPROD=${2:?}; shift 2 ;;
 	--depuis) FROM=${2:?}; shift 2 ;;
+	--signe) SIGNED=1; shift ;;
+	--depot) DEPOT=1; shift ;;
+	--cle-admin) ADMINKEY=${2:?}; shift 2 ;;
 	--modele) GHOSTD=$(command -v ghostd || echo /usr/local/bin/ghostd); exec "$GHOSTD" perimeter -template ;;
 	--yes) YES=1; shift ;;
-	-h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+	-h|--help) sed -n '2,24p' "$0"; exit 0 ;;
 	*) die "option inconnue : $1" ;;
 	esac
 done
@@ -49,11 +57,49 @@ ADMIN=$(cat "$ETC/admin")
 PDIR=$DATA/perimetre
 [[ "$LEVEL" =~ ^[345]$ ]] || die "--niveau : 3, 4 ou 5"
 as_ghost() { runuser -u ghost -- "$@"; }
+restart_daemon() {
+	systemctl restart "ghost@$INST.service"
+	for _ in $(seq 1 50); do [ -S "$SOCK" ] && break; sleep 0.2; done
+	[ -S "$SOCK" ] || die "le démon ne redémarre pas : journalctl -u ghost@$INST"
+}
+record() { # shellcheck disable=SC2046 # a list of paths without spaces
+	as_ghost "$GHOSTD" integrity record -data "$DATA" -note "ghost-perimetre $1 $(date -u +%Y-%m-%dT%H:%M:%SZ)" $(cat "$ETC/fingerprinted.list") >/dev/null
+}
+
+# --cle-admin: the one step that stays on the server. The key registered
+# here vouches for the forms loaded from the console, so a web session must
+# never be able to register it.
+if [ -n "$ADMINKEY" ]; then
+	as_ghost "$GHOSTD" integrity verify -data "$DATA" >/dev/null || die "l'installation ne correspond plus à son empreinte : rien n'a été modifié"
+	as_ghost "$GHOSTD" perimeter -data "$DATA" -admin-key "$ADMINKEY" || die "clé refusée : rien n'a été modifié"
+	record "cle-admin"
+	restart_daemon
+	echo "Fait. Les formulaires de mandat que vous signez (ghost-cle signer-formulaire) se chargent maintenant dans la console."
+	exit 0
+fi
+
+# --depot: the console's drop box. Each form is applied only if ghostd finds
+# it signed by an instance administrator's registered key; the outcome is
+# left for the console, the form removed.
+if [ "$DEPOT" = 1 ]; then
+	BOX=/var/lib/ghost-console/$INST/mandats
+	shopt -s nullglob
+	for f in "$BOX"/depot/*.txt; do
+		name=$(basename "$f" .txt)
+		if [ -L "$f" ] || [ ! -f "$f" ] || ! [[ "$name" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || [ "$(stat -c %s "$f")" -gt 65536 ]; then
+			rm -f "$f"; continue
+		fi
+		if out=$("$0" --instance "$INST" --depuis "$f" --signe --yes 2>&1); then st=appliqué; else st=refusé; fi
+		rm -f "$f"
+		printf '%s\n%s\n' "$st" "$out" | install -o ghost-console -g ghost-console -m 0600 /dev/stdin "$BOX/resultats/$name.txt"
+	done
+	exit 0
+fi
 
 # --depuis: the client's filled form says everything; ghostd checks it (fields,
 # levels, keys, written authorisation) before anything changes.
 if [ -n "$FROM" ]; then
-	[ -f "$FROM" ] || die "formulaire introuvable : $FROM"
+	[ -f "$FROM" ] && [ ! -L "$FROM" ] || die "formulaire introuvable : $FROM"
 	install -d -o ghost -g ghost -m 0700 "$PDIR"
 	FORM=$PDIR/.formulaire-recu.txt
 	install -o ghost -g ghost -m 0600 "$FROM" "$FORM"
@@ -69,12 +115,16 @@ if [ -n "$FROM" ]; then
 	echo "1/4 vérification de l'empreinte de l'installation"
 	as_ghost "$GHOSTD" integrity verify -data "$DATA" >/dev/null || die "l'installation ne correspond plus à son empreinte : rien n'a été modifié"
 	echo "2/4 déclaration du périmètre et signature du mandat"
-	as_ghost "$GHOSTD" perimeter -data "$DATA" -from "$FORM" || { rm -f "$FORM"; die "formulaire refusé : rien n'a été modifié"; }
+	REQ=""; [ "$SIGNED" = 1 ] && REQ=-require-admin-signature
+	# shellcheck disable=SC2086 # empty or one flag
+	as_ghost "$GHOSTD" perimeter -data "$DATA" -from "$FORM" $REQ || { rm -f "$FORM"; die "formulaire refusé : rien n'a été modifié"; }
 	nospace() { tr -d ' ' <<<"$1"; }
 	printf 'ORG=%s\nTARGETS=%s\nOPERATORS=%s\nPROVIDERS=%s\nCLIENTS=%s\nSOC=%s\nDAYS=%s\nLEVEL=%s\nPREPROD=%s\n' \
 		"$(field organisation)" "$(nospace "$(field machines)")" "$(nospace "$(field operateurs)")" "$(nospace "$(field approbateurs_auditeur)")" \
 		"$(nospace "$(field approbateurs_client)")" "$(field contact)" "$(field duree_jours)" "$(field niveau)" "$(nospace "$(field preproduction)")" \
 		| as_ghost tee "$PDIR/$MANDATE.answers" >/dev/null
+	SIGNER=$(sed -nE 's/^signature_admin:[[:space:]]*([a-z0-9._@-]+) .*/\1/p' "$FORM" | head -1)
+	[ "$SIGNED" = 1 ] && [ -n "$SIGNER" ] && ADMIN=$SIGNER
 	rm -f "$FORM"
 	SKIP_DECLARE=1
 fi
