@@ -270,7 +270,8 @@ func main() {
 
 	// 6. Vulnerability data (Internet).
 	c.action("bases.cve", map[string]string{"packages": "Debian:openssl"}, "")
-	c.action("bases.update", map[string]string{}, "blocked:éditeur de bases signées")
+	// Without a publisher, the bases come from the official sources.
+	c.action("bases.update", map[string]string{}, "")
 
 	// 7. Vault and collection.
 	if *sshKey != "" {
