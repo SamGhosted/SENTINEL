@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package metrics keeps the time series of the network operations view
 // (NOC, evolution E4): what each monitored address sends and receives, and
 // what each source delivers, aggregated by minute, hour and day.

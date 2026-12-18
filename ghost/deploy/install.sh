@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # Install (or update) one GHOST instance on Debian 12+ or Ubuntu 24.04+
 # (roadmap A7, docs/ghost/GUIDE-DEPLOIEMENT.md "Installation rapide").
 #
@@ -369,13 +372,21 @@ fi
 
 # ---------------------------------------------------------------- 6. console
 say "6. console"
+# Address the administrators' browsers use (first-access link).
+case "$host" in
+"" | 0.0.0.0 | "::") chost=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -Ev '^(127\.|::1|fe80:|$)' | head -1); chost=${chost:-127.0.0.1} ;;
+localhost) chost=127.0.0.1 ;;
+*) chost=$host ;;
+esac
+[[ "$chost" == *:* ]] && chost="[$chost]"
+CONSOLE_URL="https://$chost:$PORT"
 ADMIN_SECRET=""
 if [ -f "$CWS/users.json" ]; then
 	echo "  = console already initialized: accounts kept"
 elif [ "$DRY" = 1 ]; then
 	echo "  [dry-run] ghost-console init -workspace $CWS -org \"$ORG\" -admin $ADMIN (as ghost-console)"
 else
-	ADMIN_SECRET=$(runuser -u "${OWN_C%:*}" -- "$BIN/ghost-console" init -workspace "$CWS" -org "$ORG" -admin "$ADMIN")
+	ADMIN_SECRET=$(runuser -u "${OWN_C%:*}" -- "$BIN/ghost-console" init -invite -public-url "$CONSOLE_URL" -workspace "$CWS" -org "$ORG" -admin "$ADMIN")
 fi
 
 # ---------------------------------------------------------------- 7. firewall
@@ -492,14 +503,18 @@ echo "  data         $DATA   console: $CWS"
 echo "  backups      daily, /var/backups/ghost/$INST (set AGE_RECIPIENT in /etc/ghost/backup.env to encrypt)"
 echo "  status       systemctl status ghost@$INST ghost-console@$INST"
 if [ -n "$ADMIN_SECRET" ]; then
+	LINK=$(printf '%s\n' "$ADMIN_SECRET" | grep -o 'https://[^ ]*#premier-acces/[^ ]*' | head -1)
 	echo
 	echo "################################################################################"
-	echo "#  IMPORTANT — PREMIER ADMINISTRATEUR ($ADMIN)"
-	echo "#  Ce mot de passe et cette clé TOTP ne seront PLUS JAMAIS affichés."
-	echo "#  Notez-les maintenant (gestionnaire de mots de passe), puis ajoutez la clé"
-	echo "#  dans une application d'authentification (Aegis, FreeOTP, Google Authenticator)."
+	echo "#  PREMIER ACCÈS ($ADMIN) — tout se fait maintenant dans le navigateur"
 	echo "################################################################################"
-	printf '%s\n' "$ADMIN_SECRET" | sed 's/^/  /'
-	echo "Ensuite : ouvrez https://$ADDR , connectez-vous, puis Accueil › Assistant."
-	echo "Autres comptes et accès perdus : Administration › Utilisateurs (« Réinitialiser »)."
+	echo "  1. Importez l'autorité $TLS/ca.crt dans votre navigateur (guide §3),"
+	echo "     ou acceptez l'avertissement une seule fois."
+	echo "  2. Ouvrez ce lien (une seule fois, valable 72 h) :"
+	echo
+	echo "     $LINK"
+	echo
+	echo "  3. Choisissez votre mot de passe, scannez le QR code avec Google Authenticator"
+	echo "     (ou Aegis, FreeOTP), saisissez le code affiché : c'est prêt."
+	echo "  Lien perdu ou expiré :  sudo -u ghost-console $BIN/ghost-console invite -workspace $CWS -name $ADMIN -public-url $CONSOLE_URL"
 fi

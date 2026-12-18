@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command ghost-bench runs the laboratory scenarios of the proving ground
 // (docs/ghost/BANC-EPREUVE.md) and prints the bench report (ghost.bench.v1) as
 // JSON on standard output. It targets only the in-memory laboratory servers,

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package winevt turns a Windows event into a GHOST v1 record. It is shared
 // by the GHOST Blue connector (events forwarded by Winlogbeat or NXLog) and
 // by the Windows agent (events read natively with the Event Log API, A9):

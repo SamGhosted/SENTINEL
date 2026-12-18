@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package disclosure keeps the register of coordinated disclosures
 // (docs/ghost/ARCHITECTURE.md §12.3): a weakness found during an authorized
 // assessment in third-party software is reported to the vendor only after the

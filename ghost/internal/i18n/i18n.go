@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package i18n translates what GHOST shows (evolution E19): French by
 // default, then English, German, Spanish and Italian. Catalogs are keyed
 // by the French source text (as gettext does with its msgid): the code

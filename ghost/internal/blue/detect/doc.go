@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package detect is the detection engine of the blue module (decision D18,
 // palier C2): declarative rules evaluated in real time on the stream of
 // accepted events, and the alerts they raise.

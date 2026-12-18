@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # Builds the Rust core for iOS (device, simulator) and macOS (for `swift
 # test`), generates the Swift bindings and packs an XCFramework. Needs a Mac
 # with Xcode and the Rust targets aarch64-apple-ios, aarch64-apple-ios-sim,

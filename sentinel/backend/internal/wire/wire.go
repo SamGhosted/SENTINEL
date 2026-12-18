@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package wire holds the byte-level conventions shared with the Rust core
 // (sentinel-crypto): domain-separated Ed25519 signatures and length-prefixed
 // SHA-256 digests. Only Go standard library cryptography is used.

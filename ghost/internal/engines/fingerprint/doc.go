@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package fingerprint is the GHOST read-only service fingerprinting engine
 // (L2, architecture §4.1). On the authorized assets of a mandate it
 // identifies which service answers on a port and, when the service says so

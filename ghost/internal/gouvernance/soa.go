@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package gouvernance produces the governance documents a European SME is
 // asked for, from what GHOST already knows (docs/ghost/GOUVERNANCE.md):
 //   - the ISO/IEC 27001:2022 statement of applicability (SoA, « déclaration

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command ghost-trustgraph checks a trust graph snapshot (B39): every
 // deployment's chain from what runs back to its source, SBOM, identity,
 // certificate, owner and data. With -previous it reports only the breaks

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package pqtls sets the TLS key exchange of GHOST to post-quantum hybrid
 // groups (ML-KEM, FIPS 203, combined with a classical curve), from the Go
 // standard library (P9, A7).

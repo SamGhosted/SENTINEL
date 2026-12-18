@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package console is GHOST's unified console (docs/ghost/CONSOLE.md): one
 // professional interface over every module — audit, vulnerabilities,
 // conformity, governance, NIS2, Apicu (firewall and WAF), Blue Team,
@@ -50,6 +54,10 @@ type User struct {
 	BreakGlass bool `json:"break_glass,omitempty"`
 	// Lang is the user's language (E19; empty: French).
 	Lang string `json:"lang,omitempty"`
+	// InviteHash is the SHA-256 of a first-access link not used yet
+	// (invite.go): the account cannot log in until it is.
+	InviteHash  string    `json:"invite_hash,omitempty"`
+	InviteUntil time.Time `json:"invite_until,omitempty"`
 }
 
 var userRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,40}$`)
@@ -151,7 +159,7 @@ func (a *Accounts) Check(name, password, code string, now time.Time) (User, erro
 	}
 	pwOK := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 	otpOK := ok && totp.Validate(code, u.TOTP)
-	if !ok || u.Disabled || !pwOK || !otpOK {
+	if !ok || u.Disabled || u.InviteHash != "" || !pwOK || !otpOK {
 		a.fail[name] = append(a.fail[name], now)
 		return User{}, errors.New("identifiants ou code incorrects")
 	}
@@ -263,6 +271,8 @@ type Account struct {
 	Name     string `json:"name"`
 	Role     string `json:"role"`
 	Disabled bool   `json:"disabled"`
+	// Pending: the first-access link has not been used yet.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // List returns the accounts.
@@ -275,7 +285,7 @@ func (a *Accounts) List() ([]Account, error) {
 	}
 	var out []Account
 	for _, u := range m {
-		out = append(out, Account{Name: u.Name, Role: u.Role, Disabled: u.Disabled})
+		out = append(out, Account{Name: u.Name, Role: u.Role, Disabled: u.Disabled, Pending: u.InviteHash != ""})
 	}
 	return out, nil
 }

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! Signed revocation lists (§5.4). Distributed in country packs **and** in
 //! the mesh with alert priority. Lists are cumulative and carry a strictly
 //! increasing serial: an older list never undoes a newer one.

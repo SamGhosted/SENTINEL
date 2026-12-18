@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package corpus is the replay corpus of the blue module (B16): benign
 // scenarios inspired by MITRE ATT&CK, built from synthetic events of the
 // lab, replayed on the ruleset at every version. Each event is labelled

@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # Branch clean-up of SamGhosted/SENTINEL, prepared by the audit of
 # 2026-11-22 (docs/NETTOYAGE-BRANCHES-2026-11-22.md). To be run by the
 # repository owner: the audit session could only push to its own branch.

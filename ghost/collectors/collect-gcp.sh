@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # GHOST read-only collector for a Google Cloud project (E32, decision D40
 # style: read only, no change). Needs the gcloud CLI and jq, with a role
 # that can read configuration (roles/viewer + roles/iam.securityReviewer).

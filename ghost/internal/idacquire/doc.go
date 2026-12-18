@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package idacquire is the first, safe step of GHOST's identity collection
 // (roadmap R5): an offline normaliser that turns an identity inventory supplied
 // by the client into an idgraph.Export ready for analysis.

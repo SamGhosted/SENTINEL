@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package orchestrator drives the life of an action request (architecture
 // §5): an engine proposes, the decision point decides, the ledger records,
 // and the engine runs only on an Allow decision with an issued token.

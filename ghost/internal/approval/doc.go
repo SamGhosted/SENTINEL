@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package approval is GHOST's human-validation service and kill switch
 // (docs/ghost/ARCHITECTURE.md §7). Humans approve or refuse an action request
 // through it before execution, and it is the way to engage the kill switch

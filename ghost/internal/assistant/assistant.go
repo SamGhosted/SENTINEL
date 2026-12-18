@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package assistant produces plain-French explanations of GHOST's results
 // (E33, level 1). It is deterministic: it needs no AI model and no GPU, and
 // it never acts. An optional model (level 2) can be attached through the

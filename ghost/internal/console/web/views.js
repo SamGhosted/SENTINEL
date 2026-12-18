@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 "use strict";
 // GHOST — vues des espaces Accueil, Résultats, Surveiller, Agir, Conformité
 // et Administration. L'espace Évaluer (Red) est dans red.js, le moteur 3D
@@ -1077,6 +1081,14 @@ V.utilisateurs = async (ctx) => {
   const out = el("div", { hidden: true });
   const showEnrol = (r, what) => {
     out.hidden = false;
+    if (r.token) {
+      const link = location.origin + "/#premier-acces/" + r.token;
+      out.replaceChildren(alertBox("ok", what + " Envoyez ce lien à " + r.user + " : en l'ouvrant, la personne choisit son mot de passe et scanne son QR code elle-même."),
+        el("pre", "out", link),
+        el("button", { class: "btn small", type: "button", onclick: () => navigator.clipboard.writeText(link).then(() => toast("Lien copié")) }, "Copier le lien"),
+        el("p", "note", "Une seule utilisation, valable jusqu'au " + fmtDate(r.expires) + ". Ce lien donne accès au compte jusqu'à son utilisation : envoyez-le par un canal de confiance."));
+      return;
+    }
     out.replaceChildren(alertBox("warn", what + " Transmettez ces informations à " + r.user + " en main propre : elles ne seront plus jamais affichées."),
       dl([["Utilisateur", r.user], ["Mot de passe", el("span", "mono", r.password)], ["Clé TOTP (saisie manuelle)", el("span", "mono", r.otp_key)]]),
       el("p", "note", "Dans une application d'authentification (Aegis, FreeOTP, Google Authenticator…), scannez ce code :"),
@@ -1088,14 +1100,14 @@ V.utilisateurs = async (ctx) => {
     el("div", null, el("button", { class: "btn", type: "submit" }, "Créer le compte")));
   f.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    try { const r = await api("/api/users", { method: "POST", json: { Name: f.name.value.trim(), Role: f.role.value } }); showEnrol(r, "Compte créé."); f.reset(); }
+    try { const r = await api("/api/users", { method: "POST", json: { Name: f.name.value.trim(), Role: f.role.value, Invite: true } }); showEnrol(r, "Compte créé."); f.reset(); }
     catch (e) { toast(e.message, true); }
   });
   g.append(panel("Ajouter un utilisateur", "c6", f));
-  g.append(panel("Accès remis à l'utilisateur", "c6", out, el("p", "note", "Mot de passe ou téléphone perdu : « Réinitialiser » donne de nouveaux accès ; les anciens cessent de fonctionner.")));
-  g.append(panel("Comptes", "c12", table(["Nom", "Rôle", "État", ""], users, (u) => [el("b", null, u.name), u.role, u.disabled ? pill("désactivé", "error") : pill("actif", "done"),
+  g.append(panel("Accès remis à l'utilisateur", "c6", out, el("p", "note", "Un compte créé reçoit un lien de premier accès. Mot de passe ou téléphone perdu, ou lien expiré : « Réinitialiser » donne un nouveau lien ; les anciens accès cessent de fonctionner.")));
+  g.append(panel("Comptes", "c12", table(["Nom", "Rôle", "État", ""], users, (u) => [el("b", null, u.name), u.role, u.disabled ? pill("désactivé", "error") : u.pending ? pill("en attente du premier accès", "waiting") : pill("actif", "done"),
     el("div", null,
-      el("button", { class: "btn ghost small", type: "button", onclick: async () => { if (!(await ask({ title: "Réinitialiser " + u.name, text: "Le mot de passe et le TOTP actuels cesseront de fonctionner.", ok: "Réinitialiser", danger: true }))) return; try { showEnrol(await api("/api/users/reset", { method: "POST", json: { Name: u.name } }), "Accès réinitialisés."); } catch (e) { toast(e.message, true); } } }, "Réinitialiser"),
+      el("button", { class: "btn ghost small", type: "button", onclick: async () => { if (!(await ask({ title: "Réinitialiser " + u.name, text: "Le mot de passe et le TOTP actuels cessent de fonctionner ; un nouveau lien de premier accès est créé.", ok: "Réinitialiser", danger: true }))) return; try { showEnrol(await api("/api/users/reset", { method: "POST", json: { Name: u.name, Invite: true } }), "Accès réinitialisés."); } catch (e) { toast(e.message, true); } } }, "Réinitialiser"),
       " ",
       el("button", { class: "btn ghost small", type: "button", onclick: async () => { try { await api("/api/users/disable", { method: "POST", json: { Name: u.name, Disabled: !u.disabled } }); toast("Compte mis à jour"); ctx.refresh(); } catch (e) { toast(e.message, true); } } }, u.disabled ? "Réactiver" : "Désactiver"))])));
   return g;

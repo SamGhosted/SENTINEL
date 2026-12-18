@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package capacity is the continuous test of the defensive capability (B40,
 // axis F): benign, marked probes are replayed regularly through the real
 // sources, and GHOST checks that each one still goes all the way through

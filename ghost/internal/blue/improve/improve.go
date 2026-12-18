@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package improve is the continuous improvement of the blue module
 // (palier D7): the feedback loop of the analysts on alerts and the tuning
 // it suggests, the verification of the detection against declared

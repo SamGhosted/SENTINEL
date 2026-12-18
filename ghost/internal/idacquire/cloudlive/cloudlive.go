@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package cloudlive reads identities and rights from Microsoft Entra ID,
 // Azure and AWS, read only, and produces the ghost.idacquire.cloud.v1
 // inventory that idacquire normalizes (B44).

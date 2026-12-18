@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package passivenet learns the machines of the local segment by listening
 // only (E3): ARP, DHCP, mDNS and LLDP frames that machines broadcast anyway.
 // It never sends a frame. Each decoded frame becomes an

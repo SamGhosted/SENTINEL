@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! SENTINEL core exposed to Kotlin (Android) and Swift (iOS) via UniFFI.
 //!
 //! The surface is deliberately small and safe: bytes in, verdicts out.

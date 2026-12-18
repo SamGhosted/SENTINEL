@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package quantum rates how ready an organization is for quantum
 // computers (P9, axis B): a score per asset and per organization with the
 // factors behind it, the "harvest now, decrypt later" exposure, a dated

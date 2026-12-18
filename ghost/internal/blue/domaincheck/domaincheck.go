@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package domaincheck reviews how well an organisation's domain protects it
 // (docs/ghost/BLUE-DOMAINE.md): the e-mail authentication records that stop
 // others from sending mail in its name (SPF, DMARC, MTA-STS), its web

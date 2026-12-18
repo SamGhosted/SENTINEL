@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package hunt is the threat hunting of the blue module (palier D4):
 // hypotheses an analyst writes down, saves, and runs against the stored
 // history of events.

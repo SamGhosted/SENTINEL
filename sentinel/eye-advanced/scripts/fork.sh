@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # Builds the SENTINEL fork of gods-eye-view (D7, D52) as a patch series:
 # pinned upstream commit + SENTINEL overlay files + patches. Nothing of the
 # upstream tree is committed here (work/ is git-ignored).

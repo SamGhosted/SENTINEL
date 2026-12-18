@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # GHOST forensic collector for Linux (docs/ghost/INVESTIGATION-NUMERIQUE.md).
 #
 # READ-ONLY: it reads logs and artefacts and writes them, one file per

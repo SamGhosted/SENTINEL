@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! The radio abstraction. Real transports (Bluetooth LE, Wi-Fi Direct /
 //! Aware, Multipeer, LoRa, Internet relay) live in the platform layer and
 //! implement [`Transport`]; the simulator implements a virtual one.

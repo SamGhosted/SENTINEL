@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package wininv takes the inventory of a Windows machine for the GHOST
 // agent (A9), natively (registry, account APIs), without PowerShell: the
 // same facts collect-windows.ps1 gathers. The collection is Windows-only;

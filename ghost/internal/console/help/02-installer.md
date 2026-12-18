@@ -19,9 +19,14 @@ sudo /opt/ghost/deploy/install.sh --binaries /opt/ghost/bin --admin VOTRE_NOM --
 
 `--allow` donne les réseaux qui peuvent joindre la console : celui des administrateurs, **et celui des machines où vous installerez un agent Apicu** (ex. `--allow 192.168.1.0/24,10.66.0.0/24`).
 
-À la fin, l'installeur affiche **une seule fois** :
-- le mot de passe ;
-- le lien de double authentification. Ajoutez-le tout de suite dans l'application du téléphone (« saisie manuelle » avec la clé affichée, ou le lien).
+À la fin, l'installeur affiche un **lien de premier accès** (une seule utilisation, valable 72 heures). Ensuite, tout se fait dans le navigateur :
+
+1. ouvrez le lien (après avoir fait reconnaître l'autorité de la console, §3) ;
+2. choisissez votre mot de passe (12 caractères au moins) ;
+3. scannez le **QR code** affiché avec Google Authenticator, Microsoft Authenticator, Aegis ou FreeOTP ;
+4. saisissez le code à 6 chiffres de l'application : le compte est activé, vous vous connectez.
+
+Lien perdu ou expiré : l'installeur affiche aussi la commande qui en donne un nouveau (`ghost-console invite`).
 
 Relancer la même commande plus tard met GHOST à jour sans rien perdre.
 
@@ -77,7 +82,7 @@ L'Assistant montre les étapes dans l'ordre ; chaque bouton explique ce qu'il fa
 | 7 | Créer l'autorité interne, puis Émettre le certificat | votre organisation, vos domaines et réseaux internes | le certificat de la console et des agents |
 | 8 | Créer et installer un agent Apicu | nom de l'agent, service à protéger (ex. `http://127.0.0.1:8080`), adresse de la console (ex. `https://10.66.0.10:8770`) | bouton **Copier la commande**, à exécuter **sur la machine protégée** ; l'agent apparaît ensuite dans **Surveiller › Supervision** |
 
-Les **utilisateurs** se gèrent dans **Administration › Utilisateurs** : création (mot de passe et QR code affichés une fois), réinitialisation d'un accès perdu, désactivation.
+Les **utilisateurs** se gèrent dans **Administration › Utilisateurs** : création (un **lien de premier accès** à envoyer à la personne, qui choisit son mot de passe et scanne son QR code elle-même), réinitialisation d'un accès perdu, désactivation.
 
 Le **code source** d'une application s'analyse dans **Résultats › Code source** : déposez une archive `.zip` ou `.tar.gz`. Le code est lu, jamais exécuté.
 

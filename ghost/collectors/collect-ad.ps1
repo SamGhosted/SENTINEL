@@ -1,3 +1,7 @@
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
+
 # GHOST read-only collector for Active Directory (docs/ghost/AUDIT-CONFIGURATION.md).
 # Needs the ActiveDirectory module (RSAT) and a domain account; reads only.
 #   powershell -ExecutionPolicy Bypass -File collect-ad.ps1 > ad-export.json

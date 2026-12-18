@@ -1,4 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
 //! Security properties of the post-quantum session establishment (D48):
 //! pre-key messages (which carry the Olm base key) never travel in clear,
 //! the envelope is bound to its recipient, and the sender claimed inside it

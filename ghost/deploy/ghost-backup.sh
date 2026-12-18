@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # Verified backup of one GHOST instance (docs/ghost/DEPLOIEMENT.md §10).
 #
 #   ghost-backup.sh acme /srv/backups

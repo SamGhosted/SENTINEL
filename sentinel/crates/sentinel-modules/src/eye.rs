@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! EYE simple view (architecture §7.2, CdC §4.2): **events, never people**.
 //!
 //! Every event carries its source, a confidence index and a freshness date.

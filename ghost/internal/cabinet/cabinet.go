@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package cabinet assembles the deliverable of a professional security
 // assessment (docs/ghost/RAPPORT-CABINET.md): the report an audit firm hands
 // to its client, built from the common findings of every GHOST workstream

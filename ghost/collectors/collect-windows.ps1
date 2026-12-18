@@ -1,3 +1,7 @@
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
+
 # GHOST read-only collector for a Windows host (docs/ghost/AUDIT-CONFIGURATION.md).
 # Reads settings only; changes nothing. Run in an elevated PowerShell:
 #   powershell -ExecutionPolicy Bypass -File collect-windows.ps1 > windows-export.json

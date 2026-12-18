@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package apispec reads an API description (OpenAPI 3, Swagger 2 or a Postman
 // collection) and turns it into an inventory of endpoints and a test plan
 // (E28). It reads a document the operator supplies; it never reaches the

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Accessibility smoke test of the PWA with the preinstalled Playwright:
 // node sentinel/pwa/tests/a11y.mjs   (serves the folder on a local port)
 import { createServer } from 'node:http';

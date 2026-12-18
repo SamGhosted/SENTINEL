@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package packs is the country pack factory: it builds a manifest from a
 // directory, signs it with a pack signer key (certified by the root during
 // the key ceremony) and publishes manifest and chunks. The format is the one

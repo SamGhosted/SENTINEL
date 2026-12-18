@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # Kept as the reproducible procedure of rapports/A4.md (real ghostd, logrotate, restart).
 # Build first: (cd ghost && CGO_ENABLED=0 go build -o /tmp/a4/ghostd ./cmd/ghostd)
 # A4 real test: ghostd + file connector + logrotate + restart.

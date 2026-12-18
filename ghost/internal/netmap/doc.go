@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package netmap is the GHOST autonomous network discovery and mapping layer
 // (layer "terrain knowledge"). From ONE objective, a network range declared
 // in an active mandate, it chains the existing read-only engines and builds a

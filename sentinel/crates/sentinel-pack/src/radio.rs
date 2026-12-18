@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! LoRa radio rules carried by country packs (§6.3). The app configures the
 //! optional LoRa device accordingly and **refuses illegal settings**.
 //!

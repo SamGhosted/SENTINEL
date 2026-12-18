@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! SENTINEL country packs (architecture §6).
 //!
 //! - Each pack has a **signed manifest** (version, SHA-256 of every file and

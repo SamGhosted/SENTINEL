@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package cases is the digital investigation of the blue module (palier
 // D6): case management, collection of artifacts, chain of custody and the
 // timeline of a case.

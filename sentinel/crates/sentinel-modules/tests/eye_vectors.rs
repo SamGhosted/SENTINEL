@@ -1,4 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
 //! The confidence and freshness of EYE events are computed identically on
 //! phones (Rust, the reference), on the server (Go) and in the web globe
 //! view: shared vectors in sentinel/testdata/eye-vectors.json.

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package archaudit audits a network architecture (evolution E22): a model
 // of zones, assets, links and flows, built from the network map (ghostd
 // assess) and the observed flows (E4), corrected by the auditor; automatic

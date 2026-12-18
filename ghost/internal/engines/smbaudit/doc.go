@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package smbaudit is GHOST's SMB protocol inventory engine (catalog entry
 // "smb-protocol-inventory", docs/ghost/TODO-FINALISATION.md §A "élargir les
 // protocoles en lecture d'abord", docs/ghost/SMB.md). Per address and declared

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 "use strict";
 // Aide : guide (thèmes Markdown servis par /api/help), chaque écran (généré
 // depuis SPACES et CAPS), chaque action (générée depuis /api/actions) et les

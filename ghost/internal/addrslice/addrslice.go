@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package addrslice restricts an execution to a slice of its token's
 // addresses (roadmap B46). A sweep over a large declared range keeps the
 // range as its target, so the decision point checks the declared asset

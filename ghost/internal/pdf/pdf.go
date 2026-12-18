@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package pdf writes simple PDF 1.4 documents in pure Go (evolution E11):
 // headings, paragraphs, bullet lists, tables, line charts, page breaks, in
 // the standard Helvetica fonts with the WinAnsi encoding (French accents,

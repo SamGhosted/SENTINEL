@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! AI level 2 (architecture §7.3): an **optional** small generative model on
 //! the phone, always grounded in the local document base.
 //!

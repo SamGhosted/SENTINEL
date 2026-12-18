@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 package console
 
 import (
@@ -58,13 +62,22 @@ func newEnrolment(name, pw, uri string) (enrolment, error) {
 }
 
 func (s *Server) usersCreate(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Name, Role string }
+	var in struct {
+		Name, Role string
+		Invite     bool
+	}
 	if err := readJSON(r, 1024, &in); err != nil || in.Name == "" {
 		fail(w, http.StatusBadRequest, "nom et rôle requis")
 		return
 	}
 	if in.Role != RoleAdmin && in.Role != RoleAnalyst && in.Role != RoleReader {
 		fail(w, http.StatusBadRequest, "rôle : admin, analyste ou lecteur")
+		return
+	}
+	if in.Invite {
+		s.act(w, r, "user.invite", map[string]string{"user": in.Name, "role": in.Role}, func() (any, error) {
+			return s.inviteAnswer(in.Name, in.Role, false)
+		})
 		return
 	}
 	s.act(w, r, "user.add", map[string]string{"user": in.Name, "role": in.Role}, func() (any, error) {
@@ -77,9 +90,18 @@ func (s *Server) usersCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) usersReset(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Name string }
+	var in struct {
+		Name   string
+		Invite bool
+	}
 	if err := readJSON(r, 1024, &in); err != nil || in.Name == "" {
 		fail(w, http.StatusBadRequest, "nom requis")
+		return
+	}
+	if in.Invite {
+		s.act(w, r, "user.reset.invite", map[string]string{"user": in.Name}, func() (any, error) {
+			return s.inviteAnswer(in.Name, "", true)
+		})
 		return
 	}
 	s.act(w, r, "user.reset", map[string]string{"user": in.Name}, func() (any, error) {
@@ -154,4 +176,14 @@ func (a *Accounts) SetDisabled(name string, off bool) error {
 	u.Disabled = off
 	m[name] = u
 	return a.save(m)
+}
+
+// inviteAnswer creates or resets an account by first-access link; the
+// interface turns the token into a link with its own address.
+func (s *Server) inviteAnswer(name, role string, reset bool) (any, error) {
+	tok, err := s.w.Accounts.Invite(name, role, reset, s.cfg.Now())
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"user": name, "token": tok, "expires": s.cfg.Now().Add(InviteValidity).UTC()}, nil
 }

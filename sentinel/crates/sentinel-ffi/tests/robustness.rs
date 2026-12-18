@@ -1,4 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
 //! Robustness of everything that parses bytes from outside (mesh, relay,
 //! QR codes, packs), through the same surface the apps use:
 //! - arbitrary bytes never panic and are never accepted;

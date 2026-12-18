@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command e2e is the user audit of an installed GHOST (labo/ci/e2e/run.sh):
 // it signs in to the console like a person (password + TOTP), then uses the
 // console's buttons through its API, exactly as the web page does, and
@@ -20,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -178,14 +183,11 @@ func main() {
 
 	raw, err := os.ReadFile(*log)
 	must(err)
-	pw := regexp.MustCompile(`Mot de passe \(affiché une seule fois\) : (\S+)`).FindSubmatch(raw)
-	uri := regexp.MustCompile(`otpauth://\S+`).Find(raw)
-	if pw == nil || uri == nil {
-		fmt.Println("[FAIL] the installer did not show the password and the TOTP link")
+	tok := regexp.MustCompile(`https://\S+/#premier-acces/([A-Za-z0-9_-]+)`).FindSubmatch(raw)
+	if tok == nil {
+		fmt.Println("[FAIL] the installer did not show the first-access link")
 		os.Exit(1)
 	}
-	key, err := otp.NewKeyFromURL(string(uri))
-	must(err)
 	pool := x509.NewCertPool()
 	pem, err := os.ReadFile(*ca)
 	must(err)
@@ -194,10 +196,33 @@ func main() {
 	c := &client{base: *url, h: &http.Client{Jar: jar, Timeout: 60 * time.Second,
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}}
 
-	// 1. Sign in.
+	// 1. First access by the link the installer showed, as in a browser:
+	// the account cannot sign in before; the QR code's key is read from
+	// the page; the password is chosen here.
+	var info struct {
+		User   string `json:"user"`
+		OTPURI string `json:"otp_uri"`
+		OTPQR  string `json:"otp_qr"`
+	}
+	pw := "phrase de passe du labo " + strconv.FormatInt(time.Now().UnixNano(), 36)
+	if st, body, _ := c.call("POST", "/api/login", map[string]string{"User": *user, "Password": pw, "Code": "000000"}, nil); st == 200 {
+		report(false, "no sign-in before the first access", body)
+	}
+	st, body, err := c.call("POST", "/api/enrol/info", map[string]string{"Token": string(tok[1])}, &info)
+	report(err == nil && st == 200 && info.User == *user && strings.HasPrefix(info.OTPQR, "data:image/png;base64,"), "first-access page (QR code shown)", fmt.Sprintf("%d %s", st, clip(body)))
+	key, err := otp.NewKeyFromURL(info.OTPURI)
+	must(err)
+	code0, _ := totp.GenerateCode(key.Secret(), time.Now())
+	st, body, _ = c.call("POST", "/api/enrol/accept", map[string]string{"Token": string(tok[1]), "Password": pw, "Code": code0}, nil)
+	report(st == 200, "first access: password chosen, QR scanned, code confirmed", fmt.Sprintf("%d %s", st, clip(body)))
+	if st, _, _ := c.call("POST", "/api/enrol/info", map[string]string{"Token": string(tok[1])}, nil); st == 200 {
+		report(false, "the first-access link works only once", "")
+	}
+
+	// Sign in.
 	codeNow, _ := totp.GenerateCode(key.Secret(), time.Now())
 	var who struct{ User, Role, CSRF string }
-	st, body, err := c.call("POST", "/api/login", map[string]string{"User": *user, "Password": string(pw[1]), "Code": codeNow}, &who)
+	st, body, err = c.call("POST", "/api/login", map[string]string{"User": *user, "Password": pw, "Code": codeNow}, &who)
 	if err != nil || st != 200 {
 		report(false, "sign in", fmt.Sprintf("%d %s %v", st, body, err))
 		os.Exit(1)

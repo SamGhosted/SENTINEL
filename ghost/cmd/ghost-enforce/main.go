@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command ghost-enforce is the enforcement bridge installed on the client's
 // side (docs/ghost/BLUE-WAF.md): GHOST's "api" response executor sends it
 // address-block orders, which it applies on Cloudflare or on a deny list

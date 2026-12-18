@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command ghost-cle is the approver's own tool. It runs on the approver's
 // computer (Linux, Windows, macOS), never on the GHOST server, and contacts
 // nobody: the private key never leaves that computer.

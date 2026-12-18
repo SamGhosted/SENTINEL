@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package sshaudit is GHOST's SSH algorithm inventory engine (catalog entry
 // "ssh-crypto-inventory", docs/ghost/TODO-FINALISATION.md §A "élargir les
 // protocoles en lecture d'abord"). It performs exactly one SSH key-exchange

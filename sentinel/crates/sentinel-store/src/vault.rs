@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! Key vaults: where the key that unlocks the local database lives.
 //!
 //! On a phone, the database key is wrapped by a key that never leaves the

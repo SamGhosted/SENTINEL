@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package notify delivers journaled alerts of the blue module to the
 // people on duty (palier D8): a signed webhook, a chat channel (incoming
 // webhook in the Slack format), an on-call service (PagerDuty Events API

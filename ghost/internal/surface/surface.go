@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package surface watches what the client exposes on the Internet
 // (evolution E13), only for the domains and public addresses the client
 // has proven it owns (the ownership proofs of the decision point):

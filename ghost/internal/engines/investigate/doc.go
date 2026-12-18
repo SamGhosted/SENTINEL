@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package investigate is GHOST's L4 deep-investigation engine (architecture
 // §4.1, §12). It deepens an L3 observation ("this path answers publicly")
 // into an L4 one ("this path exposes content matching a declared-sensitive

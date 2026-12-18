@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! High-level pairwise messenger: what the app (and the mesh) call.
 //!
 //! Wire format of a pairwise message (padded to fixed sizes by the mesh):

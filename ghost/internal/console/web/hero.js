@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 "use strict";
 // GHOST — fond animé discret : une soixantaine de points qui dérivent
 // lentement et se relient par proximité (Canvas 2D, quelques Ko). Arrêté

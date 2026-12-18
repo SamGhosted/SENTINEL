@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # Linux build of the Swift layer for tests (no Mac needed): host build of
 # the Rust core, generated bindings, and a module map for the C header.
 # Then: swift test -Xlinker -L<workspace>/target/debug (printed below).

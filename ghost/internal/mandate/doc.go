@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package mandate implements GHOST mandates (architecture §3.1, §4.1):
 // canonical encoding, Ed25519 signatures by the client organisation's
 // signatories, validation, and append-only versioning.

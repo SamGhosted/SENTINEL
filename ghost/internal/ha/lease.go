@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package ha decides which GHOST node may write (B35). Two nodes share a
 // lease file; the holder renews it before it expires. A standby takes over
 // only once the lease has expired, with a higher term; a former primary

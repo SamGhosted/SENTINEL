@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package trust is GHOST's digital-trust toolkit (docs/ghost/CONFIANCE.md):
 //   - certificate inventory and lifecycle (expiry, short lifetimes, renewal);
 //   - Certificate Transparency monitoring of the client's domains;

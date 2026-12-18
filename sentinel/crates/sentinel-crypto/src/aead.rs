@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! Authenticated encryption: ChaCha20-Poly1305 (RFC 8439) from AWS-LC.
 //!
 //! Output format: `nonce (12) || ciphertext || tag (16)`. Nonces are random

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # Interoperability check between the Go backend (signing) and the Rust core
 # (offline verification), with throwaway development keys generated at
 # runtime in .sentinel-dev/ (git-ignored). Usage: sentinel/scripts/interop.sh

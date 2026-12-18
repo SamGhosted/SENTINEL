@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // EYE advanced view — pure logic (no DOM), tested with `node --test`.
 // Events, never people: the kinds are a closed list (same as the Rust core
 // and the Go aggregator); anything else is dropped, including any "person",

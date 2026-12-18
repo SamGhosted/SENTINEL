@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package apicu is GHOST Apicu (docs/ghost/APICU.md): a firewall and web
 // application firewall in one, made of EIGHT stacked layers, each a
 // different technique, so that bypassing one does not bypass the others

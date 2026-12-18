@@ -42,3 +42,7 @@ Ces règles découlent du cahier des charges et des décisions du projet. Une co
 - Chaque fonctionnalité arrive avec ses tests.
 - Une décision structurante est ajoutée au [journal des décisions](docs/DECISIONS.md) ; une décision ne se modifie pas, elle est remplacée par une nouvelle.
 - Documentation en français.
+
+## Droit d'auteur
+
+Le dépôt est sous licence propriétaire (`LICENSE`). Chaque nouveau fichier source (Go, Rust, JavaScript, CSS, script) commence par l'en-tête de droit d'auteur, copié d'un fichier existant. Le code de tiers (`ghost/vendor/`, correctifs de `sentinel/eye-advanced/`) garde sa propre licence.

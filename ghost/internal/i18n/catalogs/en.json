@@ -1,4 +1,10 @@
 {
+ "code de double authentification incorrect : vérifiez l'heure du téléphone et saisissez le code affiché maintenant": "incorrect two-factor code: check the phone's clock and enter the code shown now",
+ "journal indisponible : rien n'a été changé": "journal unavailable: nothing was changed",
+ "le mot de passe ne doit pas contenir le nom du compte": "the password must not contain the account name",
+ "lien de premier accès invalide, déjà utilisé ou expiré : demandez-en un nouveau à un administrateur": "first-access link invalid, already used or expired: ask an administrator for a new one",
+ "mot de passe trop court : 12 caractères au moins (une phrase de passe convient)": "password too short: at least 12 characters (a passphrase is fine)",
+ "mot de passe trop long : 128 caractères au plus": "password too long: at most 128 characters",
  "pour AWS, indiquez le compte et chargez la sortie de get-account-authorization-details": "AWS: give the account and upload the output of get-account-authorization-details",
  "pour Azure, indiquez l'accès du coffre et l'abonnement": "Azure: give the vault access and the subscription",
  "pour Entra, indiquez l'accès du coffre": "Entra: give the vault access",

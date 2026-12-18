@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package credbroker resolves an opaque credential handle to a host-scoped
 // injector, server-side, so an engine can present a witness-account credential
 // without ever receiving its value as data to log or store (design in

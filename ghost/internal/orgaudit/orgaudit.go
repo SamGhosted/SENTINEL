@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package orgaudit is GHOST's organisational review (docs/ghost/AUDIT-ORGANISATIONNEL.md):
 // the interview part of a professional audit, a questionnaire built on
 // ISO/IEC 27001:2022 Annex A and the ANSSI hygiene guide. The client (or the

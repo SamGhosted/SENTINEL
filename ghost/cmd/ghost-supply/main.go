@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command ghost-supply checks software integrity (B31): the deployed
 // artifacts against their signed provenance, the builder identity, and the
 // dependencies that are no longer maintained.

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! SENTINEL alert payload: a strict subset of the Common Alerting Protocol
 //! (CAP 1.2, OASIS) with times as Unix seconds.
 //!

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command sentinel-pack builds and signs a country pack from a directory.
 //
 //	sentinel-pack -dir DIR -country FR -version N -cert signer.cert -key signer.key -out pack.spk [-publish]

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package advisories reads vendor and national security advisories and
 // product lifecycles, offline, and matches them against the inventory
 // (evolution E5, docs/ghost/AUDITS-PROFONDS.md):

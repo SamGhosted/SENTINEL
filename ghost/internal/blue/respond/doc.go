@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package respond is the response part of the blue module (decision D18,
 // palier C3): what GHOST may do when an alert is raised, to defend a
 // monitored system or at least limit the damage, and how every such action

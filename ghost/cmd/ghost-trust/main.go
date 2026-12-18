@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command ghost-trust is GHOST's digital-trust toolkit (docs/ghost/CONFIANCE.md).
 //
 //	ghost-trust scan     -endpoints a.fr:443,b.fr:8443 [-format text|json] [-out F]   certificates, lifecycle, post-quantum readiness

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package skeptic adds an adversarial second pass over findings before any of
 // them is allowed to stand as "confirmed". It implements the researcher /
 // skeptic / referee discipline (ideas drawn from the MIT repositories danpeg

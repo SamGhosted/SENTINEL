@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 /**
  * Source of SENTINEL EYE events. With `VITE_SENTINEL_API_URL` set, it reads
  * the SENTINEL server (`/v1/eye/config`, `/v1/eye`); otherwise, or if the

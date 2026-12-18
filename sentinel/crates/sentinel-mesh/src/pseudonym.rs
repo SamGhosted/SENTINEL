@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! Rotating pseudonymous destination tags (§4.3, §4.5).
 //!
 //! A recipient holds a secret **mailbox key** shared only with its contacts

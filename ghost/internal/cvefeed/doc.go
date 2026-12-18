@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package cvefeed keeps GHOST's offline CVE data set fresh WITHOUT breaking the
 // air-gap of the correlation engine (decision D40).
 //

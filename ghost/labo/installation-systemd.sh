@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # Real test of deploy/install.sh (A7) in systemd containers: Ubuntu 24.04
 # (image built here) and Debian 12 (kindest/node, the Kubernetes project's
 # Debian 12 image with systemd and nftables). Needs root and Docker.
@@ -57,7 +60,7 @@ run_on() { # name image
 	check "$NAME: --dry-run changes nothing" X "$I --dry-run && test ! -e /var/lib/ghost && test ! -e /etc/ghost && ! id ghost"
 	check "$NAME: installation" X "$I > /tmp/i1.log 2>&1"
 	check "$NAME: services active" X 'systemctl is-active ghost@main ghost-console@main ghost-firewall@main ghost-backup@main.timer'
-	check "$NAME: first administrator shown once" X 'grep -q "Mot de passe (affiché une seule fois)" /tmp/i1.log'
+	check "$NAME: first-access link shown" X 'grep -q "#premier-acces/" /tmp/i1.log'
 	check "$NAME: console over https, instance authority" X 'test "$(curl -s -o /dev/null -w %{http_code} --cacert /etc/ghost/main/tls/ca.crt https://localhost:8770/)" = 200'
 	check "$NAME: ghost account reaches ghostd" X 'runuser -u ghost -- ghostd modules -sock /run/ghost/main/ghost.sock | grep -q red'
 	local IP

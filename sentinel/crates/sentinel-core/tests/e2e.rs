@@ -1,4 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
 //! End-to-end through the whole stack, without any server:
 //! QR exchange → E2E message → mesh bundle → store-carry-forward relay →
 //! recipient → signed receipt back through the mesh → "Livré".

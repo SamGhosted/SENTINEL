@@ -1,4 +1,10 @@
 {
+ "code de double authentification incorrect : vérifiez l'heure du téléphone et saisissez le code affiché maintenant": "codice di doppia autenticazione errato: verificate l'ora del telefono e inserite il codice mostrato ora",
+ "journal indisponible : rien n'a été changé": "registro non disponibile: nulla è stato modificato",
+ "le mot de passe ne doit pas contenir le nom du compte": "la password non deve contenere il nome dell'account",
+ "lien de premier accès invalide, déjà utilisé ou expiré : demandez-en un nouveau à un administrateur": "link di primo accesso non valido, già usato o scaduto: chiedetene uno nuovo a un amministratore",
+ "mot de passe trop court : 12 caractères au moins (une phrase de passe convient)": "password troppo corta: almeno 12 caratteri (va bene una frase di accesso)",
+ "mot de passe trop long : 128 caractères au plus": "password troppo lunga: al massimo 128 caratteri",
  "pour AWS, indiquez le compte et chargez la sortie de get-account-authorization-details": "AWS: indicate l'account e caricate l'output di get-account-authorization-details",
  "pour Azure, indiquez l'accès du coffre et l'abonnement": "Azure: indicate l'accesso della cassaforte e la sottoscrizione",
  "pour Entra, indiquez l'accès du coffre": "Entra: indicate l'accesso della cassaforte",

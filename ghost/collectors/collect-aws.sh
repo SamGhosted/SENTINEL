@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # GHOST read-only collector for an AWS account (docs/ghost/AUDIT-CONFIGURATION.md).
 # Needs the aws CLI and jq, with a read-only role (SecurityAudit managed policy).
 #   sh collect-aws.sh > aws-export.json

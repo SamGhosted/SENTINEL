@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package queue is the analysts' alert queue (evolution E17): who takes an
 // alert in charge and when, escalations to the client, the time spent per
 // alert, and the service commitments (time to take in charge, by

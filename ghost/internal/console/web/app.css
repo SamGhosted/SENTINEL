@@ -1,3 +1,7 @@
+/* Copyright (c) 2026 SamGhosted. All rights reserved.
+   Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+   without the author's written permission (see LICENSE at the repository root). */
+
 /* GHOST — console de commandement.
    Thèmes (sombre « HUD », clair, contraste élevé), densité, taille du texte
    et animations réglables par l'utilisateur : tout passe par des attributs
@@ -527,3 +531,9 @@ a.kpi:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; bor
 @media (max-width: 700px) { .term { height: 70vh; font-size: 12px; } .term-safe { display: none; } .term-line, .term-screen { padding-left: 10px; padding-right: 10px; } }
 .term .t-row { display: grid; grid-template-columns: minmax(0, 24em) minmax(0, 1fr); column-gap: 18px; }
 @media (max-width: 700px) { .term .t-row { grid-template-columns: 1fr; } .term .t-row .t-dim { padding-left: 1.5em; margin-bottom: 4px; } }
+
+/* Premier accès par lien */
+.first-access { text-align: left; }
+.first-access .fa-title { font-size: 1.15rem; font-weight: 700; margin: 0; }
+.first-access .fa-step { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.first-access .fa-qr { display: block; margin: 4px auto; background: #fff; padding: 8px; border-radius: 10px; width: 200px; height: 200px; }

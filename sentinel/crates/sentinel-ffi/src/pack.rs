@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! Country packs for the native apps: download from the SENTINEL server
 //! (chunks fetched natively, verified here), offline sharing as one bundle
 //! file, and the verified contents the app uses (emergency numbers, alert

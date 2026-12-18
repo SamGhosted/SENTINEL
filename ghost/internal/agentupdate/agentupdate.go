@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package agentupdate updates GHOST agents (B7): signed releases, a
 // rollout in waves starting with a canary, and an automatic rollback when
 // an updated agent stops sending its heartbeat.

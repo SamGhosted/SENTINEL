@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package linuxagent is the enriched Linux collection of the GHOST agent
 // (B5): processes with their parent and command line, network
 // connections, kernel modules, scheduled tasks (cron, systemd timers) and

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package detectcheck is GHOST's L3 detection-coverage engine (architecture
 // §12, §15.2). It replays, without any harmful payload, requests that leave
 // the same kind of trace as known techniques referenced in MITRE ATT&CK, so

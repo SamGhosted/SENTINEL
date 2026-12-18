@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # GHOST read-only collector for an Azure subscription (docs/ghost/AUDIT-CONFIGURATION.md).
 # Needs az (logged in with the Reader + Security Reader roles) and jq.
 #   sh collect-azure.sh > azure-export.json

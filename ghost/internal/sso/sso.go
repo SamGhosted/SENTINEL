@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package sso maps a directory identity to a GHOST role (evolution E18).
 //
 // The protocols themselves (OpenID Connect, SAML 2.0) come from audited

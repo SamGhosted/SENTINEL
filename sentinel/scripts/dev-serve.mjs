@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Local test server for the SENTINEL PWA: serves sentinel/pwa and forwards
 // /v1/ to a sentinel-server, like the production nginx configuration does.
 // Development only (no TLS, loopback only).

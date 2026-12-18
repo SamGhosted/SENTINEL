@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package webtech identifies the technologies of a web site from one
 // response: the server, the language and its version, the framework and
 // the CMS with its version (evolution E5, docs/ghost/AUDITS-PROFONDS.md).

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package discovery is the GHOST non-intrusive discovery engine (L2,
 // architecture §4.1). On the authorized assets of a mandate it maps the
 // exposed surface: which addresses answer, which ports are open, which

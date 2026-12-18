@@ -11,6 +11,7 @@ Résilience numérique pour particuliers et familles (SENTINEL) + centre de cybe
 Règles à ne jamais enfreindre :
 - aucune cryptographie maison : bibliothèque standard Go (`crypto/ed25519`, `crypto/sha256`…) ou bibliothèques auditées ;
 - aucun secret dans Git ;
+- chaque nouveau fichier source commence par l'en-tête de droit d'auteur (voir `LICENSE` et `CONTRIBUTING.md`) ;
 - GHOST : tout passe par le point de décision, tout est journalisé avant exécution (fail closed), pas d'effacement de traces, pas d'extension de périmètre.
 
 GHOST (`ghost/`, module Go `github.com/SamGhosted/SENTINEL/ghost`) :

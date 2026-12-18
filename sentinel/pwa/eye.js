@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // SENTINEL EYE advanced view: an offline orthographic globe (Canvas 2D, no
 // third-party code), events only, with confidence and freshness.
 // Mode from the server (/v1/eye/config, SENTINEL_EYE_ADVANCED): "live"

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! Single-file pack bundle, for sharing a pack **offline** (Bluetooth or
 //! Wi-Fi Direct file transfer, USB key, the phone's share sheet…).
 //!

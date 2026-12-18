@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package oui names the manufacturer of a network interface from the first
 // three octets of its MAC address (IEEE MA-L registry), for the inventory
 // (E3). The table is embedded (oui.tsv.gz, generated from the IEEE public

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package confaudit is GHOST's configuration audit (docs/ghost/AUDIT-CONFIGURATION.md):
 // the part of a professional audit that checks how systems are configured
 // against recognised baselines (CIS Benchmarks, ANSSI guides), the way an

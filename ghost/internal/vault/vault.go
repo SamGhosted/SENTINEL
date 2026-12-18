@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package vault stores the read-only credentials an administrator confides to
 // GHOST so it can collect configuration without an agent (E2): SSH, WinRM,
 // SNMPv3, hypervisor and directory accounts. Each credential is encrypted at

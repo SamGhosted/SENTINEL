@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package remediate is GHOST's L5 approved-remediation engine (architecture
 // §4.1, §12). It is the first engine that CHANGES a client system, so it runs
 // under the strongest guarantees of the assembly.

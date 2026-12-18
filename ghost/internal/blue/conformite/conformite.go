@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package conformite maps GHOST's assessments onto what a European SME is
 // asked for (docs/ghost/BLUE-CONFORMITE.md):
 //   - the ten cybersecurity risk-management measures of NIS2 article 21(2);

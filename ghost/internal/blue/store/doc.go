@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package store is the durable event store of the blue module (palier D1):
 // every accepted event is kept on disk, for the historical queries of the
 // investigation and of threat hunting (D4), and so that a restart does not

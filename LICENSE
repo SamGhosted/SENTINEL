@@ -1,0 +1,48 @@
+SENTINEL et GHOST — licence propriétaire
+Copyright (c) 2026 SamGhosted. Tous droits réservés.
+
+Ce dépôt, son code source, sa documentation, ses programmes compilés et ses
+paquets d'installation (ensemble : « le Logiciel ») sont l'œuvre de leur
+auteur, SamGhosted, et sont protégés par le droit d'auteur (Code de la
+propriété intellectuelle, articles L111-1 et suivants, L122-6 pour les
+logiciels) et par les conventions internationales.
+
+La publication du dépôt ne vaut pas licence. Sans autorisation écrite
+préalable de l'auteur, il est interdit de :
+  - reproduire, copier ou télécharger le Logiciel en tout ou partie, sauf
+    pour le consulter en ligne ;
+  - le modifier, l'adapter, le traduire ou en créer des œuvres dérivées ;
+  - le distribuer, le publier, le vendre, le louer, le sous-licencier ou le
+    mettre à disposition de tiers, y compris sous forme de service en ligne ;
+  - en retirer ou modifier les mentions de droit d'auteur, les en-têtes de
+    fichiers ou les marques de l'auteur.
+
+Une autorisation d'utilisation (évaluation, essai, utilisation par un
+client) est accordée au cas par cas, par écrit, par l'auteur. Elle précise
+son périmètre et sa durée ; tout ce qui n'y est pas expressément accordé
+reste réservé.
+
+Composants de tiers : les bibliothèques du répertoire ghost/vendor/, le
+projet amont de sentinel/eye-advanced/ (gods-eye-view, licence MIT, voir ses
+correctifs dans sentinel/eye-advanced/patches/) et la méthode
+.claude/skills/security-audit/ (licence MIT) restent sous leur propre
+licence, rappelée dans leurs fichiers. La présente licence ne s'applique
+qu'aux contributions propres de l'auteur.
+
+Le Logiciel est fourni « en l'état », sans garantie d'aucune sorte dans la
+limite permise par la loi.
+
+Contact pour toute demande d'autorisation : ouvrir une demande sur le dépôt
+GitHub SamGhosted/SENTINEL.
+
+---
+
+SENTINEL and GHOST — proprietary licence
+Copyright (c) 2026 SamGhosted. All rights reserved.
+
+Publishing this repository does not grant a licence. No copy, modification,
+derivative work, distribution or offering as a service of this software, in
+whole or in part, without the author's prior written permission. Third-party
+components (ghost/vendor/, the upstream of sentinel/eye-advanced/,
+.claude/skills/security-audit/) keep their own licences. The French text
+above prevails.

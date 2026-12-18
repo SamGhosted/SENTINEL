@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command ghost-verify independently verifies an exported GHOST audit ledger
 // (docs/ghost/ARCHITECTURE.md §6.3). It trusts nothing but the public key file
 // it is given.

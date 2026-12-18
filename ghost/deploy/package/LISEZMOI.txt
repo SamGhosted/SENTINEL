@@ -21,7 +21,8 @@ sur une machine dédiée :
 
 Ajouter --dry-run pour voir chaque étape sans rien changer.
 L'installeur peut être relancé : une mise à jour garde les données, les comptes et les réglages.
-Le mot de passe et le lien TOTP du premier administrateur ne sont affichés qu'une fois.
+À la fin, l'installeur affiche un lien de premier accès : ouvrez-le dans le
+navigateur, choisissez le mot de passe, scannez le QR code, c'est prêt.
 
 Ensuite, tout se fait dans la console (https://ADRESSE:8770). Le guide complet est
 dans la console elle-même : menu Aide (installation, chaque écran, chaque action,

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 "use strict";
 // GHOST — petit moteur 3D maison (WebGL 1, aucune bibliothèque).
 // Il ne sait faire que ce dont la console a besoin : des points lumineux,

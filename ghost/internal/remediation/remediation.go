@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package remediation follows the correction of every finding (evolution
 // E10): an action per finding, with an owner, a due date proposed from the
 // severity, and a status; the proof of correction is a later evaluation of

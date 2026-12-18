@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package egress implements the egress controller (architecture §4.3): the
 // only way out of an engine's isolated environment. A connection leaves only
 // if an execution token verified by the policy package covers it.

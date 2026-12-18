@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package idgraph is GHOST's identity-graph analysis (architecture §15.3,
 // CdC §5.5). It is the read-only core of the L2 "identity graph" capability:
 // given a client-provided snapshot of principals (users, groups, roles,

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package vuln gives meaning to what the terrain layer found: from a product
 // and a version (a service version seen by fingerprint/netmap, or a package
 // listed by hostaudit) and a CVE data set supplied OFFLINE, it matches the

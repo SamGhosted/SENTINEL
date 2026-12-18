@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package netinv is the shared skeleton of GHOST's read-only network service
 // inventory engines (docs/ghost/TODO-FINALISATION.md §A "élargir les
 // protocoles en lecture d'abord"). It carries the parts every such engine

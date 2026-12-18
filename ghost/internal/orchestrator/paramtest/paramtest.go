@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package paramtest checks, in an engine's tests, that the parameters a
 // technique declares (orchestrator.Param) are the ones its CheckRequest
 // enforces: a form built from the declaration never sends a request the

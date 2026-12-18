@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package app assembles the GHOST core on top of the real file-backed audit
 // ledger (docs/ghost/ARCHITECTURE.md §4 to §8).
 //

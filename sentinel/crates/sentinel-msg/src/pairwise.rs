@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! Pairwise sessions: Olm double ratchet from `vodozemac` (audited), wrapped so
 //! that session-establishing messages are sealed with hybrid PQ HPKE.
 //!

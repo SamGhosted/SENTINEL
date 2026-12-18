@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package codeaudit is the source code audit (evolution E24,
 // docs/ghost/AUDIT-CODE.md). The code under review is read, never built
 // nor executed: rules work on syntax trees (Go) and on source text (other

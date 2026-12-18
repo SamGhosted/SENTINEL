@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package udpdiscovery is the L2 UDP service discovery (roadmap B46): for
 // each address and port of the token, ONE small datagram that the protocol
 // itself defines as a harmless question (a DNS query for the root's NS, an

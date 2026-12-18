@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package ownership implements GHOST's proofs of ownership (architecture
 // §3.2). No action above L1 may target an asset without a valid, unexpired
 // proof; this package produces and maintains those proofs, the decision point

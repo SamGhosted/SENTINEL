@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package oob is GHOST's per-instance out-of-band interaction collector: a
 // receiver of callbacks, never an amplifier. It proves a channel ("the target
 // contacted our witness"), never the content a target might try to send

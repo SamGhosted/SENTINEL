@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package adlive reads an Active Directory domain live, read-only, over
 // LDAPS with an account the client provides (B44). It only binds and
 // searches: no modify, add, delete or extended operation is ever sent. The

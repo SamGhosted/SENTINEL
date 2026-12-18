@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command ghost-console is GHOST's unified console (docs/ghost/CONSOLE.md).
 //
 //	ghost-console init     -workspace DIR -org "Client" -admin NAME
@@ -60,7 +64,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghost-console init|user-add|instance-user-add|break-glass|serve|demo|manifest ...")
+		fmt.Fprintln(stderr, "usage: ghost-console init|user-add|invite|instance-user-add|break-glass|serve|demo|manifest ...")
 		return 2
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -78,6 +82,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	cert := fs.String("cert", "", "TLS certificate")
 	key := fs.String("key", "", "TLS key")
 	sock := fs.String("ghostd-sock", "", "ghostd socket (Blue Team, mandates, engines)")
+	invite := fs.Bool("invite", false, "give a first-access link instead of a password and a TOTP key (init, user-add, invite): the person chooses the password and scans the QR code in the browser")
 	qr := fs.String("qr", "", "also write the two-factor QR code as a PNG `file` (init, user-add); delete it once scanned")
 	tsa := fs.String("tsa", "", "RFC 3161 time-stamping authority URL: reports are time-stamped (e.g. a qualified eIDAS authority)")
 	bin := fs.String("bin", "/usr/local/bin", "directory of the GHOST programs the console actions run (E1); empty: actions disabled")
@@ -127,7 +132,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	} else if console.IsDemo(*ws) {
 		return fail(errors.New("espace de démonstration : seule la commande « demo » l'ouvre (données fictives, tenues à part)"))
 	}
-	if *org == "" && args[0] != "user-add" && args[0] != "instance-user-add" {
+	if *org == "" && args[0] != "user-add" && args[0] != "invite" && args[0] != "instance-user-add" {
 		return fail(errors.New("-org requis"))
 	}
 	w, err := console.OpenWorkspace(*ws, *org)
@@ -136,7 +141,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	defer w.Close()
 	var accounts = w.Accounts
+	inviteUser := func(n, r string, reset bool) int {
+		op := "user.invite"
+		if reset {
+			op = "user.reset.invite"
+		}
+		if err := w.Journal("console", op, map[string]string{"user": n, "role": r}); err != nil {
+			return fail(err)
+		}
+		tok, err := accounts.Invite(n, r, reset, time.Now())
+		if err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(stdout, "Utilisateur : %s\nLien de premier accès (une seule fois, valable %d h) :\n", n, int(console.InviteValidity.Hours()))
+		if *publicURL != "" {
+			fmt.Fprintf(stdout, "  %s/#premier-acces/%s\n", strings.TrimRight(*publicURL, "/"), tok)
+		} else {
+			fmt.Fprintf(stdout, "  https://ADRESSE-DE-LA-CONSOLE/#premier-acces/%s\n", tok)
+		}
+		return 0
+	}
 	newUser := func(n, r string) int {
+		if *invite {
+			return inviteUser(n, r, false)
+		}
 		if *qr != "" {
 			// Checked before the account exists: a refused QR file must not
 			// leave an account whose secret was never shown in full.
@@ -192,6 +220,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		accounts = in.Accounts()
 		return newUser(*name, console.RoleInstance)
+	case "invite":
+		// A new first-access link for an existing account (lost password
+		// or phone, or the first link expired).
+		return inviteUser(*name, "", true)
 	case "break-glass":
 		// E18: mark the local emergency account (used when the directory is
 		// down): every login with it is journaled and alerted.
@@ -364,7 +396,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		lg.Printf("console : https://%s", *addr)
 		return fail(srv.ListenAndServeTLS("", ""))
 	}
-	fmt.Fprintln(stderr, "usage: ghost-console init|user-add|instance-user-add|break-glass|serve|demo|manifest ...")
+	fmt.Fprintln(stderr, "usage: ghost-console init|user-add|invite|instance-user-add|break-glass|serve|demo|manifest ...")
 	return 2
 }
 

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package ocsf converts GHOST events (format v1, package monitor) to the
 // Open Cybersecurity Schema Framework (OCSF), for export to a SIEM or a
 // data lake (§4.2 of the November 2026 report, decision D53).

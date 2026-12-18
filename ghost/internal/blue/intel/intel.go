@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package intel reads threat intelligence indicator lists for the blue
 // module's detection (palier D3) and answers, for every event, whether one
 // of its fields is a listed indicator.

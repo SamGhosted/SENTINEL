@@ -1,3 +1,7 @@
+/* Copyright (c) 2026 SamGhosted. All rights reserved.
+   Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+   without the author's written permission (see LICENSE at the repository root). */
+
 :root{--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--card:#161b22;--line:#30363d;--accent:#58a6ff;--bad:#f85149;--ok:#3fb950}
 :root[data-theme="light"]{--bg:#fff;--fg:#1f2328;--muted:#59636e;--card:#f6f8fa;--line:#d0d7de;--accent:#0969da;--bad:#cf222e;--ok:#1a7f37}
 *{box-sizing:border-box}

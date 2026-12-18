@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! Hashing and key derivation (SHA-256, HKDF-SHA-256) from AWS-LC.
 
 use crate::error::{CryptoError, Result};

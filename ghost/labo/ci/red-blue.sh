@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # GHOST permanent laboratory, part 2 (roadmap C1): Red L2 to L5, Blue
 # alert -> response -> release, and an Apicu agent installed from the
 # console, all replayed in a real browser against a real ghostd, a real

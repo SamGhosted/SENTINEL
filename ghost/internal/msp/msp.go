@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package msp is the provider's view (evolution E17): every client of a
 // managed security provider on one board, with their alerts and what is
 // late. Each client stays strictly separate: its own instance (ghostd),

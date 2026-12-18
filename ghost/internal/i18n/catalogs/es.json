@@ -1,4 +1,10 @@
 {
+ "code de double authentification incorrect : vérifiez l'heure du téléphone et saisissez le code affiché maintenant": "código de doble autenticación incorrecto: compruebe la hora del teléfono e introduzca el código mostrado ahora",
+ "journal indisponible : rien n'a été changé": "registro no disponible: no se cambió nada",
+ "le mot de passe ne doit pas contenir le nom du compte": "la contraseña no debe contener el nombre de la cuenta",
+ "lien de premier accès invalide, déjà utilisé ou expiré : demandez-en un nouveau à un administrateur": "enlace de primer acceso no válido, ya usado o caducado: pida uno nuevo a un administrador",
+ "mot de passe trop court : 12 caractères au moins (une phrase de passe convient)": "contraseña demasiado corta: 12 caracteres como mínimo (una frase de contraseña sirve)",
+ "mot de passe trop long : 128 caractères au plus": "contraseña demasiado larga: 128 caracteres como máximo",
  "pour AWS, indiquez le compte et chargez la sortie de get-account-authorization-details": "AWS: indique la cuenta y cargue la salida de get-account-authorization-details",
  "pour Azure, indiquez l'accès du coffre et l'abonnement": "Azure: indique el acceso de la bóveda y la suscripción",
  "pour Entra, indiquez l'accès du coffre": "Entra: indique el acceso de la bóveda",

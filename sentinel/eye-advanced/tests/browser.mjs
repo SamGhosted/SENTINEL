@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // End-to-end check of the SENTINEL fork in a real browser:
 //   node sentinel/eye-advanced/tests/browser.mjs   (after scripts/fork.sh test)
 // Starts the fork's own server, then checks: tracking routes refused (403),

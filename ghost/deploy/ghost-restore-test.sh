@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # Automated restore test of a GHOST backup (E20: "sauvegarde chiffrée de
 # l'instance, avec un test de restauration automatisé"). It proves a backup
 # is actually restorable and intact — a backup never restored is not a backup.

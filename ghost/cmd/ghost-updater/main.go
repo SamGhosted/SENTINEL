@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command ghost-updater keeps GHOST's knowledge bases up to date
 // (evolution E21, decision D40). It is the only GHOST component that
 // downloads them: the engines and the console stay offline. Run it under

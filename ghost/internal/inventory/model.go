@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package inventory is GHOST's central record of the equipment it knows about
 // (E3): one device per machine, merged from every source (network discovery,
 // SSH/SNMP/WinRM collection, a hypervisor's API, an agent), each field

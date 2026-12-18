@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command ghost-apicu-hub is the SaaS side of GHOST Apicu (docs/ghost/APICU.md).
 //
 //	ghost-apicu-hub keygen    -out KEY                       policy signing key (public key: KEY.pub.pem)

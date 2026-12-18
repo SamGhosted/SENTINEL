@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package nis2 helps an essential or important entity meet the incident
 // reporting duty of the NIS2 directive (Directive (EU) 2022/2555, article 23)
 // and, when personal data is involved, the GDPR breach notification

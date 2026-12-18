@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package attackpath is GHOST's offline path-composition analysis (R6). It
 // joins two things GHOST already produces separately: an exposure finding on
 // a host (a finding.Set from an engine such as webcheck, active or

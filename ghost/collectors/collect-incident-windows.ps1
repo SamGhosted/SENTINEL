@@ -1,3 +1,7 @@
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
+
 # GHOST incident evidence collector for Windows (docs/ghost/REPONSE-INCIDENT.md, E16).
 #
 # READ-ONLY: it reads the state of the machine and writes ONE JSON file; it

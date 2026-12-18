@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package policy is GHOST's single decision point (PDP).
 // See docs/ghost/ARCHITECTURE.md §4 and §7.
 package policy

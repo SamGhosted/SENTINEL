@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
 # Installe GHOST sur la machine `ghost` du laboratoire (docs/ghost/labo/INSTALLATION-VM.md).
 # Construit tous les programmes depuis le dépôt (code tiers intégré : aucun
 # téléchargement à la compilation), crée le compte système `ghost`, prépare

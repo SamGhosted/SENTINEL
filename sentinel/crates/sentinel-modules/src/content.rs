@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! ACADEMY and FITNESS contents (architecture §7.5, CdC §4.5): every content
 //! carries an owner, a validation date and a review date. Medical content is
 //! never presented as validated without a recorded medical validation.

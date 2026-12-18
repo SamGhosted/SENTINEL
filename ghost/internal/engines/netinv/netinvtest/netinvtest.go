@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package netinvtest runs a netinv engine against a local fake service in
 // tests: the full Plan/Execute path (token check, budget, pacing, report),
 // with an opener that dials directly instead of the egress controller (which

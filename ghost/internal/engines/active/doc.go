@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Package active is a first L3 engine (architecture §12, palier B2): a
 // controlled, benign confirmation that a resource the client expects to be
 // private is in fact reachable without authentication.

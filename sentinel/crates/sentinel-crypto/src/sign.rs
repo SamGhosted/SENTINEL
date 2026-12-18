@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! Signatures: Ed25519 (RFC 8032) and ML-DSA-65 (FIPS 204), from AWS-LC.
 //!
 //! Every signature is computed over a **domain-separated** message

@@ -102,3 +102,7 @@ ghost/                         GHOST en Go : ghostd, ghost-verify, noyau, moteur
 Le développement se fait **d'abord en local et sur GitHub**. Sont prévus pour la fin du projet : hébergement, comptes développeur Apple et Google Play, cartes LoRa, coffre matériel pour les clés, audit cryptographique, validation médicale, juridique, tests terrain. Détails dans [Besoins externes](docs/BESOINS-EXTERNES.md).
 
 **Avant toute ouverture au public**, l'audit cryptographique externe et la validation des contenus médicaux sont **obligatoires**, même si tout fonctionne.
+
+## Licence
+
+Logiciel propriétaire : © 2026 SamGhosted, tous droits réservés. La publication du dépôt ne vaut pas licence ; voir [LICENSE](LICENSE).

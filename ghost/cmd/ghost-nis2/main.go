@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 // Command ghost-nis2 keeps the NIS2 incident register of an entity
 // (docs/ghost/BLUE-NIS2.md): deadlines, drafts, and the record of what was
 // sent. Every change to the register is journaled first (fail closed).

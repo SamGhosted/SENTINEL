@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 //! Wire frames. Every bundle frame has one of a few **fixed sizes**, so a
 //! relay only learns a size class, not the real length (§4.5).
 //!

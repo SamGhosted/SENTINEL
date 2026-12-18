@@ -1,3 +1,7 @@
+// Copyright (c) 2026 SamGhosted. All rights reserved.
+// Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+// without the author's written permission (see LICENSE at the repository root).
+
 "use strict";
 // GHOST — connexion et démarrage de la console.
 
@@ -128,5 +132,64 @@ async function loadSSO() {
   } catch (_) { $("l-sso").hidden = true; }
 }
 
+// Premier accès par lien (#premier-acces/JETON) : la personne choisit son
+// mot de passe, scanne le QR code et confirme avec un premier code. Le jeton
+// reste dans le fragment de l'adresse : il n'apparaît dans aucune requête
+// envoyée au serveur autrement que dans le corps des deux appels ci-dessous.
+async function firstAccess(token) {
+  $("app").hidden = true; $("login").hidden = false;
+  $("login-form").hidden = true; $("l-sso").hidden = true;
+  const card = el("div", { class: "layers first-access", id: "first-access" });
+  $("login-form").after(card);
+  const back = () => { history.replaceState(null, "", "/"); card.remove(); $("login-form").hidden = false; loadSSO(); };
+  let info;
+  try {
+    const r = await fetch("/api/enrol/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ Token: token }) });
+    info = await r.json();
+    if (!r.ok) throw new Error(info.error || "lien invalide");
+  } catch (e) {
+    card.append(el("div", "err", e.message), el("button", { class: "btn ghost", type: "button", onclick: back }, "Aller à la connexion"));
+    return;
+  }
+  const pw1 = el("input", { type: "password", autocomplete: "new-password", required: true, minlength: 12, id: "fa-pw1" });
+  const pw2 = el("input", { type: "password", autocomplete: "new-password", required: true, minlength: 12, id: "fa-pw2" });
+  const code = el("input", { inputmode: "numeric", pattern: "[0-9]{6}", maxlength: 6, autocomplete: "one-time-code", required: true, id: "fa-code" });
+  const err = el("div", { class: "err", role: "alert" });
+  const go = el("button", { class: "btn", type: "submit" }, "Activer mon compte");
+  const f = el("form", { class: "layers" },
+    el("p", "fa-title", "Bienvenue " + info.user + (info.org ? " — " + info.org : "")),
+    el("p", "note", "Premier accès : trois étapes, puis vous êtes connecté. Ce lien ne sert qu'une fois."),
+    el("div", "fa-step", el("b", null, "1. Choisissez votre mot de passe"), el("span", "note", "12 caractères au moins ; une phrase de passe convient.")),
+    el("label", "field", el("span", null, "Mot de passe"), pw1),
+    el("label", "field", el("span", null, "Confirmez le mot de passe"), pw2),
+    el("div", "fa-step", el("b", null, "2. Scannez ce QR code"), el("span", "note", "Avec Google Authenticator, Microsoft Authenticator, Aegis ou FreeOTP : « + », puis « Scanner un code QR ».")),
+    el("img", { class: "fa-qr", src: info.otp_qr, alt: "QR code de double authentification", width: 200, height: 200 }),
+    el("details", "fx", el("summary", null, "Impossible de scanner ? Saisie manuelle"), el("p", "note", "Compte : GHOST " + info.user + " · type : basé sur l'heure"), el("p", "mono", (info.otp_key || "").replace(/(.{4})/g, "$1 ").trim())),
+    el("div", "fa-step", el("b", null, "3. Saisissez le code affiché par l'application")),
+    el("label", "field", el("span", null, "Code à 6 chiffres"), code),
+    go, err);
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault(); err.textContent = "";
+    if (pw1.value !== pw2.value) { err.textContent = "Les deux mots de passe sont différents."; return; }
+    go.disabled = true;
+    try {
+      const r = await fetch("/api/enrol/accept", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ Token: token, Password: pw1.value, Code: code.value.trim() }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "refusé");
+      history.replaceState(null, "", "/");
+      card.replaceChildren(el("div", "note c-green", "Compte activé. Connectez-vous : identifiant " + info.user + ", votre mot de passe, et le code de l'application."));
+      $("login-form").hidden = false; $("l-user").value = info.user; $("l-pass").value = pw1.value; pw1.value = pw2.value = "";
+      $("l-code").focus();
+      loadSSO();
+    } catch (e) { err.textContent = e.message; } finally { go.disabled = false; }
+  });
+  card.append(f);
+  pw1.focus();
+}
+
 loadPrefs();
-boot().catch(() => { showLogin(); loadSSO(); });
+{
+  const m = location.hash.match(/^#premier-acces\/([A-Za-z0-9_-]{40,64})$/);
+  if (m) firstAccess(m[1]);
+  else boot().catch(() => { showLogin(); loadSSO(); });
+}
