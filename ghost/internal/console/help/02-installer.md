@@ -96,7 +96,7 @@ Le rapport PDF se produit dans **Conformité › Rapports**.
 
 | Bouton | Message | Raison |
 |---|---|---|
-| Mettre à jour les bases | « aucun éditeur de bases signées n'est configuré » | les bases ne sont installées que si elles sont signées par un éditeur de confiance ; il n'est pas encore en place. « Interroger OSV » fournit les CVE en attendant |
+| Mettre à jour les bases | une base en « échec » dans Administration › Bases | sans éditeur signé, GHOST télécharge depuis les sources officielles (cisa.gov, EPSS, OSV) : le serveur doit joindre ces sites en HTTPS. L'ancienne version reste en service ; le détail de l'erreur est dans la colonne « Détail » |
 | Écouter le réseau local (passif) | « la console n'a pas le droit de capture réseau » | la console est exposée au réseau : elle ne détient pas ce droit. « Évaluer le réseau » trouve les mêmes machines |
 | Évaluer le réseau, sur un réseau non confirmé | « confirmer d'abord les réseaux » | GHOST n'évalue que ce que vous avez déclaré vous appartenir |
 

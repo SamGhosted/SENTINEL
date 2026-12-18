@@ -149,3 +149,12 @@ Ces opérations demandent les droits du serveur ou une clé que la console ne do
 - installer, mettre à jour, démanteler ou répliquer GHOST (`install.sh`, `ghostd upgrade`, `decommission`, `ha`) ;
 - signer une version, une base de menaces ou une clé post-quantique (`ghostd release`, `intel`, `pqkey`, `agent-release`) ;
 - la criminalistique sous scellés (`ghostd forensics`) et la supervision de plusieurs clients par un prestataire (`ghostd msp`).
+
+## Lire les résultats sans se tromper
+
+- **Couverture du parc** (Résultats › Parc) : *découvert* veut dire vu sur le réseau seulement ; *inventorié* veut dire configuration et paquets relevés avec un accès du coffre ; *évalué* veut dire paquets comparés aux CVE. Une machine non évaluée n'a pas « zéro vulnérabilité » : elle n'a pas été vérifiée.
+- **Constats** : un même constat observé plusieurs fois n'apparaît qu'une fois, avec le nombre d'observations, les dates de première et dernière observation, les sources et les preuves (déplier la ligne).
+- **Services** : la colonne « Vu le » du détail d'une machine distingue un service revu au dernier relevé d'une observation plus ancienne.
+- **Alertes** : si des agents Apicu manquent ou sont hors ligne, les compteurs sont marqués « incomplet ». Zéro ne veut dire « aucun événement » que lorsque la collecte est opérationnelle.
+- **Score** : « non calculé » signifie qu'aucune donnée mesurée ne permet de le calculer ; ce n'est pas une note de 0.
+- **Assistant** : chaque étape indique « à jour », « jamais exécuté », « en échec » ou « périmé », calculé à partir des données réelles (base KEV installée et récente, relevé de paquets évalué…).
