@@ -466,3 +466,15 @@ ul.plain { margin: 6px 0 0; padding-left: 20px; }
 .risktag { display: inline-block; font-size: .78rem; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); margin-bottom: 6px; }
 .risktag.warn { border-color: var(--amber); } .risktag.bad { border-color: var(--red); color: var(--red); }
 .todo-it .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.sortbtn { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; font: inherit; color: inherit; border-radius: 4px; }
+.sortbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+th[aria-sort="ascending"] .arrow::after { content: "▲"; font-size: .7em; }
+th[aria-sort="descending"] .arrow::after { content: "▼"; font-size: .7em; }
+.pager { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.tbl td.rowact { width: 1%; white-space: nowrap; text-align: right; }
+a.kpi { color: inherit; text-decoration: none; display: block; }
+a.kpi:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.capstate { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: .84rem; color: var(--fg2); }
+.capstate .captag { font-weight: 600; font-size: .74rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-hi); color: var(--fg); white-space: nowrap; }
+.capstate.ok .captag { border-color: var(--green); } .capstate.warn .captag { border-color: var(--amber); } .capstate.bad .captag { border-color: var(--red); }

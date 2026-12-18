@@ -295,16 +295,35 @@ if [ -n "$CERT" ]; then
 	put "$TLS/console.key" 0640 "root:${OWN_C#*:}" < "$KEY"
 elif [ -f "$TLS/console.crt" ] && [ -f "$TLS/console.key" ] && [ -f "$TLS/ca.crt" ] &&
 	[ "$(cat "$TLS/console.san" 2>/dev/null)" = "$SAN" ] &&
+	openssl x509 -in "$TLS/ca.crt" -noout -ext nameConstraints 2>/dev/null | grep -q Permitted &&
 	openssl x509 -in "$TLS/console.crt" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
 	echo "  = certificate valid for more than 30 days, same names and addresses: kept"
 else
 	san=$SAN
 	echo "  issuing a certificate for $san (authority of this instance: $TLS/ca.crt, to import in the administrators' browsers)"
 	if [ "$DRY" = 0 ]; then
-		if [ ! -f "$TLS/ca.key" ]; then
+		# The authority is meant to be trusted by a whole fleet: it is limited
+		# (critical name constraints) to the console's own names and
+		# addresses, so it can never vouch for another site. An older
+		# unconstrained authority, or one for other names, is replaced.
+		nc=""
+		IFS=, read -ra parts <<< "$SAN"
+		for x in "${parts[@]}"; do
+			case "$x" in
+			DNS:*) nc="$nc,permitted;$x" ;;
+			IP:*:*) nc="$nc,permitted;$x/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff" ;;
+			IP:*) nc="$nc,permitted;$x/255.255.255.255" ;;
+			esac
+		done
+		if [ ! -f "$TLS/ca.key" ] || [ "$(cat "$TLS/ca.san" 2>/dev/null)" != "$SAN" ] ||
+			! openssl x509 -in "$TLS/ca.crt" -noout -ext nameConstraints 2>/dev/null | grep -q Permitted; then
+			[ -f "$TLS/ca.key" ] && echo "  ! new authority (limited to this console's names): distribute the new ca.crt to the workstations again"
 			openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
-				-subj "/CN=GHOST $INST local authority" -keyout "$TLS/ca.key" -out "$TLS/ca.crt" 2>/dev/null
+				-subj "/CN=GHOST $INST local authority" -keyout "$TLS/ca.key" -out "$TLS/ca.crt" \
+				-addext "basicConstraints=critical,CA:TRUE,pathlen:0" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+				-addext "nameConstraints=critical${nc}" 2>/dev/null
 			chmod 0600 "$TLS/ca.key"; chmod 0644 "$TLS/ca.crt"
+			printf '%s\n' "$SAN" > "$TLS/ca.san"
 		fi
 		openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=GHOST console $INST" \
 			-keyout "$STAGE/console.key" -out "$STAGE/console.csr" 2>/dev/null
@@ -462,7 +481,8 @@ fi
 echo
 echo "GHOST instance $INST installed."
 echo "  console      https://$ADDR  (allowed from: $ALLOW)"
-[ -f "$TLS/ca.crt" ] && echo "  authority    $TLS/ca.crt  (import it in the administrators' browsers)"
+[ -f "$TLS/ca.crt" ] && echo "  authority    $TLS/ca.crt  (to be distributed by IT to the administrators' workstations, see the user guide §3)" &&
+	echo "               fingerprint $(openssl x509 -in "$TLS/ca.crt" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
 echo "  data         $DATA   console: $CWS"
 echo "  backups      daily, /var/backups/ghost/$INST (set AGE_RECIPIENT in /etc/ghost/backup.env to encrypt)"
 echo "  status       systemctl status ghost@$INST ghost-console@$INST"

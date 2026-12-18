@@ -355,7 +355,8 @@ V.parc = async () => {
   if ((data.history || []).length) g.append(panel("Changements récents", "c12", table(["Quand", "Équipement", "Quoi", "Avant", "Après"], data.history,
     (c) => [fmtDate(c.at), el("span", "mono dim", c.device), c.what, c.from || "—", c.to || "—"])));
   // Les équipements deviennent cherchables dans la palette (Ctrl+K).
-  paletteExtra = devs.slice(0, 400).map((d) => ({ grp: "Équipements", label: devName(d), k: (d.addresses || [])[0] || "", run: () => { go("resultats", "parc"); setTimeout(() => showDetail(d), 300); } }));
+  paletteExtra = devs.map((d) => ({ grp: "Équipements", label: devName(d), k: [(d.addresses || []).join(" "), d.id].join(" "), run: () => openDevice(d.id) }));
+  if (pendingDevice) { const d = devs.find((x) => x.id === pendingDevice); pendingDevice = null; if (d) setTimeout(() => { showDetail(d); detail.scrollIntoView({ block: "start" }); }, 0); }
   return g;
 };
 
@@ -855,8 +856,11 @@ function segTabs(items, curv, onPick) {
 }
 V.referentiels = async (ctx) => {
   const g = el("div", "grid");
-  const r = confTab === "csf" ? await api("/api/conformity/report?fw=csf") : await api("/api/conformity?fw=" + confTab);
   const fwRep = confTab === "iso" ? "iso27001" : confTab;
+  // Rapport daté : chaque exigence avec la preuve utilisée, sa date et ce qui manque.
+  const r = confTab === "iso" ? await api("/api/conformity?fw=iso") : await api("/api/conformity/report?fw=" + fwRep);
+  g.append(el("div", "c12", alertBox("info", el("span", null, el("b", null, "Ce n'est pas une certification. "),
+    "GHOST rassemble et date les preuves dont il dispose ; l'état affiché aide à préparer un audit, il ne remplace pas l'avis d'un auditeur habilité. Une exigence sans preuve récente est marquée comme telle."))));
   g.append(el("div", "c12 toolbar", segTabs([["nis2", "NIS2 · art. 21"], ["assurance", "Assurance cyber"], ["dora", "DORA"], ["soc2", "SOC 2"], ["csf", "NIST CSF 2.0"], ["iso", "ISO 27001 · DdA"]], confTab, (k) => { confTab = k; ctx.refresh(); }),
     el("span", "sp"), el("a", { class: "btn ghost small", href: "/api/conformity/report?format=md&fw=" + fwRep, download: "conformite-" + fwRep + ".md" }, "Rapport daté avec preuves")));
   if (confTab === "iso") {
@@ -872,8 +876,14 @@ V.referentiels = async (ctx) => {
     g.append(panel(({ nis2: "Mesures NIS2", assurance: "Exigences des assureurs", dora: "Exigences DORA", soc2: "Critères SOC 2", csf: "NIST CSF 2.0" })[confTab] || "Exigences", "c4", donut([
       { label: "couvert", value: c["couvert"] || 0, color: C.green }, { label: "partiel", value: c["partiel"] || 0, color: C.amber },
       { label: "écart", value: c["écart"] || 0, color: C.red }, { label: "non évalué", value: c["non évalué"] || 0, color: C.fg2 }], { sub: "exigences" })));
-    g.append(panel("Détail", "c8", table(["Exigence", "État", "Preuves", "Écarts"], r.lines || [], (l) => [el("div", null, el("b", "mono", l.id), el("div", null, l.title)),
-      pill(l.status, l.status === "non évalué" ? "info" : l.status), el("span", "note c-green", (l.evidence || (l.proofs || []).filter((p) => p.supports).map((p) => "[" + p.kind + "] " + p.text)).join(" · ")), el("span", "note c-red", (l.gaps || []).join(" · "))])));
+    const proofCell = (l) => {
+      const ps = (l.proofs || []).filter((p) => p.supports);
+      if (!ps.length) return el("span", "note c-amber", "Aucune preuve");
+      return el("ul", "plain proofs", ...ps.map((p) => el("li", { class: "note" + (p.stale ? " c-amber" : "") }, p.text, " ",
+        el("span", "dim", "(" + (p.source || p.kind) + (p.date ? ", " + p.date : "") + (p.stale ? ", ancienne" : "") + ")"))));
+    };
+    g.append(panel("Détail", "c8", table(["Exigence", "État", "Preuve utilisée et sa date", "Ce qui manque"], r.lines || [], (l) => [el("div", null, el("b", "mono", l.id), el("div", null, l.title)),
+      pill(l.status, l.status === "non évalué" ? "info" : l.status), proofCell(l), el("span", "note c-red", (l.gaps || []).join(" · ") || "—")])));
   }
   return g;
 };

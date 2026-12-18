@@ -25,11 +25,42 @@ sudo /opt/ghost/deploy/install.sh --binaries /opt/ghost/bin --admin VOTRE_NOM --
 
 Relancer la même commande plus tard met GHOST à jour sans rien perdre.
 
-## 3. Se connecter
+## 3. Faire reconnaître la console par les navigateurs (équipe informatique)
 
-1. Ouvrez `https://ADRESSE-DE-LA-MACHINE:8770` dans un navigateur.
-2. Le navigateur prévient que le certificat est inconnu. C'est normal tant que l'autorité de l'instance n'est pas importée. Pour supprimer cet avertissement, importez le fichier `/etc/ghost/INSTANCE/tls/ca.crt` dans le navigateur, comme autorité de confiance.
-3. Saisissez le nom, le mot de passe et le code à 6 chiffres du téléphone.
+La console a son propre certificat, signé par l'autorité de l'instance. Les navigateurs doivent reconnaître cette autorité **avant** la première connexion : n'habituez pas les utilisateurs à « accepter le risque » d'un avertissement de certificat, car c'est exactement le réflexe qu'exploite une fausse page de connexion.
+
+**a. Récupérer l'autorité et son empreinte** (sur le serveur GHOST) :
+
+```
+sudo cat /etc/ghost/INSTANCE/tls/ca.crt > ghost-ca.crt
+openssl x509 -in ghost-ca.crt -noout -subject -fingerprint -sha256
+```
+
+Notez l'empreinte : elle sert au contrôle (c).
+
+**b. La distribuer, par l'équipe informatique**, comme autorité de confiance, aux seuls postes des personnes qui utilisent la console :
+
+| Parc | Méthode administrée |
+|---|---|
+| Windows dans un domaine | stratégie de groupe : *Configuration ordinateur › Stratégies › Paramètres Windows › Paramètres de sécurité › Stratégies de clé publique › Autorités de certification racines de confiance* → importer `ghost-ca.crt` |
+| Windows et macOS gérés par Intune ou un autre MDM | profil « certificat approuvé » (racine) contenant `ghost-ca.crt` |
+| macOS sans MDM | `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ghost-ca.crt` |
+| Linux (Debian, Ubuntu) | copier dans `/usr/local/share/ca-certificates/ghost-ca.crt` puis `sudo update-ca-certificates` |
+| Firefox (tous systèmes) | stratégie d'entreprise `Certificates › Install` (`policies.json`), ou `security.enterprise_roots.enabled = true` pour reprendre le magasin du système |
+
+L'autorité est **limitée par construction** aux domaines et réseaux déclarés (contrainte de noms) : elle ne peut pas servir à se faire passer pour un autre site.
+
+**c. Contrôler la configuration**, depuis un poste équipé, sans contourner la vérification :
+
+```
+curl -sS -o /dev/null -w "%{http_code}\n" https://ADRESSE-DE-LA-MACHINE:8770/
+```
+
+Le résultat attendu est `200`. Une erreur de certificat signifie que le poste ne reconnaît pas encore l'autorité. Dans le navigateur, le cadenas doit s'afficher sans avertissement ; le détail du certificat doit montrer l'autorité de l'instance, avec l'empreinte notée en (a).
+
+Si un utilisateur voit un avertissement de certificat, il **ne se connecte pas** et prévient l'équipe informatique.
+
+**d. Se connecter.** Ouvrez `https://ADRESSE-DE-LA-MACHINE:8770`, puis saisissez le nom, le mot de passe et le code à 6 chiffres du téléphone.
 
 ## 4. Premier lancement : Accueil › Assistant
 
@@ -115,7 +146,7 @@ Pour le relancer à la main : sur GitHub, ouvrez l'onglet **Actions**, choisisse
 |---|---|
 | L'installeur dit « too old » | passer à Ubuntu 24.04 ou plus récent, Debian 12 ou plus récent |
 | La console ne s'ouvre pas | vérifier que votre PC est dans un réseau donné à `--allow` ; relancer l'installeur avec le bon réseau |
-| Avertissement de certificat | importer `ca.crt` (§3). Après un changement d'adresse de la machine, relancer l'installeur : le certificat est réémis |
+| Avertissement de certificat | ne pas se connecter ; l'équipe informatique distribue l'autorité et refait le contrôle (§3). Après un changement d'adresse de la machine, relancer l'installeur : le certificat est réémis |
 | « Évaluer le réseau » trouve 0 machine | la machine GHOST doit avoir une adresse dans le réseau évalué (`ip -4 addr`) |
 | Une Exécution en **erreur** | lire **Sortie** ; si le message n'est pas clair, c'est un défaut de GHOST : le signaler avec la sortie |
 | Mot de passe ou code TOTP perdu | un autre administrateur : **Administration › Utilisateurs › Réinitialiser** ; sinon, la procédure de secours est décrite dans [GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md) |

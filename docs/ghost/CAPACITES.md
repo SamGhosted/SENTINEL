@@ -1,6 +1,6 @@
 # GHOST — registre des capacités
 
-*Chantier A5 de la [feuille de route](FEUILLE-DE-ROUTE-2027.md). État au 2 décembre 2026, branche `main`.*
+*Chantier A5 de la [feuille de route](FEUILLE-DE-ROUTE-2027.md). État au 18 décembre 2026, branche `main`. La console affiche le même état en tête de chaque page (pastille « essayé en réel », « testé en laboratoire », « simulé », « partiel » ou « non disponible ») : les deux doivent rester d'accord.*
 
 Ce registre dit, pour chaque capacité de GHOST, **ce qui est vraiment prouvé**. Il fait foi sur les autres documents en cas de désaccord : plusieurs documents anciens (avant le 28 novembre 2026) décrivent un état dépassé, et ils le signalent maintenant en tête. Toute promesse commerciale doit pouvoir s'appuyer sur une ligne marquée ✅ (principe 10 du plan directeur : pas de revendication sans preuve).
 
@@ -31,7 +31,8 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 |---|---|---|---|---|---|---|
 | Point de décision (Cedar), mandats signés par le client | ✅ réel | réel | `ghostd`, Évaluer › Mandats | admin publie | campagne Red du 28/11 | — |
 | Niveaux L1 à L5, campagne annoncée, L5 réservé à la préproduction (D57) | ✅ réel | réel | Évaluer › Campagnes | analyste | labo permanent, 02/12 (L2 à L5 au navigateur, rapport C1) ; campagne Red du 28/11 (L5 production refusé) | clause D57 à faire relire par un avocat |
-| Demande incomplète refusée à la soumission (D61) | ✅ réel | — | Évaluer › Campagnes | analyste | rapport C10, essai du 02/12 | message de refus encore en anglais |
+| Demande incomplète refusée à la soumission (D61) | ✅ réel | — | Évaluer › Campagnes | analyste | rapport C10, essai du 02/12 | — |
+| Refus expliqués : cause, prochaine étape, personne à contacter ; refus fréquents de ghostd rendus en français | 🧪 tests | — | toute la console | — | `TestExplainError` (18/12) | un refus de ghostd non répertorié reste présenté avec son texte d'origine (en anglais), introduit en français |
 | Approbations : 1 en L3 ; 2 signées hors ligne en L4 et L5, dont le client | ✅ réel | — | Évaluer › Approbations, `ghostd approval sign` | approbateur | campagne Red du 28/11 | signature en ligne de commande (C4 : clé physique) |
 | Jetons d'exécution à usage unique, débit borné (D60, D62) | ✅ réel | — | — | — | rapports C2, C11 ; blocage Nginx du 28/11 | — |
 | Arrêt d'urgence (mandat, organisation, instance) | ✅ réel | réel | bouton ARRÊT D'URGENCE | signataire client, admin d'instance | campagne Red du 28/11 | — |
@@ -58,7 +59,8 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Console d'instance séparée | 🧪 tests | — | `-instance-addr` | admin d'instance | [CONSOLE-INSTANCE.md](CONSOLE-INSTANCE.md) | — |
 | Compte de secours (journalisé, signalé) | 🧪 tests | — | `ghost-console break-glass` | admin | tests `console` | — |
 | 7 espaces, palette Ctrl+K, préférences, parc 3D | ✅ réel | — | toute la console | — | parcours au navigateur, 28/11 (28 onglets sans erreur) | — |
-| Langues (fr, en, de, es, it) | 🧪 tests | — | Préférences | — | `TestNoUntranslatedText` | les messages de ghostd restent en anglais |
+| Langues (fr, en, de, es, it) | 🟡 partiel | — | Préférences | — | `TestNoUntranslatedText` | messages du serveur traduits ; une partie des libellés de l'interface (JavaScript) n'existe qu'en français ; les refus de ghostd non répertoriés restent en anglais |
+| Parcours utilisateur complet sur une installation réelle (.deb) : collecte SSH, vulnérabilités, agent Apicu, comptes, code source, niveau 3 | ✅ réel | réel | Assistant, Résultats, Évaluer | admin, analyste, approbateur | labo « user audit on a real installation », GitHub Actions, 18/12 : 0 échec | — |
 
 ## 3. Red : évaluation de sécurité autorisée
 
@@ -68,7 +70,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Plages de ports, balayage complet par lots (D62) | 🧪 tests | réel | `ports=1-65535` | analyste | rapport C11 (4 lots réels) | balayage complet de bout en bout non mené |
 | Versions des services (`fingerprint`) | 🧪 tests | réel | Évaluer › Campagnes | analyste | tests moteurs | — |
 | Ressources exposées L3 (`active`) | 🧪 tests | réel | Évaluer › Campagnes | analyste + 1 approbation | tests moteurs ; essai C10 (refus à la soumission) | — |
-| Contrôles web L3 (`webcheck`) | ✅ réel | réel | Évaluer › Campagnes | analyste + 1 approbation | campagne Red 28/11 (8 constats) | sans session connectée (B43) |
+| Contrôles web L3 (`webcheck`) | ✅ réel | réel | Évaluer › Campagnes ; Assistant (préparer, présenter, approuver, lancer) | analyste + 1 approbation | campagne Red 28/11 (8 constats) ; parcours console complet sur installation réelle, 18/12 (14 constats) | sans session connectée (B43) |
 | Preuve sans dommage L5 (injection SQL par délai) | ✅ réel | réel | `sqltime_params=…` | 2 approbations signées | campagne Red 28/11, préproduction | sans session connectée (B43) |
 | Modification réversible L5 (`remediate`) depuis la console | ✅ réel | réel | Évaluer › Campagnes, moteur `remediate` | 2 approbations signées | labo permanent, 04/12 (rapport C12) : demande au navigateur, plan de retour arrière rédigé par ghostd, double approbation, exécution contre le Nginx du labo | le labo ne contient pas de cible qui accepte la modification : seul le refus (405) est essayé en réel |
 | Évaluation des API (OpenAPI) | 🧪 tests | réel | `ghostd apispec` | analyste | [VALIDATION-ACTIVE.md](VALIDATION-ACTIVE.md) | — |
@@ -76,7 +78,8 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Import d'outils tiers (Trivy, ZAP, Nuclei) | 🧪 tests | — | `ghost-toolimport` | analyste | [INTEGRATIONS-OUTILS.md](INTEGRATIONS-OUTILS.md) | — |
 | Découverte UDP (DNS, NTP, NetBIOS, SNMPv3 sans identifiant, SSDP, mDNS) | 🟡 partiel | réel | moteur `udpdiscovery` (L2) | analyste | essai réel du 02/12, sans isolation (rapport B46) | **pas encore en mode isolé (production)** : B49 |
 | Balayage de grandes plages d'adresses (tranches de 64) | ✅ réel | réel | balayage par lots | analyste | `/23` en deux tranches, 02/12 (rapport B46) | — |
-| Évaluation web connectée, collecteurs AD/Entra/cloud, bases de données | ⬜ absent | — | — | — | — | B43, B44, B45 |
+| Lecture d'Active Directory (LDAPS, en direct) | ✅ réel | lecture seule | `ghostd` collecteur `directory` | analyste | labo « live Active Directory reading » (vrai contrôleur Samba AD), GitHub Actions, 18/12 | Active Directory Microsoft non essayé |
+| Évaluation web connectée, collecteurs Entra/cloud en direct, bases de données | ⬜ absent | — | — | — | — | B43, B44, B45 |
 
 ## 4. Audits
 
@@ -85,9 +88,10 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 | Configuration d'équipements (Cisco IOS, MikroTik, pfSense, Fortigate, Nginx, PostgreSQL) | ✅ réel | lecture seule | `ghostd confimport` puis `confaudit` | analyste | Cisco IOS volontairement faible, 28/11 (15 non-conformités) | à partir d'un export de configuration |
 | Configuration Linux, Windows, Active Directory | 🟡 partiel | lecture seule | scripts `collect-*.ps1`, `collect-linux.sh` | analyste | [AUDIT-CONFIGURATION.md](AUDIT-CONFIGURATION.md) | scripts lancés à la main (A9 : agent Windows) |
 | Audit de machine | ✅ réel | lecture seule | `ghostd host-audit` | analyste | conteneur de labo, 28/11 | — |
-| Audit de code (faiblesses, secrets, dépendances) | ✅ réel | lecture seule | `ghostd codeaudit` | analyste | projet d'essai, 28/11 (injection SQL, clé AWS) | analyse sans exécution |
+| Audit de code (faiblesses, secrets, dépendances) | ✅ réel | lecture seule | `ghostd codeaudit`, Résultats › Code source (dépôt d'archive) | analyste | projet d'essai, 28/11 ; dépôt d'archive par la console, installation réelle, 18/12 | analyse sans exécution |
 | Cloud GCP et dérive ; AWS et Azure par export | 🟡 partiel | lecture seule | `ghostd confaudit` | analyste | [AUDIT-CONFIGURATION.md](AUDIT-CONFIGURATION.md) | connecteurs en direct : B11 |
-| Vulnérabilités (OSV, KEV, EPSS, NVD, CSAF), priorisation | 🧪 tests | — | Résultats, `ghost-pkgvuln` | lecteur | [CORRELATION-CVE.md](CORRELATION-CVE.md) | — |
+| Vulnérabilités des machines relevées (base OSV d'une distribution) | ✅ réel | lecture seule | Assistant › « Télécharger la base d'une distribution », Résultats › Vulnérabilités | admin, lecteur | labo « user audit », 18/12 (Ubuntu 24.04 : 6 682 vulnérabilités, 255 corrigeables) | — |
+| Bases signées (OSV, KEV, EPSS, NVD, CSAF) par l'éditeur de bases | 🟡 partiel | — | Assistant › « Mettre à jour les bases » | admin | tests `updater` | **refusé tant qu'aucun éditeur de bases n'est configuré** (décision à prendre) ; la console affiche la date du dernier relevé de base |
 | Architecture, organisation, audit à blanc, gouvernance | 🧪 tests | — | `ghostd archaudit`, `orgaudit`, `ghost-gouvernance` | analyste | docs AUDIT-* | — |
 | Préparation aux rançongiciels | 🧪 tests | — | console | analyste | [RANCONGICIELS.md](RANCONGICIELS.md) | — |
 | Surface exposée sur Internet | 🧪 tests | lecture | console | analyste | [SURFACE-EXPOSEE.md](SURFACE-EXPOSEE.md) | — |
@@ -134,7 +138,7 @@ Les documents qui parlent d'une « console en lecture seule, sans comptes » dé
 |---|---|---|---|---|---|---|
 | Rapports scellés, rapport cabinet, horodatage RFC 3161 | 🧪 tests | — | Conformité | lecteur | [RAPPORT-SCELLE.md](RAPPORT-SCELLE.md) | — |
 | Rapports PDF, tableaux de direction, tendances | 🧪 tests | — | Conformité | lecteur | [RAPPORTS-DIRECTION.md](RAPPORTS-DIRECTION.md) | — |
-| NIS2, DORA, SOC 2, gouvernance | 🟡 partiel | — | `ghost-nis2`, Conformité | analyste | docs | preuves par contrôle : B33 |
+| NIS2, DORA, SOC 2, gouvernance | 🟡 partiel | — | `ghost-nis2`, Conformité | analyste | docs | preuves par contrôle : B33. **Aide à rassembler des preuves, jamais une certification** (la console l'indique sur chaque référentiel) |
 | Suivi des corrections, nouveau test après correction | 🧪 tests | — | Agir › « Retester » | analyste | `TestRetestProvesACorrection` (rapport B47) | essai réel à faire ; le cycle complet (échéances, exceptions) : B28 |
 | Multi-clients (analystes par organisation) | 🟡 partiel | — | [EQUIPE-MULTICLIENTS.md](EQUIPE-MULTICLIENTS.md) | — | tests `ctl` | isolation complète : B36 |
 | Mise à jour signée des bases | 🧪 tests | — | `ghost-updater` | — | tests `updater` | — |

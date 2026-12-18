@@ -99,9 +99,11 @@ function panelT(title, cls, tools, ...kids) {
   return p;
 }
 function kpi(v, l, cls, target) {
-  const k = el("div", { class: "kpi" + (target ? " link" : ""), role: target ? "link" : null, tabindex: target ? "0" : null },
-    el("div", { class: "v " + (cls || "") }, v === null || v === undefined ? "—" : String(v)), el("div", "l", l));
-  if (target) { const f = () => go(target); k.addEventListener("click", f); k.addEventListener("keydown", (e) => { if (e.key === "Enter") f(); }); }
+  const kids = [el("div", { class: "v " + (cls || "") }, v === null || v === undefined ? "—" : String(v)), el("div", "l", l)];
+  if (!target) return el("div", "kpi", ...kids);
+  // Un vrai lien : clavier, lecteur d'écran, ouverture dans un nouvel onglet.
+  const k = el("a", { class: "kpi link", href: "#" + target }, ...kids);
+  k.addEventListener("click", (e) => { e.preventDefault(); go(target); });
   return k;
 }
 function emptyState(o) {
@@ -115,40 +117,66 @@ function dl(pairs) { return el("dl", "kv", ...pairs.filter((p) => p[1] !== undef
 // Tableau : en-têtes triables, recherche facultative, et étiquettes
 // (data-label) qui permettent l'affichage en cartes sur petit écran.
 function table(cols, rows, render, opts) {
-  const o = Object.assign({ search: rows.length > 12, empty: "Aucune donnée", onRow: null, max: 500 }, opts);
+  const o = Object.assign({ search: rows.length > 12, empty: "Aucune donnée", onRow: null, page: 100, rowLabel: "Ouvrir" }, opts);
   if (!rows.length) return el("div", "empty", o.empty);
   const box = el("div");
-  let sortCol = -1, dir = 1, filter = "";
+  let sortCol = -1, dir = 1, filter = "", page = 0;
   const rendered = rows.map((r) => ({ r, cells: render(r) }));
   const text = (c) => (c === null || c === undefined ? "" : typeof c === "object" ? c.textContent || "" : String(c));
   const t = el("table", "tbl"), head = el("tr"), tb = el("tbody");
   cols.forEach((c, i) => {
-    const th = el("th", { class: c ? "sortable" : "", scope: "col", "aria-sort": "none" }, c);
-    if (c) th.addEventListener("click", () => { dir = sortCol === i ? -dir : 1; sortCol = i; draw(); });
+    // Tri par un vrai bouton : clavier (Entrée, Espace) et lecteurs d'écran.
+    const th = el("th", { scope: "col", "aria-sort": c ? "none" : null });
+    if (c) {
+      const b = el("button", { class: "sortbtn", type: "button" }, c, el("span", { class: "arrow", "aria-hidden": "true" }));
+      b.addEventListener("click", () => { dir = sortCol === i ? -dir : 1; sortCol = i; page = 0; draw(); });
+      th.append(b);
+    }
     head.append(th);
   });
+  if (o.onRow) head.append(el("th", { scope: "col" }, el("span", "sr", "Action")));
   t.append(el("thead", null, head), tb);
-  const count = el("span", "count");
+  const count = el("span", { class: "count", "aria-live": "polite" });
+  const pager = el("div", "pager");
   const draw = () => {
     let list = rendered;
     if (filter) list = list.filter((x) => x.cells.some((c) => text(c).toLowerCase().includes(filter)));
     if (sortCol >= 0) list = list.slice().sort((a, b) => dir * text(a.cells[sortCol]).localeCompare(text(b.cells[sortCol]), "fr", { numeric: true }));
-    head.querySelectorAll("th").forEach((th, i) => th.setAttribute("aria-sort", i === sortCol ? (dir > 0 ? "ascending" : "descending") : "none"));
-    tb.replaceChildren(...list.slice(0, o.max).map(({ r, cells }) => {
-      const tr = el("tr", o.onRow ? { class: "clickable", tabindex: "0" } : null);
+    head.querySelectorAll("th").forEach((th, i) => { if (th.hasAttribute("aria-sort")) th.setAttribute("aria-sort", i === sortCol ? (dir > 0 ? "ascending" : "descending") : "none"); });
+    const pages = Math.max(1, Math.ceil(list.length / o.page));
+    page = Math.min(page, pages - 1);
+    const from = page * o.page, shown = list.slice(from, from + o.page);
+    tb.replaceChildren(...shown.map(({ r, cells }) => {
+      const tr = el("tr", o.onRow ? { class: "clickable" } : null);
       cells.forEach((c, i) => tr.append(el("td", { "data-label": cols[i] || "" }, c)));
-      if (o.onRow) { tr.addEventListener("click", () => o.onRow(r)); tr.addEventListener("keydown", (e) => { if (e.key === "Enter") o.onRow(r); }); }
+      if (o.onRow) {
+        // La ligne reste cliquable à la souris ; au clavier, un vrai bouton.
+        const btn = el("button", { class: "btn ghost small", type: "button", "aria-label": o.rowLabel + " : " + text(cells[1] ?? cells[0]) }, o.rowLabel);
+        btn.addEventListener("click", (e) => { e.stopPropagation(); o.onRow(r); });
+        tr.append(el("td", { class: "rowact", "data-label": "" }, btn));
+        tr.addEventListener("click", (e) => { if (!e.target.closest("a,button,input,select")) o.onRow(r); });
+      }
       return tr;
     }));
-    count.textContent = list.length === rows.length ? plural(rows.length, "ligne") : list.length + " / " + rows.length;
+    const tot = list.length === rows.length ? String(rows.length) : list.length + " (filtrées sur " + rows.length + ")";
+    count.textContent = list.length ? "Lignes " + (from + 1) + "–" + (from + shown.length) + " sur " + tot : "Aucune ligne ne correspond";
+    pager.replaceChildren();
+    if (pages > 1) {
+      const nav = (label, p, dis) => { const x = el("button", { class: "btn ghost small", type: "button", disabled: dis ? true : null }, label); x.addEventListener("click", () => { page = p; draw(); box.scrollIntoView({ block: "nearest" }); }); return x; };
+      pager.append(nav("« Début", 0, page === 0), nav("‹ Précédentes", page - 1, page === 0), el("span", "note", "Page " + (page + 1) + " sur " + pages),
+        nav("Suivantes ›", page + 1, page >= pages - 1), nav("Fin »", pages - 1, page >= pages - 1));
+    }
   };
+  const bar = el("div", "tblbar");
   if (o.search) {
     const s = el("input", { type: "search", placeholder: "Filtrer…", "aria-label": "Filtrer le tableau" });
-    s.addEventListener("input", () => { filter = s.value.trim().toLowerCase(); draw(); });
-    box.append(el("div", "tblbar", s, count));
+    s.addEventListener("input", () => { filter = s.value.trim().toLowerCase(); page = 0; draw(); });
+    bar.append(s);
   }
+  bar.append(count);
+  box.append(bar);
   draw();
-  box.append(el("div", "scroll", t));
+  box.append(el("div", "scroll", t), pager);
   return box;
 }
 
@@ -419,11 +447,45 @@ const DATA_STATE = {
   indisponible: ["bad", "Source indisponible", (x) => x.label + " : la source ne répond pas. Ce qui est affiché peut être incomplet."],
   ok: ["ok", "À jour", (x) => x.label + ", relevé le " + fmtDate(x.at) + " : ce qui n'apparaît pas n'a pas été détecté."],
 };
+// État de chaque fonction, repris du registre des capacités (docs/ghost/CAPACITES.md) :
+// une intégration simulée ne doit jamais passer pour une protection active.
+const CAP_LABEL = { reel: ["ok", "Essayé en réel"], labo: ["info", "Testé en laboratoire"], simule: ["warn", "Simulé"], partiel: ["warn", "Partiel"], absent: ["bad", "Non disponible"] };
+const CAPS = {
+  "evaluer/campagnes": ["reel", "Évaluations L2 à L5 essayées en réel. L4 et L5 exigent deux approbations signées, chacune avec la clé personnelle de son approbateur ; L5 n'est permis qu'en préproduction, avec un plan de retour arrière."],
+  "evaluer/approbations": ["reel", "Approbations signées essayées en réel. Le demandeur ne peut jamais approuver sa propre demande."],
+  "evaluer/mandats": ["reel", "Mandats signés essayés en réel."],
+  "resultats/constats": ["reel", "Constats issus d'évaluations réelles."],
+  "resultats/parc": ["reel", "Découverte réseau et relevé des machines essayés en réel."],
+  "resultats/vulns": ["reel", "Vulnérabilités des paquets relevés, essayées en réel (base OSV de la distribution). Les bases signées (KEV, EPSS, NVD, CSAF) attendent la désignation d'un éditeur de bases."],
+  "resultats/surface": ["labo", "Testé en laboratoire, pas encore sur une vraie surface Internet."],
+  "resultats/certificats": ["labo", "Testé en laboratoire."],
+  "resultats/code": ["reel", "Analyse sans exécution, essayée en réel."],
+  "surveiller/alertes": ["reel", "Détection et alertes essayées en réel."],
+  "surveiller/recherche": ["labo", "Testé en laboratoire."],
+  "surveiller/supervision": ["reel", "Santé des sources essayée en réel."],
+  "surveiller/couverture": ["reel", "Correspondance avec MITRE ATT&CK : ce n'est pas une mesure de détection."],
+  "surveiller/astreinte": ["partiel", "Courriel essayé en réel. Webhook, Slack, Teams, Telegram, SMS, PagerDuty et Signal : testés avec simulateur seulement ; faites un essai d'envoi avant de compter dessus."],
+  "surveiller/incidents": ["labo", "Testé en laboratoire."],
+  "surveiller/reponses": ["partiel", "« Bloquer une adresse » essayé en réel (Nginx, nftables, MikroTik). Cloudflare, OPNsense, pfSense, Fortigate : simulateurs. Session, compte, isolation de poste : simulés par défaut, rien n'est changé chez le client."],
+  "agir/corrections": ["labo", "Suivi et nouveau test : testés en laboratoire."],
+  "agir/sauvegardes": ["labo", "Lecture des sauvegardes testée avec simulateurs : les API des outils de sauvegarde n'ont pas encore été validées sur de vraies installations."],
+  "conformite/referentiels": ["partiel", "Aide à rassembler des preuves. Ce n'est pas une certification de conformité : seul un auditeur habilité peut l'établir."],
+  "conformite/gouvernance": ["labo", "Testé en laboratoire."],
+  "conformite/rapports": ["labo", "Rapports scellés testés en laboratoire."],
+  "admin/agents": ["labo", "Agent de poste : analyse de fichiers et intégrité seulement. Pas de télémétrie des processus ni du réseau, pas d'EDR ; Windows pas encore essayé sur un vrai poste. Ce n'est pas une protection complète des postes."],
+  "admin/apicu": ["reel", "Protection d'un site web essayée en réel."],
+  "admin/bases": ["partiel", "Base OSV d'une distribution : réelle. Bases signées : refusées tant qu'aucun éditeur de bases n'est configuré."],
+  "admin/utilisateurs": ["reel", "Comptes et double authentification essayés en réel. Une instance pour plusieurs clients : isolation complète pas encore démontrée, une instance par client est recommandée."],
+  "admin/import": ["labo", "Testé en laboratoire."],
+  "admin/journal": ["reel", "Registre d'audit signé, vérifié en réel."],
+};
 async function addDataState(node, key) {
   if (!(node instanceof Element) || node.querySelector(":scope > .datastate")) return;
   const mine = (await sources()).filter((x) => (x.views || []).includes(key));
-  if (!mine.length) return;
-  const box = el("div", { class: "datastate c12", role: "status" }, ...mine.map((x) => {
+  const cap = CAPS[key];
+  if (!mine.length && !cap) return;
+  const capNode = cap ? el("div", { class: "capstate " + CAP_LABEL[cap[0]][0] }, el("span", "captag", CAP_LABEL[cap[0]][1]), el("span", null, cap[1])) : null;
+  const box = el("div", { class: "datastate c12", role: "status" }, capNode, ...mine.map((x) => {
     const [tone, title, text] = DATA_STATE[x.state] || DATA_STATE.absent;
     return el("div", { class: "alert " + tone + (x.state === "ok" ? " quiet" : "") }, el("b", null, title + " :"), el("span", null, text(x)), el("span", "sp"),
       x.state !== "ok" && x.go ? el("button", { class: "btn ghost small", type: "button", onclick: () => go(x.go) }, x.action) : null);
@@ -460,7 +522,10 @@ async function render(fresh) {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && me) render(false); });
 
 // ---------- Palette de commandes (Ctrl+K) ----------
-let paletteExtra = []; // entrées ajoutées par les vues (équipements…)
+let paletteExtra = [];
+// Ouvre la fiche d'un équipement du parc (palette, liens).
+let pendingDevice = null;
+function openDevice(id) { pendingDevice = id; go("resultats", "parc"); } // entrées ajoutées par les vues (équipements…)
 function commands() {
   const out = [];
   for (const s of SPACES.filter(visibleSpace)) for (const t of s.tabs.filter(visibleTab))
@@ -476,20 +541,25 @@ function commands() {
 function openPalette() {
   if (document.querySelector(".palette")) return;
   closeMenus();
-  const scrim = el("div", "scrim"), box = el("div", { class: "palette", role: "dialog", "aria-label": "Palette de commandes" });
-  const input = el("input", { type: "text", placeholder: "Aller à une vue, lancer une action, chercher un équipement…", "aria-label": "Commande", autocomplete: "off" });
-  const list = el("ul", { role: "listbox" });
+  const back = document.activeElement; // le focus y revient à la fermeture
+  const scrim = el("div", "scrim"), box = el("div", { class: "palette", role: "dialog", "aria-modal": "true", "aria-label": "Palette de commandes" });
+  const input = el("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "pal-list", "aria-autocomplete": "list",
+    placeholder: "Aller à une vue, lancer une action, chercher un équipement…", "aria-label": "Commande", autocomplete: "off" });
+  const list = el("ul", { role: "listbox", id: "pal-list", "aria-label": "Résultats" });
+  const status = el("div", { class: "sr", role: "status", "aria-live": "polite" });
   let items = [], sel = 0;
-  const close = () => { scrim.remove(); box.remove(); };
+  const close = () => { scrim.remove(); box.remove(); if (back && back.focus && document.body.contains(back)) back.focus(); };
   const draw = () => {
     const q = input.value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
     const norm = (s) => s.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
-    items = commands().filter((c) => !q || q.split(/\s+/).every((w) => norm(c.label + " " + (c.k || "")).includes(w))).slice(0, 60);
+    const all = commands().filter((c) => !q || q.split(/\s+/).every((w) => norm(c.label + " " + (c.k || "")).includes(w)));
+    items = all.slice(0, 60);
+    status.textContent = all.length ? all.length + " résultat(s)" + (all.length > 60 ? ", les 60 premiers affichés : précisez la recherche" : "") : "Aucun résultat";
     sel = Math.min(sel, Math.max(0, items.length - 1));
     const nodes = []; let grp = "";
     items.forEach((c, i) => {
       if (c.grp !== grp) { grp = c.grp; nodes.push(el("div", "grp", grp)); }
-      const li = el("li", { class: i === sel ? "on" : "", role: "option", "aria-selected": i === sel ? "true" : "false" }, c.label, c.k ? el("span", "k", c.k) : null);
+      const li = el("li", { id: "pal-o" + i, class: i === sel ? "on" : "", role: "option", "aria-selected": i === sel ? "true" : "false" }, c.label, c.k ? el("span", "k", c.k) : null);
       li.addEventListener("click", () => { close(); c.run(); });
       li.addEventListener("mousemove", () => { if (sel !== i) { sel = i; draw(); } });
       nodes.push(li);
@@ -497,23 +567,25 @@ function openPalette() {
     if (!items.length) nodes.push(el("div", "grp", "Aucun résultat"));
     list.replaceChildren(...nodes);
     const on = list.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest" });
+    if (on) input.setAttribute("aria-activedescendant", on.id); else input.removeAttribute("aria-activedescendant");
   };
   input.addEventListener("input", () => { sel = 0; draw(); });
   input.addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown") { sel = Math.min(items.length - 1, sel + 1); draw(); e.preventDefault(); }
     else if (e.key === "ArrowUp") { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); }
     else if (e.key === "Enter" && items[sel]) { const c = items[sel]; close(); c.run(); }
-    else if (e.key === "Escape") close();
+    else if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (e.key === "Tab") e.preventDefault(); // le focus reste dans la palette
   });
   scrim.addEventListener("click", close);
-  box.append(input, list, el("div", "foot", el("span", null, el("kbd", null, "↑↓"), " choisir"), el("span", null, el("kbd", null, "Entrée"), " ouvrir"), el("span", null, el("kbd", null, "Échap"), " fermer")));
+  box.append(input, status, list, el("div", "foot", el("span", null, el("kbd", null, "↑↓"), " choisir"), el("span", null, el("kbd", null, "Entrée"), " ouvrir"), el("span", null, el("kbd", null, "Échap"), " fermer")));
   document.body.append(scrim, box);
   draw(); input.focus();
   // Les équipements du parc deviennent cherchables, même sans avoir ouvert l'onglet Parc.
   if (!paletteExtra.length) api("/api/inventory").then((inv) => {
     const devs = Object.values(inv.devices || {});
     const name = (d) => (d.hostname && d.hostname.value) || (d.addresses || [])[0] || d.id;
-    paletteExtra = devs.slice(0, 400).map((d) => ({ grp: "Équipements", label: name(d), k: (d.addresses || [])[0] || "", run: () => go("resultats", "parc") }));
+    paletteExtra = devs.map((d) => ({ grp: "Équipements", label: name(d), k: [(d.addresses || []).join(" "), d.id].join(" "), run: () => openDevice(d.id) }));
     if (document.body.contains(box)) draw();
   }).catch(() => {});
 }
