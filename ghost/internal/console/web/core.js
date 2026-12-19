@@ -382,7 +382,7 @@ function resolve(space, tab) {
     // Compatibilité avec les anciens liens (#parc, #soc…).
     for (const x of SPACES) for (const t of x.tabs) if ((t.id === space || t.view === space) && visibleSpace(x) && visibleTab(t)) return { space: x.id, tab: t.id };
     // Common spellings of a space name (#administration/bases → admin).
-    const alias = { administration: "admin", resultat: "resultats", evaluation: "evaluer", surveillance: "surveiller", aide: "aide", home: "accueil" }[String(space || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()];
+    const alias = { administration: "admin", resultat: "resultats", evaluation: "evaluer", surveillance: "surveiller", aide: "aide", home: "accueil", vulnerabilites: "vulns", vulnerabilite: "vulns" }[String(space || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()];
     if (alias && alias !== space) return resolve(alias, tab);
     if (space && SPACES.some((x) => x.id === space)) setTimeout(() => toast("Cette page n'est pas accessible avec votre rôle ou dans ce mode d'affichage.", true), 0);
     else if (space && space !== "premier-acces") setTimeout(() => toast("Page inconnue : « " + space + (tab ? "/" + tab : "") + " ». Affichage de l'accueil ; utilisez la recherche (Ctrl K).", true), 0);

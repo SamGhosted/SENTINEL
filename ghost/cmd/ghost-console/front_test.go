@@ -44,7 +44,7 @@ func TestFrontToken(t *testing.T) {
 // console lets them through there, and still blocks them elsewhere.
 func TestFrontLetsSettingsNameIPs(t *testing.T) {
 	reached := 0
-	front, err := apicuFront(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached++ }), nil, log.New(io.Discard, "", 0))
+	front, err := apicuFront(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached++ }), nil, log.New(io.Discard, "", 0), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestFrontLetsSettingsNameIPs(t *testing.T) {
 // The Code source page drops a binary archive; Apicu agents send NDJSON.
 func TestFrontLetsArchivesAndAgentReportsThrough(t *testing.T) {
 	reached := 0
-	front, err := apicuFront(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached++ }), nil, log.New(io.Discard, "", 0))
+	front, err := apicuFront(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached++ }), nil, log.New(io.Discard, "", 0), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,5 +105,38 @@ func TestFrontLetsArchivesAndAgentReportsThrough(t *testing.T) {
 		if reached != before+1 {
 			t.Errorf("%s blocked by the front: %d %s", c.path, w.Code, w.Body)
 		}
+	}
+}
+
+// A signed-in person is never locked out by an address ban: after many
+// blocked requests from the same address, an anonymous request stays
+// refused but a request with a live session gets through.
+func TestFrontNeverLocksOutASignedInPerson(t *testing.T) {
+	reached := 0
+	signed := func(r *http.Request) bool { c, err := r.Cookie("ghost_session"); return err == nil && c.Value == "ok" }
+	front, err := apicuFront(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached++ }), nil, log.New(io.Discard, "", 0), signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	do := func(path string, cookie bool) int {
+		r := httptest.NewRequest("GET", "https://console"+path, nil)
+		r.RemoteAddr = "192.168.48.10:5000"
+		r.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0")
+		r.Header.Set("Accept", "*/*")
+		if cookie {
+			r.AddCookie(&http.Cookie{Name: "ghost_session", Value: "ok"})
+		}
+		w := httptest.NewRecorder()
+		front.ServeHTTP(w, r)
+		return w.Code
+	}
+	for i := 0; i < 40; i++ { // blocked requests: the address gets banned
+		do("/api/x?q="+url.QueryEscape("' OR 1=1 -- <script>alert(1)</script>"), false)
+	}
+	if c := do("/api/overview", false); c == 200 {
+		t.Fatal("the address should be banned for anonymous requests")
+	}
+	if c := do("/api/overview", true); c != 200 {
+		t.Fatalf("a signed-in person was locked out: %d", c)
 	}
 }

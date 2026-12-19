@@ -162,6 +162,8 @@ Pour le relancer à la main : sur GitHub, ouvrez l'onglet **Actions**, choisisse
 | Avertissement de certificat | ne pas se connecter ; l'équipe informatique distribue l'autorité et refait le contrôle (§3). Après un changement d'adresse de la machine, relancer l'installeur : le certificat est réémis |
 | « Évaluer le réseau » trouve 0 machine | la machine GHOST doit avoir une adresse dans le réseau évalué (`ip -4 addr`) |
 | Une Exécution en **erreur** | lire **Sortie** ; si le message n'est pas clair, c'est un défaut de GHOST : le signaler avec la sortie |
+| Déconnecté après un redémarrage de la machine | normal : les sessions sont gardées en mémoire et ne survivent pas au redémarrage ; se reconnecter (mot de passe + code TOTP) |
+| « Trop de requêtes » ou console bloquée | une session valide lève le blocage ; sinon attendre 15 min ou `sudo systemctl restart ghost-console@main`. Les refus sont visibles avec `journalctl -u ghost-console@main` |
 | Mot de passe ou code TOTP perdu | un autre administrateur : **Administration › Utilisateurs › Réinitialiser** ; sinon, la procédure de secours est décrite dans [GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md) |
 | « Relever les machines » : « aucune machine à relever » | la machine doit d'abord apparaître dans **Parc** (« Évaluer le réseau »), et le réseau de l'accès du coffre doit la contenir |
 | « Relever les machines » : « serveur SSH trop ancien » | la machine ne propose que des algorithmes abandonnés (ex. Metasploitable 2) : GHOST refuse de s'y connecter, volontairement |

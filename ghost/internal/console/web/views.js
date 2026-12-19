@@ -308,7 +308,7 @@ V.constats = async () => {
   }
   const bySev = {}; fs.forEach((f) => (bySev[f.severity] = (bySev[f.severity] || 0) + 1));
   g.append(panel("Synthèse", "c12", el("div", "kpis", kpi(fs.length, "Constats"), kpi(bySev.high || 0, "Élevés", bySev.high ? "c-red" : ""), kpi(bySev.medium || 0, "Moyens", bySev.medium ? "c-amber" : ""),
-    kpi(bySev.low || 0, "Faibles"), kpi(new Set(fs.map((f) => f.target)).size, "Cibles avec constats"), kpi(conf.length, "Machines à configuration relevée")),
+    kpi(bySev.low || 0, "Faibles"), kpi(new Set(fs.map((f) => String(f.target || "").replace(/:\d+$/, ""))).size, "Machines avec constats"), kpi(conf.length, "Machines à configuration relevée")),
     el("p", "note", "Un constat observé plusieurs fois (scans répétés, plusieurs sources) n'apparaît qu'une fois, avec le nombre d'observations et ses dates. Aucune machine à configuration relevée ne veut pas dire aucune faiblesse : seulement qu'aucun accès en lecture n'a encore servi.")));
   if (conf.length) g.append(panel("Conformité de configuration", "c12", bars(conf.map((r) => ({ label: r.host + (r.identity && r.identity.addresses && r.identity.addresses[0] ? " (" + r.identity.addresses[0] + ")" : "") + " · " + r.platform, value: r.score, tone: scoreTone(r.score) })), { max: 100, suffix: "/100" }),
     el("p", "note", "Score d'une machine : part des contrôles de configuration réussis parmi ceux évalués (source : revue de configuration). Le détail de chaque contrôle est ci-dessous.")));
@@ -601,7 +601,7 @@ V.supervision = async (ctx) => {
   if (me.daemon) {
     try {
       const h = await api("/api/daemon/blue/health");
-      const flat = (obj, pre) => Object.entries(obj || {}).flatMap(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? flat(v, pre + k + " › ") : [[pre + k, Array.isArray(v) ? v.join(", ") || "—" : typeof v === "boolean" ? yesno(v) : String(v)]]));
+      const flat = (obj, pre) => Object.entries(obj || {}).flatMap(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? flat(v, pre + k + " › ") : [[pre + k, Array.isArray(v) ? v.map((x) => (x && typeof x === "object" ? Object.entries(x).map(([a, b]) => a + " : " + (b && typeof b === "object" ? JSON.stringify(b) : b)).join(", ") : String(x))).join(" ; ") || "—" : typeof v === "boolean" ? yesno(v) : String(v)]]));
       health = dl(flat(h, ""));
     } catch (e) { health = alertBox("bad", e.message); }
   }

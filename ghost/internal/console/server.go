@@ -249,6 +249,18 @@ func sessionOf(r *http.Request) *Session { s, _ := r.Context().Value(ctxKey{}).(
 
 // need checks the session, the role and, for any change, the CSRF token
 // sent in a header (a cross-site page can neither read nor set it).
+// SignedIn reports whether the request carries a live session (used by the
+// protection in front of the console: a signed-in person is never locked
+// out by an address ban; each request is still inspected).
+func (s *Server) SignedIn(r *http.Request) bool {
+	c, err := r.Cookie("ghost_session")
+	if err != nil {
+		return false
+	}
+	_, ok := s.sessions.Get(c.Value, s.cfg.Now())
+	return ok
+}
+
 func (s *Server) need(role string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie("ghost_session")

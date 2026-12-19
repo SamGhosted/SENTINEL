@@ -302,7 +302,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			Keys: console.KeysConfig{RPID: *waRPID, Origins: splitComma(*waOrigins), RequireAdminKey: *requireKey}, SSO: ssoc})
 		var front http.Handler = main
 		if *useApicu {
-			px, err := apicuFront(main, watch, lg)
+			px, err := apicuFront(main, watch, lg, main.SignedIn)
 			if err != nil {
 				return fail(err)
 			}
@@ -403,7 +403,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 // apicuFront puts Apicu in front of the console (E7): the console listens
 // on a private loopback port and Apicu's eight layers, with the built-in
 // protective policy, filter every request before it.
-func apicuFront(main http.Handler, watch *console.SelfWatch, lg *log.Logger) (http.Handler, error) {
+// logSink writes every refusal to the service journal (journalctl), with
+// its reference, then hands the event to the console's own watch.
+type logSink struct {
+	next apicu.Sink
+	lg   *log.Logger
+}
+
+func (l logSink) Emit(e apicu.Event) {
+	if e.Action == "blocked" {
+		l.lg.Printf("apicu: requête refusée réf %s, %s %s %s, couche %d %s, règle %s (%s)", e.ID, e.Client, e.Method, e.Path, e.Level, e.Layer, e.Rule, e.Reason)
+	}
+	l.next.Emit(e)
+}
+
+func apicuFront(main http.Handler, watch *console.SelfWatch, lg *log.Logger, signedIn func(*http.Request) bool) (http.Handler, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
@@ -421,8 +435,8 @@ func apicuFront(main http.Handler, watch *console.SelfWatch, lg *log.Logger) (ht
 	inner := &http.Server{Handler: guarded, ReadHeaderTimeout: 10 * time.Second, ErrorLog: lg}
 	go func() { lg.Print(inner.Serve(ln)) }()
 	bans := apicu.NewBans(100000)
-	chain := apicu.NewChain(nil, nil, watch)
-	chain.Escalate = &apicu.Escalation{Threshold: 20, Window: 10 * time.Minute, BanFor: time.Hour, Bans: bans}
+	chain := apicu.NewChain(nil, nil, logSink{next: watch, lg: lg})
+	chain.Escalate = &apicu.Escalation{Threshold: 20, Window: 10 * time.Minute, BanFor: 15 * time.Minute, Bans: bans}
 	pol := apicu.DefaultPolicy("console", true)
 	// The deposit of collector exports and findings sets carries security
 	// content (configurations, commands) that the CRS reads as attacks:
@@ -455,7 +469,22 @@ func apicuFront(main http.Handler, watch *console.SelfWatch, lg *log.Logger) (ht
 	if err != nil {
 		return nil, err
 	}
-	return frontWith(px, frontToken), nil
+	// A person signed in to the console is never locked out by an address
+	// ban (a busy page polls the API): the ban of their address is lifted
+	// and logged, while every request still goes through all the layers.
+	unbanSignedIn := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if signedIn != nil && signedIn(r) {
+			if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+				if ip, err := netip.ParseAddr(host); err == nil {
+					if n := bans.Unban([]netip.Prefix{netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen())}); n > 0 {
+						lg.Printf("apicu: blocage de %s levé (session de la console valide)", ip)
+					}
+				}
+			}
+		}
+		px.ServeHTTP(w, r)
+	})
+	return frontWith(unbanSignedIn, frontToken), nil
 }
 
 // frontGuard lets through only the requests carrying the front token.

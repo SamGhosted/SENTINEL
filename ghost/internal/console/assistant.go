@@ -146,6 +146,20 @@ func (s *Server) facts(ctx context.Context) facts {
 			f.agent = true
 		}
 	}
+	// From the stored data, not only this process's job list (lost when
+	// the console restarts): a discovery left devices in the inventory or
+	// a findings set; an access is a vault with at least one entry.
+	if len(s.w.Inventory().List()) > 0 || f.sets {
+		f.discovery = true
+	}
+	if raw, err := os.ReadFile(filepath.Join(d, "vault.json")); err == nil { // #nosec G304 -- the daemon's vault file (entries are encrypted)
+		var v struct {
+			Entries []json.RawMessage `json:"entries"`
+		}
+		if json.Unmarshal(raw, &v) == nil && len(v.Entries) > 0 {
+			f.agent = true
+		}
+	}
 	if ents, _ := os.ReadDir(s.w.path("apicu", "agents")); len(ents) > 0 {
 		f.agent = true
 	}

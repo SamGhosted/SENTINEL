@@ -130,6 +130,7 @@ V.terminal = async (ctx) => {
       let j;
       try { j = (await api("/api/jobs")).find((x) => x.id === id); } catch (e) { err(e.message); break; }
       if (!j) break;
+      if (i % 15 === 14 && j.state !== "réussi" && j.state !== "échec") dim("… toujours en cours (" + Math.max(1, Math.round((Date.now() - new Date(j.started)) / 60000)) + " min) · " + ((typeof JOB_PHASES !== "undefined" && JOB_PHASES[j.action]) || "programme en cours d'exécution"));
       if (j.state === "réussi" || j.state === "échec") {
         (j.state === "réussi" ? ok : err)("■ " + title + " : " + j.state + (j.code ? " (code " + j.code + ")" : ""));
         if (j.output) say("t-out", j.output.trimEnd());

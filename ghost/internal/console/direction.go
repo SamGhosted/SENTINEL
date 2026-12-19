@@ -125,6 +125,9 @@ func (w *Workspace) Direction(now time.Time) (Direction, error) {
 	if c, err := st.Compare(now.AddDate(0, 0, -30).Format("2006-01-02"), now.Format("2006-01-02")); err == nil {
 		d.Progress = c
 	} else if c, err := st.Compare(now.Format("2006-01-02"), now.Format("2006-01-02")); err == nil {
+		// No snapshot is 30 days old yet: every finding present appeared
+		// within the period, so it is new rather than persistent.
+		c.New, c.Persistent = append(c.New, c.Persistent...), []trends.Item{}
 		d.Progress = c
 	}
 	r := w.Conformity(conformite.NIS2)
