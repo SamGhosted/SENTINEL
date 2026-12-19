@@ -116,6 +116,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		}
 	}
 	u, closeLedger, err := open(*ws, *trust, *bases, getenv)
+	if err != nil && cmd == "once" && errors.Is(err, syscall.EWOULDBLOCK) {
+		// The service (ghost-updater run) holds the ledger: hand it the
+		// round and wait for its outcome instead of failing.
+		return handOver(filepath.Join(*ws, "bases"), stdout, stderr)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -146,7 +151,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		}
 		// run: check every minute (a request from the console is taken at
 		// once), fetch what is due.
-		t := time.NewTicker(time.Minute)
+		t := time.NewTicker(10 * time.Second)
 		defer t.Stop()
 		for {
 			if u.Due() {
@@ -184,6 +189,36 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	}
 	return usage(stderr)
 }
+
+// handOver asks the running service for an update round (the console's
+// request) and waits for it, then prints the state of each base.
+func handOver(stateDir string, stdout, stderr io.Writer) int {
+	asked := time.Now().UTC()
+	if err := updater.Request(stateDir, asked); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	fmt.Fprintln(stderr, "ghost-updater: the service is running; update round handed over to it")
+	deadline := time.Now().Add(handOverWait)
+	for time.Now().Before(deadline) {
+		time.Sleep(handOverPoll)
+		st, err := updater.ReadState(stateDir)
+		if err != nil || !st.Requested.IsZero() {
+			continue
+		}
+		code := printJSON(stdout, st.Bases)
+		for _, b := range st.Bases {
+			if b.State == "failed" && !b.Checked.Before(asked) {
+				code = 1
+			}
+		}
+		return code
+	}
+	fmt.Fprintln(stderr, "error: the update service did not take the request in time (systemctl status ghost-updater@INSTANCE)")
+	return 1
+}
+
+var handOverWait, handOverPoll = 15 * time.Minute, 2 * time.Second
 
 func flagSet(fs *flag.FlagSet, name string) (set bool) {
 	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/pkgvuln"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/updater"
@@ -87,4 +88,39 @@ func hybridPub(priv ed25519.PrivateKey) []byte {
 		panic(err)
 	}
 	return k.Public().Bytes()
+}
+
+// TestOnceHandsOverToTheRunningService: while the service holds the ledger,
+// "once" (the console's button) hands it the round and reports its outcome.
+func TestOnceHandsOverToTheRunningService(t *testing.T) {
+	ws := t.TempDir()
+	env := func(string) string { return "" }
+	_, closeLedger, err := open(ws, "", "kev", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeLedger()
+	oldW, oldP := handOverWait, handOverPoll
+	handOverWait, handOverPoll = 5*time.Second, 20*time.Millisecond
+	t.Cleanup(func() { handOverWait, handOverPoll = oldW, oldP })
+	stateDir := filepath.Join(ws, "bases")
+	// The "service": takes the request as soon as it appears.
+	go func() {
+		for i := 0; i < 200; i++ {
+			time.Sleep(10 * time.Millisecond)
+			if st, err := updater.ReadState(stateDir); err == nil && !st.Requested.IsZero() {
+				st.Requested = time.Time{}
+				b, _ := json.Marshal(st)
+				_ = os.WriteFile(filepath.Join(stateDir, "state.json"), b, 0o600)
+				return
+			}
+		}
+	}()
+	var out, errb bytes.Buffer
+	if code := run(context.Background(), []string{"once", "-force", "-workspace", ws, "-bases", "kev"}, env, &out, &errb); code != 0 {
+		t.Fatalf("once while the service runs: %d %s", code, errb.String())
+	}
+	if !strings.Contains(errb.String(), "handed over") {
+		t.Fatalf("%s", errb.String())
+	}
 }
