@@ -30,7 +30,7 @@ EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$GHOST" log -1 --format=%ct 2>/dev/null || 
 
 SERVER_CMDS="ghostd ghost-console ghost-verify ghost-enforce ghost-updater ghost-agent ghost-trust ghost-pkgvuln ghost-apicu"
 DEPLOY_FILES="install.sh ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer
-ghost-backup.sh ghost-restore-test.sh ghost-perimetre ghost-perimetre@.path ghost-perimetre@.service ghost-agent.service ghost-intel.service ghost-intel.timer ghost-updater.service ghost-updater@.service world.example.json release-trust.json"
+ghost-backup.sh ghost-restore-test.sh ghost-perimetre ghost-perimetre@.path ghost-perimetre@.service ghost-agent.service ghost-intel.service ghost-intel.timer ghost-updater.service ghost-updater@.service ghost-mise-a-jour ghost-mise-a-jour@.path ghost-mise-a-jour@.service world.example.json release-trust.json"
 
 build() { # os arch cmd out
 	(cd "$GHOST" && GOOS=$1 GOARCH=$2 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$4" "./cmd/$3")
@@ -48,7 +48,7 @@ tree() { # arch dir: the common layout bin/ deploy/ LISEZMOI.txt
 	build darwin amd64 ghost-cle "$d/outils/ghost-cle-macos-intel"
 	build linux amd64 ghost-cle "$d/outils/ghost-cle-linux"
 	for f in $DEPLOY_FILES; do install -m 0644 "$GHOST/deploy/$f" "$d/deploy/$f"; done
-	chmod 0755 "$d/deploy/install.sh" "$d/deploy/ghost-backup.sh" "$d/deploy/ghost-restore-test.sh" "$d/deploy/ghost-perimetre"
+	chmod 0755 "$d/deploy/install.sh" "$d/deploy/ghost-backup.sh" "$d/deploy/ghost-restore-test.sh" "$d/deploy/ghost-perimetre" "$d/deploy/ghost-mise-a-jour"
 	sed "s/@VERSION@/$VERSION/g; s|@ROOT@|${3:-.}|g" "$HERE/LISEZMOI.txt" > "$d/LISEZMOI.txt"
 	echo "$VERSION" > "$d/VERSION"
 }

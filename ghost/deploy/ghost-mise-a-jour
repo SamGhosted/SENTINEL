@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
+# Installs the GHOST version an administrator asked for in the console
+# (Administration › Mise à jour), run as root by ghost-mise-a-jour@INSTANCE.path
+# (docs/ghost/VERSIONS.md):
+#
+#   ghost-mise-a-jour --instance main
+#
+#   1. reads mise-a-jour/demande.json (a version X.Y.Z, nothing else is used);
+#   2. refuses anything not newer than the installed package;
+#   3. downloads SHA256SUMS, its signature, the provenance and the .deb of this
+#      architecture from the published release;
+#   4. verifies them with the ghostd and the trusted keys ALREADY installed
+#      (never with anything downloaded): signature, revocation, checksums,
+#      build provenance; stops at the first doubt;
+#   5. installs the package, then runs the installer again with the settings
+#      recorded at installation (install.sh keeps them in
+#      /etc/ghost/INSTANCE/install.args); the installer checks the instance
+#      fingerprint before replacing anything.
+# Each step is written to the system journal; the outcome goes to
+# mise-a-jour/etat.json for the console.
+set -euo pipefail
+umask 077
+
+INST=main
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--instance) INST=${2:?}; shift 2 ;;
+	*) echo "usage: ghost-mise-a-jour --instance NAME" >&2; exit 2 ;;
+	esac
+done
+[[ "$INST" =~ ^[a-z][a-z0-9]{0,31}$ ]] || { echo "invalid instance" >&2; exit 2; }
+
+REPO_URL=${GHOST_RELEASES_URL:-https://github.com/SamGhosted/SENTINEL/releases/download}
+CWS=/var/lib/ghost-console/$INST
+BOX=$CWS/mise-a-jour
+REQ=$BOX/demande.json
+STATE=$BOX/etat.json
+ARGS=/etc/ghost/$INST/install.args
+TRUST=/opt/ghost/deploy/release-trust.json
+GHOSTD=/usr/local/bin/ghostd
+
+[ -f "$REQ" ] || exit 0
+
+log() { echo "ghost-mise-a-jour: $*"; }
+FROM=$(cat /opt/ghost/VERSION 2>/dev/null || true)
+VERSION=""
+state() { # state message
+	local tmp="$BOX/.etat.part" msg
+	msg=$(printf '%s' "$2" | tr -d '\000-\037"\\' | cut -c1-600)
+	printf '{"state":"%s","version":"%s","from":"%s","message":"%s","at":"%s"}\n' \
+		"$1" "$VERSION" "$FROM" "$msg" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp"
+	chown ghost-console:ghost-console "$tmp" 2>/dev/null || true
+	chmod 0600 "$tmp"
+	mv -f "$tmp" "$STATE"
+	log "$1: $2"
+}
+fail() { state "échec" "$1"; exit 1; }
+
+# The request is taken away first: a failed attempt is not retried in a loop.
+RAW=$(head -c 4096 "$REQ")
+rm -f "$REQ"
+VERSION=$(printf '%s' "$RAW" | sed -n 's/.*"version" *: *"\([0-9]\{1,4\}\.[0-9]\{1,4\}\.[0-9]\{1,4\}\)".*/\1/p')
+[ -n "$VERSION" ] || fail "demande illisible : version X.Y.Z attendue"
+[ -n "$FROM" ] || fail "version installée inconnue (/opt/ghost/VERSION) : mettre à jour à la main"
+dpkg --compare-versions "$VERSION" gt "$FROM" || fail "$VERSION n'est pas plus récente que $FROM : refusé"
+[ -f "$ARGS" ] || fail "réglages d'installation absents ($ARGS) : relancer une fois install.sh à la main, puis réessayer"
+ARCH=$(dpkg --print-architecture)
+case "$ARCH" in amd64 | arm64) ;; *) fail "architecture $ARCH non publiée" ;; esac
+
+state "en cours" "téléchargement de la version $VERSION"
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+DEB="ghost_${VERSION}_${ARCH}.deb"
+for f in SHA256SUMS SHA256SUMS.sig ghost-provenance.json "$DEB"; do
+	curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --max-time 600 --max-filesize 314572800 \
+		-o "$WORK/$f" "$REPO_URL/ghost-v$VERSION/$f" || fail "téléchargement impossible : $f (version $VERSION publiée et signée ?)"
+done
+
+state "en cours" "vérification de la signature de la version $VERSION"
+if ! out=$("$GHOSTD" release verify -sums "$WORK/SHA256SUMS" -trust "$TRUST" -only "$DEB" 2>&1); then
+	fail "signature refusée, rien n'est installé : $out"
+fi
+log "$out"
+
+state "en cours" "installation de la version $VERSION (la console redémarre)"
+dpkg -i "$WORK/$DEB" || fail "installation du paquet en échec (dpkg) : voir journalctl -u ghost-mise-a-jour@$INST"
+# shellcheck disable=SC1090
+. "$ARGS"
+set -- --binaries /opt/ghost/bin --instance "$INST" --admin "$ADMIN" --org "$ORG" --console-addr "$ADDR" --allow "$ALLOW" --modules "$MODULES" --prefix "$PREFIX"
+if [ -n "${CERT:-}" ]; then set -- "$@" --cert "$CERT" --key "$KEY"; fi
+/opt/ghost/deploy/install.sh "$@" || fail "le paquet $VERSION est posé mais l'installeur a échoué : voir journalctl -u ghost-mise-a-jour@$INST"
+state "réussi" "GHOST $VERSION installé (précédente : $FROM)"

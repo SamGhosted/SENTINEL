@@ -173,3 +173,28 @@ func TestReleaseProvenance(t *testing.T) {
 		t.Fatalf("provenance without commit: %s", errb.String())
 	}
 }
+
+// TestReleaseVerifyOnly: an update checks only the files it downloaded, but
+// those must be listed in the signed checksums and intact.
+func TestReleaseVerifyOnly(t *testing.T) {
+	dir, sums, trust := releaseFixture(t)
+	run := func(only string) (int, string) {
+		var out, errb bytes.Buffer
+		code := cmdRelease([]string{"verify", "-sums", sums, "-trust", trust, "-only", only}, &out, &errb)
+		return code, errb.String()
+	}
+	if code, errs := run("ghostd-linux-amd64"); code != exitOK {
+		t.Fatalf("listed file refused: %s", errs)
+	}
+	if code, errs := run("ghost_9.9.9_amd64.deb"); code == exitOK || !strings.Contains(errs, "not listed") {
+		t.Fatalf("unlisted file accepted: %s", errs)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "ghostd-linux-amd64"), []byte("tampered"), 0o755)
+	if code, errs := run("ghostd-linux-amd64"); code == exitOK || !strings.Contains(errs, "mismatch") {
+		t.Fatalf("tampered file accepted: %s", errs)
+	}
+	_ = os.Remove(filepath.Join(dir, "ghostd-linux-amd64"))
+	if code, errs := run(provenanceFile); code != exitOK {
+		t.Fatalf("absent, unrequested file blocked the check: %s", errs)
+	}
+}

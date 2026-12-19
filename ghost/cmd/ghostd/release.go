@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -49,6 +50,7 @@ func cmdRelease(args []string, stdout, stderr io.Writer) int {
 	classical := fs.Bool("classical", false, "sign with Ed25519 alone (verifiers not yet migrated)")
 	trust := fs.String("trust", "", "trusted keys `file` (verify)")
 	dir := fs.String("dir", "", "directory of the files (verify; default: the checksum file's)")
+	only := fs.String("only", "", "comma-separated `names`: check only these files (and the provenance), each must be listed (verify; an update downloads only what it installs)")
 	if fs.Parse(args[1:]) != nil {
 		return exitUsage
 	}
@@ -80,10 +82,20 @@ func cmdRelease(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	if err := verifyRelease(raw, *sums+".sig", t, orDir(*dir, filepath.Dir(*sums)), stdout); err != nil {
+	if err := verifyRelease(raw, *sums+".sig", t, orDir(*dir, filepath.Dir(*sums)), stdout, splitOnly(*only)...); err != nil {
 		return fail(stderr, err)
 	}
 	return exitOK
+}
+
+func splitOnly(s string) []string {
+	var out []string
+	for _, f := range strings.Split(s, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func orDir(d, def string) string {
@@ -93,7 +105,13 @@ func orDir(d, def string) string {
 	return d
 }
 
-func verifyRelease(sums []byte, sigPath string, t releaseTrust, dir string, stdout io.Writer) error {
+// verifyRelease checks the signature, then every listed file, or only the
+// files named in only (plus the provenance) when it is not empty.
+func verifyRelease(sums []byte, sigPath string, t releaseTrust, dir string, stdout io.Writer, only ...string) error {
+	want := map[string]bool{}
+	for _, o := range only {
+		want[o] = true
+	}
 	sb, err := os.ReadFile(sigPath) // #nosec G304 -- file named by the operator on the command line or in the configuration
 	if err != nil {
 		return err
@@ -129,6 +147,10 @@ func verifyRelease(sums []byte, sigPath string, t releaseTrust, dir string, stdo
 		if name != filepath.Base(name) {
 			return fmt.Errorf("checksum entry %q is not a plain file name", name)
 		}
+		if len(want) > 0 && !want[name] && name != provenanceFile {
+			listed[name] = strings.ToLower(f[0])
+			continue
+		}
 		b, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 G703 -- file named by the operator on the command line or in the configuration
 		if err != nil {
 			return err
@@ -142,6 +164,16 @@ func verifyRelease(sums []byte, sigPath string, t releaseTrust, dir string, stdo
 	}
 	if n == 0 {
 		return errors.New("no file listed")
+	}
+	var missing []string
+	for name := range want {
+		if _, ok := listed[name]; !ok {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		return fmt.Errorf("%s not listed in the signed checksums: do not install", strings.Join(missing, ", "))
 	}
 	if err := t.checkRevoked(sums, listed); err != nil {
 		return err

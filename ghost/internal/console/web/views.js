@@ -1131,6 +1131,45 @@ V.bases = async (ctx) => {
   return g;
 };
 
+// Administration › Mise à jour de GHOST: looks for a newer signed release;
+// the server installs it (ghost-mise-a-jour@INSTANCE.path) after verifying
+// its signature with the keys already installed.
+V.miseAJour = async (ctx) => {
+  const check = ctx.arg === "verifier";
+  const v = await api("/api/upgrade" + (check ? "?check=1" : ""));
+  const g = el("div", "grid");
+  let last = null;
+  try { last = v.last ? (typeof v.last === "string" ? JSON.parse(v.last) : v.last) : null; } catch (e) { last = null; }
+  const tone = { "réussi": "ok", "échec": "high", "en cours": "medium" };
+  if (last && last.state === "en cours") setTimeout(() => ctx.refresh(), 5000);
+  const btnCheck = el("button", { class: "btn small", type: "button", onclick: () => (check ? ctx.refresh() : go("admin", "mise-a-jour", "verifier")) }, check ? "Vérifier à nouveau" : "Rechercher une nouvelle version");
+  g.append(panelT("Version de GHOST", "c6", [btnCheck],
+    dl([["Version installée", v.installed || "inconnue (installation hors paquet)"],
+      ["Dernière version publiée", v.latest ? v.latest.version + " (" + fmtDate(v.latest.published) + ")" : check ? "—" : "cliquez « Rechercher une nouvelle version »"],
+      ["Demande en attente", v.pending || "aucune"]]),
+    v.check_error ? alertBox("warn", v.check_error) : null,
+    check && v.latest && !v.newer ? alertBox("ok", "GHOST est à jour.") : null));
+  if (v.latest && v.newer) {
+    const rel = v.latest;
+    const blocked = !rel.signed ? "Cette version n'est pas signée : elle ne peut pas être installée." : !rel.package ? "Le paquet de cette version pour ce serveur n'est pas publié." : !v.installed ? "Version installée inconnue : mettez à jour sur le serveur (voir le guide)." : v.pending ? "Une installation est déjà demandée." : "";
+    const btn = el("button", { class: "btn", type: "button", disabled: !!blocked, onclick: async () => {
+      if ((await ask({ title: "Installer GHOST " + rel.version, text: el("div", null,
+        el("p", null, "Le serveur télécharge la version " + rel.version + ", vérifie sa signature avec les clés de la version installée, puis l'installe. Les données, les comptes et les réglages sont conservés."),
+        el("p", null, "La console redémarre pendant l'installation : reconnectez-vous après quelques minutes. Une sauvegarde récente est conseillée (Administration › Journal)."),
+        el("p", "note", "Action journalisée. Si la signature ne se vérifie pas, rien n'est installé.")), ok: "Installer " + rel.version })) === null) return;
+      try { const r = await api("/api/upgrade", { method: "POST", json: { version: rel.version } }); toast(r.message || "Demande enregistrée"); go("admin", "mise-a-jour"); } catch (e) { toast(e.message, true); }
+    } }, "Installer la version " + rel.version);
+    g.append(panelT("Nouvelle version disponible : " + rel.version, "c6", [],
+      el("p", null, pill(rel.signed ? "signée" : "non signée", rel.signed ? "ok" : "high"), " ", pill(rel.package ? "paquet publié" : "paquet absent", rel.package ? "ok" : "high")),
+      rel.notes ? el("details", null, el("summary", null, "Notes de version"), el("pre", "mono", rel.notes)) : null,
+      blocked ? alertBox("warn", blocked) : null, el("div", "toolbar", btn)));
+  }
+  g.append(panel("Dernière installation demandée", "c12", last ? dl([["État", pill(last.state, tone[last.state] || "medium")], ["Version", (last.from || "?") + " → " + (last.version || "?")], ["Détail", last.message || "—"], ["Le", fmtDate(last.at)]])
+    : el("div", "empty", "Aucune mise à jour demandée depuis la console."),
+    el("p", "note", "Le détail complet est dans le journal du serveur : journalctl -u ghost-mise-a-jour@main")));
+  return g;
+};
+
 V.utilisateurs = async (ctx) => {
   const users = await api("/api/users");
   const g = el("div", "grid");

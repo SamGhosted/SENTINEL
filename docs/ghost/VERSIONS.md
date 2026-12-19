@@ -37,6 +37,21 @@ La commande vérifie, dans l'ordre :
 
 Une seule différence fait échouer la vérification, avec le motif (`TestReleaseSignVerify`, `TestReleaseRevocation`, `TestReleaseProvenance`). En cas de succès, elle affiche : `release verified: signature by …, N file(s) intact, built from commit …, not revoked`.
 
+## Mettre à jour depuis la console
+
+**Administration › Mise à jour de GHOST** (administrateur) :
+
+1. « Rechercher une nouvelle version » interroge la liste des versions publiées (`ghost-vX.Y.Z`, hors brouillons et préversions) et indique si elle est signée et si le paquet du serveur est publié.
+2. « Installer la version X.Y.Z » enregistre une demande (journalisée) dans `/var/lib/ghost-console/INSTANCE/mise-a-jour/demande.json`. La console ne télécharge ni n'installe rien elle-même.
+3. Le service `ghost-mise-a-jour@INSTANCE` (root, déclenché par `ghost-mise-a-jour@INSTANCE.path`) :
+   - refuse une version qui n'est pas plus récente que celle installée ;
+   - télécharge `SHA256SUMS`, sa signature, la provenance et le `.deb` de l'architecture ;
+   - les vérifie avec le `ghostd` et les clés de confiance **déjà installés** (`/opt/ghost/deploy/release-trust.json`), jamais avec ce qui vient d'être téléchargé : signature, révocation, empreintes, provenance. Au moindre doute, rien n'est installé ;
+   - installe le paquet, puis relance `install.sh` avec les réglages de la dernière installation (`/etc/ghost/INSTANCE/install.args`, sans secret). L'installeur vérifie l'empreinte de l'instance avant de remplacer quoi que ce soit.
+4. L'état (« en cours », « réussi », « échec » et la raison) s'affiche dans la console ; le détail est dans `journalctl -u ghost-mise-a-jour@INSTANCE`. La console redémarre pendant l'installation : se reconnecter.
+
+Conditions : GHOST installé depuis le paquet (`/opt/ghost/VERSION`), accès à `github.com` depuis le serveur, et une version publiée signée par une clé listée dans `release-trust.json` (tant qu'aucune clé n'y figure, toute installation est refusée).
+
 ## Révoquer une version ou une clé compromise
 
 Le fichier de confiance porte aussi ce qui est révoqué. Il est distribué **avec GHOST, jamais avec une version** : une version ne peut ni désigner sa propre clé, ni lever sa propre révocation.

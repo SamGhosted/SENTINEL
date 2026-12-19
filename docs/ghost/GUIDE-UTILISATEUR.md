@@ -164,6 +164,7 @@ Pour le relancer à la main : sur GitHub, ouvrez l'onglet **Actions**, choisisse
 | Une Exécution en **erreur** | lire **Sortie** ; si le message n'est pas clair, c'est un défaut de GHOST : le signaler avec la sortie |
 | Déconnecté après un redémarrage de la machine | normal : les sessions sont gardées en mémoire et ne survivent pas au redémarrage ; se reconnecter (mot de passe + code TOTP) |
 | « Trop de requêtes » ou console bloquée | une session valide lève le blocage ; sinon attendre 15 min ou `sudo systemctl restart ghost-console@main`. Les refus sont visibles avec `journalctl -u ghost-console@main` |
+| Passer à une nouvelle version de GHOST | **Administration › Mise à jour de GHOST** : « Rechercher une nouvelle version », puis « Installer ». Seule une version signée est installée ; données et réglages conservés ([VERSIONS.md](VERSIONS.md)) |
 | Mot de passe ou code TOTP perdu | un autre administrateur : **Administration › Utilisateurs › Réinitialiser** ; sinon, la procédure de secours est décrite dans [GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md) |
 | « Relever les machines » : « aucune machine à relever » | la machine doit d'abord apparaître dans **Parc** (« Évaluer le réseau »), et le réseau de l'accès du coffre doit la contenir |
 | « Relever les machines » : « serveur SSH trop ancien » | la machine ne propose que des algorithmes abandonnés (ex. Metasploitable 2) : GHOST refuse de s'y connecter, volontairement |

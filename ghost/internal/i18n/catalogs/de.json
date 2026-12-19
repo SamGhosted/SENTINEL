@@ -135,5 +135,8 @@
  "exécution des actions non configurée": "Ausführung von Aktionen nicht eingerichtet",
  "préparation illisible : préparez à nouveau": "Vorbereitung unlesbar: erneut vorbereiten",
  "donnez un mot de passe ou une clé privée SSH": "Passwort oder privaten SSH-Schlüssel angeben",
- "mandat signé attendu (fichier JSON)": "signiertes Mandat erwartet (JSON-Datei)"
+ "mandat signé attendu (fichier JSON)": "signiertes Mandat erwartet (JSON-Datei)",
+ "version attendue (X.Y.Z)": "Version erwartet (X.Y.Z)",
+ "version installée inconnue : GHOST n'a pas été installé depuis un paquet, mettez-le à jour sur le serveur": "installierte Version unbekannt: GHOST wurde nicht aus einem Paket installiert, aktualisieren Sie es auf dem Server",
+ "cette version n'est pas plus récente que celle installée": "diese Version ist nicht neuer als die installierte"
 }

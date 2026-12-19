@@ -135,5 +135,8 @@
  "exécution des actions non configurée": "ejecución de acciones no configurada",
  "préparation illisible : préparez à nouveau": "preparación ilegible: prepare de nuevo",
  "donnez un mot de passe ou une clé privée SSH": "indique una contraseña o una clave privada SSH",
- "mandat signé attendu (fichier JSON)": "se espera un mandato firmado (archivo JSON)"
+ "mandat signé attendu (fichier JSON)": "se espera un mandato firmado (archivo JSON)",
+ "version attendue (X.Y.Z)": "se espera una versión (X.Y.Z)",
+ "version installée inconnue : GHOST n'a pas été installé depuis un paquet, mettez-le à jour sur le serveur": "versión instalada desconocida: GHOST no se instaló desde un paquete, actualícelo en el servidor",
+ "cette version n'est pas plus récente que celle installée": "esta versión no es más reciente que la instalada"
 }
