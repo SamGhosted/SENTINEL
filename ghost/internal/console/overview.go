@@ -109,13 +109,12 @@ func (w *Workspace) Snapshot(now time.Time) Overview {
 	o.Sources = w.sourceStates(now)
 	o.Findings.BySev = map[string]int{}
 	byEng := map[string]int{}
+	// Counted once per weakness: repeated scans do not inflate the figures.
 	var all []finding.Finding
-	for _, s := range w.Sets() {
-		for _, f := range s.Findings {
-			all = append(all, f)
-			o.Findings.BySev[string(f.Severity)]++
-			byEng[f.Engine]++
-		}
+	for _, m := range mergeFindings(w.Sets()) {
+		all = append(all, m.Finding)
+		o.Findings.BySev[string(m.Severity)]++
+		byEng[m.Engine]++
 	}
 	finding.Sort(all)
 	o.Findings.Total = len(all)

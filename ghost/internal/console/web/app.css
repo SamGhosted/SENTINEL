@@ -409,6 +409,8 @@ dialog.dlg.danger { border-color: var(--red); }
   #toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
   .popover.sheet { left: 8px !important; right: 8px; top: auto !important; bottom: calc(70px + env(safe-area-inset-bottom)); max-height: 70vh; overflow: auto; }
   .bars .row { grid-template-columns: minmax(70px, 40%) minmax(0, 1fr) 46px; }
+  /* The terminal fits above the bottom bar: its input line stays visible. */
+  .term { height: calc(100dvh - 230px - env(safe-area-inset-bottom)); min-height: 280px; }
 }
 @media print { #side, #bottom, .topbar, .subtabs, #hero { display: none !important; } #app { display: block; } .panel { break-inside: avoid; box-shadow: none; } }
 

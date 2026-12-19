@@ -239,7 +239,7 @@ id ghost >/dev/null 2>&1 || OWN_G=root:root
 id ghost-console >/dev/null 2>&1 || OWN_C=root:root
 
 run install -d -m 0700 -o "${OWN_G%:*}" -g "${OWN_G#*:}" "$DATA" "$R/var/lib/ghost-anchors"
-run install -d -m 0700 -o "${OWN_C%:*}" -g "${OWN_C#*:}" "$CWS" "$CWS/work" "$CWS/mandats" "$CWS/mandats/depot" "$CWS/mandats/resultats"
+run install -d -m 0700 -o "${OWN_C%:*}" -g "${OWN_C#*:}" "$CWS" "$CWS/work" "$CWS/mandats" "$CWS/mandats/depot" "$CWS/mandats/resultats" "$CWS/pkgdb" "$CWS/bases"
 run install -d -m 0755 "$ETC"
 run install -d -m 0750 -o root -g "${OWN_C#*:}" "$TLS"
 
@@ -421,7 +421,7 @@ put "$ETC/firewall.nft" 0644 root:root < "$STAGE/firewall.nft"
 
 # ---------------------------------------------------------------- 8. units
 say "8. services and daily backup"
-for u in ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer ghost-perimetre@.path ghost-perimetre@.service; do
+for u in ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer ghost-perimetre@.path ghost-perimetre@.service ghost-updater@.service; do
 	put "$UNITS/$u" 0644 root:root < "$HERE/$u"
 done
 put "$R/etc/ghost/backup.env" 0600 root:root <<'EOF'
@@ -468,7 +468,7 @@ fi
 # the account ghost (selfcheck verifies them at every start). Not the secrets
 # (/etc/ghost/INSTANCE.env, the TLS key): unreadable by ghost, on purpose.
 FINGERPRINTED="$BIN/ghost-console $BIN/ghost-verify $BIN/ghost-trust $BIN/ghost-updater $BIN/ghost-pkgvuln $BIN/ghost-apicu $LIB/ghost-backup.sh $ETC/console.env $ETC/firewall.nft"
-for u in ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer ghost-perimetre@.path ghost-perimetre@.service; do FINGERPRINTED="$FINGERPRINTED $UNITS/$u"; done
+for u in ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer ghost-perimetre@.path ghost-perimetre@.service ghost-updater@.service; do FINGERPRINTED="$FINGERPRINTED $UNITS/$u"; done
 # For ghost-perimetre, which records the fingerprint again after a scope change.
 printf '%s\n' "$FINGERPRINTED" | put "$ETC/fingerprinted.list" 0644 root:root
 if [ -n "$ADMIN" ] && [ ! -f "$ETC/admin" ]; then printf '%s\n' "$ADMIN" | put "$ETC/admin" 0644 root:root; fi
@@ -481,13 +481,14 @@ if [ "$SYSTEMD" = 1 ]; then
 	act=start
 	[ "$CHANGED" = 0 ] || act=restart
 	run systemctl daemon-reload
-	run systemctl enable "ghost-firewall@$INST.service" "ghost@$INST.service" "ghost-console@$INST.service" "ghost-backup@$INST.timer" "ghost-perimetre@$INST.path"
+	run systemctl enable "ghost-firewall@$INST.service" "ghost@$INST.service" "ghost-console@$INST.service" "ghost-backup@$INST.timer" "ghost-perimetre@$INST.path" "ghost-updater@$INST.service"
 	run systemctl "$act" "ghost-firewall@$INST.service"
 	run systemctl "$act" "ghost@$INST.service"
 	for i in $(seq 1 50); do [ -S "/run/ghost/$INST/ghost.sock" ] && break; sleep 0.2; done
 	[ -S "/run/ghost/$INST/ghost.sock" ] || { systemctl status --no-pager "ghost@$INST.service" | tail -20; die "ghostd did not start"; }
 	run systemctl "$act" "ghost-console@$INST.service"
 	run systemctl start "ghost-backup@$INST.timer" "ghost-perimetre@$INST.path"
+	run systemctl "$act" "ghost-updater@$INST.service"
 	sleep 1
 	systemctl is-active --quiet "ghost-console@$INST.service" || { systemctl status --no-pager "ghost-console@$INST.service" | tail -20; die "the console did not start"; }
 else

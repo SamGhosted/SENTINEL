@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/inventory"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/vault"
 )
 
 type fakeRunner struct {
@@ -133,4 +134,34 @@ func errStr(e error) string {
 		return ""
 	}
 	return e.Error()
+}
+
+func TestRefusedAccessFallsBackToTheNextOne(t *testing.T) {
+	dir := t.TempDir()
+	v, _ := vaultOpen(t, dir)
+	if err := v.Put(vault.Entry{ID: "a0", Kind: vault.KindSSH, Label: "a", Scope: []string{"10.66.0.40/32"}},
+		vault.Secret{Username: "roott", Password: "wrong"}); err != nil {
+		t.Fatal(err)
+	}
+	invPath := dir + "/inv.json"
+	inv := inventory.New()
+	inv.Apply(inventory.Observation{Source: "discovery", Seen: timeNow(), Addresses: []string{"10.66.0.40"}})
+	_ = inv.Save(invPath)
+	plan := Plan(v, inv)
+	if len(plan) != 1 || len(plan[0].Fallbacks) != 1 {
+		t.Fatalf("plan: %+v", plan)
+	}
+	kh, _ := LoadKnownHosts(dir + "/known.json")
+	var refused, journaled []string
+	var results []string
+	s := &Scheduler{Vault: v, Known: kh, Script: []byte("x"), InvPath: invPath, Dial: fakeSSHDial(t),
+		BeforeEach: func(t Target) error { journaled = append(journaled, t.CredentialID); return nil },
+		OnRefused:  func(t Target, _ error) { refused = append(refused, t.CredentialID) },
+		OnResult:   func(h, d string, err error) { results = append(results, h+"/"+errStr(err)) }}
+	if err := s.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(refused) != 1 || len(journaled) != 2 || len(results) != 1 || results[0] != "10.66.0.40/" {
+		t.Fatalf("refused %v journaled %v results %v", refused, journaled, results)
+	}
 }

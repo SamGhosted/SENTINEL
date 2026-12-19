@@ -19,7 +19,6 @@ const TERM_SHORT = {
   "reseau evaluer": { action: "assess", args: ["range", "ports"], fixed: { confirm: "oui" }, confirmText: "Je confirme que ce réseau m'appartient ou que j'ai l'autorisation de l'évaluer." },
   "web preparer": { action: "autorun.prepare", args: ["mandate", "targets", "ports"] },
   "web lancer": { action: "autorun.resume", args: ["mandate"] },
-  "demandes": { action: "approval.present", args: [] },
   "approuver": { action: "approval.approve", args: ["reason"], rest: true },
   "coffre": { action: "vault.list", args: [] },
   "releve": { action: "collect.run", args: [] },
@@ -148,9 +147,11 @@ V.terminal = async (ctx) => {
     if (!a) return err("action inconnue : " + id + " (tapez /actions)");
     for (const p of a.params || []) if (p.kind === "file") return err("« " + a.title + " » demande un fichier : lancez-la depuis Accueil › Assistant.");
     for (const k of Object.keys(params)) if (!(a.params || []).some((p) => p.name === k)) return err("paramètre inconnu pour " + id + " : " + k + " (tapez /help " + id + ")");
-    if (a.brief) {
+    // Reading actions (no risk, no Internet, nothing changed) run at once.
+    const readOnly = a.brief && a.brief.risk === "aucun" && !a.network && /^(vault\.list|approval\.present|.*\.list|.*\.show)$/.test(a.id);
+    if (a.brief && !readOnly) {
       const shown = {}; for (const p of a.params || []) if (p.kind !== "secret") shown[p.name] = params[p.name];
-      if (!(await ask({ title: a.title, text: briefCard(a.brief, shown), ok: "Lancer", danger: a.brief.risk === "élevé" }))) return dim("annulé");
+      if ((await ask({ title: a.title, text: briefCard(a.brief, shown), ok: "Lancer", danger: a.brief.risk === "élevé" })) === null) return dim("annulé : confirmation non donnée (cliquez « Lancer » pour exécuter)");
     }
     const r = await api("/api/actions/" + a.id, { method: "POST", json: params });
     if (r && r.install) { say("t-warn", r.note); say("t-out", r.install); return; }
@@ -204,10 +205,32 @@ V.terminal = async (ctx) => {
         return;
       }
       case "parc": {
-        const inv = await api("/api/inventory"); const ds = (inv.devices || inv || []).filter((d) => !rest[0] || JSON.stringify(d).toLowerCase().includes(rest[0].toLowerCase()));
+        // Inventory fields are {value, source, …} objects: show their value.
+        const fval = (x) => (x && typeof x === "object" ? x.value : x) || "";
+        const inv = await api("/api/inventory"); const st = inv.stages || {};
+        const ds = (inv.devices || []).filter((d) => !rest[0] || JSON.stringify(d).toLowerCase().includes(rest[0].toLowerCase()));
         if (!ds.length) return dim("Aucune machine.");
-        for (const d of ds.slice(0, 200)) print(["t-cmd", String(d.name || d.hostname || d.id || "").padEnd(24, " ")], ["t-out", ((d.addresses || [d.address || ""]).join(", ")).padEnd(22, " ")], ["t-dim", d.os || d.platform || ""]);
-        return;
+        print(["t-dim", "NOM".padEnd(22, " ") + "ADRESSE".padEnd(18, " ") + "SYSTÈME".padEnd(22, " ") + "SERV. " + "COUVERTURE"]);
+        for (const d of ds.slice(0, 200)) {
+          const c = (st[d.id] || {}).stage || "découvert";
+          print(["t-cmd", String(fval(d.hostname) || (d.addresses || [])[0] || d.id).slice(0, 21).padEnd(22, " ")], ["t-out", ((d.addresses || []).join(", ")).slice(0, 17).padEnd(18, " ")],
+            ["t-dim", String(fval(d.os) || "—").slice(0, 21).padEnd(22, " ")], String((d.services || []).length).padEnd(6, " "), [c === "évalué" ? "t-ok" : c === "inventorié" ? "t-out" : "t-warn", c + (d.present ? "" : " (absent)")]);
+        }
+        return dim("Détail d'une machine : Résultats › Parc.");
+      }
+      case "demandes": {
+        const rs = (await api("/api/red/requests")).requests || [];
+        const wait = rs.filter((r) => r.status === "awaiting_approval");
+        if (!rs.length) return dim("Aucune demande d'évaluation.");
+        say("t-acc", wait.length + " demande(s) en attente d'approbation, " + (rs.length - wait.length) + " autre(s).");
+        const ST = { executed: "exécutée", denied: "refusée", awaiting_approval: "en attente", approved: "approuvée", refused: "refusée", revoked: "révoquée" };
+        for (const r of rs.slice(0, 50)) {
+          const q = r.request || {}, a = r.approval || {};
+          print([r.status === "awaiting_approval" ? "t-warn" : r.status === "executed" ? "t-ok" : "t-dim", (ST[r.status] || r.status).padEnd(11, " ")],
+            ["t-cmd", (q.level || "") + " " + (q.technique || "")], "  " + (q.targets || []).join(", "),
+            ["t-dim", "  " + (a.required_total ? (a.granted || 0) + "/" + a.required_total + " approbation(s)" : "") + (a.halted ? " · bloquée par un arrêt d'urgence" : "") + ((r.reasons || []).length ? " · " + r.reasons.join(" ; ") : "") + " · " + fmtDate(r.at)]);
+        }
+        return dim("Détail et approbation : Évaluer › Approbations, ou /approuver MOTIF.");
       }
       case "jobs": {
         const js = await api("/api/jobs"); TERM.jobs = js;

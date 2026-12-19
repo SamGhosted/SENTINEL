@@ -77,14 +77,22 @@ func mergeFindings(sets []finding.Set) []shownFinding {
 	}
 	finding.Sort(all)
 	for _, f := range all {
+		// Same stable ID (the same weakness, whatever the wording of the
+		// version that wrote it), or same target, rule and title.
 		k := f.Target + "\x00" + f.Rule + "\x00" + f.Title
-		i, ok := idx[k]
+		i, ok := idx["id:"+f.ID]
+		if !ok {
+			i, ok = idx[k]
+		}
 		if !ok {
 			i = len(out)
-			idx[k] = i
 			out = append(out, shownFinding{Finding: f, FirstSeen: f.ObservedAt, LastSeen: f.ObservedAt})
 		}
+		idx[k], idx["id:"+f.ID] = i, i
 		x := &out[i]
+		if f.ObservedAt >= x.LastSeen {
+			x.Title = f.Title // the latest wording (French since 0.1.0)
+		}
 		x.Observations++
 		if f.ObservedAt != "" && (x.FirstSeen == "" || f.ObservedAt < x.FirstSeen) {
 			x.FirstSeen = f.ObservedAt

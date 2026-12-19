@@ -1116,11 +1116,14 @@ V.bases = async (ctx) => {
   const g = el("div", "grid");
   const states = { ok: "à jour", failed: "échec (ancienne version en service)", missing: "absente", stale: "ancienne" };
   if ((v.stale || []).length) g.append(el("div", "c12", alertBox("warn", "Base(s) absente(s) ou de plus de 7 jours : " + v.stale.join(", ") + ". Les résultats peuvent manquer des faiblesses récentes.")));
+  // Runs ghost-updater at once (official sources when no publisher is
+  // configured); the job is followed in Accueil › Travaux.
   const now = el("button", { class: "btn small", type: "button", onclick: async () => {
-    try { const r = await api("/api/bases/update", { method: "POST" }); toast(r.message || "Mise à jour demandée"); ctx.refresh(); } catch (e) { toast(e.message, true); }
+    if (!(await confirmBrief("bases.update"))) return;
+    try { const r = await api("/api/actions/bases.update", { method: "POST", json: {} }); toast("Mise à jour lancée (" + (r.id || "travail") + ") : suivez-la dans Accueil › Travaux"); setTimeout(() => ctx.refresh(), 4000); } catch (e) { toast(e.message, true); }
   } }, "Mettre à jour maintenant");
-  if (v.service !== "seen") g.append(el("div", "c12", alertBox("warn", "Le service de mise à jour n'a encore jamais tourné : lancez « Mettre à jour maintenant » ou, dans l'Assistant, « Mettre à jour les bases ». Sans éditeur configuré, GHOST télécharge depuis les sources officielles (CISA, EPSS, OSV).")));
-  g.append(panelT("Bases de vulnérabilités et de détection", "c12", can("analyst") ? [now] : [],
+  if (v.service !== "seen") g.append(el("div", "c12", alertBox("warn", "Aucune mise à jour des bases n'a encore réussi : cliquez « Mettre à jour maintenant » ci-dessous (analyste ou administrateur). Sans éditeur configuré, GHOST télécharge depuis les sources officielles (CISA, EPSS, OSV).")));
+  g.append(panelT("Bases de vulnérabilités et de détection", "c12", can("analyste") ? [now] : [],
     v.requested && !v.requested.startsWith("0001") ? el("p", "note", "Mise à jour demandée le " + fmtDate(v.requested) + " ; le service ghost-updater la traitera.") : null,
     table(["Base", "Version", "Source", "Installée", "Dernière vérification", "État", "Prochaine", "Détail"], v.bases || [], (b) => [el("b", null, b.base), el("span", "mono", b.version || "—"), b.source || "—", fmtDate(b.installed), fmtDate(b.checked),
       pill((states[b.state] || b.state) + (b.stale ? " · plus de 7 j" : ""), b.state === "ok" && !b.stale ? "ok" : b.state === "failed" || b.state === "missing" ? "high" : "medium"), fmtDate(b.next), b.last_error || b.summary || "—"],

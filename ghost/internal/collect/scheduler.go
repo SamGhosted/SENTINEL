@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/SamGhosted/SENTINEL/ghost/internal/inventory"
@@ -22,6 +23,21 @@ type Target struct {
 	Host         string // IP or name
 	CredentialID string // vault entry id
 	Kind         string // vault kind: ssh, winrm, snmpv3 or hypervisor
+	// Fallbacks are the other credentials whose scope also covers the
+	// host, tried in order only when the machine refuses the previous one
+	// (wrong account or password), each journaled before its connection.
+	Fallbacks []Target
+}
+
+// AuthRefused reports whether a collection error is the machine refusing
+// the account (so another confided access may be tried).
+func AuthRefused(err error) bool {
+	if err == nil {
+		return false
+	}
+	m := err.Error()
+	return strings.Contains(m, "unable to authenticate") || strings.Contains(m, "no supported methods remain") ||
+		strings.Contains(m, "401") || strings.Contains(m, "authentication")
 }
 
 // collectable are the credential kinds the scheduler knows how to use.
@@ -52,7 +68,7 @@ func Plan(v *vault.Vault, inv *inventory.Inventory) []Target {
 		creds = append(creds, scoped{e.ID, e.Kind, cs})
 	}
 	var out []Target
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	for _, d := range inv.List() {
 		for _, a := range d.Addresses {
 			ip, err := netip.ParseAddr(a)
@@ -61,16 +77,33 @@ func Plan(v *vault.Vault, inv *inventory.Inventory) []Target {
 			}
 			for _, c := range creds {
 				for _, p := range c.cidrs {
-					if p.Contains(ip) && !seen[a] {
-						out = append(out, Target{Host: a, CredentialID: c.id, Kind: c.kind})
-						seen[a] = true
+					if !p.Contains(ip) {
+						continue
 					}
+					i, ok := seen[a]
+					switch {
+					case !ok:
+						seen[a] = len(out)
+						out = append(out, Target{Host: a, CredentialID: c.id, Kind: c.kind})
+					case out[i].CredentialID != c.id && !hasFallback(out[i], c.id):
+						out[i].Fallbacks = append(out[i].Fallbacks, Target{Host: a, CredentialID: c.id, Kind: c.kind})
+					}
+					break
 				}
 			}
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Host < out[j].Host })
 	return out
+}
+
+func hasFallback(t Target, id string) bool {
+	for _, f := range t.Fallbacks {
+		if f.CredentialID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // Scheduler runs collection against targets on a period and feeds a
@@ -95,6 +128,9 @@ type Scheduler struct {
 	OnExport func(host string, export []byte)
 	// OnPlan, when set, receives the planned targets before any contact.
 	OnPlan func([]Target)
+	// OnRefused, when set, is told each access the machine refused before
+	// the next one is tried.
+	OnRefused func(Target, error)
 }
 
 // RunOnce collects from every planned target once and saves the inventory.
@@ -107,20 +143,30 @@ func (s *Scheduler) RunOnce(ctx context.Context) error {
 	if s.OnPlan != nil {
 		s.OnPlan(plan)
 	}
-	for _, t := range plan {
-		if s.BeforeEach != nil {
-			if err := s.BeforeEach(t); err != nil {
-				s.report(t.Host, "", fmt.Errorf("journal unavailable, not collected: %w", err))
+	for _, first := range plan {
+		var dev string
+		var err error
+		for _, t := range append([]Target{first}, first.Fallbacks...) {
+			if s.BeforeEach != nil {
+				if jerr := s.BeforeEach(t); jerr != nil {
+					err = fmt.Errorf("journal unavailable, not collected: %w", jerr)
+					break
+				}
+			}
+			cred, gerr := s.Vault.Get(t.CredentialID)
+			if gerr != nil {
+				err = gerr
 				continue
 			}
+			dev, err = s.one(ctx, t, *cred.Secret, inv)
+			if !AuthRefused(err) {
+				break
+			}
+			if s.OnRefused != nil {
+				s.OnRefused(t, err)
+			}
 		}
-		cred, err := s.Vault.Get(t.CredentialID)
-		if err != nil {
-			s.report(t.Host, "", err)
-			continue
-		}
-		dev, err := s.one(ctx, t, *cred.Secret, inv)
-		s.report(t.Host, dev, err)
+		s.report(first.Host, dev, err)
 	}
 	return inv.Save(s.InvPath)
 }

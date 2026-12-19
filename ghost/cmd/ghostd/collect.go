@@ -71,7 +71,11 @@ func cmdCollect(ctx context.Context, args []string, stdout, stderr io.Writer) in
 			}
 			fmt.Fprintf(stdout, "%d machine(s) à relever :\n", len(ts))
 			for _, t := range ts {
-				fmt.Fprintf(stdout, "  • %s avec l'accès « %s » (%s)\n", t.Host, t.CredentialID, t.Kind)
+				fmt.Fprintf(stdout, "  • %s avec l'accès « %s » (%s)", t.Host, t.CredentialID, t.Kind)
+				for _, f := range t.Fallbacks {
+					fmt.Fprintf(stdout, ", puis « %s » si refusé", f.CredentialID)
+				}
+				fmt.Fprintln(stdout)
 			}
 		},
 		OnExport: func(host string, raw []byte) {
@@ -87,6 +91,9 @@ func cmdCollect(ctx context.Context, args []string, stdout, stderr io.Writer) in
 			_, err := led.Append(ctx, audit.Event{Time: time.Now().UTC(), Actor: *operator, Kind: "collect.start",
 				Data: map[string]string{"host": t.Host, "kind": t.Kind, "credential": t.CredentialID}})
 			return err
+		},
+		OnRefused: func(t collect.Target, err error) {
+			fmt.Fprintf(stdout, "  … %s : l'accès « %s » est refusé par la machine, essai de l'accès suivant\n", t.Host, t.CredentialID)
 		},
 		OnResult: func(host, dev string, err error) {
 			res := map[string]string{"host": host, "result": dev}

@@ -1,0 +1,38 @@
+# GHOST base updater of instance %i (E21, D40), installed by deploy/install.sh.
+# Every minute it installs what is due (KEV every 6 hours, the others daily)
+# and what the console asked ("Mettre à jour maintenant"). Without a signed
+# publisher (GHOST_UPDATER_TRUST / GHOST_UPDATER_MIRROR in
+# console-secrets.env), the bases come from the official sources (CISA,
+# EPSS, OSV), each read completely before installation, the previous one
+# kept for rollback. It writes only the bases directories of the workspace.
+[Unit]
+Description=GHOST base updater of instance %i
+Documentation=https://github.com/SamGhosted/SENTINEL/blob/main/docs/ghost/MISE-A-JOUR-BASES.md
+After=network-online.target ghost-console@%i.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ghost-console
+Group=ghost-console
+EnvironmentFile=-/etc/ghost/%i/console-secrets.env
+ExecStart=/usr/local/bin/ghost-updater run -workspace /var/lib/ghost-console/%i
+Restart=on-failure
+RestartSec=30s
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ReadWritePaths=/var/lib/ghost-console/%i/pkgdb /var/lib/ghost-console/%i/bases
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

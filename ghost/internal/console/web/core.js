@@ -381,6 +381,11 @@ function resolve(space, tab) {
   if (!s) {
     // Compatibilité avec les anciens liens (#parc, #soc…).
     for (const x of SPACES) for (const t of x.tabs) if ((t.id === space || t.view === space) && visibleSpace(x) && visibleTab(t)) return { space: x.id, tab: t.id };
+    // Common spellings of a space name (#administration/bases → admin).
+    const alias = { administration: "admin", resultat: "resultats", evaluation: "evaluer", surveillance: "surveiller", aide: "aide", home: "accueil" }[String(space || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()];
+    if (alias && alias !== space) return resolve(alias, tab);
+    if (space && SPACES.some((x) => x.id === space)) setTimeout(() => toast("Cette page n'est pas accessible avec votre rôle ou dans ce mode d'affichage.", true), 0);
+    else if (space && space !== "premier-acces") setTimeout(() => toast("Page inconnue : « " + space + (tab ? "/" + tab : "") + " ». Affichage de l'accueil ; utilisez la recherche (Ctrl K).", true), 0);
     s = SPACES.find(visibleSpace) || SPACES[0];
   }
   const t = s.tabs.find((x) => x.id === tab && visibleTab(x)) || s.tabs.find(visibleTab);
@@ -499,7 +504,7 @@ async function addDataState(node, key) {
   const box = el("div", { class: "datastate c12", role: "status" }, capNode, ...mine.map((x) => {
     const [tone, title, text] = DATA_STATE[x.state] || DATA_STATE.absent;
     return el("div", { class: "alert " + tone + (x.state === "ok" ? " quiet" : "") }, el("b", null, title + " :"), el("span", null, text(x)), el("span", "sp"),
-      x.state !== "ok" && x.go ? el("button", { class: "btn ghost small", type: "button", onclick: () => go(x.go) }, x.action) : null);
+      x.state !== "ok" && x.go && "#" + x.go !== location.hash ? el("button", { class: "btn ghost small", type: "button", onclick: () => go(x.go) }, x.action) : null);
   }));
   node.prepend(box);
 }
@@ -665,4 +670,11 @@ function userMenu(anchor) {
     "-",
     { label: "Se déconnecter", icon: "logout", onclick: logout },
   ]);
+}
+
+// Confirmation of a console action with its brief (target, effect, risk).
+async function confirmBrief(id) {
+  const a = ((await api("/api/actions").catch(() => [])) || []).find((x) => x.id === id);
+  if (!a) return true;
+  return (await ask({ title: a.title, text: a.brief ? briefCard(a.brief, {}) : a.explain, ok: "Lancer", danger: a.brief && a.brief.risk === "élevé" })) !== null;
 }

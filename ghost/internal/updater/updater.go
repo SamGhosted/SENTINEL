@@ -6,6 +6,8 @@ package updater
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -384,6 +386,16 @@ func (u *Updater) install(ctx context.Context, s *State, base string, raw []byte
 			return Result{Base: base, Outcome: "current", Version: st.Version}, nil
 		}
 		return Result{}, fmt.Errorf("updater: version %s is older than the installed %s (refused: no return to an old base)", env.Version, st.Version)
+	}
+	// Same content as the installed base (an official source republished
+	// unchanged): nothing to install, the base is just confirmed current.
+	if st.Version != "" {
+		if cur, rerr := os.ReadFile(filepath.Join(u.cfg.InstallDir, k.File)); rerr == nil { // #nosec G304 -- fixed file name of a known base
+			if sum := sha256.Sum256(cur); hex.EncodeToString(sum[:]) == env.SHA256 {
+				st.State, st.LastError = "ok", ""
+				return Result{Base: base, Outcome: "current", Version: st.Version}, nil
+			}
+		}
 	}
 	summary, err := k.Validate(env.Payload)
 	if err != nil {

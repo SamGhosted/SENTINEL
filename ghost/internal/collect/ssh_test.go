@@ -9,6 +9,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -82,7 +83,12 @@ func serveSSH(ln net.Listener, signer ssh.Signer) {
 }
 
 func handleSSH(conn net.Conn, signer ssh.Signer) {
-	cfg := &ssh.ServerConfig{PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) { return nil, nil }}
+	cfg := &ssh.ServerConfig{PasswordCallback: func(_ ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
+		if string(pw) == "wrong" {
+			return nil, errors.New("refused")
+		}
+		return nil, nil
+	}}
 	cfg.AddHostKey(signer)
 	sc, chans, reqs, err := ssh.NewServerConn(conn, cfg)
 	if err != nil {

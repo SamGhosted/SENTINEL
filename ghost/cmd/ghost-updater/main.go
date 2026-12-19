@@ -67,9 +67,15 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return usage(stderr)
 	}
 	cmd := args[0]
+	if cmd == "-h" || cmd == "--help" || cmd == "help" {
+		usage(stderr)
+		fmt.Fprintln(stderr, "  once: one round now; run: the service loop; status: installed versions; rollback -base B; import -dir D; seal (publisher)")
+		fmt.Fprintln(stderr, "  -workspace DIR (default /var/lib/ghost-console/main); without a publisher the bases come from the official sources")
+		return 0
+	}
 	fs := flag.NewFlagSet("ghost-updater "+cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	ws := fs.String("workspace", "/var/lib/ghost/console", "console workspace: bases installed in pkgdb/, state in bases/")
+	ws := fs.String("workspace", "/var/lib/ghost-console/main", "console workspace: bases installed in pkgdb/, state in bases/")
 	trust := fs.String("trust", getenv(EnvTrust), "trust `file` of the base signing keys")
 	bases := fs.String("bases", def(getenv(EnvBases), "kev,epss"), "bases to keep: kev, epss, intel, osv-<ecosystem>")
 	mirror := fs.String("mirror", getenv(EnvMirror), "https `URL` of the publisher's mirror")

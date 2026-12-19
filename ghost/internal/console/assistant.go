@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"log"
 	"net/http"
 	"net/netip"
 	"os"
@@ -81,7 +82,7 @@ type Assistant struct {
 }
 
 type facts struct {
-	networks, ca, cert, bases, cve, discovery, daemon, mandate, sets, agent, answers bool
+	networks, ca, cert, bases, cve, discovery, daemon, mandate, sets, collected, agent, answers bool
 	// verified states of the steps that depend on data
 	status map[string][2]string // step id -> status, detail
 }
@@ -131,11 +132,14 @@ func (s *Server) facts(ctx context.Context) facts {
 	}
 	_, f.networks = s.w.networks()
 	f.sets = len(s.w.Sets()) > 0
+	// A machine's configuration is read only when a collection produced a
+	// configuration or package report (a network scan is not one).
+	f.collected = len(s.w.ConfigReports()) > 0 || len(s.w.VulnReports()) > 0
 	for _, j := range s.jobs.list() {
 		if j.Action == "assess" && j.State == "réussi" {
 			f.discovery = true
 		}
-		if j.Action == "collect.run" && j.State != "réussi" && j.State != "en cours" && !f.sets {
+		if j.Action == "collect.run" && j.State != "réussi" && j.State != "en cours" && !f.collected {
 			f.status["config"] = [2]string{"en échec", "dernier relevé en échec : voir Accueil › Travaux"}
 		}
 		if j.Action == "agent.install" && j.State == "réussi" {
@@ -149,9 +153,9 @@ func (s *Server) facts(ctx context.Context) facts {
 	if s.cfg.DaemonSock != "" {
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		if _, err := ctl.Call(cctx, s.cfg.DaemonSock, ctl.OpPing, "console", nil); err == nil {
+		if _, err := ctl.Call(cctx, s.cfg.DaemonSock, ctl.OpPing, "", nil); err == nil {
 			f.daemon = true
-			if raw, err := ctl.Call(cctx, s.cfg.DaemonSock, ctl.OpMandateList, "console", nil); err == nil && len(raw) > 4 && string(raw) != "null" && string(raw) != "[]" {
+			if raw, err := ctl.Call(cctx, s.cfg.DaemonSock, ctl.OpMandateList, "", nil); err == nil && len(raw) > 4 && string(raw) != "null" && string(raw) != "[]" {
 				f.mandate = true
 			}
 		}
@@ -214,7 +218,7 @@ func (s *Server) assistants(ctx context.Context) []Assistant {
 	}})
 	server := finish(Assistant{ID: "auditer-un-serveur", Title: "Auditer un serveur", Steps: []Step{
 		step("discovery", "Découvrir le serveur", "Services et versions exposés.", "assess", "", f.discovery, map[bool]string{false: "confirmer les réseaux"}[f.networks]),
-		step("config", "Relever sa configuration", "Confier un accès en lecture (coffre) pour la machine, puis « Relever les machines » : configuration et logiciels installés arrivent dans Résultats.", "collect.run", "", f.sets, ""),
+		step("config", "Relever sa configuration", "Confier un accès en lecture (coffre) pour la machine, puis « Relever les machines » : configuration et logiciels installés arrivent dans Résultats.", "collect.run", "", f.collected, ""),
 		step("cve", "Croiser avec les vulnérabilités", "Les paquets relevés sont rapprochés des CVE de la base de leur distribution, de KEV et d'EPSS.", "bases.distro", "", f.cve, ""),
 		step("report", "Produire le rapport", "Rapport scellé et horodaté, avec les corrections précises.", "", "rapports", false, map[bool]string{false: "déposer au moins un relevé"}[f.sets]),
 	}})
@@ -428,6 +432,7 @@ func (s *Server) actionRun(w http.ResponseWriter, r *http.Request) {
 		s.jobs.m[jobID] = j
 		s.jobs.mu.Unlock()
 		snapshot := *j // the response must not read the job while runJob updates it
+		log.Printf("action %s (%s) lancée par %s : %s", a.ID, jobID, ss.User, prog)
 		go s.runJob(j, a, prog, args, env)
 		return snapshot, nil
 	})
@@ -441,7 +446,12 @@ func (s *Server) runJob(j *Job, a Action, prog string, args []string, env Action
 		}
 	}
 	s.jobs.mu.Lock()
-	defer s.jobs.mu.Unlock()
+	defer func() {
+		// Also in the service journal (journalctl), for diagnosis; the
+		// signed audit ledger remains the record.
+		log.Printf("action %s (%s) par %s : %s, code %d", j.Action, j.ID, j.User, j.State, j.Code)
+		s.jobs.mu.Unlock()
+	}()
 	j.Ended, j.Code = s.cfg.Now().UTC().Format(time.RFC3339), code
 	j.Output, j.Errors = clipText(string(out), 64<<10), clipText(string(errb), 16<<10)
 	switch {

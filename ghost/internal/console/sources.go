@@ -68,7 +68,7 @@ func (w *Workspace) sourceStates(now time.Time) []SourceState {
 	// KEV and EPSS, from the updater's own state (never from a folder's
 	// mere presence).
 	kv := SourceState{ID: "veille", Label: "Exploitations actives (KEV) et probabilités (EPSS)", Views: []string{"admin/bases", "resultats/vulns"},
-		Action: "Lancer « Mettre à jour les bases » dans l'Assistant", Go: "admin/bases", State: "absent"}
+		Action: "Mettre à jour maintenant (page Bases)", Go: "admin/bases", State: "absent"}
 	if bv, err := w.Bases(now); err == nil {
 		for _, b := range bv.Bases {
 			if b.Base == "kev" && !b.Installed.IsZero() {
