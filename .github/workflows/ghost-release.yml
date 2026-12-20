@@ -123,5 +123,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --title "GHOST ${GITHUB_REF_NAME#ghost-}" \
-            --notes "Signed release. Verify before installing: ghostd release verify -sums SHA256SUMS -trust release-trust.json (docs/ghost/VERSIONS.md)."
+          notes="Signed release. Verify before installing: ghostd release verify -sums SHA256SUMS -trust release-trust.json (docs/ghost/VERSIONS.md)."
+          # The release may already exist when it was created from GitHub's
+          # web page (which also creates the tag): add the signed files to it.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "GHOST ${GITHUB_REF_NAME#ghost-}" --notes "$notes"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "GHOST ${GITHUB_REF_NAME#ghost-}" --notes "$notes"
+          fi
