@@ -27,6 +27,11 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/ghost-setup-go
 
+      # The engines' isolation needs unprivileged user namespaces, which the
+      # runner's Ubuntu restricts with AppArmor (same step as GHOST CI).
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Checks before building
         working-directory: ghost
         run: |
