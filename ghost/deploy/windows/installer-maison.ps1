@@ -54,7 +54,10 @@ Write-Host "== 2. Réglages de WSL (réseau miroir)"
 $cfg = Join-Path $env:USERPROFILE ".wslconfig"
 $lines = @()
 if (Test-Path $cfg) { $lines = Get-Content $cfg }
-$want = @{ "networkingMode" = "mirrored"; "vmIdleTimeout" = "-1" }
+# dnsTunneling=false: WSL's DNS tunnel captures every DNS packet of Ubuntu
+# (even to 9.9.9.9) and answered REFUSED on a real install; without it,
+# Ubuntu and the GHOST filter talk to DNS servers directly.
+$want = @{ "networkingMode" = "mirrored"; "vmIdleTimeout" = "-1"; "dnsTunneling" = "false" }
 $out = New-Object System.Collections.Generic.List[string]
 $inWsl2 = $false; $seen = @{}
 foreach ($l in $lines) {
