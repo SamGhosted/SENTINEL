@@ -59,8 +59,12 @@ V.maisonAccueil = async () => {
 function homeAnalyse(d) {
   const row = el("div", "toolbar");
   if (can("analyste")) row.append(el("button", { class: "btn", type: "button", onclick: async (ev) => {
-    const nets = d.confirmed || [];
-    if (!nets.length) { toast("Aucun réseau confirmé : un administrateur doit d'abord activer la protection.", true); return; }
+    let nets = d.confirmed || [];
+    if (!nets.length) {
+      if (!can("admin") || !(d.networks || []).length) { toast("Aucun réseau confirmé : un administrateur doit d'abord confirmer le réseau de la maison.", true); return; }
+      if (!(await confirmDlg("Confirmer le réseau de la maison", "Ce réseau (" + d.networks.join(", ") + ") est le mien, ou j'ai l'accord de son propriétaire, et j'autorise GHOST à l'analyser en lecture seule.", "Je confirme"))) return;
+      try { await api("/api/assistant/networks", { method: "POST", json: { Ranges: d.networks, Confirm: true } }); nets = d.networks; } catch (e) { toast(e.message, true); return; }
+    }
     if (!(await confirmBrief("assess"))) return;
     ev.target.disabled = true;
     try {

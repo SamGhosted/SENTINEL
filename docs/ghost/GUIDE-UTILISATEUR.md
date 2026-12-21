@@ -2,6 +2,8 @@
 
 *18 décembre 2026. Ce guide s'adresse à une personne qui découvre GHOST, sans connaissances en ligne de commande. Il suit l'ordre réel d'une première utilisation. Pour le détail technique, voir [GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md).*
 
+> **Pour la maison** (particuliers, familles) : l'installation est plus simple, en une commande ou un script Windows. Voir [MAISON.md](MAISON.md) ou, dans la console, Aide › Mode Maison.
+
 ## 1. Ce qu'il faut
 
 - Une machine dédiée sous **Ubuntu 24.04 ou plus récent**, ou **Debian 12 ou plus récent**.
