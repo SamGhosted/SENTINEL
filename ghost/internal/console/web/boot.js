@@ -48,8 +48,16 @@ async function boot() {
   $("avatar").textContent = (me.user || "?").slice(0, 1).toUpperCase();
   // L'arrêt d'urgence reste visible partout pour qui peut l'engager.
   $("kill").hidden = !(me.daemon && can("analyste"));
+  // A home installation opens on "Ma maison", unless this browser already
+  // chose a display mode.
+  let chosen = false;
+  try { chosen = "mode" in JSON.parse(localStorage.getItem("ghost.prefs") || "{}"); } catch (_) { /* navigation privée */ }
+  if (!chosen) {
+    const hm = await api("/api/home").catch(() => null);
+    if (hm && hm.enabled) { P.mode = "maison"; savePrefs(); }
+  }
   const h = parseHash();
-  cur = resolve(h.space || "accueil", h.tab);
+  cur = resolve(h.space || (P.mode === "maison" ? "maison" : "accueil"), h.tab);
   cur.arg = h.arg || "";
   history.replaceState(null, "", "#" + cur.space + "/" + cur.tab + (cur.arg ? "/" + encodeURIComponent(cur.arg) : ""));
   drawNav();
