@@ -1,0 +1,53 @@
+# Copyright (c) 2026 SamGhosted. All rights reserved.
+# Part of SENTINEL / GHOST. Proprietary: no copy, modification or distribution
+# without the author's written permission (see LICENSE at the repository root).
+#
+# GHOST home DNS filter of instance %i (mode Maison), installed by
+# deploy/install.sh --maison. Answers the devices of the house only (private
+# addresses), refuses the domains of the dns-malware, dns-phishing and own
+# lists, forwards the rest to Quad9. Writes only the blocked lookups.
+[Unit]
+Description=GHOST home DNS filter of instance %i
+Documentation=https://github.com/SamGhosted/SENTINEL/blob/main/docs/ghost/MAISON.md
+After=network-online.target ghost-console@%i.service
+Wants=network-online.target
+ConditionPathIsDirectory=/var/lib/ghost-console/%i/maison
+
+[Service]
+Type=simple
+User=ghost-console
+Group=ghost-console
+# GHOST_DNS_LISTEN: the address of this machine on the home network
+# (install.sh --maison writes it; ":53" clashes with systemd-resolved).
+Environment=GHOST_DNS_LISTEN=:53
+EnvironmentFile=-/etc/ghost/%i/dns.env
+ExecStart=/usr/local/bin/ghost-dns -workspace /var/lib/ghost-console/%i -listen ${GHOST_DNS_LISTEN}
+Restart=on-failure
+RestartSec=10s
+UMask=0077
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ReadWritePaths=/var/lib/ghost-console/%i/maison/dns
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

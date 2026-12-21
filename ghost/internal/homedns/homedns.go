@@ -227,8 +227,13 @@ func homeAddr(a netip.Addr) bool {
 	return a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast()
 }
 
-// Answer handles one question and returns the reply (nil: no reply).
+// Answer handles one question received over UDP and returns the reply
+// (nil: no reply).
 func (s *Server) Answer(ctx context.Context, q []byte, client netip.Addr) []byte {
+	return s.answer(ctx, q, client, "udp")
+}
+
+func (s *Server) answer(ctx context.Context, q []byte, client netip.Addr, network string) []byte {
 	now := s.now()
 	client = client.Unmap()
 	if !homeAddr(client) || !s.allow(client.String(), now) {
@@ -252,7 +257,7 @@ func (s *Server) Answer(ctx context.Context, q []byte, client netip.Addr) []byte
 		s.record(Blocked{At: now.UTC(), Client: client.String(), Domain: strings.TrimSuffix(strings.ToLower(name), "."), List: src})
 		return reply(h, qs, dnsmessage.RCodeNameError)
 	}
-	if out := s.forward(ctx, q); out != nil {
+	if out := s.forward(ctx, q, network); out != nil {
 		return out
 	}
 	return reply(h, qs, dnsmessage.RCodeServerFailure)
@@ -273,32 +278,62 @@ func reply(h dnsmessage.Header, qs []dnsmessage.Question, code dnsmessage.RCode)
 	return out
 }
 
-// forward sends the question unchanged to the first upstream that answers
-// and returns its answer if it matches the question's ID.
-func (s *Server) forward(ctx context.Context, q []byte) []byte {
+// forward sends the question unchanged to the first upstream that answers,
+// over the same transport as the client (a client that retries over TCP
+// after a truncated answer gets the full one), and returns the answer if it
+// matches the question's ID.
+func (s *Server) forward(ctx context.Context, q []byte, network string) []byte {
 	to := s.Timeout
 	if to <= 0 {
 		to = 3 * time.Second
 	}
 	for _, up := range s.Upstream {
-		c, err := (&net.Dialer{Timeout: to}).DialContext(ctx, "udp", up)
+		c, err := (&net.Dialer{Timeout: to}).DialContext(ctx, network, up)
 		if err != nil {
 			continue
 		}
 		_ = c.SetDeadline(time.Now().Add(to))
-		if _, err := c.Write(q); err != nil {
-			_ = c.Close()
-			continue
+		var out []byte
+		if network == "tcp" {
+			if writeTCP(c, q) == nil {
+				out, _ = readTCP(c)
+			}
+		} else if _, err := c.Write(q); err == nil {
+			buf := make([]byte, 4096)
+			if n, err := c.Read(buf); err == nil {
+				out = buf[:n]
+			}
 		}
-		buf := make([]byte, 4096)
-		n, err := c.Read(buf)
 		_ = c.Close()
-		if err != nil || n < 12 || buf[0] != q[0] || buf[1] != q[1] {
+		if len(out) < 12 || out[0] != q[0] || out[1] != q[1] {
 			continue
 		}
-		return buf[:n]
+		return out
 	}
 	return nil
+}
+
+// readTCP reads one length-prefixed DNS message (RFC 1035 4.2.2).
+func readTCP(c io.Reader) ([]byte, error) {
+	var l [2]byte
+	if _, err := io.ReadFull(c, l[:]); err != nil {
+		return nil, err
+	}
+	n := int(l[0])<<8 | int(l[1])
+	if n < 12 {
+		return nil, errors.New("homedns: short message")
+	}
+	b := make([]byte, n)
+	_, err := io.ReadFull(c, b)
+	return b, err
+}
+
+func writeTCP(c io.Writer, m []byte) error {
+	if len(m) > 0xffff {
+		return errors.New("homedns: message too long")
+	}
+	_, err := c.Write(append([]byte{byte(len(m) >> 8), byte(len(m))}, m...))
+	return err
 }
 
 func (s *Server) seen(client string, now time.Time) {
@@ -391,6 +426,56 @@ func (s *Server) Serve(ctx context.Context, pc net.PacketConn) error {
 			defer func() { <-sem }()
 			if out := s.Answer(ctx, q, addr); out != nil {
 				_, _ = pc.WriteTo(out, from)
+			}
+		}()
+	}
+}
+
+// ServeTCP answers over TCP on ln until ctx ends: at most 64 connections at
+// a time, 10 seconds and 16 questions per connection.
+func (s *Server) ServeTCP(ctx context.Context, ln net.Listener) error {
+	go func() {
+		<-ctx.Done()
+		_ = ln.Close()
+	}()
+	sem := make(chan struct{}, 64)
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		ta, ok := c.RemoteAddr().(*net.TCPAddr)
+		if !ok {
+			_ = c.Close()
+			continue
+		}
+		addr, _ := netip.AddrFromSlice(ta.IP)
+		if !homeAddr(addr.Unmap()) {
+			_ = c.Close()
+			continue
+		}
+		select {
+		case sem <- struct{}{}:
+		default:
+			_ = c.Close()
+			continue
+		}
+		go func() {
+			defer func() { <-sem }()
+			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+			for i := 0; i < 16; i++ {
+				q, err := readTCP(c)
+				if err != nil {
+					return
+				}
+				out := s.answer(ctx, q, addr, "tcp")
+				if out == nil || writeTCP(c, out) != nil {
+					return
+				}
 			}
 		}()
 	}

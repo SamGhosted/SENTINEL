@@ -31,7 +31,7 @@ import (
 func main() {
 	fs := flag.NewFlagSet("ghost-dns", flag.ExitOnError)
 	ws := fs.String("workspace", "/var/lib/ghost-console/main", "console workspace")
-	listen := fs.String("listen", ":53", "UDP address to answer on")
+	listen := fs.String("listen", ":53", "address to answer on (UDP and TCP)")
 	upstream := fs.String("upstream", "9.9.9.9:53,149.112.112.112:53", "resolvers the other questions go to (Quad9 by default)")
 	_ = fs.Parse(os.Args[1:])
 
@@ -58,11 +58,21 @@ func main() {
 		fmt.Fprintln(os.Stderr, "ghost-dns:", err)
 		os.Exit(1)
 	}
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ghost-dns:", err)
+		os.Exit(1)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	s := &homedns.Server{Upstream: ups, Dir: dir, Lists: []string{filepath.Join(*ws, "pkgdb"), own}}
 	s.Reload()
 	fmt.Fprintf(os.Stderr, "ghost-dns: answering on %s, forwarding to %s\n", pc.LocalAddr(), strings.Join(ups, ", "))
+	go func() {
+		if err := s.ServeTCP(ctx, ln); err != nil {
+			fmt.Fprintln(os.Stderr, "ghost-dns: tcp:", err)
+		}
+	}()
 	if err := s.Serve(ctx, pc); err != nil {
 		fmt.Fprintln(os.Stderr, "ghost-dns:", err)
 		os.Exit(1)

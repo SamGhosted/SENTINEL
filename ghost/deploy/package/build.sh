@@ -28,9 +28,9 @@ trap 'rm -rf "$WORK"' EXIT
 export CGO_ENABLED=0
 EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$GHOST" log -1 --format=%ct 2>/dev/null || date +%s)}
 
-SERVER_CMDS="ghostd ghost-console ghost-verify ghost-enforce ghost-updater ghost-agent ghost-trust ghost-pkgvuln ghost-apicu"
+SERVER_CMDS="ghostd ghost-console ghost-verify ghost-enforce ghost-updater ghost-agent ghost-trust ghost-pkgvuln ghost-apicu ghost-dns"
 DEPLOY_FILES="install.sh ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer
-ghost-backup.sh ghost-restore-test.sh ghost-perimetre ghost-perimetre@.path ghost-perimetre@.service ghost-agent.service ghost-intel.service ghost-intel.timer ghost-updater.service ghost-updater@.service ghost-mise-a-jour ghost-mise-a-jour@.path ghost-mise-a-jour@.service world.example.json release-trust.json"
+ghost-backup.sh ghost-restore-test.sh ghost-perimetre ghost-perimetre@.path ghost-perimetre@.service ghost-agent.service ghost-intel.service ghost-intel.timer ghost-updater.service ghost-updater@.service ghost-mise-a-jour ghost-mise-a-jour@.path ghost-mise-a-jour@.service ghost-dns@.service world.example.json release-trust.json"
 
 build() { # os arch cmd out
 	(cd "$GHOST" && GOOS=$1 GOARCH=$2 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$4" "./cmd/$3")

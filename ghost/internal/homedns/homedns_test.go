@@ -122,3 +122,61 @@ func TestRateLimit(t *testing.T) {
 		t.Fatalf("no limit: %d answers", n)
 	}
 }
+
+// TestTCP: a client that retries over TCP gets its answer, forwarded over
+// TCP too, and a blocked name is refused the same way.
+func TestTCP(t *testing.T) {
+	up, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { up.Close() })
+	go func() {
+		for {
+			c, err := up.Accept()
+			if err != nil {
+				return
+			}
+			q, err := readTCP(c)
+			if err == nil {
+				var p dnsmessage.Parser
+				h, _ := p.Start(q)
+				qs, _ := p.AllQuestions()
+				_ = writeTCP(c, reply(h, qs, dnsmessage.RCodeSuccess))
+			}
+			c.Close()
+		}
+	}()
+	lists := t.TempDir()
+	_ = os.WriteFile(filepath.Join(lists, "perso.txt"), []byte("evil.example\n"), 0o600)
+	s := &Server{Upstream: []string{up.Addr().String()}, Dir: t.TempDir(), Lists: []string{lists}}
+	s.Reload()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.ServeTCP(ctx, ln)
+	ask := func(name string) dnsmessage.RCode {
+		c, err := net.Dial("tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if err := writeTCP(c, query(t, name)); err != nil {
+			t.Fatal(err)
+		}
+		out, err := readTCP(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rcode(t, out)
+	}
+	if c := ask("example.org."); c != dnsmessage.RCodeSuccess {
+		t.Fatalf("allowed over TCP: %v", c)
+	}
+	if c := ask("www.evil.example."); c != dnsmessage.RCodeNameError {
+		t.Fatalf("blocked over TCP: %v", c)
+	}
+}

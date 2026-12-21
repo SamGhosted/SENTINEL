@@ -91,5 +91,6 @@ dpkg -i "$WORK/$DEB" || fail "installation du paquet en échec (dpkg) : voir jou
 . "$ARGS"
 set -- --binaries /opt/ghost/bin --instance "$INST" --admin "$ADMIN" --org "$ORG" --console-addr "$ADDR" --allow "$ALLOW" --modules "$MODULES" --prefix "$PREFIX"
 if [ -n "${CERT:-}" ]; then set -- "$@" --cert "$CERT" --key "$KEY"; fi
+if [ "${MAISON:-0}" = 1 ]; then set -- "$@" --maison-net "$MAISON_NET"; fi
 /opt/ghost/deploy/install.sh "$@" || fail "le paquet $VERSION est posé mais l'installeur a échoué : voir journalctl -u ghost-mise-a-jour@$INST"
 state "réussi" "GHOST $VERSION installé (précédente : $FROM)"

@@ -52,12 +52,16 @@ usage: install.sh --admin NAME --org NAME [options]
   --root DIR            install under DIR instead of / (tests; no systemd, no firewall)
   --record-current      the changes found by the fingerprint check are yours (world.json
                         edited, say): show them, accept them and record them again
+  --maison              home mode: console and DNS filter reachable from the home
+                        network found on this machine (or --maison-net), the
+                        dns-malware and dns-phishing bases, the "Maison" space
+  --maison-net CIDR     the home network (default: the one of the default route)
   --dry-run             print every action, change nothing
 EOF
 }
 
 ADMIN="" ORG="" INST="main" ADDR="127.0.0.1:8770" ALLOW="127.0.0.0/8,::1/128"
-CERT="" KEY="" BINDIR="" MODULES="red,blue" PREFIX="/usr/local/bin" ROOT="" DRY=0 ACCEPT=0
+CERT="" KEY="" BINDIR="" MODULES="red,blue" PREFIX="/usr/local/bin" ROOT="" DRY=0 ACCEPT=0 MAISON=0 MAISON_NET=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--admin) ADMIN=${2:?}; shift 2 ;;
@@ -73,6 +77,8 @@ while [ $# -gt 0 ]; do
 	--root) ROOT=${2:?}; shift 2 ;;
 	--dry-run) DRY=1; shift ;;
 	--record-current) ACCEPT=1; shift ;;
+	--maison) MAISON=1; shift ;;
+	--maison-net) MAISON=1; MAISON_NET=${2:?}; shift 2 ;;
 	-h | --help) usage; exit 0 ;;
 	*) echo "install.sh: unknown option $1" >&2; usage >&2; exit 2 ;;
 	esac
@@ -110,6 +116,36 @@ put() {
 [[ "$ADMIN" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$ ]] || die "--admin NAME is required (letters, digits, . _ @ -)"
 [ -n "$ORG" ] || die "--org NAME is required"
 [[ "$ORG" != *$'\n'* && ${#ORG} -le 128 ]] || die "--org: one line, at most 128 characters"
+# Home mode: this machine's address on the home network (default route).
+MAISON_IP=""
+if [ "$MAISON" = 1 ]; then
+	if [ -z "$MAISON_NET" ]; then
+		dev=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
+		[ -n "$dev" ] || die "--maison: no default route found; give the home network with --maison-net 192.168.1.0/24"
+		MAISON_NET=$(ip -4 -o addr show dev "$dev" scope global | awk '{print $4; exit}')
+	fi
+	[[ "$MAISON_NET" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]{1,2})$ ]] || die "--maison-net: an IPv4 network such as 192.168.1.0/24"
+	bits=${MAISON_NET#*/}
+	[ "$bits" -ge 16 ] && [ "$bits" -le 30 ] || die "--maison-net: between /16 and /30"
+	IFS=. read -r a b c d <<< "${MAISON_NET%/*}"
+	for o in "$a" "$b" "$c" "$d"; do [ "$o" -le 255 ] || die "--maison-net: invalid address"; done
+	n=$(( (a << 24 | b << 16 | c << 8 | d) & (0xffffffff << (32 - bits)) & 0xffffffff ))
+	MAISON_NET="$((n >> 24 & 255)).$((n >> 16 & 255)).$((n >> 8 & 255)).$((n & 255))/$bits"
+	case "$MAISON_NET" in
+	10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].*) ;;
+	*) die "--maison: $MAISON_NET is not a home (private) network" ;;
+	esac
+	# This machine's own address on that network.
+	# (directly connected: a route "via" a gateway is not the home network)
+	rt=$(ip -4 route get "$(( n >> 24 & 255 )).$(( n >> 16 & 255 )).$(( n >> 8 & 255 )).$(( (n & 255) + 1 ))" 2>/dev/null | head -1)
+	MAISON_IP=""
+	[[ "$rt" == *" via "* ]] || MAISON_IP=$(grep -o 'src [0-9.]*' <<< "$rt" | cut -d' ' -f2)
+	[ -n "$MAISON_IP" ] || die "--maison: this machine has no address on $MAISON_NET"
+	# The console answers on the home network, reachable from it only.
+	[ "$ADDR" != "127.0.0.1:8770" ] || ADDR="$MAISON_IP:8770"
+	[ "$ALLOW" != "127.0.0.0/8,::1/128" ] || ALLOW="127.0.0.0/8,::1/128,$MAISON_NET"
+	echo "home mode: network $MAISON_NET, this machine $MAISON_IP"
+fi
 PORT=${ADDR##*:}
 [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "--console-addr: host:port"
 { [ -z "$CERT" ] && [ -z "$KEY" ]; } || { [ -f "$CERT" ] && [ -f "$KEY" ]; } || die "--cert and --key go together and must exist"
@@ -162,7 +198,7 @@ fi
 
 # ---------------------------------------------------------------- 2. programs
 say "2. programs ($BIN)"
-PROGS="ghostd ghost-console ghost-verify ghost-trust ghost-updater ghost-pkgvuln ghost-apicu"
+PROGS="ghostd ghost-console ghost-verify ghost-trust ghost-updater ghost-pkgvuln ghost-apicu ghost-dns"
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 if [ -n "$BINDIR" ]; then
@@ -242,6 +278,9 @@ id ghost-console >/dev/null 2>&1 || OWN_C=root:root
 run install -d -m 0700 -o "${OWN_G%:*}" -g "${OWN_G#*:}" "$DATA" "$R/var/lib/ghost-anchors"
 run install -d -m 0700 -o "${OWN_C%:*}" -g "${OWN_C#*:}" "$CWS" "$CWS/work" "$CWS/mandats" "$CWS/mandats/depot" "$CWS/mandats/resultats" "$CWS/pkgdb" "$CWS/bases" "$CWS/mise-a-jour"
 run install -d -m 0755 "$ETC"
+if [ "$MAISON" = 1 ]; then
+	run install -d -m 0700 -o "${OWN_C%:*}" -g "${OWN_C#*:}" "$CWS/maison" "$CWS/maison/dns" "$CWS/maison/listes"
+fi
 run install -d -m 0750 -o root -g "${OWN_C#*:}" "$TLS"
 
 # ---------------------------------------------------------------- 4. world.json
@@ -412,6 +451,10 @@ done
 	[ -z "$v4" ] || echo "		tcp dport $PORT ip saddr @console4 accept"
 	[ -z "$v6" ] || echo "		tcp dport $PORT ip6 saddr @console6 accept"
 	echo "		tcp dport $PORT counter drop"
+	if [ "$MAISON" = 1 ]; then
+		echo "		meta l4proto { udp, tcp } th dport 53 ip saddr { 127.0.0.0/8, $MAISON_NET } accept"
+		echo "		meta l4proto { udp, tcp } th dport 53 counter drop"
+	fi
 	echo "	}"
 	echo "}"
 } > "$STAGE/firewall.nft"
@@ -422,7 +465,7 @@ put "$ETC/firewall.nft" 0644 root:root < "$STAGE/firewall.nft"
 
 # ---------------------------------------------------------------- 8. units
 say "8. services and daily backup"
-for u in ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer ghost-perimetre@.path ghost-perimetre@.service ghost-updater@.service ghost-mise-a-jour@.path ghost-mise-a-jour@.service; do
+for u in ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer ghost-perimetre@.path ghost-perimetre@.service ghost-updater@.service ghost-mise-a-jour@.path ghost-mise-a-jour@.service ghost-dns@.service; do
 	put "$UNITS/$u" 0644 root:root < "$HERE/$u"
 done
 put "$R/etc/ghost/backup.env" 0600 root:root <<'EOF'
@@ -434,8 +477,14 @@ EOF
 # when an administrator installs a newer version from the console.
 {
 	echo "# GHOST instance $INST: settings of the last install.sh run (no secret)."
-	for v in ADMIN ORG ADDR ALLOW MODULES PREFIX CERT KEY; do printf '%s=%q\n' "$v" "${!v}"; done
+	for v in ADMIN ORG ADDR ALLOW MODULES PREFIX CERT KEY MAISON MAISON_NET; do printf '%s=%q\n' "$v" "${!v}"; done
 } | put "$ETC/install.args" 0600 root:root
+if [ "$MAISON" = 1 ]; then
+	put "$ETC/dns.env" 0644 root:root <<EOF
+# GHOST home DNS filter (deploy/install.sh --maison): address it answers on.
+GHOST_DNS_LISTEN=$MAISON_IP:53
+EOF
+fi
 # ghost@.service reads /etc/ghost/INSTANCE.env (secrets of the instance, 0600).
 [ -f "$R/etc/ghost/$INST.env" ] || put "$R/etc/ghost/$INST.env" 0600 root:root <<'EOF'
 # Secrets of this GHOST instance (environment of ghostd), never in Git.
@@ -474,8 +523,8 @@ fi
 # programs, the units and the settings this installer wrote, all readable by
 # the account ghost (selfcheck verifies them at every start). Not the secrets
 # (/etc/ghost/INSTANCE.env, the TLS key): unreadable by ghost, on purpose.
-FINGERPRINTED="$BIN/ghost-console $BIN/ghost-verify $BIN/ghost-trust $BIN/ghost-updater $BIN/ghost-pkgvuln $BIN/ghost-apicu $LIB/ghost-backup.sh $ETC/console.env $ETC/firewall.nft"
-for u in ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer ghost-perimetre@.path ghost-perimetre@.service ghost-updater@.service ghost-mise-a-jour@.path ghost-mise-a-jour@.service; do FINGERPRINTED="$FINGERPRINTED $UNITS/$u"; done
+FINGERPRINTED="$BIN/ghost-console $BIN/ghost-verify $BIN/ghost-trust $BIN/ghost-updater $BIN/ghost-pkgvuln $BIN/ghost-apicu $BIN/ghost-dns $LIB/ghost-backup.sh $ETC/console.env $ETC/firewall.nft"
+for u in ghost@.service ghost-console@.service ghost-firewall@.service ghost-backup@.service ghost-backup@.timer ghost-perimetre@.path ghost-perimetre@.service ghost-updater@.service ghost-mise-a-jour@.path ghost-mise-a-jour@.service ghost-dns@.service; do FINGERPRINTED="$FINGERPRINTED $UNITS/$u"; done
 # For ghost-perimetre, which records the fingerprint again after a scope change.
 printf '%s\n' "$FINGERPRINTED" | put "$ETC/fingerprinted.list" 0644 root:root
 if [ -n "$ADMIN" ] && [ ! -f "$ETC/admin" ]; then printf '%s\n' "$ADMIN" | put "$ETC/admin" 0644 root:root; fi
@@ -496,6 +545,10 @@ if [ "$SYSTEMD" = 1 ]; then
 	run systemctl "$act" "ghost-console@$INST.service"
 	run systemctl start "ghost-backup@$INST.timer" "ghost-perimetre@$INST.path" "ghost-mise-a-jour@$INST.path"
 	run systemctl "$act" "ghost-updater@$INST.service"
+	if [ "$MAISON" = 1 ]; then
+		run systemctl enable "ghost-dns@$INST.service"
+		run systemctl "$act" "ghost-dns@$INST.service"
+	fi
 	sleep 1
 	systemctl is-active --quiet "ghost-console@$INST.service" || { systemctl status --no-pager "ghost-console@$INST.service" | tail -20; die "the console did not start"; }
 else
