@@ -86,6 +86,20 @@ foreach ($r in @(@("GHOST Maison DNS (UDP)", "UDP", "53"), @("GHOST Maison DNS (
 }
 
 Write-Host "== 4. Installation de GHOST dans $Distro"
+# WSL's DNS relay (10.255.255.254) sometimes stops answering although
+# Windows resolves names. Restart WSL once; if names still fail, give Ubuntu
+# fixed resolvers (Quad9) instead of the relay.
+$dnsOk = { wsl.exe -d $Distro -u root -- sh -c "getent hosts raw.githubusercontent.com >/dev/null"; $LASTEXITCODE -eq 0 }
+if (-not (& $dnsOk)) {
+  Write-Host "   DNS d'Ubuntu muet : redémarrage de WSL"
+  wsl.exe --shutdown
+  Start-Sleep -Seconds 3
+  if (-not (& $dnsOk)) {
+    Write-Host "   DNS toujours muet : Ubuntu utilisera Quad9 (9.9.9.9) directement"
+    wsl.exe -d $Distro -u root -- sh -c "grep -q '^generateResolvConf' /etc/wsl.conf 2>/dev/null || printf '[network]\ngenerateResolvConf = false\n' >> /etc/wsl.conf; rm -f /etc/resolv.conf; printf 'nameserver 9.9.9.9\nnameserver 149.112.112.112\n' > /etc/resolv.conf"
+    if (-not (& $dnsOk)) { throw "Ubuntu ne résout aucun nom (DNS). Vérifiez la connexion Internet puis relancez ce script." }
+  }
+}
 $opts = "--admin $Admin"
 if ($Reseau) { $opts += " --maison-net $Reseau" }
 wsl.exe -d $Distro -u root -- bash -c "apt-get update -q && apt-get install -y -q curl ca-certificates iproute2 && curl -fsSL --proto '=https' https://raw.githubusercontent.com/SamGhosted/SENTINEL/main/ghost/deploy/maison.sh -o /root/maison.sh && bash /root/maison.sh $opts"
