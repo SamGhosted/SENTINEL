@@ -107,6 +107,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	// The signed publisher stays preferred.
 	useOfficial := (cmd == "once" || cmd == "run") && (*official || (*trust == "" && *mirror == ""))
 	if useOfficial && getenv(EnvBases) == "" && !flagSet(fs, "bases") {
+		// Home mode: the DNS filter's list of dangerous domains.
+		if st, err := os.Stat(filepath.Join(*ws, "maison")); err == nil && st.IsDir() { // #nosec G703 -- workspace named by the operator on the command line
+			*bases += ",dns-malware,dns-phishing"
+		}
 		// Keep up to date the distribution indexes already downloaded.
 		idx, _ := filepath.Glob(filepath.Join(*ws, "pkgdb", "osv-*.idx.gz"))
 		for _, p := range idx {

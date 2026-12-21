@@ -138,5 +138,13 @@
  "mandat signé attendu (fichier JSON)": "signed mandate expected (JSON file)",
  "version attendue (X.Y.Z)": "version expected (X.Y.Z)",
  "version installée inconnue : GHOST n'a pas été installé depuis un paquet, mettez-le à jour sur le serveur": "installed version unknown: GHOST was not installed from a package, update it on the server",
- "cette version n'est pas plus récente que celle installée": "this version is not newer than the installed one"
+ "cette version n'est pas plus récente que celle installée": "this version is not newer than the installed one",
+  "appareil attendu": "device expected",
+  "certificat d'agent non reconnu, expiré ou révoqué": "agent certificate unknown, expired or revoked",
+  "incident attendu": "incident expected",
+  "le mode Maison n'est pas activé": "home mode is not enabled",
+  "liste attendue (256 Kio au plus)": "list expected (256 KiB at most)",
+  "redirection attendue": "port forwarding expected",
+  "redirection inconnue : actualisez la page": "unknown port forwarding: refresh the page",
+  "état du mode Maison illisible": "home mode state unreadable"
 }

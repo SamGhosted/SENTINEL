@@ -442,6 +442,36 @@ func (w *Workspace) RevokeAgent(actor, agent, reason string, now time.Time) erro
 	return os.Rename(tmp, w.AgentRevocationsFile())
 }
 
+// verifyAgent checks an agent's client certificate (agents' authority,
+// unexpired, not revoked) and returns the agent's name.
+func (w *Workspace) verifyAgent(peer []*x509.Certificate, now time.Time) (string, error) {
+	if len(peer) == 0 {
+		return "", errAgentCert
+	}
+	ca, _, err := w.agentsCA(now)
+	if err != nil {
+		return "", err
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	cur := peer[0]
+	if _, err := cur.Verify(x509.VerifyOptions{Roots: roots, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+		return "", errAgentCert
+	}
+	agent := cur.Subject.CommonName
+	if len(cur.DNSNames) > 0 {
+		agent = cur.DNSNames[0]
+	}
+	rev, err := w.AgentRevocations()
+	if err != nil {
+		return "", err
+	}
+	if at, ok := rev[agent]; ok && cur.NotBefore.Before(at) {
+		return "", errAgentCert
+	}
+	return agent, nil
+}
+
 // RenewAgent issues a new certificate to an agent that presents its
 // current one (verified against the agents' authority, unexpired, not
 // revoked) with a request for its new key. The identity comes from the

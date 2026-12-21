@@ -5,6 +5,8 @@
 package updater
 
 import (
+	"github.com/SamGhosted/SENTINEL/ghost/internal/homedns"
+
 	"bufio"
 	"bytes"
 	"compress/gzip"
@@ -41,6 +43,14 @@ const (
 	KEVDue = 6 * time.Hour
 )
 
+// DNSBlockBases are the home mode's lists of dangerous domains, read by
+// the DNS filter (internal/homedns), with their official sources
+// (malware-filter project, built from URLhaus and phishing feeds).
+var DNSBlockBases = map[string]string{
+	"dns-malware":  "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt",
+	"dns-phishing": "https://malware-filter.gitlab.io/malware-filter/phishing-filter-hosts.txt",
+}
+
 // KindOf returns the kind of a base name: "kev", "epss", "intel", or
 // "osv-<ecosystem>" (the ecosystem spelled as in the index file name, for
 // instance osv-Ubuntu_22.04). trusted verifies the intelligence pack's own
@@ -71,6 +81,15 @@ func KindOf(base string, trusted threatintel.Trusted) (Kind, error) {
 			}
 			return fmt.Sprintf("pack %s, %d entrées, %d KEV", p.Version, len(p.CVEData.Entries), len(p.KEV)), nil
 		}}, nil
+	case DNSBlockBases[base] != "":
+		return Kind{File: base + ".hosts", Every: KEVDue, MaxBytes: 64 << 20, Validate: func(b []byte) (string, error) {
+			var l homedns.List
+			homedns.ParseList(bytes.NewReader(b), base, &l)
+			if l.Size() < 10 {
+				return "", fmt.Errorf("updater: the blocking list names only %d domains", l.Size())
+			}
+			return fmt.Sprintf("%d domaines dangereux", l.Size()), nil
+		}}, nil
 	case strings.HasPrefix(base, "osv-") && len(base) > 4:
 		file := base + ".idx.gz"
 		return Kind{File: file, Every: Daily, MaxBytes: 1 << 30, Validate: func(b []byte) (string, error) {
@@ -88,7 +107,7 @@ func KindOf(base string, trusted threatintel.Trusted) (Kind, error) {
 			return fmt.Sprintf("%d avis %s, construit %s", db.Records, eco, built), nil
 		}}, nil
 	}
-	return Kind{}, fmt.Errorf("updater: unknown base %q (kev, epss, intel or osv-<ecosystem>)", base)
+	return Kind{}, fmt.Errorf("updater: unknown base %q (kev, epss, intel, dns-malware, dns-phishing or osv-<ecosystem>)", base)
 }
 
 // IndexBase is the base name of an ecosystem's index, matching the file

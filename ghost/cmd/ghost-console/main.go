@@ -309,6 +309,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			front = px
 			lg.Print("Apicu devant la console : politique de protection intégrée en vigueur")
 		}
+		// Home mode: the watcher gathers what the machine already sees
+		// (docs/ghost/MAISON.md); idle while the mode is off.
+		go w.HomeLoop(context.Background())
 		srv := apicu.HardenedServer(*addr, front, lg)
 		srv.TLSConfig = tc
 		srv.ConnState = watch.ConnState("principale")
@@ -318,6 +321,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			amux := http.NewServeMux()
 			amux.Handle("/v1/agent/enroll", w.EnrollHandler(agentsCfg))
 			amux.Handle("/v1/agent/renew", w.RenewHandler(agentsCfg))
+			amux.Handle("/v1/agent/posture", w.PostureHandler())
 			amux.Handle("/", w.Hub())
 			hub := apicu.HardenedServer(*agents, amux, lg)
 			hub.TLSConfig = tc.Clone()

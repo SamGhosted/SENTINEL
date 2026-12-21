@@ -8,10 +8,12 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/ed25519"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,4 +106,37 @@ func mustRead(t *testing.T, p string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// TestOfficialDNSBlockList: the home mode's list of dangerous domains is
+// fetched, validated (enough domains) and installed for the DNS filter.
+func TestOfficialDNSBlockList(t *testing.T) {
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) }))
+	defer srv.Close()
+	_, key, _ := ed25519.GenerateKey(nil)
+	dir := t.TempDir()
+	rec := &recorder{}
+	u, err := New(Config{StateDir: filepath.Join(dir, "bases"), InstallDir: filepath.Join(dir, "pkgdb"), Trusted: LocalTrust(key),
+		Bases: []string{"dns-malware"}, Journal: rec.j, Alerter: rec, Now: func() time.Time { return t0 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := NewOfficialFetcher(filepath.Join(dir, "pkgdb"), key)
+	f.DNSBlock, f.Now = map[string]string{"dns-malware": srv.URL + "/l"}, func() time.Time { return t0 }
+	body = "0.0.0.0 only.example\n"
+	if res, _ := u.Run(ctx, f, true); res[0].Outcome != "failed" {
+		t.Fatalf("a near-empty list was installed: %+v", res)
+	}
+	var b strings.Builder
+	for i := 0; i < 50; i++ {
+		fmt.Fprintf(&b, "0.0.0.0 bad%d.example\n", i)
+	}
+	body = b.String()
+	if res, _ := u.Run(ctx, f, true); res[0].Outcome != "installed" {
+		t.Fatalf("%+v", res)
+	}
+	if !strings.Contains(string(mustRead(t, filepath.Join(dir, "pkgdb", "dns-malware.hosts"))), "bad49.example") {
+		t.Fatal("list not installed")
+	}
 }

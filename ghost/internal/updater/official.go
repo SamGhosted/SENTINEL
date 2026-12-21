@@ -41,6 +41,8 @@ type OfficialFetcher struct {
 	KEV    string // URLs, overridable by tests
 	EPSS   string
 	OSV    string
+	// DNSBlock overrides the lists' addresses (tests).
+	DNSBlock map[string]string
 	// IndexDir holds the installed indexes: an osv-<eco> base is fetched
 	// only when its index is already there (the ecosystem is read from it).
 	IndexDir string
@@ -75,6 +77,12 @@ func (o *OfficialFetcher) Fetch(ctx context.Context, base string) ([]byte, error
 		payload, err = o.get(ctx, src)
 	case base == "epss":
 		src = o.EPSS
+		payload, err = o.get(ctx, src)
+	case DNSBlockBases[base] != "":
+		src = DNSBlockBases[base]
+		if o.DNSBlock != nil && o.DNSBlock[base] != "" {
+			src = o.DNSBlock[base]
+		}
 		payload, err = o.get(ctx, src)
 	case strings.HasPrefix(base, "osv-"):
 		var eco string

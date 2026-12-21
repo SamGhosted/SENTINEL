@@ -106,6 +106,9 @@ func FillDemo(w *Workspace, now time.Time) (bool, error) {
 			return false, err
 		}
 	}
+	if err := fillHomeDemo(w, now); err != nil {
+		return false, err
+	}
 	m.Filled = now.UTC()
 	return true, writeMark(w.Dir, m)
 }

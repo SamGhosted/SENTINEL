@@ -99,6 +99,7 @@ func New(cfg Config) *Server {
 		s.keys = k
 	}
 	s.keyRoutes()
+	s.homeRoutes()
 	s.userRoutes()
 	s.ssoRoutes()
 	sub, _ := fs.Sub(webFS, "web")

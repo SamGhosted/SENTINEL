@@ -138,5 +138,13 @@
  "mandat signé attendu (fichier JSON)": "atteso un mandato firmato (file JSON)",
  "version attendue (X.Y.Z)": "versione attesa (X.Y.Z)",
  "version installée inconnue : GHOST n'a pas été installé depuis un paquet, mettez-le à jour sur le serveur": "versione installata sconosciuta: GHOST non è stato installato da un pacchetto, aggiornarlo sul server",
- "cette version n'est pas plus récente que celle installée": "questa versione non è più recente di quella installata"
+ "cette version n'est pas plus récente que celle installée": "questa versione non è più recente di quella installata",
+  "appareil attendu": "dispositivo atteso",
+  "certificat d'agent non reconnu, expiré ou révoqué": "certificato dell'agente sconosciuto, scaduto o revocato",
+  "incident attendu": "incidente atteso",
+  "le mode Maison n'est pas activé": "la modalità Casa non è attiva",
+  "liste attendue (256 Kio au plus)": "lista attesa (al massimo 256 KiB)",
+  "redirection attendue": "reindirizzamento atteso",
+  "redirection inconnue : actualisez la page": "reindirizzamento sconosciuto: aggiorna la pagina",
+  "état du mode Maison illisible": "stato della modalità Casa illeggibile"
 }

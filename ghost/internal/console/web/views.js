@@ -1229,7 +1229,7 @@ V.preferences = async () => {
     row("Thème", "Sombre (« HUD »), clair, contraste élevé, ou celui du système.", segP("theme", [["auto", "Système"], ["dark", "Sombre"], ["light", "Clair"], ["contrast", "Contraste"]])),
     row("Taille du texte", "De 90 à 125 %. Le zoom du navigateur reste aussi respecté.", el("div", "toolbar", fs, fsv)),
     row("Densité", "Compacte : plus d'informations à l'écran.", segP("density", [["comfortable", "Confortable"], ["compact", "Compacte"]])),
-    row("Mode", "Direction : langage simple et espaces techniques masqués. Analyste : tout.", segP("mode", [["direction", "Direction"], ["analyste", "Analyste"]], () => drawNav())),
+    row("Mode", "Maison : uniquement la protection de votre réseau domestique. Direction : langage simple et espaces techniques masqués. Analyste : tout.", segP("mode", [["maison", "Maison"], ["direction", "Direction"], ["analyste", "Analyste"]], () => drawNav())),
     row("Animations", "Réduites : aucune animation ni rotation automatique de la vue 3D.", segP("motion", [["auto", "Système"], ["full", "Normales"], ["reduced", "Réduites"]])),
     row("Fond animé", "Réseau de points discret derrière les panneaux.", segP("hero", [["on", "Activé"], ["off", "Désactivé"]])),
     row("Actualisation automatique", "Des vues en direct (synthèse, alertes, campagnes…).", segP("refresh", [["0", "Jamais"], ["15", "15 s"], ["30", "30 s"], ["60", "1 min"]])),

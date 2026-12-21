@@ -319,6 +319,12 @@ function refreshChartColors() {
 // ---------- Espaces et onglets ----------
 // role : rôle minimal ; mode "analyste" : masqué en mode Direction.
 const SPACES = [
+  { id: "maison", label: "Ma maison", icon: "home", home: true, tabs: [
+    { id: "accueil", label: "Accueil", view: "maisonAccueil", live: true },
+    { id: "incidents", label: "Problèmes", view: "maisonIncidents", live: true },
+    { id: "appareils", label: "Appareils", view: "maisonAppareils" },
+    { id: "protection", label: "Protection", view: "maisonProtection" },
+    { id: "ordinateurs", label: "Mes ordinateurs", view: "maisonOrdinateurs" }] },
   { id: "accueil", label: "Accueil", icon: "home", tabs: [
     { id: "synthese", label: "Synthèse", view: "synthese", live: true },
     { id: "direction", label: "Direction", view: "direction" },
@@ -353,21 +359,24 @@ const SPACES = [
   { id: "admin", label: "Administration", icon: "gear", tabs: [
     { id: "import", label: "Import", view: "import", role: "analyste" },
     { id: "apicu", label: "Protection Apicu", view: "apicu", role: "analyste" },
-    { id: "agents", label: "Agents des postes", view: "agents", role: "admin" },
+    { id: "agents", label: "Agents des postes", view: "agents", role: "admin", home: true },
     { id: "bases", label: "Bases", view: "bases" },
-    { id: "mise-a-jour", label: "Mise à jour de GHOST", view: "miseAJour", role: "admin" },
-    { id: "utilisateurs", label: "Utilisateurs", view: "utilisateurs", role: "admin" },
+    { id: "mise-a-jour", label: "Mise à jour de GHOST", view: "miseAJour", role: "admin", home: true },
+    { id: "utilisateurs", label: "Utilisateurs", view: "utilisateurs", role: "admin", home: true },
     { id: "journal", label: "Journal", view: "journal" },
-    { id: "preferences", label: "Préférences", view: "preferences" }] },
-  { id: "aide", label: "Aide", icon: "help", tabs: [
+    { id: "preferences", label: "Préférences", view: "preferences", home: true }] },
+  { id: "aide", label: "Aide", icon: "help", home: true, tabs: [
     { id: "guide", label: "Guide", view: "aide" },
     { id: "fonctions", label: "Écrans et actions", view: "aideFonctions" },
     { id: "erreurs", label: "Messages d'erreur", view: "aideErreurs" }] },
 ];
 const RANK = { lecteur: 1, analyste: 2, admin: 3 };
 const can = (need) => !need || (me && RANK[me.role] >= RANK[need]);
-const visibleTab = (t) => can(t.role) && !(t.mode === "analyste" && P.mode === "direction");
-const visibleSpace = (s) => can(s.role) && !(s.mode === "analyste" && P.mode === "direction") && s.tabs.some(visibleTab);
+// Mode Maison : only the home space, help and a few administration pages.
+const homeOnly = () => P.mode === "maison";
+const visibleTab = (t) => can(t.role) && !(t.mode === "analyste" && P.mode !== "analyste") && !(homeOnly() && curSpaceOf(t) === "admin" && !t.home);
+const visibleSpace = (s) => can(s.role) && !(s.mode === "analyste" && P.mode !== "analyste") && !(homeOnly() && !s.home && s.id !== "admin") && s.tabs.some(visibleTab);
+const curSpaceOf = (t) => (SPACES.find((x) => x.tabs.includes(t)) || {}).id;
 const V = {};            // vues : V[nom] = async (ctx) => Node
 const viewCache = new Map(); // last page shown per view: displayed at once while it reloads
 const badges = {};       // compteurs affichés sur les espaces (approbations, alertes…)
@@ -387,7 +396,7 @@ function resolve(space, tab) {
     if (alias && alias !== space) return resolve(alias, tab);
     if (space && SPACES.some((x) => x.id === space)) setTimeout(() => toast("Cette page n'est pas accessible avec votre rôle ou dans ce mode d'affichage.", true), 0);
     else if (space && space !== "premier-acces") setTimeout(() => toast("Page inconnue : « " + space + (tab ? "/" + tab : "") + " ». Affichage de l'accueil ; utilisez la recherche (Ctrl K).", true), 0);
-    s = SPACES.find(visibleSpace) || SPACES[0];
+    s = SPACES.find((x) => visibleSpace(x) && (homeOnly() || x.id !== "maison")) || SPACES[0];
   }
   const t = s.tabs.find((x) => x.id === tab && visibleTab(x)) || s.tabs.find(visibleTab);
   return { space: s.id, tab: t.id };
@@ -548,7 +557,8 @@ function commands() {
   for (const s of SPACES.filter(visibleSpace)) for (const t of s.tabs.filter(visibleTab))
     out.push({ grp: "Aller à", label: s.label + " › " + t.label, run: () => go(s.id, t.id), k: "" });
   out.push({ grp: "Actions", label: "Changer de thème (sombre / clair / contraste)", run: () => { P.theme = { dark: "light", light: "contrast", contrast: "dark", auto: "light" }[P.theme]; savePrefs(); toast("Thème : " + P.theme); } });
-  out.push({ grp: "Actions", label: P.mode === "direction" ? "Passer en mode Analyste" : "Passer en mode Direction (simplifié)", run: () => { P.mode = P.mode === "direction" ? "analyste" : "direction"; savePrefs(); go(cur.space, cur.tab); } });
+  out.push({ grp: "Actions", label: P.mode === "analyste" ? "Passer en mode Direction (simplifié)" : "Passer en mode Analyste", run: () => { P.mode = P.mode === "analyste" ? "direction" : "analyste"; savePrefs(); go(cur.space, cur.tab); } });
+  if (P.mode !== "maison") out.push({ grp: "Actions", label: "Passer en mode Maison (protection du réseau domestique)", run: () => { P.mode = "maison"; savePrefs(); go("maison", "accueil"); } });
   out.push({ grp: "Actions", label: "Agrandir le texte", run: () => { P.fs = Math.min(1.25, Math.round((P.fs + 0.05) * 100) / 100); savePrefs(); } });
   out.push({ grp: "Actions", label: "Réduire le texte", run: () => { P.fs = Math.max(0.9, Math.round((P.fs - 0.05) * 100) / 100); savePrefs(); } });
   if (can("analyste")) out.push({ grp: "Actions", label: "Arrêt d'urgence des évaluations", run: killDialog });
