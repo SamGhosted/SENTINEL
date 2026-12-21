@@ -96,7 +96,15 @@ if (-not (& $dnsOk)) {
   Start-Sleep -Seconds 3
   if (-not (& $dnsOk)) {
     Write-Host "   DNS toujours muet : Ubuntu utilisera Quad9 (9.9.9.9) directement"
-    wsl.exe -d $Distro -u root -- sh -c "grep -q '^generateResolvConf' /etc/wsl.conf 2>/dev/null || printf '[network]\ngenerateResolvConf = false\n' >> /etc/wsl.conf; rm -f /etc/resolv.conf; printf 'nameserver 9.9.9.9\nnameserver 149.112.112.112\n' > /etc/resolv.conf"
+    $fix = @'
+mkdir -p /etc/systemd/resolved.conf.d
+printf '[Resolve]\nDNS=9.9.9.9 149.112.112.112\n' > /etc/systemd/resolved.conf.d/ghost-maison.conf
+grep -q '^generateResolvConf' /etc/wsl.conf 2>/dev/null || printf '[network]\ngenerateResolvConf = false\n' >> /etc/wsl.conf
+rm -f /etc/resolv.conf
+printf 'nameserver 9.9.9.9\nnameserver 149.112.112.112\n' > /etc/resolv.conf
+systemctl restart systemd-resolved 2>/dev/null || true
+'@
+    ($fix -replace "`r", "") | wsl.exe -d $Distro -u root bash
     if (-not (& $dnsOk)) { throw "Ubuntu ne résout aucun nom (DNS). Vérifiez la connexion Internet puis relancez ce script." }
   }
 }
