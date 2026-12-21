@@ -290,6 +290,7 @@ func (s *Server) forward(ctx context.Context, q []byte, network string) []byte {
 	if to <= 0 {
 		to = 3 * time.Second
 	}
+	var refused []byte
 	for _, up := range s.Upstream {
 		c, err := (&net.Dialer{Timeout: to}).DialContext(ctx, network, up)
 		if err != nil {
@@ -311,9 +312,15 @@ func (s *Server) forward(ctx context.Context, q []byte, network string) []byte {
 		if len(out) < 12 || out[0] != q[0] || out[1] != q[1] {
 			continue
 		}
+		// Some networks (mobile carriers) refuse public resolvers: a
+		// REFUSED answer only counts if no other resolver does better.
+		if out[3]&0x0f == 5 {
+			refused = out
+			continue
+		}
 		return out
 	}
-	return nil
+	return refused
 }
 
 // readTCP reads one length-prefixed DNS message (RFC 1035 4.2.2).

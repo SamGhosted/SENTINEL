@@ -4,7 +4,7 @@
 
 // Command ghost-dns is the home mode's DNS filter (docs/ghost/MAISON.md):
 //
-//	ghost-dns -workspace /var/lib/ghost-console/main [-listen :53] [-upstream 9.9.9.9:53,149.112.112.112:53]
+//	ghost-dns -workspace /var/lib/ghost-console/main [-listen :53] [-upstream 9.9.9.9:53,149.112.112.112:53,1.1.1.2:53,1.0.0.2:53]
 //
 // It answers the devices of the home (private addresses only), refuses the
 // domains of the blocking lists (pkgdb/dns-*.hosts, kept up to date by
@@ -32,7 +32,7 @@ func main() {
 	fs := flag.NewFlagSet("ghost-dns", flag.ExitOnError)
 	ws := fs.String("workspace", "/var/lib/ghost-console/main", "console workspace")
 	listen := fs.String("listen", ":53", "address to answer on (UDP and TCP)")
-	upstream := fs.String("upstream", "9.9.9.9:53,149.112.112.112:53", "resolvers the other questions go to (Quad9 by default)")
+	upstream := fs.String("upstream", "9.9.9.9:53,149.112.112.112:53,1.1.1.2:53,1.0.0.2:53", "resolvers the other questions go to, in order (Quad9, then Cloudflare's malware-blocking resolvers)")
 	_ = fs.Parse(os.Args[1:])
 
 	dir := filepath.Join(*ws, "maison", "dns")
