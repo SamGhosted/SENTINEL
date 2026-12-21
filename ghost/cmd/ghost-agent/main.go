@@ -10,6 +10,8 @@
 //	ghost-agent baseline -config agent.json              record the integrity baseline
 //	ghost-agent check    -config agent.json              compare to the baseline now
 //	ghost-agent status   -config agent.json              queue, losses and health (A1)
+//	ghost-agent posture  -config agent.json              protection state of this computer, sent to the console (home mode)
+//	ghost-agent corriger -config agent.json antivirus|pare-feu|bureau-a-distance   fix run by the owner here (Windows)
 //	ghost-agent enroll   -url https://console:8771 -pin SHA256 -token T [-config agent.json]   enrollment (A9)
 //	ghost-agent install|uninstall|start|stop [-config agent.json]   Windows service (A9)
 //	ghost-agent pack     -config agent.json -in PACK.json      install a signed signature update
@@ -56,6 +58,7 @@ import (
 	"github.com/SamGhosted/SENTINEL/ghost/internal/app"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/audit"
 	"github.com/SamGhosted/SENTINEL/ghost/internal/av"
+	"github.com/SamGhosted/SENTINEL/ghost/internal/homeagent"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -69,7 +72,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // Windows service stops the agent this way); nil: SIGINT or SIGTERM.
 func runWithContext(svcCtx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ghost-agent enroll|renew|update|scan|run|baseline|check|status|pack|order|approvers|sign-pack|sign-approvers|order-draft|approve|sign-order ...")
+		fmt.Fprintln(stderr, "usage: ghost-agent enroll|renew|update|scan|run|posture|corriger|baseline|check|status|pack|order|approvers|sign-pack|sign-approvers|order-draft|approve|sign-order ...")
 		return 2
 	}
 	sub := args[0]
@@ -318,6 +321,26 @@ func runWithContext(svcCtx context.Context, args []string, stdout, stderr io.Wri
 			return 3
 		}
 		return 0
+	case "posture":
+		p := homeagent.Collect(ctx)
+		b, _ := json.MarshalIndent(p, "", "  ")
+		fmt.Fprintln(stdout, string(b))
+		if cfg.ConsoleURL != "" {
+			if err := sendPosture(ctx, cfg); err != nil {
+				return fail(err)
+			}
+			fmt.Fprintln(stdout, "état envoyé à la console")
+		}
+		return 0
+	case "corriger":
+		if fs.NArg() != 1 {
+			return fail(errors.New("une correction : antivirus, pare-feu ou bureau-a-distance"))
+		}
+		if err := fixPosture(ctx, a, cfg, fs.Arg(0)); err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(stdout, "fait : %s\n", homeagent.Fixes[fs.Arg(0)])
+		return 0
 	case "baseline":
 		b, err := a.Baseline(ctx)
 		if err != nil {
@@ -386,6 +409,7 @@ func runWithContext(svcCtx context.Context, args []string, stdout, stderr io.Wri
 		lg.Printf("agent %s en service : dossiers surveillés %s, intégrité %s, analyse complète toutes les %d h", cfg.ID, strings.Join(cfg.Watch, ","), strings.Join(cfg.FIM, ","), cfg.ScanEveryHours)
 		if cfg.AgentCert != "" && cfg.ConsoleURL != "" {
 			go renewLoop(ctx, cfg, lg)
+			go postureLoop(ctx, cfg, lg)
 		}
 		// B7: a new version runs on trial until its first heartbeat is
 		// delivered; it is rolled back when it keeps failing or hangs.

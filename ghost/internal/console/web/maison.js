@@ -176,7 +176,26 @@ V.maisonOrdinateurs = async () => {
       ["Disque chiffré", yes(p.disk_encrypted, true)],
       ["Connexions refusées (24 h)", String(p.failed_logons_24h || 0)],
       ["Administrateurs", (p.admins || []).join(", ") || "—"],
-      ["Dernier relevé", fmtDate(p.at)]])));
+      ["Dernier relevé", fmtDate(p.at)]]), homeFixes(p)));
   }
   return g;
 };
+
+// What to do for each weakness of a computer: the one-line fix the owner
+// runs on that computer (as administrator), or the steps by hand.
+function homeFixes(p) {
+  const win = /windows/i.test(p.os || "");
+  const todo = [];
+  if (p.antivirus_on === false) todo.push(["antivirus", "Antivirus désactivé", "Démarrer › Sécurité Windows › Protection contre les virus et menaces › Gérer les paramètres › activer « Protection en temps réel »."]);
+  if (p.firewall_on === false) todo.push(["pare-feu", "Pare-feu désactivé", "Démarrer › Sécurité Windows › Pare-feu et protection du réseau › activer chaque réseau."]);
+  if (p.remote_desktop === true) todo.push(["bureau-a-distance", "Bureau à distance ouvert", "Démarrer › Paramètres › Système › Bureau à distance › désactiver (sauf si vous l'utilisez vraiment)."]);
+  const other = [];
+  if (p.updates_pending > 0) other.push("Installez les " + p.updates_pending + " mises à jour en attente : Paramètres › Windows Update.");
+  if (p.disk_encrypted === false) other.push("Disque non chiffré : en cas de vol, tout est lisible. Activez le chiffrement de l'appareil (Paramètres › Confidentialité et sécurité).");
+  if ((p.admins || []).length > 2) other.push("Plusieurs comptes administrateurs : gardez-en un seul, utilisez un compte standard au quotidien.");
+  if (!todo.length && !other.length) return alertBox("ok", "Rien à corriger sur cet ordinateur.");
+  return el("div", null, el("h3", null, "À corriger"),
+    ...todo.map(([k, t, steps]) => el("div", "alert warn", el("b", null, t), el("p", "note", steps),
+      win ? el("p", "note", "En un geste, sur cet ordinateur (invite de commandes en administrateur) : ", el("code", null, "ghost-agent corriger " + k)) : null)),
+    ...other.map((x) => el("p", "note", "• " + x)));
+}
