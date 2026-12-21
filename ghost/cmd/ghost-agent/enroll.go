@@ -80,7 +80,7 @@ func enroll(url, pin, token, cfgPath string, stdout io.Writer) error {
 		return errors.New("réponse illisible")
 	}
 	out.Agent, out.Certificate, out.AgentsCA, out.BlueURL, out.BlueCA = wire["agent"], wire["certificate"], wire["agents_ca"], wire["blue_url"], wire["blue_ca"]
-	if blk, _ := pem.Decode([]byte(out.Certificate)); blk == nil || out.Agent == "" || out.BlueURL == "" || out.BlueCA == "" {
+	if blk, _ := pem.Decode([]byte(out.Certificate)); blk == nil || out.Agent == "" || (out.BlueURL == "") != (out.BlueCA == "") {
 		return errors.New("réponse incomplète de la console")
 	}
 	kd, err := x509.MarshalPKCS8PrivateKey(key)
@@ -104,6 +104,10 @@ func enroll(url, pin, token, cfgPath string, stdout io.Writer) error {
 	cb, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.WriteFile(cfgPath, cb, 0o600); err != nil { // #nosec G703 -- path chosen by the local administrator
 		return err
+	}
+	if out.BlueURL == "" {
+		fmt.Fprintf(stdout, "agent %s enrôlé (mode Maison) ; configuration %s ; état du poste envoyé à la console %s\n", out.Agent, cfgPath, url)
+		return nil
 	}
 	fmt.Fprintf(stdout, "agent %s enrôlé ; configuration %s ; envoi vers %s\n", out.Agent, cfgPath, out.BlueURL)
 	return nil

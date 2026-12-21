@@ -411,11 +411,13 @@ func (s *Server) homeGet(w http.ResponseWriter, _ *http.Request) {
 
 	// DNS filter state.
 	dns := map[string]any{"active": false}
+	var activity map[string]homednsActivity
 	if raw, err := os.ReadFile(s.w.path("maison", "dns", "clients.json")); err == nil {
 		var c struct {
-			Clients map[string]time.Time `json:"clients"`
-			Domains int                  `json:"domains"`
-			At      time.Time            `json:"at"`
+			Clients  map[string]time.Time       `json:"clients"`
+			Activity map[string]homednsActivity `json:"activity"`
+			Domains  int                        `json:"domains"`
+			At       time.Time                  `json:"at"`
 		}
 		if json.Unmarshal(raw, &c) == nil {
 			recent := 0
@@ -424,6 +426,7 @@ func (s *Server) homeGet(w http.ResponseWriter, _ *http.Request) {
 					recent++
 				}
 			}
+			activity = c.Activity
 			dns = map[string]any{"active": now.Sub(c.At) < 10*time.Minute && recent > 0, "running": now.Sub(c.At) < 10*time.Minute,
 				"devices": recent, "domains": c.Domains, "at": c.At}
 		}
@@ -467,6 +470,7 @@ func (s *Server) homeGet(w http.ResponseWriter, _ *http.Request) {
 	score, why := home.Score(f)
 	out["score"], out["why"], out["last_run"] = score, why, last
 	out["devices"], out["incidents"], out["events"] = devices, incidents, events
+	out["details"] = s.w.homeDetails(devices, activity, incidents, now)
 	out["upnp"], out["dns"], out["pcs"] = upnp, dns, pcs
 	writeJSON(w, http.StatusOK, out)
 }
@@ -771,4 +775,149 @@ func fillHomeDemo(w *Workspace, now time.Time) error {
 	}
 	return w.RecordPosture("portable-lea", home.Posture{Host: "PORTABLE-LEA", OS: "Windows 11 Famille", IPs: []string{"192.168.1.21"}, Antivirus: "Microsoft Defender",
 		AntivirusOn: &on, Firewall: &on, SignaturesAge: 1, RemoteDesktop: &off, Admins: []string{"Léa"}, DiskEncrypted: &on}, now)
+}
+
+type homednsActivity struct {
+	Day     string `json:"day"`
+	Queries int    `json:"queries"`
+	Blocked int    `json:"blocked"`
+}
+
+// deviceDetail is everything GHOST knows about one device, in plain words.
+type deviceDetail struct {
+	Kind       string         `json:"kind"`
+	KindWhy    string         `json:"kind_why"`
+	Hostname   string         `json:"hostname,omitempty"`
+	OS         string         `json:"os,omitempty"`
+	Scanned    bool           `json:"scanned"` // seen by a network analysis
+	Services   []home.Service `json:"services"`
+	Weaknesses []weakness     `json:"weaknesses"`
+	Queries    int            `json:"queries_today"`
+	Blocked    int            `json:"blocked_today"`
+	OpenIssues int            `json:"open_issues"`
+	Risks      []string       `json:"risks"`
+	Do         []string       `json:"do"`
+	Level      string         `json:"level"` // ok, low, medium, high, critical
+}
+
+type weakness struct {
+	Title    string `json:"title"`
+	Severity string `json:"severity"`
+	Where    string `json:"where,omitempty"`
+}
+
+var homeSevRank = map[string]int{"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
+
+// homeDetails joins, per device, the analysis (services, findings,
+// vulnerabilities), the DNS filter's counts and the open problems.
+func (w *Workspace) homeDetails(devs []home.Device, act map[string]homednsActivity, inc []home.Incident, now time.Time) map[string]deviceDetail {
+	gw := home.DefaultGateway()
+	today := now.UTC().Format("2006-01-02")
+	out := map[string]deviceDetail{}
+	inv := w.Inventory()
+	sets := w.Sets()
+	vulns := w.VulnReports()
+	for _, d := range devs {
+		dt := deviceDetail{Services: []home.Service{}, Weaknesses: []weakness{}, Risks: []string{}, Do: []string{}}
+		level := 0
+		raise := func(sev string) {
+			if homeSevRank[sev] > level {
+				level = homeSevRank[sev]
+			}
+		}
+		var ports []int
+		if inv != nil {
+			for _, x := range inv.Devices {
+				match := false
+				for _, a := range x.Addresses {
+					match = match || a == d.IP
+				}
+				for _, m := range x.MACs {
+					match = match || (d.MAC != "" && strings.EqualFold(m, d.MAC))
+				}
+				if !match {
+					continue
+				}
+				dt.Scanned = true
+				dt.Hostname, dt.OS = x.Hostname.Value, x.OS.Value
+				for _, sv := range x.Services {
+					e := home.Explain(sv.Port, sv.Protocol, strings.TrimSpace(sv.Product+" "+sv.Version))
+					dt.Services = append(dt.Services, e)
+					ports = append(ports, sv.Port)
+					if e.Risk != "" {
+						dt.Risks = append(dt.Risks, e.What+" : "+e.Risk)
+						raise(e.Level)
+					}
+				}
+			}
+		}
+		for _, st := range sets {
+			for _, f := range st.Findings {
+				host := f.Target
+				if h, _, err := net.SplitHostPort(host); err == nil {
+					host = h
+				}
+				if host != d.IP || len(dt.Weaknesses) >= 30 {
+					continue
+				}
+				dt.Scanned = true
+				dt.Weaknesses = append(dt.Weaknesses, weakness{Title: f.Title, Severity: string(f.Severity), Where: f.Target})
+				raise(string(f.Severity))
+			}
+		}
+		for _, r := range vulns {
+			if r.Host != d.IP {
+				continue
+			}
+			for _, v := range r.Vulns {
+				if len(dt.Weaknesses) >= 30 {
+					break
+				}
+				sev := "medium"
+				t := "faille " + v.ID + " dans " + v.Package
+				if v.KEV {
+					sev, t = "high", t+" (activement exploitée)"
+				}
+				dt.Weaknesses = append(dt.Weaknesses, weakness{Title: t, Severity: sev})
+				raise(sev)
+			}
+		}
+		dt.Kind, dt.KindWhy = home.Guess(d.IP, d.MAC, d.Vendor, dt.Hostname, dt.OS, ports, d.IP == gw)
+		if a, ok := act[d.IP]; ok && a.Day == today {
+			dt.Queries, dt.Blocked = a.Queries, a.Blocked
+			if a.Blocked > 0 {
+				dt.Risks = append(dt.Risks, fmt.Sprintf("a essayé %d fois aujourd'hui de joindre des sites dangereux (bloqués)", a.Blocked))
+				raise("medium")
+			}
+		}
+		for _, i := range inc {
+			if i.Device == d.Key && i.State == "ouvert" {
+				dt.OpenIssues++
+				raise(i.Severity)
+			}
+		}
+		if d.Verdict == home.Unknown {
+			dt.Do = append(dt.Do, "Dites s'il est à vous (bouton « Modifier ») : un appareil inconnu peut être un voisin ou un intrus sur votre Wi-Fi.")
+		}
+		if d.Verdict == home.Refused {
+			dt.Do = append(dt.Do, "Changez le mot de passe Wi-Fi de la box pour qu'il ne puisse plus revenir.")
+		}
+		if !dt.Scanned {
+			dt.Do = append(dt.Do, "Lancez « Analyser mon réseau » (Accueil) pour voir ses services et ses faiblesses.")
+		}
+		for _, sv := range dt.Services {
+			if sv.Level == "high" || sv.Level == "medium" {
+				dt.Do = append(dt.Do, "Si vous n'utilisez pas « "+sv.What+" », désactivez-le dans les réglages de l'appareil.")
+			}
+		}
+		if len(dt.Weaknesses) > 0 {
+			dt.Do = append(dt.Do, "Mettez l'appareil à jour (réglages › mise à jour du logiciel ou du micrologiciel).")
+		}
+		if dt.Kind == "box Internet ou routeur" || dt.Kind == "caméra" || dt.Kind == "stockage réseau (NAS)" {
+			dt.Do = append(dt.Do, "Changez le mot de passe d'administration d'origine, s'il ne l'a jamais été.")
+		}
+		dt.Level = []string{"ok", "low", "medium", "high", "critical"}[level]
+		out[d.Key] = dt
+	}
+	return out
 }

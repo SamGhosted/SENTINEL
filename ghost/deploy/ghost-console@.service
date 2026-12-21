@@ -13,10 +13,11 @@ Type=simple
 User=ghost-console
 Group=ghost-console
 SupplementaryGroups=ghost
+Environment=GHOST_CONSOLE_EXTRA=
 EnvironmentFile=/etc/ghost/%i/console.env
 # Secrets of the actions (vault passphrase), 0640 root:ghost-console.
 EnvironmentFile=-/etc/ghost/%i/console-secrets.env
-ExecStart=/usr/local/bin/ghost-console serve -workspace /var/lib/ghost-console/%i -org ${GHOST_ORG} -addr ${GHOST_CONSOLE_ADDR} -cert ${GHOST_CONSOLE_CERT} -key ${GHOST_CONSOLE_KEY} -ghostd-sock /run/ghost/%i/ghost.sock -ghostd-data /var/lib/ghost-console/%i/work
+ExecStart=/usr/local/bin/ghost-console serve -workspace /var/lib/ghost-console/%i -org ${GHOST_ORG} -addr ${GHOST_CONSOLE_ADDR} -cert ${GHOST_CONSOLE_CERT} -key ${GHOST_CONSOLE_KEY} -ghostd-sock /run/ghost/%i/ghost.sock -ghostd-data /var/lib/ghost-console/%i/work $GHOST_CONSOLE_EXTRA
 Restart=on-failure
 RestartSec=5s
 UMask=0077

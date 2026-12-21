@@ -147,6 +147,7 @@ type Server struct {
 	list    *List
 	listMod time.Time
 	clients map[string]time.Time
+	act     map[string]*Activity
 	rate    map[string]*bucket
 	logf    *os.File
 }
@@ -255,6 +256,7 @@ func (s *Server) answer(ctx context.Context, q []byte, client netip.Addr, networ
 	list := s.list
 	s.mu.Unlock()
 	if src, ok := list.Blocked(name); ok {
+		s.countBlocked(client.String())
 		s.record(Blocked{At: now.UTC(), Client: client.String(), Domain: strings.TrimSuffix(strings.ToLower(name), "."), List: src})
 		return reply(h, qs, dnsmessage.RCodeNameError)
 	}
@@ -338,14 +340,37 @@ func writeTCP(c io.Writer, m []byte) error {
 	return err
 }
 
+// Activity counts one device's lookups of the current day: numbers only,
+// never the names it looked up.
+type Activity struct {
+	Day     string `json:"day"`
+	Queries int    `json:"queries"`
+	Blocked int    `json:"blocked"`
+}
+
 func (s *Server) seen(client string, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.clients == nil {
-		s.clients = map[string]time.Time{}
+		s.clients, s.act = map[string]time.Time{}, map[string]*Activity{}
 	}
 	if len(s.clients) < 4096 {
 		s.clients[client] = now.UTC()
+		day := now.UTC().Format("2006-01-02")
+		a := s.act[client]
+		if a == nil || a.Day != day {
+			a = &Activity{Day: day}
+			s.act[client] = a
+		}
+		a.Queries++
+	}
+}
+
+func (s *Server) countBlocked(client string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if a := s.act[client]; a != nil {
+		a.Blocked++
 	}
 }
 
@@ -367,7 +392,7 @@ func (s *Server) record(b Blocked) {
 // when it grows past 8 MB (the console has read it by then).
 func (s *Server) Flush() error {
 	s.mu.Lock()
-	b, _ := json.MarshalIndent(map[string]any{"clients": s.clients, "domains": s.list.Size(), "at": s.now().UTC()}, "", " ")
+	b, _ := json.MarshalIndent(map[string]any{"clients": s.clients, "activity": s.act, "domains": s.list.Size(), "at": s.now().UTC()}, "", " ")
 	if s.logf != nil {
 		if st, err := s.logf.Stat(); err == nil && st.Size() > 8<<20 {
 			_ = s.logf.Close()

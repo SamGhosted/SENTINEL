@@ -239,12 +239,18 @@ func issueAgent(cfg AgentsConfig, ca *x509.Certificate, caKey crypto.Signer, age
 }
 
 func (w *Workspace) Enroll(cfg AgentsConfig, in EnrollRequest, now time.Time) (EnrollResponse, error) {
-	if cfg.BlueURL == "" || cfg.BlueCA == "" {
+	// Home mode: the agent reports the computer's state to the console
+	// only; GHOST Blue's event connector is optional there.
+	var blueCA []byte
+	switch {
+	case cfg.BlueURL != "" && cfg.BlueCA != "":
+		b, err := os.ReadFile(cfg.BlueCA)
+		if err != nil {
+			return EnrollResponse{}, err
+		}
+		blueCA = b
+	case !w.HomeEnabled():
 		return EnrollResponse{}, errors.New("la console n'est pas configurée pour les agents (-agent-blue-url, -agent-blue-ca)")
-	}
-	blueCA, err := os.ReadFile(cfg.BlueCA)
-	if err != nil {
-		return EnrollResponse{}, err
 	}
 	sum := sha256.Sum256([]byte(strings.TrimSpace(in.Token)))
 	key := hex.EncodeToString(sum[:])
@@ -368,7 +374,7 @@ func (s *Server) agentEnrollToken(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "requête invalide")
 		return
 	}
-	if s.cfg.Agents.URL == "" || s.cfg.Agents.BlueURL == "" {
+	if s.cfg.Agents.URL == "" || (s.cfg.Agents.BlueURL == "" && !s.w.HomeEnabled()) {
 		fail(w, http.StatusServiceUnavailable, "la console n'est pas configurée pour les agents (-agents-addr, -agent-blue-url, -agent-blue-ca)")
 		return
 	}

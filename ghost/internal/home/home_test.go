@@ -171,3 +171,25 @@ func TestRegistryIPJoinsMAC(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 }
+
+func TestGuess(t *testing.T) {
+	for _, c := range []struct {
+		ip, mac, vendor string
+		ports           []int
+		gw              bool
+		want            string
+	}{
+		{"172.20.10.1", "", "", nil, true, "box Internet ou routeur"},
+		{"169.254.73.249", "", "CIMSYS Inc", nil, false, "adresse automatique"},
+		{"192.168.1.40", "", "", []int{554}, false, "caméra"},
+		{"192.168.1.30", "da:a1:19:00:00:01", "", nil, false, "téléphone ou ordinateur portable"},
+		{"192.168.1.20", "", "", []int{445, 3389}, false, "ordinateur Windows"},
+	} {
+		if k, _ := Guess(c.ip, c.mac, c.vendor, "", "", c.ports, c.gw); k != c.want {
+			t.Errorf("%s: %s, want %s", c.ip, k, c.want)
+		}
+	}
+	if s := Explain(3389, "tcp", ""); s.Level != "high" || s.Risk == "" {
+		t.Fatalf("%+v", s)
+	}
+}

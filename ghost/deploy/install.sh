@@ -394,6 +394,8 @@ GHOST_ORG=$ORG
 GHOST_CONSOLE_ADDR=$ADDR
 GHOST_CONSOLE_CERT=/etc/ghost/$INST/tls/console.crt
 GHOST_CONSOLE_KEY=/etc/ghost/$INST/tls/console.key
+$([ "$MAISON" = 1 ] && echo "# Home mode: the agents of the house's computers report to this server.
+GHOST_CONSOLE_EXTRA=-agents-addr $MAISON_IP:8771")
 EOF
 
 # Secrets of the console's actions (never in Git, never in console.env):

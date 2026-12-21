@@ -79,7 +79,7 @@ wsl.exe --shutdown
 Start-Sleep -Seconds 3
 
 Write-Host "== 3. Pare-feu : DNS et console ouverts aux appareils de la maison"
-foreach ($r in @(@("GHOST Maison DNS (UDP)", "UDP", "53"), @("GHOST Maison DNS (TCP)", "TCP", "53"), @("GHOST Maison console", "TCP", "8770"))) {
+foreach ($r in @(@("GHOST Maison DNS (UDP)", "UDP", "53"), @("GHOST Maison DNS (TCP)", "TCP", "53"), @("GHOST Maison console", "TCP", "8770"), @("GHOST Maison agents", "TCP", "8771"))) {
   if (-not (Get-NetFirewallHyperVRule -DisplayName $r[0] -ErrorAction SilentlyContinue)) {
     New-NetFirewallHyperVRule -Name ("GHOST-" + [guid]::NewGuid()) -DisplayName $r[0] -Direction Inbound -VMCreatorId $WslVm -Protocol $r[1] -LocalPorts $r[2] -Action Allow | Out-Null
   }

@@ -19,6 +19,26 @@ import (
 
 // TestPostureEndpoint: an enrolled agent's state is accepted, a revoked or
 // unknown certificate is refused, nothing is kept while home mode is off.
+func TestHomeEnrollWithoutBlue(t *testing.T) {
+	dir := t.TempDir()
+	w, err := OpenWorkspace(dir, "Maison")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	now := time.Now().UTC()
+	tok, _ := w.NewEnrollToken("sam", "pc-1", now)
+	if _, err := w.Enroll(AgentsConfig{}, EnrollRequest{Token: tok, CSR: csrPEM(t, "x")}, now); err == nil {
+		t.Fatal("enrolled without GHOST Blue outside home mode")
+	}
+	_ = os.MkdirAll(filepath.Join(dir, "maison"), 0o700)
+	tok, _ = w.NewEnrollToken("sam", "pc-1", now)
+	out, err := w.Enroll(AgentsConfig{}, EnrollRequest{Token: tok, CSR: csrPEM(t, "x")}, now)
+	if err != nil || out.BlueURL != "" || out.Certificate == "" {
+		t.Fatalf("home enrollment: %v %+v", err, out.BlueURL)
+	}
+}
+
 func TestPostureEndpoint(t *testing.T) {
 	dir := t.TempDir()
 	w, err := OpenWorkspace(dir, "Maison")

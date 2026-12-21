@@ -107,18 +107,47 @@ V.maisonIncidents = async () => {
   return g;
 };
 
+const HOME_LEVEL = { ok: ["ok", "rien à signaler"], low: ["ok", "faible"], medium: ["warn", "à surveiller"], high: ["bad", "risqué"], critical: ["bad", "critique"] };
+const levelPill = (l) => { const x = HOME_LEVEL[l] || ["", l || "—"]; return el("span", { class: "pill " + x[0] }, x[1]); };
+
 V.maisonAppareils = async () => {
   const g = el("div", "grid");
   const d = await homeLoad().catch(() => null);
   if (!d || !d.enabled) { g.append(homeSetup(d || {})); return g; }
+  const det = d.details || {};
   g.append(panel("Appareils de la maison", "c12",
-    el("p", "note", "Indiquez pour chaque appareil s'il est à vous. Un appareil refusé qui revient déclenche une alerte."),
-    table(["", "Appareil", "Fabricant", "Adresse", "Vu pour la première fois", "Dernière fois", ""], d.devices || [], (x) => [
-      verdictPill(x.verdict), el("b", null, x.name || "—"), x.vendor || "inconnu", el("span", "mono", x.ip), fmtDate(x.first_seen), fmtDate(x.last_seen),
-      can("analyste") ? el("button", { class: "btn ghost small", type: "button", onclick: () => homeDeviceEdit(x) }, "Modifier") : ""],
-    { empty: "Aucun appareil vu pour l'instant" })));
+    el("p", "note", "Cliquez « Fiche » pour savoir ce qu'est l'appareil, ce qu'il fait sur le réseau, ce qu'il risque et quoi faire. Indiquez aussi s'il est à vous : un appareil refusé qui revient déclenche une alerte."),
+    table(["", "Appareil", "Type probable", "Risque", "Adresse", "Activité aujourd'hui", ""], d.devices || [], (x) => {
+      const t = det[x.key] || {};
+      return [verdictPill(x.verdict), el("b", null, x.name || x.vendor || "—"), t.kind || "—", levelPill(t.level), el("span", "mono", x.ip),
+        t.queries_today ? plural(t.queries_today, "requête") + (t.blocked_today ? " · " + t.blocked_today + " bloquée(s)" : "") : "—",
+        el("div", "toolbar", el("button", { class: "btn small", type: "button", onclick: () => homeDeviceCard(x, t) }, "Fiche"),
+          can("analyste") ? el("button", { class: "btn ghost small", type: "button", onclick: () => homeDeviceEdit(x) }, "Modifier") : "")];
+    }, { empty: "Aucun appareil vu pour l'instant" })));
   return g;
 };
+
+// The device card: what it is, what it does, what it risks, what to do.
+function homeDeviceCard(x, t) {
+  const box = el("div", "home-card");
+  box.append(el("h3", null, "Ce que c'est"), dl([
+    ["Type probable", el("span", null, el("b", null, t.kind || "inconnu"), el("div", "note", t.kind_why || ""))],
+    ["Fabricant", x.vendor || "inconnu"], ["Nom sur le réseau", t.hostname], ["Système", t.os],
+    ["Adresse", el("span", "mono", x.ip)], ["Adresse matérielle", x.mac ? el("span", "mono", x.mac) : null],
+    ["Vu", "depuis le " + fmtDate(x.first_seen) + ", dernière fois le " + fmtDate(x.last_seen)],
+    ["Vu par", (x.sources || []).map((s) => ({ arp: "le réseau", dns: "le filtre DNS", inventaire: "l'analyse", agent: "l'agent GHOST" }[s] || s)).join(", ")]]));
+  box.append(el("h3", null, "Ce qu'il fait sur le réseau"));
+  if ((t.services || []).length) box.append(el("ul", null, ...t.services.map((sv) => el("li", null, el("b", null, sv.what), " (port " + sv.port + (sv.product ? ", " + sv.product : "") + ")"))));
+  else box.append(el("p", "note", t.scanned ? "Aucun service ouvert : il ne propose rien aux autres appareils (c'est bien)." : "Pas encore analysé : lancez « Analyser mon réseau » depuis l'Accueil."));
+  box.append(el("p", "note", t.queries_today ? "Aujourd'hui : " + plural(t.queries_today, "demande") + " de site Internet" + (t.blocked_today ? ", dont " + t.blocked_today + " vers des sites dangereux, bloquées." : ", aucune vers un site dangereux.")
+    : "Il ne passe pas par le filtre DNS de GHOST (ou n'a rien demandé aujourd'hui) : son activité Internet n'est pas visible."));
+  box.append(el("h3", null, "Ce qu'il peut causer dans la maison"));
+  const risks = (t.risks || []).concat((t.weaknesses || []).map((w) => w.title));
+  box.append(risks.length ? el("ul", null, ...risks.map((r) => el("li", null, r))) : el("p", "note", t.scanned ? "Aucun risque relevé." : "Inconnu tant qu'il n'a pas été analysé."));
+  if (t.open_issues) box.append(alertBox("warn", plural(t.open_issues, "problème ouvert") + " le concerne : voir l'onglet Problèmes."));
+  if ((t.do || []).length) box.append(el("h3", null, "Que faire"), el("ol", null, ...t.do.map((x) => el("li", null, x))));
+  ask({ title: x.name || (t.kind && t.kind !== "inconnu" ? t.kind : "Appareil") + " · " + x.ip, text: box, ok: "Compris", cancel: "Fermer" });
+}
 
 async function homeDeviceEdit(x) {
   const r = await ask({ title: devLabel(x), fields: [
