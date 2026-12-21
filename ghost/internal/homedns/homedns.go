@@ -17,6 +17,7 @@ package homedns
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -332,7 +333,8 @@ func writeTCP(c io.Writer, m []byte) error {
 	if len(m) > 0xffff {
 		return errors.New("homedns: message too long")
 	}
-	_, err := c.Write(append([]byte{byte(len(m) >> 8), byte(len(m))}, m...))
+	out := binary.BigEndian.AppendUint16(make([]byte, 0, 2+len(m)), uint16(len(m))) // #nosec G115 -- checked above
+	_, err := c.Write(append(out, m...))
 	return err
 }
 
