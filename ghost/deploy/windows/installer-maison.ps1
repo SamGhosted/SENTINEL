@@ -98,16 +98,39 @@ if (-not (& $dnsOk)) {
   wsl.exe --shutdown
   Start-Sleep -Seconds 3
   if (-not (& $dnsOk)) {
-    Write-Host "   DNS toujours muet : Ubuntu utilisera Quad9 (9.9.9.9) directement"
-    $fix = @'
-mkdir -p /etc/systemd/resolved.conf.d
-printf '[Resolve]\nDNS=9.9.9.9 149.112.112.112\n' > /etc/systemd/resolved.conf.d/ghost-maison.conf
-grep -q '^generateResolvConf' /etc/wsl.conf 2>/dev/null || printf '[network]\ngenerateResolvConf = false\n' >> /etc/wsl.conf
-rm -f /etc/resolv.conf
-printf 'nameserver 9.9.9.9\nnameserver 149.112.112.112\n' > /etc/resolv.conf
-systemctl restart systemd-resolved 2>/dev/null || true
+    Write-Host "   DNS toujours muet : recherche d'un serveur DNS qui répond à Ubuntu"
+    # Candidates: the DNS servers Windows itself uses (they work: Windows
+    # resolves), then Quad9 and Cloudflare. Each is asked a real question
+    # from Ubuntu; only those answering NOERROR with an address are kept.
+    $cand = @(Get-DnsClientServerAddress -AddressFamily IPv4 | ForEach-Object { $_.ServerAddresses }) + @("9.9.9.9", "149.112.112.112", "1.1.1.1") |
+      Where-Object { $_ -and $_ -notmatch '^(127\.|10\.255\.255\.254$)' } | Select-Object -Unique
+    $probe = @'
+import socket, struct, sys
+q = struct.pack(">HHHHHH", 0x4748, 0x0100, 1, 0, 0, 0) + b"\x03raw\x11githubusercontent\x03com\x00\x00\x01\x00\x01"
+ok = []
+for srv in sys.argv[1:]:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(3)
+    try:
+        s.sendto(q, (srv, 53)); r = s.recv(1500)
+        rc, an = r[3] & 15, struct.unpack(">H", r[6:8])[0]
+        print("   ", srv, "répond" if rc == 0 and an else "refuse (code %d)" % rc, file=sys.stderr)
+        if rc == 0 and an: ok.append(srv)
+    except Exception as e:
+        print("   ", srv, "muet", e, file=sys.stderr)
+if not ok: sys.exit(1)
+with open("/etc/resolv.conf.ghost", "w") as f:
+    f.write("".join("nameserver %s\n" % a for a in ok[:3]))
 '@
-    ($fix -replace "`r", "") | wsl.exe -d $Distro -u root bash
+    ($probe -replace "`r", "") | wsl.exe -d $Distro -u root -- python3 - @cand
+    $fix = @'
+set -e
+[ -s /etc/resolv.conf.ghost ]
+grep -q '^generateResolvConf' /etc/wsl.conf 2>/dev/null || printf '[network]\ngenerateResolvConf = false\n' >> /etc/wsl.conf
+rm -f /etc/systemd/resolved.conf.d/ghost-maison.conf /etc/resolv.conf
+mv /etc/resolv.conf.ghost /etc/resolv.conf
+cat /etc/resolv.conf
+'@
+    if ($LASTEXITCODE -eq 0) { ($fix -replace "`r", "") | wsl.exe -d $Distro -u root bash }
     if (-not (& $dnsOk)) { throw "Ubuntu ne résout aucun nom (DNS). Vérifiez la connexion Internet puis relancez ce script." }
   }
 }
