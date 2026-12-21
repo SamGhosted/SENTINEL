@@ -454,6 +454,9 @@ done
 	[ -z "$v6" ] || echo "		tcp dport $PORT ip6 saddr @console6 accept"
 	echo "		tcp dport $PORT counter drop"
 	if [ "$MAISON" = 1 ]; then
+		# WSL's own resolver (DNS tunneling, 10.255.255.254) answers on this
+		# machine: local traffic stays allowed, or the machine loses DNS.
+		echo "		meta l4proto { udp, tcp } th dport 53 iif lo accept"
 		echo "		meta l4proto { udp, tcp } th dport 53 ip saddr { 127.0.0.0/8, $MAISON_NET } accept"
 		echo "		meta l4proto { udp, tcp } th dport 53 counter drop"
 	fi
