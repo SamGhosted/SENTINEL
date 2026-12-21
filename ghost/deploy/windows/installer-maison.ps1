@@ -68,6 +68,11 @@ foreach ($l in $lines) {
 }
 if ($inWsl2) { foreach ($k in $want.Keys) { if (-not $seen[$k]) { $out.Add("$k=$($want[$k])") } } }
 elseif (-not ($lines -match '^\s*\[wsl2\]')) { $out.Add("[wsl2]"); foreach ($k in $want.Keys) { $out.Add("$k=$($want[$k])") } }
+# The browser of this PC reaches the console at the PC's own address.
+if (-not ($out -match '^\s*hostAddressLoopback\s*=')) {
+  $i = [array]::IndexOf(@($out | ForEach-Object { $_.Trim() }), "[experimental]")
+  if ($i -ge 0) { $out.Insert($i + 1, "hostAddressLoopback=true") } else { $out.Add("[experimental]"); $out.Add("hostAddressLoopback=true") }
+}
 Set-Content -Path $cfg -Value $out -Encoding ascii
 wsl.exe -d $Distro -u root -- sh -c "grep -q '^systemd=true' /etc/wsl.conf 2>/dev/null || printf '[boot]\nsystemd=true\n' >> /etc/wsl.conf"
 wsl.exe --shutdown
